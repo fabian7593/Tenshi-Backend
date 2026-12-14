@@ -201,7 +201,7 @@ registerCsvImporter({
 });
 ```
 
-Sube `contacts.csv` con tus, y luego inicia la importación con el **id de fila** de la subida (`2243` arriba, no el id de tus). `GET /imports/importers` lista los nombres (`["contacts"]`). Después:
+Sube `contacts.csv` con tus, y luego inicia la importación con la subida: su **id de fila** (`2243` arriba) o el **id que le dio tus** (el final de su dirección, `b93ce671…`; desde 3.1.17, así un cliente que solo hizo la subida no necesita `GET /uploads`). `GET /imports/importers` lista los nombres (`["contacts"]`). Después:
 
 ```bash
 curl -X POST http://localhost:3000/imports \
@@ -247,7 +247,7 @@ El trabajo es un job de la cola. Cuando termina, `GET /imports/344` (el archivo 
 
 `line` cuenta las líneas del archivo, y la línea 1 es el encabezado. Una fila mala nunca detiene a las demás.
 
-**Paso 9. Texto de un PDF o DOCX.** `POST /extractions { "upload_id": <id de fila> }` pone un job en la cola; después `GET /extractions/:id?text=true`:
+**Paso 9. Texto de un PDF o DOCX.** `POST /extractions { "upload_id": <id de fila o id de tus> }` pone un job en la cola; después `GET /extractions/:id?text=true`:
 
 ```json
 {

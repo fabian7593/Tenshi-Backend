@@ -98,12 +98,12 @@ export class ImportService {
     constructor(private readonly repository: OwnedTaskRepository<DataImport> = new OwnedTaskRepository<DataImport>(DataImport),
                 private readonly uploads: UploadRepository = new UploadRepository()) {}
 
-    /** Queues an import of the file of a finished upload of the user. */
-    async create(userId: string, importerName: string, uploadId: number): Promise<DataImport> {
+    /** Queues an import of the file of a finished upload of the user (its row id, or the id tus gave it: 3.1.17). */
+    async create(userId: string, importerName: string, uploadId: number | string): Promise<DataImport> {
         if (getCsvImporter(importerName) === null) {
             throw new ImportError("UNKNOWN_IMPORTER", `Unknown importer "${importerName.slice(0, 100)}"`);
         }
-        const upload: Upload | null = await this.uploads.findOneById(uploadId);
+        const upload: Upload | null = await this.uploads.findByRef(uploadId);
         if (upload === null || upload.user_id !== userId) throw new ImportError("NOT_FOUND", "Upload not found");
         if (upload.status !== "complete") throw new ImportError("SOURCE_NOT_READY", "The upload is not finished");
 

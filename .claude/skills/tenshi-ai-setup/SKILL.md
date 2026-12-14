@@ -26,11 +26,13 @@ to charge it, `docs/en/SAAS-MODELS.md` (4.8). Plans and packs are the skill `ten
    1. **Does the project use AI?** "No" or "later": `MODULES.ai=false` (and `rag`, `embeddings`, `vector`, `prompts`).
    2. **What does the AI do?** Recommend all (they cost nothing while unused): the chat (`AI.FEATURES.CHAT`; attachments,
       sharing and "useful / not useful" live in it), the sources (`MODULES.rag`; search by meaning needs `MODULES.embeddings`
-      and `MODULES.vector`, else it works by words), `ATTACHMENTS`, `AGENTS`, `COMPLETE`, `SEARCH`, `SHARE`, `FEEDBACK`.
+      and `MODULES.vector`, else it works by words), `ATTACHMENTS`, `AGENTS`, `COMPLETE`, `SEARCH`, `SHARE`, `FEEDBACK`,
+      `INSTRUCTIONS` (what the company and each person tell the chat; their size is `AI.INSTRUCTIONS.*`).
    3. **Which models?** A list per level (`AI.TIERS`, standard and advanced): the local model (Ollama), OpenAI, Anthropic or
       Gemini, several in order. Recommend the local one in standard, a paid one in advanced; each paid one needs its price.
    4. **The names of the levels:** «IA estándar» and «IA avanzada»; the advanced one is the plan feature `ai_advanced`.
-   5. **Which pieces must a plan include?** `AI.PLAN_FEATURES`, any of `attachments`, `agents`, `complete`, `search`, `share`
+   5. **Which pieces must a plan include?** `AI.PLAN_FEATURES`, any of `attachments`, `agents`, `complete`, `search`, `share`,
+      `instructions`
       (the plan features `ai_<piece>`). With paid plans recommend `["agents","complete","share"]`; `[]` = every plan gets all.
    6. **Who pays the AI?** The credits of the plan, packs apart, or both (recommended). `MODULES.credits=true`.
    7. **When the credits run out?** Packs, an automatic pack (`CREDITS.AUTO_TOP_UP.ENABLED`) or paying at the end of the month

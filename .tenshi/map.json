@@ -2454,6 +2454,7 @@
           "tenshi/builtin/ai/services/AIChatService.ts",
           "tenshi/builtin/ai/services/AIFeedbackService.ts",
           "tenshi/builtin/ai/services/AIFormService.ts",
+          "tenshi/builtin/ai/services/AIInstructionsService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
           "tenshi/builtin/ai/services/AISearchService.ts",
@@ -2701,6 +2702,7 @@
           "tenshi/builtin/ai/services/AIChatService.ts",
           "tenshi/builtin/ai/services/AIFeedbackService.ts",
           "tenshi/builtin/ai/services/AIFormService.ts",
+          "tenshi/builtin/ai/services/AIInstructionsService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
           "tenshi/builtin/ai/services/AISearchService.ts",
@@ -2830,6 +2832,16 @@
         },
         {
           "method": "GET",
+          "path": "/ai/instructions",
+          "access": "role:AI"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/instructions",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
           "path": "/ai/margins",
           "access": "role:AI"
         },
@@ -2897,6 +2909,7 @@
       "events": [
         "ai.guardrail_blocked",
         "ai_conversation.shared",
+        "ai_instructions.updated",
         "ai_run.canceled",
         "ai_run.closed",
         "ai_run.continued",
@@ -2906,6 +2919,7 @@
         "ai_conversation_shares",
         "ai_conversations",
         "ai_feedback",
+        "ai_instructions",
         "ai_messages",
         "ai_run_steps",
         "ai_runs",

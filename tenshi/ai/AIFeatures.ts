@@ -65,6 +65,13 @@ export function pieceState(piece: AIPiece, access: Pick<TierAccess, "features">,
     return access.features.includes(planFeatureOf(piece)) ? "on" : "not_in_plan";
 }
 
+/** 3.1.17: whether the owner of [userId] may use [piece] now (on, and in its plan when the plan must include it). */
+export async function isAIPieceUsable(piece: AIPiece, userId: string): Promise<boolean> {
+    if (!isAIPieceOn(piece)) return false;
+    if (!isAIPieceByPlan(piece)) return true;
+    return pieceState(piece, await aiTierService().accessOfUser(userId)) === "on";
+}
+
 /** GET /ai/features: what the owner of [userId] finds of each piece, the sources (module rag) and the search by meaning. */
 export async function featuresOf(userId: string | null) {
     const access = await aiTierService().accessOfUser(userId);

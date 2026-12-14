@@ -11,6 +11,8 @@ import { chatCitationToResponse, usageToResponse } from "@TenshiJS/builtin/ai/dt
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { aiTierService, AITier } from "@TenshiJS/ai/AITiers";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
+import { isAIPieceUsable } from "@TenshiJS/ai/AIFeatures";
+import { AIInstructionsService } from "@TenshiJS/builtin/ai/services/AIInstructionsService";
 import { citationOf, ragService, RagSearchPart } from "@TenshiJS/ai/rag/RagService";
 import { extractCitations, groundedQuestion } from "@TenshiJS/ai/rag/GroundedPrompt";
 import { RagHit } from "@TenshiJS/ai/rag/RagTypes";
@@ -34,6 +36,9 @@ import { conversationSpaceOf, ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag
     3.1.15, "Another answer": with regenerate the last question of the conversation is asked again, with the history
     before it. The new answer takes the place of the old one, which stays only for the record (kind "replaced").
     Each answer says the AI credits it was charged (credits), and keeps them, so a conversation shows its cost again.
+
+    3.1.17, instructions (AI.FEATURES.INSTRUCTIONS): the ones of the space and of the person go after the system prompt,
+    each in its own block (AIInstructionsService), with every question. They are input tokens, paid in every message.
 */
 
 
@@ -60,6 +65,7 @@ interface Question {
 
 export class AIChatService {
     private storeInstance: ConversationStore | null = null;
+    private readonly instructions = new AIInstructionsService();
 
     /** Created on first use (the database is connected by then). */
     private store(): ConversationStore {
@@ -127,8 +133,11 @@ export class AIChatService {
         const grounded = grounding !== null && grounding.hits.length > 0;
         const prompt = await prompts.get(grounded ? GROUNDED_CHAT_PROMPT : CHAT_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
         const content = grounded ? groundedQuestion(message, grounding!.hits) : message;
+        const request = prompt.toRequest([...history, { role: "user", content }]);
+        // 3.1.17: the instructions of the space and of the person go after the prompt of the chat
+        const instructions = await isAIPieceUsable("instructions", viewer.userId) ? await this.instructions.systemAddition(viewer) : null;
         return {
-            request: prompt.toRequest([...history, { role: "user", content }]),
+            request: instructions === null ? request : { ...request, system: `${request.system ?? ""}\n\n${instructions}`.trim() },
             context: { ...prompt.context({ purpose: "chat", userId: viewer.userId }), tier },
         };
     }

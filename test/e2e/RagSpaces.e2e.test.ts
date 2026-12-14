@@ -133,7 +133,9 @@ describeWithDb('e2e 3.1.8 multi-tenant: the sources of each space, their version
         // A member without rag.manage reads and searches, but neither adds nor deletes
         expect((await ingest('member', { source: 'mine.md', text: 'A note of the member.', collection: 'policies' })).status).toBe(403);
         await worker.runUntilIdle();
-        expect((await api().get('/rag/documents').set(as('member'))).body.data.map((document: any) => document.source)).toEqual(['policy.md']);
+        // 3.1.17: the list says who added each source, by name
+        expect((await api().get('/rag/documents').set(as('member'))).body.data.map((document: any) => [document.source, document.uploaded_by_name]))
+            .toEqual([['policy.md', 'Ana Ejemplo agOwner']]);
         expect(await search('member', 'quasar refunds')).toEqual([['policy.md', false]]);
         expect((await api().delete(`/rag/documents/${policyId}`).set(as('member'))).status).toBe(403);
         // A new text from another person with rag.manage would be a new version of the same source: here, the owner again

@@ -89,7 +89,8 @@ export default class RagController extends ActionController {
             }
             const collection = request.query.collection === undefined ? null : collectionOf(request.query.collection);
             const { rows, total } = await ragService().list(readerSpaceOf(viewer), { collection, status: status as RagDocumentStatus | null }, page, size);
-            return httpExec.successAction(rows.map(row => documentToResponse(row)), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
+            const names = await ragService().uploaderNames(rows.map(row => row.user_id));
+            return httpExec.successAction(rows.map(row => documentToResponse(row, names)), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });
     }
 

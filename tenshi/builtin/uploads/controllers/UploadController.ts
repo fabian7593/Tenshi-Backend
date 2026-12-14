@@ -16,7 +16,7 @@ import { importService } from "@TenshiJS/imports/ImportService";
 import { csvImporterNames } from "@TenshiJS/imports/CsvImporters";
 import { extractionService } from "@TenshiJS/extraction/ExtractionService";
 import { UPLOAD_RULES } from "@TenshiJS/builtin/uploads/utils/UploadErrorRules";
-import { extractionToResponse, importToResponse, uploadToResponse } from "@TenshiJS/builtin/uploads/dtos/UploadDTO";
+import { extractionToResponse, importToResponse, readUploadRef, uploadToResponse } from "@TenshiJS/builtin/uploads/dtos/UploadDTO";
 
 const STATES: ReadonlyArray<string> = ["active", "paused", "complete", "expired", "canceled"];
 
@@ -105,8 +105,8 @@ export default class UploadController extends ActionController {
     async createImport(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ viewer, httpExec }) => {
             const body = reqHandler.getRequest().body;
-            const uploadId = Number(body.upload_id);
-            if (typeof body.importer !== "string" || !Number.isInteger(uploadId) || uploadId < 1) return httpExec.paramsError();
+            const uploadId = readUploadRef(body.upload_id);
+            if (typeof body.importer !== "string" || uploadId === null) return httpExec.paramsError();
             const row = await importService().create(viewer.userId, body.importer, uploadId);
             return httpExec.successAction(importToResponse(row), ConstHTTPRequest.INSERT_SUCCESS);
         });
@@ -137,8 +137,8 @@ export default class UploadController extends ActionController {
     /** POST /extractions { upload_id } */
     async createExtraction(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ viewer, httpExec }) => {
-            const uploadId = Number(reqHandler.getRequest().body.upload_id);
-            if (!Number.isInteger(uploadId) || uploadId < 1) return httpExec.paramsError();
+            const uploadId = readUploadRef(reqHandler.getRequest().body.upload_id);
+            if (uploadId === null) return httpExec.paramsError();
             const row = await extractionService().create(viewer.userId, uploadId);
             return httpExec.successAction(extractionToResponse(row, false), ConstHTTPRequest.INSERT_SUCCESS);
         });

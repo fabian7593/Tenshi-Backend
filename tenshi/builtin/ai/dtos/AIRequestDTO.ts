@@ -345,6 +345,31 @@ export function readShareInput(body: any): ShareInput {
     return { audience, userIds: raw.map(id => String(id).trim()) };
 }
 
+/** 3.1.17, PUT /ai/instructions: whose instructions, their text (empty removes them) and whether an agency shares them. */
+export interface InstructionsInput {
+    scope: "space" | "person";
+    text: string;
+    /** An agency only: whether its client workspaces follow them (null: as it was) */
+    sharedWithClients: boolean | null;
+}
+
+/** The body of PUT /ai/instructions. The length of the text is checked by the service, against the limit of its scope. */
+export function readInstructionsInput(body: any): InstructionsInput {
+    if (body?.scope === undefined || body?.scope === null || body?.scope === "") {
+        throw AIRequestError.invalid('"scope" is required: space or person', "scope", "required");
+    }
+    const scope = oneOf(body, "scope", ["space", "person"] as const, "person");
+    const raw = body?.text;
+    if (raw === undefined || raw === null) throw AIRequestError.invalid('"text" is required (empty removes the instructions)', "text", "required");
+    if (typeof raw !== "string") throw AIRequestError.invalid('"text" must be a text', "text", "invalid");
+    const sharedWithClients = body?.shared_with_clients === undefined || body?.shared_with_clients === null
+        ? null : optionalBoolean(body, "shared_with_clients", false);
+    if (scope === "person" && sharedWithClients !== null) {
+        throw AIRequestError.invalid('"shared_with_clients" is only for the instructions of a space', "shared_with_clients", "invalid");
+    }
+    return { scope, text: raw.replace(/\r\n/g, "\n").trim(), sharedWithClients };
+}
+
 /** 3.1.10: what a person says of an answer: useful or not, why (only when it was not) and a comment. */
 export interface FeedbackInput {
     useful: boolean;

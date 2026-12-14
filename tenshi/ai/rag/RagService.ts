@@ -357,6 +357,11 @@ export class RagService {
         return this.documents.list(space, filters, page, size);
     }
 
+    /** 3.1.17: who added each source, by name, for a list (the names of [userIds]). */
+    uploaderNames(userIds: Array<string | null>): Promise<Map<string, string>> {
+        return this.documents.namesOf(userIds);
+    }
+
     /** The sources [agencyId] shares with its client workspaces (read only), the newest first. */
     listShared(agencyId: string, filters: Parameters<RagDocumentRepository["list"]>[1], page: number, size: number) {
         return runWithTenant(agencyId, () => this.documents.list(null, filters, page, size, true));

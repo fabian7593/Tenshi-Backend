@@ -23,6 +23,11 @@ export class UploadRepository extends GenericRepository {
         return manager.findOne(Upload, { where: { id, is_deleted: false as any, ...this.tenantWhere() } });
     }
 
+    /** 3.1.17: one upload by its row id (a number) or by the id tus gave it (a string), or null. */
+    async findByRef(ref: number | string): Promise<Upload | null> {
+        return typeof ref === "number" ? this.findOneById(ref) : this.findByUploadId(ref);
+    }
+
     /** A page of uploads, the newest first. [userId] null = the uploads of every user (scope "all"). */
     async list(userId: string | null, status: UploadStatus | null, page: number, size: number): Promise<{ rows: Upload[]; total: number }> {
         const manager = await this.getEntityManager();

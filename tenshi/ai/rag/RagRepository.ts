@@ -111,6 +111,16 @@ export class RagDocumentRepository extends GenericRepository {
         await this.getRepository().delete({ id: In(ids), ...this.tenantWhere() } as any);
     }
 
+    /** 3.1.17: the names of [userIds] (first and last name; none when both are empty), to say who added a source. */
+    async namesOf(userIds: Array<string | null>): Promise<Map<string, string>> {
+        const ids = [...new Set(userIds.filter((id): id is string => id !== null && id !== ""))];
+        if (ids.length === 0) return new Map();
+        await this.ready();
+        const rows: Array<{ id: string; first_name: string | null; last_name: string | null }> = await this.getRepository().manager.query(
+            "SELECT id, first_name, last_name FROM users WHERE id IN (?)", [ids]);
+        return new Map(rows.map(row => [String(row.id), `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim()]).filter(([, name]) => name !== "") as Array<[string, string]>);
+    }
+
     /** Saves a new or changed document (the organization of the request is written in a new one). */
     async store(document: RagDocument): Promise<RagDocument> {
         await this.ready();

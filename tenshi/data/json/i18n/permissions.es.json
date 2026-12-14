@@ -9,6 +9,8 @@
     "ai.update.description": "Continuar una tarea de la IA, responder lo que pregunta, cerrarla o cancelarla, y renombrar tus conversaciones con la IA.",
     "ai.delete.name": "Borrar conversaciones de la IA",
     "ai.delete.description": "Borrar para siempre tus propias conversaciones con la IA, con sus mensajes.",
+    "ai.instructions.name": "Escribir las instrucciones de la IA",
+    "ai.instructions.description": "Escribir las instrucciones que sigue la IA en la empresa (o la agencia, o el espacio del cliente): qué es, cómo responder, qué evitar.",
     "ai.usage_organization.name": "Ver el uso de IA de la empresa",
     "ai.usage_organization.description": "Ver cuánta IA usó cada persona de la empresa, en créditos y tokens, por día, persona, función o nivel.",
     "ai_credit_rate.create.name": "Agregar tarifas de modelos",

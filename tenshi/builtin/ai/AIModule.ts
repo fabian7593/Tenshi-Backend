@@ -10,7 +10,7 @@ import { registerAgentRun } from "@TenshiJS/ai/agents/AgentRuns";
 import { AGENT_RUN_JOB, handleAgentRunJob } from "@TenshiJS/ai/agents/AgentRunExecutor";
 import { superviseAgentRuns } from "@TenshiJS/ai/agents/RunWatchdog";
 import AIRoutes from "@TenshiJS/builtin/ai/routers/AIRoutes";
-import { AI_USAGE_ORGANIZATION_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIPermissions";
+import { AI_INSTRUCTIONS_PERMISSION, AI_USAGE_ORGANIZATION_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIPermissions";
 import { aiPrivacyHandler } from "@TenshiJS/builtin/ai/privacy/AIPrivacy";
 import { draftVerifyRefineRun } from "@TenshiJS/builtin/ai/agents/DraftVerifyRefine";
 import { registerConversationEmbeddingSource, registerConversationIndex } from "@TenshiJS/ai/search/ConversationIndex";
@@ -58,9 +58,13 @@ export const aiModule = defineModule({
     permissions: [
         { module: "AI", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Use the AI routes (UPDATE: continue, close or cancel a run, rename a conversation; DELETE: delete a conversation)", grantTo: ["admin", "client"] },
         { key: AI_USAGE_ORGANIZATION_PERMISSION, description: "See the AI usage of every person of the active organization (GET /ai/usage/summary?scope=organization)", grantTo: ["admin", "owner"] },
+        {
+            key: AI_INSTRUCTIONS_PERMISSION, scope: "organization", grantTo: ["admin", "owner"],
+            description: "Write the instructions the AI follows in the company, the agency or the client workspace (multi-tenant; PUT /ai/instructions)",
+        },
     ],
     // A call refused by a guardrail (a prompt injection...) is a security event
-    auditedActions: ["ai_run.started", "ai_run.continued", "ai_run.closed", "ai_run.canceled", "ai.guardrail_blocked", "ai_conversation.shared"],
+    auditedActions: ["ai_run.started", "ai_run.continued", "ai_run.closed", "ai_run.canceled", "ai.guardrail_blocked", "ai_conversation.shared", "ai_instructions.updated"],
     // What the MCP server of Tenshi offers of this module (module mcp): its routes, with their permission and credits
     mcpTools: [
         {

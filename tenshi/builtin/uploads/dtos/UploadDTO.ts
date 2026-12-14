@@ -13,6 +13,22 @@ function iso(date: Date | null): string | null {
 }
 
 /** The percentage of [done] over [total], with 2 decimals (100 when there is nothing to do). */
+/** The id tus gives an upload: the end of its address (letters, digits, "-" and "_"). */
+const TUS_UPLOAD_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * 3.1.17: the upload a body names in `upload_id`: its row id (a whole number, as GET /uploads says it) or the id tus
+ * gave it (the end of the address the upload answered). A client that only made the upload knows the second one.
+ * Null when it is neither.
+ */
+export function readUploadRef(value: unknown): number | string | null {
+    if (typeof value === "number") return Number.isInteger(value) && value >= 1 ? value : null;
+    if (typeof value !== "string") return null;
+    const text = value.trim();
+    if (/^[1-9][0-9]{0,9}$/.test(text)) return Number(text);
+    return TUS_UPLOAD_ID.test(text) ? text : null;
+}
+
 export function percentOf(done: number, total: number): number {
     return total > 0 ? Math.min(100, Math.round((done / total) * 10000) / 100) : 100;
 }

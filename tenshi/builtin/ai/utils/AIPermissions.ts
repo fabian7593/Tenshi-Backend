@@ -1,2 +1,5 @@
 /** The permission to read the AI usage of the whole active organization (GET /ai/usage/summary?scope=organization). */
 export const AI_USAGE_ORGANIZATION_PERMISSION = "ai.usage_organization";
+
+/** 3.1.17: the permission to write the instructions of the AI of the space (multi-tenant): the company, an agency or a client workspace. */
+export const AI_INSTRUCTIONS_PERMISSION = "ai.instructions";

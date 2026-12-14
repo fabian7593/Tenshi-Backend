@@ -9,6 +9,8 @@
     "ai.update.description": "AIタスクの続行、AIからの質問への回答、タスクの終了やキャンセル、AIとの会話の名前変更ができます。",
     "ai.delete.name": "AIとの会話の削除",
     "ai.delete.description": "自分のAIとの会話をメッセージごと完全に削除できます。",
+    "ai.instructions.name": "AI の指示を書く",
+    "ai.instructions.description": "会社（またはエージェンシー、クライアントのワークスペース）で AI が従う指示を書きます：会社について、答え方、避けること。",
     "ai.usage_organization.name": "会社のAI利用状況の閲覧",
     "ai.usage_organization.description": "会社の各メンバーが使ったAIの量を、クレジットとトークンで、日・人・機能・レベルごとに確認できます。",
     "ai_credit_rate.create.name": "モデル料金の追加",

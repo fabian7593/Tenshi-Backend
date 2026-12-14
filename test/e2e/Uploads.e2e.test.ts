@@ -465,6 +465,11 @@ describeWithDb('e2e D: large files (local folder)', () => {
         expect(batches).toEqual([[{ n: '1' }, { n: '2' }, { n: '3' }]]);
         expect((await api().get(`/imports/${queued.body.data.id}`).set(as('ana'))).body.data).toMatchObject({ status: 'completed', imported_rows: 3, failed_rows: 0 });
         expect((await api().post('/uploads/abc/pause').set(as('ana'))).status).toBe(400);
+        // 3.1.17: the id tus gave the upload names it too
+        const byTusId = await api().post('/imports').set(as('ana')).send({ importer: 'custom-save', upload_id: uploadId });
+        expect(byTusId.status).toBe(200);
+        await runJob(CSV_IMPORT_JOB, { importId: byTusId.body.data.id, tenantId: null });
+        expect(batches).toHaveLength(2);
         // The importer was removed from the application after the import was queued
         const ds = await Database.getInstance();
         const orphan = await api().post('/imports').set(as('ana')).send({ importer: 'custom-save', upload_id: row.id });
@@ -662,6 +667,13 @@ describeWithDb('e2e D: large files (local folder)', () => {
         expect((await api().post('/extractions').set(as('bob')).send({ upload_id: (await rowOf(pdfId)).id })).status).toBe(404);
         const unfinished = await rowOf(idOf((await create('ana', 10)).headers.location));
         expect((await api().post('/extractions').set(as('ana')).send({ upload_id: unfinished.id })).status).toBe(400);
+        // 3.1.17: the id tus gave the upload works too (a client that only made the upload knows that one), still only for its owner
+        const byTusId = await api().post('/extractions').set(as('ana')).send({ upload_id: pdfId });
+        expect(byTusId.status).toBe(200);
+        expect(byTusId.body.data).toMatchObject({ status: 'queued', name: 'invoice.pdf' });
+        expect((await api().post('/extractions').set(as('bob')).send({ upload_id: pdfId })).status).toBe(404);
+        expect((await api().post('/extractions').set(as('ana')).send({ upload_id: 'bad id!' })).status).toBe(400);
+        expect((await api().post('/extractions').set(as('ana')).send({ upload_id: 0 })).status).toBe(400);
 
         const results: Record<string, any> = {};
         for (const [name, uploadId] of [['pdf', pdfId], ['docx', docxId], ['broken', brokenId]] as const) {

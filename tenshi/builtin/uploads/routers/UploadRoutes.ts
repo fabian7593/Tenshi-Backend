@@ -80,7 +80,7 @@ class UploadRoutes extends GenericRoutes {
                 type: "object", required: ["importer", "upload_id"],
                 properties: {
                     importer: { type: "string", description: "The name of a registered importer (GET /imports/importers)" },
-                    upload_id: { type: "integer", minimum: 1, description: "The id of a finished upload of the user (GET /uploads)" },
+                    upload_id: { type: ["integer", "string"], description: "A finished upload of the user: its row id (GET /uploads) or the id tus gave it (the end of its address)" },
                 },
             },
             example: { importer: "products", upload_id: 12 },
@@ -94,7 +94,7 @@ class UploadRoutes extends GenericRoutes {
             summary: "Extract the text of a finished upload (PDF, DOCX, plain text)",
             body: {
                 type: "object", required: ["upload_id"],
-                properties: { upload_id: { type: "integer", minimum: 1, description: "The id of a finished upload of the user (GET /uploads)" } },
+                properties: { upload_id: { type: ["integer", "string"], description: "A finished upload of the user: its row id (GET /uploads) or the id tus gave it (the end of its address)" } },
             },
             example: { upload_id: 12 },
         });

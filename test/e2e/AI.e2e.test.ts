@@ -9,7 +9,7 @@ import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { User } from '@TenshiJS/entity/User';
 import { Log } from '@TenshiJS/entity/Log';
-import { AiConversation, AiMessage, AiRun, AiRunStep, AiUsage } from '@TenshiJS/ai/entities';
+import { AiConversation, AiInstruction, AiMessage, AiRun, AiRunStep, AiUsage } from '@TenshiJS/ai/entities';
 import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
 import { resetAI } from '@TenshiJS/ai/AI';
 import { AIError } from '@TenshiJS/ai/AIErrors';
@@ -87,6 +87,7 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
             if (conversations.length > 0) await ds.getRepository(AiMessage).delete({ conversation_id: In(conversations.map(c => c.id)) });
             await ds.getRepository(AiConversation).delete({ user_id: In(owners) });
             await ds.getRepository(AiUsage).delete({ user_id: In(owners) });
+            await ds.getRepository(AiInstruction).delete({ scope: 'person', subject: In(owners) });
             await ds.query('DELETE FROM tenshi_revoked_tokens WHERE user_id IN (?)', [owners]);
             await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
             await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
@@ -290,6 +291,25 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         const nothing = await api().post(`/ai/conversations/${empty.body.data.id}/regenerate`).set(auth('alice')).send({});
         expect(nothing.status).toBe(400);
         expect(nothing.body.info).toMatch(/no answer to give again/);
+    });
+
+    it('instructions without companies: only my own, sent after the prompt of the chat (3.1.17)', async () => {
+        const empty = await api().get('/ai/instructions').set(auth('bob'));
+        expect(empty.status).toBe(200);
+        expect(empty.body.data).toEqual({ space: null, agency: null, mine: { text: '', updated_date: null, max_chars: 1500, tokens: 0 }, tokens_per_message: 0 });
+        // There is no space apart from the person: nothing to write for a company
+        expect((await api().put('/ai/instructions').set(auth('bob')).send({ scope: 'space', text: 'We are a bakery.' })).status).toBe(409);
+        expect((await api().put('/ai/instructions').set(auth('bob')).send({ scope: 'person', text: 'Answer short.' })).status).toBe(200);
+        expect((await api().get('/ai/instructions').set(auth('analyst'))).status).toBe(403);
+
+        fake.setHandler(() => 'Short.');
+        expect((await api().post('/ai/chat').set(auth('bob')).send({ message: 'Hi' })).status).toBe(200);
+        const sent = fake.requests[fake.requests.length - 1];
+        expect(sent.system!.startsWith((await prompts.get('ai.chat').render()).text)).toBe(true);
+        expect(sent.system!.endsWith('<person_instructions>\nAnswer short.\n</person_instructions>')).toBe(true);
+        // Only mine: another person's chat has none
+        expect((await api().post('/ai/chat').set(auth('alice')).send({ message: 'Hi' })).status).toBe(200);
+        expect(fake.requests[fake.requests.length - 1].system).toBe((await prompts.get('ai.chat').render()).text);
     });
 
     it('conversations: my list with search and pages, rename, and delete for good (3.1.7)', async () => {

@@ -323,6 +323,27 @@ stopButton.onclick = () => stop.abort();
 | A better answer to the same question | `POST /ai/conversations/{id}/regenerate` | the old answer leaves the screen and the history: the model starts again from the question |
 | Keep the first answer and build on it | `POST /ai/chat` with a new question ("shorter, please") | both answers stay, and the model reads the first one |
 
+**The instructions of the chat (3.1.17).** What the chat follows besides its own prompt, so it answers the way a company works and the way a person likes ("We are a bakery in San José, prices in colones"; "answer short"). Empty by default, like the custom instructions of ChatGPT or the project instructions of Claude.
+
+| Route | What it does |
+|---|---|
+| `GET /ai/instructions` | `space`: those of the company, the agency or the client workspace (`null` in single mode), with `can_edit`, who wrote them last and `shared_with_clients` (`null` outside an agency). `agency`: what the agency shares with this client workspace, read only (else `null`). `mine`: my own, the same in every company. Each one says its `max_chars` and about how many `tokens` it adds; `tokens_per_message` adds them up. |
+| `PUT /ai/instructions` `{ "scope": "space" \| "person", "text", "shared_with_clients"? }` | Writes them; an empty text removes them. `space` needs the permission `ai.instructions` (admin and owner by default; `403`) and companies (`409` in single mode), and is audited (`ai_instructions.updated`, with the length, not the text). `shared_with_clients`: an agency only (`400` otherwise); missing leaves it as it was. Answers the view of the `GET`. |
+
+- Every question of the chat sends them after the prompt `ai.chat`, each in its own block, from the most general to the most specific: the agency's (when it shares them), the space's, the person's. The prompt asks to follow them unless they ask to break its rules, and a text cannot close its block (its tags lose the angle brackets): what a company or a person writes never replaces the rules of the application.
+- They are input tokens, paid again in every message: that is why each one is capped (`AI.INSTRUCTIONS.SPACE_MAX_CHARS`, 4000; `PERSON_MAX_CHARS`, 1500) and the view says what they add. Files do not go here: they are sources, searched for each question instead of sent whole.
+- The piece `instructions` of `AI.FEATURES` (on by default; it lives in the chat). It may be a piece of the plan (`AI.PLAN_FEATURES`, the feature `ai_instructions`): without it the routes answer `403` and the chat sends none.
+- Privacy: the export has my own; erasing the account deletes them, and those of a company I wrote stay without who wrote them. Table `ai_instructions` (migration `AiInstructions`).
+
+**Which one do I choose? (where something goes)**
+
+| You want the AI to know | Put it in | Why |
+|---|---|---|
+| Who the company is, its tone, what never to say | the instructions of the space | short, and every question needs them |
+| How one person likes the answers | the instructions of that person | it follows them in every company |
+| A price list, a policy, a manual | the sources (`/rag/documents`) | long; the chat searches the paragraphs a question needs |
+| A file for one conversation | an attachment | it goes with that conversation |
+
 **Sources and attachments in the chat (3.1.9).** With the module `rag`, a question of `POST /ai/chat` can read files:
 
 | Body | What the question reads |

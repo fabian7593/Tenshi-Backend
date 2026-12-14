@@ -324,6 +324,27 @@ botonDetener.onclick = () => stop.abort();
 | Una respuesta mejor a la misma pregunta | `POST /ai/conversations/{id}/regenerate` | la respuesta vieja sale de la pantalla y del historial: el modelo empieza de nuevo desde la pregunta |
 | Conservar la primera respuesta y seguir sobre ella | `POST /ai/chat` con una pregunta nueva («más corta, por favor») | las dos respuestas quedan, y el modelo lee la primera |
 
+**Las instrucciones del chat (3.1.17).** Lo que el chat sigue además de su propio prompt, para que responda como trabaja una empresa y como le gusta a una persona («Somos una panadería en San José, precios en colones»; «responde corto»). Vacías por defecto, como las instrucciones personalizadas de ChatGPT o las instrucciones de proyecto de Claude.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /ai/instructions` | `space`: las de la empresa, la agencia o el espacio del cliente (`null` en modo individual), con `can_edit`, quién las escribió por última vez y `shared_with_clients` (`null` fuera de una agencia). `agency`: lo que la agencia comparte con este espacio de cliente, de solo lectura (si no, `null`). `mine`: las mías, las mismas en cada empresa. Cada una dice su `max_chars` y más o menos cuántos `tokens` suma; `tokens_per_message` los suma todos. |
+| `PUT /ai/instructions` `{ "scope": "space" \| "person", "text", "shared_with_clients"? }` | Las escribe; un texto vacío las quita. `space` necesita el permiso `ai.instructions` (admin y dueño por defecto; `403`) y empresas (`409` en modo individual), y queda en la auditoría (`ai_instructions.updated`, con el largo, no el texto). `shared_with_clients`: solo una agencia (si no, `400`); si falta, queda como estaba. Responde la vista del `GET`. |
+
+- Cada pregunta del chat las manda después del prompt `ai.chat`, cada una en su propio bloque, de la más general a la más específica: las de la agencia (si las comparte), las del espacio, las de la persona. El prompt pide seguirlas salvo que pidan romper sus reglas, y un texto no puede cerrar su bloque (sus etiquetas pierden los signos `<` y `>`): lo que escribe una empresa o una persona nunca reemplaza las reglas de la aplicación.
+- Son tokens de entrada, que se pagan otra vez en cada mensaje: por eso cada una tiene tope (`AI.INSTRUCTIONS.SPACE_MAX_CHARS`, 4000; `PERSON_MAX_CHARS`, 1500) y la vista dice cuánto suman. Los archivos no van aquí: son fuentes, que se buscan para cada pregunta en vez de mandarse enteras.
+- La pieza `instructions` de `AI.FEATURES` (encendida por defecto; vive en el chat). Puede ser una pieza del plan (`AI.PLAN_FEATURES`, el rasgo `ai_instructions`): sin ella las rutas responden `403` y el chat no manda ninguna.
+- Privacidad: la exportación trae las mías; borrar la cuenta las borra, y las de una empresa que yo escribí quedan sin decir quién las escribió. Tabla `ai_instructions` (migración `AiInstructions`).
+
+**¿Cuál elijo? (dónde va cada cosa)**
+
+| Quieres que la IA sepa | Ponlo en | Por qué |
+|---|---|---|
+| Quién es la empresa, su tono, qué no decir nunca | las instrucciones del espacio | corto, y toda pregunta lo necesita |
+| Cómo le gustan las respuestas a una persona | las instrucciones de esa persona | las sigue en cada empresa |
+| Una lista de precios, una política, un manual | las fuentes (`/rag/documents`) | largo; el chat busca los párrafos que una pregunta necesita |
+| Un archivo para una conversación | un adjunto | se va con esa conversación |
+
 **Fuentes y adjuntos en el chat (3.1.9).** Con el módulo `rag`, una pregunta de `POST /ai/chat` puede leer archivos:
 
 | Cuerpo | Qué lee la pregunta |

@@ -9,8 +9,10 @@ import { removeOwnerVectors } from "@TenshiJS/ai/search/ConversationIndex";
      - export: the chats with their messages (and the kind of each one: an answer the person stopped says
        "stopped") and who they are shared with (3.1.11), their votes (useful or not, reason, comment), the runs
        and the totals of the usage. A conversation the user deleted (3.1.7) is gone: it is not exported; the
-       conversations of others shared with them are of their owners;
-     - erase: chats (and their vectors, 3.1.13), votes, sharing (theirs, and with them) and runs are deleted; the usage rows are kept for
+       conversations of others shared with them are of their owners. Their own instructions of the chat (3.1.17); the
+       ones of a company are of the company, even when they wrote them;
+     - erase: chats (and their vectors, 3.1.13), votes, sharing (theirs, and with them), runs and their own instructions
+       are deleted; the instructions of a company they wrote stay, without who wrote them. The usage rows are kept for
        the accounting of the costs but without the user (user_id NULL): they hold only numbers, never prompts.
 */
 export const aiPrivacyHandler: PrivacyHandler = {
@@ -30,10 +32,13 @@ export const aiPrivacyHandler: PrivacyHandler = {
             "SELECT id, name, status, output_preview, created_date, finished_date FROM ai_runs WHERE user_id = ? ORDER BY created_date", [userId]);
         const [usage] = await manager.query(
             "SELECT COUNT(*) AS calls, COALESCE(SUM(total_tokens), 0) AS total_tokens, COALESCE(SUM(cost_usd), 0) AS cost_usd FROM ai_usage WHERE user_id = ?", [userId]);
+        const [instructions] = await manager.query(
+            "SELECT text, created_date, updated_date FROM ai_instructions WHERE scope = 'person' AND subject = ?", [userId]);
         return {
             conversations,
             feedback,
             runs,
+            instructions: instructions ?? null,
             usage: { calls: Number(usage?.calls ?? 0), total_tokens: Number(usage?.total_tokens ?? 0), cost_usd: Number(usage?.cost_usd ?? 0) },
         };
     },
@@ -48,5 +53,8 @@ export const aiPrivacyHandler: PrivacyHandler = {
         await manager.query("DELETE FROM ai_run_steps WHERE run_id IN (SELECT id FROM ai_runs WHERE user_id = ?)", [userId]);
         await manager.query("DELETE FROM ai_runs WHERE user_id = ?", [userId]);
         await manager.query("UPDATE ai_usage SET user_id = NULL WHERE user_id = ?", [userId]);
+        // 3.1.17: their own instructions go; those of a company stay, without who wrote them
+        await manager.query("DELETE FROM ai_instructions WHERE scope = 'person' AND subject = ?", [userId]);
+        await manager.query("UPDATE ai_instructions SET updated_by = NULL WHERE updated_by = ?", [userId]);
     },
 };

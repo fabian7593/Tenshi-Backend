@@ -112,7 +112,7 @@ class AIRoutes extends GenericRoutes {
                 + "packs (a free plan uses the models that cost money only with the credits it bought) or never.",
             responseExample: {
                 plan: "free",
-                features: { chat: "on", attachments: "on", agents: "not_in_plan", complete: "on", search: "on", share: "on", feedback: "on", sources: "on" },
+                features: { chat: "on", attachments: "on", agents: "not_in_plan", complete: "on", search: "on", share: "on", feedback: "on", instructions: "on", sources: "on" },
                 search_mode: "hybrid",
                 by_plan: ["agents", "complete", "share"],
                 free_plan_paid_models: "packs",
@@ -447,6 +447,43 @@ class AIRoutes extends GenericRoutes {
                 from: { type: "string", format: "date", description: "First day, included (default the first day of this month)" },
                 to: { type: "string", format: "date", description: "Last day, included (default today)" },
             },
+        });
+
+        // 3.1.17: the instructions of the chat, of the space and of each person
+        this.router.get(`${base}/instructions`, limit, gate.instructions, (req: Request, res: Response) =>
+            controller().getInstructions(this.handler(req, res, "aiGetInstructions")));
+        this.describe("get", `${base}/instructions`, {
+            summary: "The instructions the chat follows for me here, and about how many tokens they add to each question",
+            description: "3.1.17: space, those of the company, the agency or the client workspace (null in single mode); can_edit says "
+                + "whether I may change them (ai.instructions) and shared_with_clients is null outside an agency. agency: what the agency "
+                + "shares with this client workspace, read only (else null). mine: my own, the same in every company. tokens_per_message: "
+                + "what all of them add to each question, read again every time.",
+            responseExample: {
+                space: { text: "We are a bakery in San José. Prices in colones.", updated_by: { id: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", name: "Lucía Mora" },
+                         updated_date: "2026-12-14T15:04:05.000Z", can_edit: true, shared_with_clients: null, max_chars: 4000, tokens: 41 },
+                agency: null,
+                mine: { text: "Answer short.", updated_date: "2026-12-14T15:04:05.000Z", max_chars: 1500, tokens: 33 },
+                tokens_per_message: 74,
+            },
+        });
+
+        this.router.put(`${base}/instructions`, limit, gate.instructions, (req: Request, res: Response) =>
+            controller().putInstructions(this.handler(req, res, "aiPutInstructions")));
+        this.describe("put", `${base}/instructions`, {
+            summary: "Write the instructions of the space or my own (an empty text removes them)",
+            description: "3.1.17: scope space needs the permission ai.instructions (403) and companies (409 in single mode); scope person "
+                + "writes my own. At most AI.INSTRUCTIONS.SPACE_MAX_CHARS or PERSON_MAX_CHARS characters. shared_with_clients: an agency "
+                + "only, whether the client workspaces it still owns follow them too (left as it was when missing). Those of the space "
+                + "are audited (ai_instructions.updated) when they change. Answers the view of GET /ai/instructions.",
+            errors: [403, 409],
+            body: {
+                type: "object", required: ["scope", "text"], properties: {
+                    scope: { type: "string", enum: ["space", "person"] },
+                    text: { type: "string", description: "The instructions; empty removes them" },
+                    shared_with_clients: { type: "boolean", description: "An agency only" },
+                },
+            },
+            example: { scope: "space", text: "We are a bakery in San José. Prices in colones." },
         });
 
         // 3.1.9: a conversation that starts with a file, and the attachments of a conversation (module rag)

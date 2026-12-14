@@ -1568,6 +1568,16 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/forms/{id}/complete", options);
     }
 
+    /** The instructions the chat follows for me here, and about how many tokens they add to each question */
+    getAiInstructions(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/instructions");
+    }
+
+    /** Write the instructions of the space or my own (an empty text removes them) */
+    putAiInstructions(options: { body: { scope: string; text: string; shared_with_clients: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/instructions", options);
+    }
+
     /** The margins of the AI: what a credit brings, the margin of each model and the AI cost of each plan (the platform) */
     getAiMargins(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/margins");
@@ -1964,7 +1974,7 @@ export class TenshiClient {
     }
 
     /** Extract the text of a finished upload (PDF, DOCX, plain text) */
-    postExtractions(options: { body: { upload_id: number } }): Promise<ApiEnvelope<unknown>> {
+    postExtractions(options: { body: { upload_id: number | string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/extractions", options);
     }
 
@@ -1994,7 +2004,7 @@ export class TenshiClient {
     }
 
     /** Import the rows of a finished CSV upload with a registered importer */
-    postImports(options: { body: { importer: string; upload_id: number } }): Promise<ApiEnvelope<unknown>> {
+    postImports(options: { body: { importer: string; upload_id: number | string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/imports", options);
     }
 

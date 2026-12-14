@@ -112,8 +112,9 @@ export function readShareInput(body: any): boolean {
 /**
  * A document. 3.1.8: uploaded_by is who added its current version, shared_with_clients whether its agency shares it, and
  * from_agency marks a source the agency shares with this client workspace (read only; who added it is not shown).
+ * 3.1.17: uploaded_by_name, the name of who added it, when [names] has it (the lists and one source).
  */
-export function documentToResponse(document: RagDocument & { fromAgency?: boolean }) {
+export function documentToResponse(document: RagDocument & { fromAgency?: boolean }, names: Map<string, string> | null = null) {
     const fromAgency = document.fromAgency === true;
     return {
         id: document.id,
@@ -123,6 +124,7 @@ export function documentToResponse(document: RagDocument & { fromAgency?: boolea
         status: document.status,
         revision: document.revision,
         uploaded_by: fromAgency ? null : document.user_id,
+        uploaded_by_name: fromAgency || document.user_id === null ? null : names?.get(document.user_id) ?? null,
         shared_with_clients: document.shared_with_clients === true,
         from_agency: fromAgency,
         char_count: document.char_count,

@@ -9,6 +9,8 @@
     "ai.update.description": "Continue an AI task, answer what it asks, close it or cancel it, and rename your AI conversations.",
     "ai.delete.name": "Delete AI conversations",
     "ai.delete.description": "Delete your own AI conversations for good, with their messages.",
+    "ai.instructions.name": "Write the AI instructions",
+    "ai.instructions.description": "Write the instructions the AI follows in the company (or the agency, or the client workspace): what it is, how to answer, what to avoid.",
     "ai.usage_organization.name": "See the AI usage of the company",
     "ai.usage_organization.description": "See how much AI every person of the company used, in credits and tokens, by day, person, function or level.",
     "ai_credit_rate.create.name": "Add model rates",

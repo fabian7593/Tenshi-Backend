@@ -2925,6 +2925,75 @@
           "response": []
         },
         {
+          "name": "The instructions the chat follows for me here, and about how many tokens they add to each question",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/instructions",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "instructions"
+              ]
+            },
+            "description": "3.1.17: space, those of the company, the agency or the client workspace (null in single mode); can_edit says whether I may change them (ai.instructions) and shared_with_clients is null outside an agency. agency: what the agency shares with this client workspace, read only (else null). mine: my own, the same in every company. tokens_per_message: what all of them add to each question, read again every time."
+          },
+          "response": []
+        },
+        {
+          "name": "Write the instructions of the space or my own (an empty text removes them)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/instructions",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "instructions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"scope\": \"space\",\n    \"text\": \"We are a bakery in San José. Prices in colones.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.17: scope space needs the permission ai.instructions (403) and companies (409 in single mode); scope person writes my own. At most AI.INSTRUCTIONS.SPACE_MAX_CHARS or PERSON_MAX_CHARS characters. shared_with_clients: an agency only, whether the client workspaces it still owns follow them too (left as it was when missing). Those of the space are audited (ai_instructions.updated) when they change. Answers the view of GET /ai/instructions."
+          },
+          "response": []
+        },
+        {
           "name": "The margins of the AI: what a credit brings, the margin of each model and the AI cost of each plan (the platform)",
           "request": {
             "method": "GET",

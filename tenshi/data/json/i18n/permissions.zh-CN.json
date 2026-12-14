@@ -9,6 +9,8 @@
     "ai.update.description": "继续、关闭或取消 AI 任务，回答它提出的问题，并重命名你的 AI 对话。",
     "ai.delete.name": "删除 AI 对话",
     "ai.delete.description": "永久删除你自己的 AI 对话及其消息。",
+    "ai.instructions.name": "编写 AI 指令",
+    "ai.instructions.description": "编写 AI 在公司（或代理机构、客户空间）中遵循的指令：公司是做什么的、如何回答、应避免什么。",
     "ai.usage_organization.name": "查看公司的 AI 用量",
     "ai.usage_organization.description": "按天、人员、功能或级别查看公司每位成员使用的 AI 用量（积分和令牌）。",
     "ai_credit_rate.create.name": "添加模型费率",

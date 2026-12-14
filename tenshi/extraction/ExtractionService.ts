@@ -27,9 +27,9 @@ export class ExtractionService {
     constructor(private readonly repository: OwnedTaskRepository<TextExtraction> = new OwnedTaskRepository<TextExtraction>(TextExtraction),
                 private readonly uploads: UploadRepository = new UploadRepository()) {}
 
-    /** Queues the extraction of the text of a finished upload of the user (a .pdf or .docx). */
-    async create(userId: string, uploadId: number): Promise<TextExtraction> {
-        const upload = await this.uploads.findOneById(uploadId);
+    /** Queues the extraction of the text of a finished upload of the user (a .pdf or .docx; its row id, or the id tus gave it: 3.1.17). */
+    async create(userId: string, uploadId: number | string): Promise<TextExtraction> {
+        const upload = await this.uploads.findByRef(uploadId);
         if (upload === null || upload.user_id !== userId) throw new ExtractionRequestError("NOT_FOUND", "Upload not found");
         if (upload.status !== "complete") throw new ExtractionRequestError("SOURCE_NOT_READY", "The upload is not finished");
         const kind = extractKindOf(upload.file_name);

@@ -268,7 +268,7 @@ A chunk that is first in both lists gets `1/61 + 1/61 = 0.0328`, exactly the fir
 | Per company (multi-tenant) | The company | Every member with `rag.get_all` | Who also has `rag.manage` (admin and owner by default) |
 | Agency (`TENANCY.SUB_ACCOUNTS`) | The agency, and each client workspace apart | Each one its own; a client workspace also reads, read only, what its agency shares | Each one its own; only the agency shares |
 
-- A new text for the same source is a **version**: `GET /rag/documents/:id/versions` says who added each one and when. Only the current text is kept and searched. `uploaded_by` in a document is who added its current version.
+- A new text for the same source is a **version**: `GET /rag/documents/:id/versions` says who added each one and when. Only the current text is kept and searched. `uploaded_by` in a document is who added its current version; in `GET /rag/documents`, `uploaded_by_name` is their name (3.1.17).
 - The agency shares with `PATCH /rag/documents/:id` and `{ "shared_with_clients": true }` (`rag.manage`, audited as `rag_document.sharing_changed`). The client workspaces it still owns (not handed over) find that source in `/rag/search` and `/rag/ask` with `from_agency: true`, list it in `GET /rag/shared`, open it and read its versions. They never change, delete nor share it, and never see who of the agency added it. Anything that is not an agency answers 409.
 - Moving the platform between modes (`tenancy:to-multi`, `tenancy:to-single`) gives each source the space of the new mode: to its company, or back to the person who added it. Moving back undoes it.
 - Erasing an account deletes the sources of its own space. In a company the sources stay; only who added them is forgotten.

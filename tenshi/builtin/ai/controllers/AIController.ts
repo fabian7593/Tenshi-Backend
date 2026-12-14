@@ -11,10 +11,11 @@ import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import {
     readAttachmentInput, readChatInput, readContinueInput, readRegenerateInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
-    readFormCompleteInput, readNewConversationTitle, readSearchQuery, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput,
+    readFormCompleteInput, readInstructionsInput, readNewConversationTitle, readSearchQuery, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput,
 } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIFeedbackService } from "@TenshiJS/builtin/ai/services/AIFeedbackService";
 import { AIShareService } from "@TenshiJS/builtin/ai/services/AIShareService";
+import { AIInstructionsService } from "@TenshiJS/builtin/ai/services/AIInstructionsService";
 import { AIFormService } from "@TenshiJS/builtin/ai/services/AIFormService";
 import { AISearchService } from "@TenshiJS/builtin/ai/services/AISearchService";
 import { attachmentToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
@@ -91,6 +92,7 @@ export default class AIController extends GenericController {
     private readonly attachmentsService = new AIAttachmentsService();
     private readonly feedbackService = new AIFeedbackService();
     private readonly shareService = new AIShareService();
+    private readonly instructionsService = new AIInstructionsService();
     private readonly formService = new AIFormService();
     private readonly searchService = new AISearchService();
 
@@ -327,6 +329,28 @@ export default class AIController extends GenericController {
                 await recordAudit({
                     action: "ai_conversation.shared", entity: "ai_conversation", entityId: id,
                     changes: { audience: result.audience, people: result.people.map(person => person.id) },
+                    context: eventContextOf(reqHandler.getResponse()),
+                });
+            }
+            return result;
+        }, ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** GET /ai/instructions (3.1.17: the instructions the chat follows for me here, and the tokens they add) */
+    async getInstructions(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => this.instructionsService.view(viewer));
+    }
+
+    /** PUT /ai/instructions { scope, text, shared_with_clients? } (3.1.17: those of the space are audited when they change) */
+    async putInstructions(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, async viewer => {
+            const input = readInstructionsInput(reqHandler.getRequest().body);
+            const result = await this.instructionsService.update(viewer, input);
+            if (input.scope === "space" && result.changed) {
+                await recordAudit({
+                    action: "ai_instructions.updated", entity: "organization", entityId: currentOrganizationId(),
+                    // The length, not the text: the audit says that they changed, the screen says what they are
+                    changes: { chars: input.text.length, shared_with_clients: result.space?.shared_with_clients ?? null },
                     context: eventContextOf(reqHandler.getResponse()),
                 });
             }

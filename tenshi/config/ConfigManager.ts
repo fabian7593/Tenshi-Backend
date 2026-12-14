@@ -816,11 +816,11 @@ export const AI_USAGE_VISIBILITIES = ["tiers", "models"] as const;
 export type AIUsageVisibility = typeof AI_USAGE_VISIBILITIES[number];
 
 /** 3.1.14: the pieces of the module ai that can be turned off (AI.FEATURES, tenshi/ai/AIFeatures.ts). */
-export const AI_FEATURE_PIECES = ["chat", "attachments", "agents", "complete", "search", "share", "feedback"] as const;
+export const AI_FEATURE_PIECES = ["chat", "attachments", "agents", "complete", "search", "share", "feedback", "instructions"] as const;
 /** 3.1.14: the pieces a plan may have to include (AI.PLAN_FEATURES): the chat is never by plan. */
-export const AI_PLAN_FEATURE_PIECES = ["attachments", "agents", "complete", "search", "share"] as const;
+export const AI_PLAN_FEATURE_PIECES = ["attachments", "agents", "complete", "search", "share", "instructions"] as const;
 /** 3.1.14: the pieces that live in the chat: off with it. */
-export const AI_CHAT_PIECES = ["attachments", "share", "feedback"] as const;
+export const AI_CHAT_PIECES = ["attachments", "share", "feedback", "instructions"] as const;
 /** 3.1.14: whether a free plan may use the models that cost money (AI.FREE_PLAN_PAID_MODELS). */
 export const AI_FREE_PLAN_PAID_MODELS = ["packs", "never"] as const;
 
@@ -833,6 +833,8 @@ export interface AIFeaturesConfig {
     SEARCH: boolean;
     SHARE: boolean;
     FEEDBACK: boolean;
+    /** 3.1.17: the instructions of a space and of each person, sent with every question of the chat */
+    INSTRUCTIONS: boolean;
 }
 
 /** Price of a model in US dollars per million tokens (AI.PRICES.<model>), for the cost of ai_usage and the margins. */
@@ -910,6 +912,12 @@ export interface AIConfig {
      * translates them; one it does not know is shown as written) and the longest comment
      */
     FEEDBACK: { REASONS: string[]; MAX_COMMENT_CHARS: number };
+    /**
+     * 3.1.17, the instructions the chat follows besides its own: those of the space (the company, an agency or a client
+     * workspace; in single mode there is none) and those of each person. The longest text of each one, in characters:
+     * they go with every question, so each character is paid again in every message.
+     */
+    INSTRUCTIONS: { SPACE_MAX_CHARS: number; PERSON_MAX_CHARS: number };
     /**
      * Bounds of the agents: rounds of a writer/reviewer loop, steps of a tool loop. F1, the runs of
      * agents (jobs of the durable queue): STUCK_MINUTES without progress and nobody working on it
@@ -1890,6 +1898,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
     const limits = objectOrEmpty(ai.LIMITS);
     const chat = objectOrEmpty(ai.CHAT);
     const feedback = objectOrEmpty(ai.FEEDBACK);
+    const instructions = objectOrEmpty(ai.INSTRUCTIONS);
     const agents = objectOrEmpty(ai.AGENTS);
     const rag = objectOrEmpty(ai.RAG);
     const temperature = Number(ai.TEMPERATURE);
@@ -1933,6 +1942,10 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         FEEDBACK: {
             REASONS: feedbackReasons(feedback.REASONS),
             MAX_COMMENT_CHARS: Math.floor(positiveNumber(feedback.MAX_COMMENT_CHARS, 1000)),
+        },
+        INSTRUCTIONS: {
+            SPACE_MAX_CHARS: Math.floor(positiveNumber(instructions.SPACE_MAX_CHARS, 4000)),
+            PERSON_MAX_CHARS: Math.floor(positiveNumber(instructions.PERSON_MAX_CHARS, 1500)),
         },
         AGENTS: {
             MAX_ROUNDS: positiveNumber(agents.MAX_ROUNDS, 3),

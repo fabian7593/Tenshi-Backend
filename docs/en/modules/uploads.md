@@ -200,7 +200,7 @@ registerCsvImporter({
 });
 ```
 
-Upload `contacts.csv` with tus, then start the import with the **row id** of the upload (`2243` above, not the tus id). `GET /imports/importers` lists the names (`["contacts"]`). Then:
+Upload `contacts.csv` with tus, then start the import with the upload: its **row id** (`2243` above) or the **id tus gave it** (the end of its address, `b93ce671…`; since 3.1.17, so a client that only made the upload does not need `GET /uploads`). `GET /imports/importers` lists the names (`["contacts"]`). Then:
 
 ```bash
 curl -X POST http://localhost:3000/imports \
@@ -246,7 +246,7 @@ The work is a queue job. When it ends, `GET /imports/344` (the file had one row 
 
 `line` counts the file lines, with line 1 being the header. A bad row never stops the others.
 
-**Step 9. Text of a PDF or DOCX.** `POST /extractions { "upload_id": <row id> }` queues a job; then `GET /extractions/:id?text=true`:
+**Step 9. Text of a PDF or DOCX.** `POST /extractions { "upload_id": <row id or tus id> }` queues a job; then `GET /extractions/:id?text=true`:
 
 ```json
 {
