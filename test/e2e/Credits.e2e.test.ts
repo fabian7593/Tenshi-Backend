@@ -210,6 +210,10 @@ describeWithDb('e2e: AI credits (packs, rates, 402, adjustments, purchases once,
         const after = await myCredits('poor');
         expect(after.reserved).toBe(0);
         expect(after.available).toBeLessThan(50);
+        // 3.1.15: the answer says what it cost, and its conversation keeps it
+        expect(answered.body.data.credits).toBe(50 - after.available);
+        const kept = (await api().get(`/ai/conversations/${answered.body.data.conversation_id}`).set(as('poor'))).body.data.messages;
+        expect(kept.map((m: any) => [m.role, m.credits])).toEqual([['user', 0], ['assistant', 50 - after.available]]);
         const history = (await api().get('/me/credits/history?size=1').set(as('poor'))).body.data;
         expect(history.pagination).toEqual(expect.objectContaining({ total: 4, size: 1 }));
         expect(history.rows[0]).toEqual(expect.objectContaining({ type: 'consume', amount: after.available - 50, reference: expect.stringMatching(/^ai_usage:\d+$/) }));

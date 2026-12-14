@@ -18,6 +18,8 @@ export interface ChatInput {
     tier: AITier;
     /** 3.1.9: read the sources of my space (the attachments of the conversation are always read) */
     sources: boolean;
+    /** 3.1.15: "Another answer" (POST /ai/conversations/:id/regenerate): the last question of the conversation again, no message */
+    regenerate: boolean;
 }
 
 /** 3.1.9: POST /ai/conversations/:id/attachments { source, text } | { extraction_id }, title? */
@@ -84,6 +86,22 @@ export function readChatInput(body: any, ai: AIConfig): ChatInput {
         stream: body?.stream === true,
         tier: readTier(body),
         sources: optionalBoolean(body, "sources", false),
+        regenerate: false,
+    };
+}
+
+/**
+ * 3.1.15: POST /ai/conversations/:id/regenerate { stream?, tier?, sources? }, "Another answer": the last question of the
+ * conversation [conversationId] again. It has no message: the question is the one already asked.
+ */
+export function readRegenerateInput(body: any, conversationId: string): ChatInput {
+    return {
+        message: "",
+        conversationId,
+        stream: body?.stream === true,
+        tier: readTier(body),
+        sources: optionalBoolean(body, "sources", false),
+        regenerate: true,
     };
 }
 

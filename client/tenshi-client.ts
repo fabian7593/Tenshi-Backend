@@ -1513,6 +1513,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/conversations/{id}/messages/{messageId}/feedback", options);
     }
 
+    /** Another answer to the last question of one of my conversations */
+    postAiConversationsByIdRegenerate(options: { params: { id: string }; body: { stream: boolean; tier: string; sources: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/regenerate", options);
+    }
+
     /** Who reads one of my conversations */
     getAiConversationsByIdShare(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/{id}/share", options);

@@ -2774,6 +2774,11 @@
           "access": "role:AI"
         },
         {
+          "method": "POST",
+          "path": "/ai/conversations/{id}/regenerate",
+          "access": "role:AI"
+        },
+        {
           "method": "GET",
           "path": "/ai/conversations/{id}/share",
           "access": "role:AI"

@@ -32,7 +32,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
 | prompts | optional | - | 13 | 2 |
-| ai | optional | - | 36 | 7 |
+| ai | optional | - | 37 | 7 |
 | rag | optional | queue | 10 | 3 |
 | uploads | optional, on by default | document, queue | 17 | 3 |
 | openapi | optional, on by default | - | 3 | 0 |
@@ -717,6 +717,7 @@ Chat, structured output, embeddings, agents and RAG
   - POST /ai/conversations/{id}/copy [role:AI]
   - DELETE /ai/conversations/{id}/messages/{messageId}/feedback [role:AI]
   - PUT /ai/conversations/{id}/messages/{messageId}/feedback [role:AI]
+  - POST /ai/conversations/{id}/regenerate [role:AI]
   - GET /ai/conversations/{id}/share [role:AI]
   - PUT /ai/conversations/{id}/share [role:AI]
   - GET /ai/conversations/shared [role:AI]

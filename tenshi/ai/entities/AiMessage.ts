@@ -4,7 +4,7 @@ import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
  * The kinds of messages of a conversation. Only "message" and "run_partial" are sent to a
  * model as the history of a chat; the others are the record of a run of agents that the user sees.
  */
-export type AiMessageKind = "message" | "stopped" | "run_partial" | "run_pause" | "run_decision" | "run_error";
+export type AiMessageKind = "message" | "stopped" | "replaced" | "run_partial" | "run_pause" | "run_decision" | "run_error";
 
 /** One message of a conversation (table ai_messages): what the user wrote, what the model answered, or a moment of a run. */
 @Entity("ai_messages")
@@ -24,7 +24,8 @@ export class AiMessage {
 
   /**
    * "message" (a chat message, the input or the answer of a run), "stopped" (3.1.6: an answer of the chat
-   * the person stopped: what was generated until then), "run_partial" (the partial
+   * the person stopped: what was generated until then), "replaced" (3.1.15: an answer the person asked again,
+   * "Another answer": kept for the record, never shown or sent to the model), "run_partial" (the partial
    * answer of a run that was closed), "run_pause" (why a run stopped and what it asks),
    * "run_decision" (what the user chose: continue, approve, close, cancel...) or "run_error"
    */
@@ -44,6 +45,10 @@ export class AiMessage {
 
   @Column({ type: "int", unsigned: true, default: 0 })
   output_tokens: number;
+
+  /** 3.1.15: the AI credits this answer was charged (module credits; 0 when nothing was charged) */
+  @Column({ type: "int", unsigned: true, default: 0 })
+  credits: number;
 
   /** The model that answered (assistant messages) */
   @Column({ type: "varchar", length: 150, nullable: true, default: null })

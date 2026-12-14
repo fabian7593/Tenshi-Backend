@@ -163,6 +163,8 @@ export function conversationToResponse(conversation: AiConversation, messages: A
             run_id: message.run_id,
             content: message.content,
             model: message.model,
+            // 3.1.15: the AI credits the answer was charged (0 for a question)
+            credits: Number(message.credits ?? 0),
             // 3.1.9: the citations of an answer that read sources or attachments
             citations: citationsOf(message.citations),
             feedback: feedback.has(Number(message.id)) ? feedbackToResponse(feedback.get(Number(message.id))!) : null,

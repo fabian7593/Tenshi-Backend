@@ -1,4 +1,4 @@
-import { Response } from "express";
+import { Request, Response } from "express";
 import { config } from "@TenshiJS/index";
 import { GenericController, RequestHandler, JWTObject } from "@TenshiJS/modules/index";
 import HttpAction from "@TenshiJS/helpers/HttpAction";
@@ -10,7 +10,7 @@ import { AIError } from "@TenshiJS/ai/AIErrors";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import {
-    readAttachmentInput, readChatInput, readContinueInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
+    readAttachmentInput, readChatInput, readContinueInput, readRegenerateInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
     readFormCompleteInput, readNewConversationTitle, readSearchQuery, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput,
 } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIFeedbackService } from "@TenshiJS/builtin/ai/services/AIFeedbackService";
@@ -121,10 +121,20 @@ export default class AIController extends GenericController {
 
     /** POST /ai/chat { message, conversation_id?, stream?, tier? } */
     async chat(reqHandler: RequestHandler): Promise<any> {
+        return this.chatWith(reqHandler, request => readChatInput(request.body, config.AI));
+    }
+
+    /** POST /ai/conversations/:id/regenerate { stream?, tier?, sources? }: 3.1.15, "Another answer" to the last question */
+    async regenerate(reqHandler: RequestHandler): Promise<any> {
+        return this.chatWith(reqHandler, request => readRegenerateInput(request.body, String(request.params.id ?? "")));
+    }
+
+    /** A chat answer (JSON, or live with stream) for the input [read] takes from the request. */
+    private async chatWith(reqHandler: RequestHandler, read: (request: Request) => ChatInput): Promise<any> {
         return this.getService().insertService(reqHandler, async (jwtData, httpExec) => {
             let input: ChatInput;
             try {
-                input = readChatInput(reqHandler.getRequest().body, config.AI);
+                input = read(reqHandler.getRequest());
             } catch (error) {
                 return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: null });
             }

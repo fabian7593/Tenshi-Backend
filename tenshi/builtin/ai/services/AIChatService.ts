@@ -4,7 +4,7 @@ import { getAIClient } from "@TenshiJS/ai/AI";
 import type { AICallContext } from "@TenshiJS/ai/AIClient";
 import { AIChatRequest, AIChatResult, emptyUsage } from "@TenshiJS/ai/AITypes";
 import { prompts } from "@TenshiJS/ai/prompts/PromptRegistry";
-import { AIViewer, ConversationStore } from "@TenshiJS/ai/memory/ConversationStore";
+import { AIViewer, ConversationStore, LastExchange } from "@TenshiJS/ai/memory/ConversationStore";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { chatCitationToResponse, usageToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
@@ -30,6 +30,10 @@ import { conversationSpaceOf, ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag
     ([1], [2]); the citations the code finds are answered and kept with the message. When nothing is found
     the model is not called and nothing more is charged: the answer says it (finish_reason "no_sources") and
     the conversation does not change, so the person can add a file or ask without sources.
+
+    3.1.15, "Another answer": with regenerate the last question of the conversation is asked again, with the history
+    before it. The new answer takes the place of the old one, which stays only for the record (kind "replaced").
+    Each answer says the AI credits it was charged (credits), and keeps them, so a conversation shows its cost again.
 */
 
 
@@ -47,6 +51,12 @@ export const CHAT_COLLECTION = "default";
 
 /** 3.1.9: what a question read: the chunks given to the model (none: nothing was found). null: it read nothing. */
 type Grounding = { hits: RagHit[] } | null;
+
+/** 3.1.15: what a call asks: a new question, or the last one again (and the answer it replaces). */
+interface Question {
+    message: string;
+    replaces: LastExchange | null;
+}
 
 export class AIChatService {
     private storeInstance: ConversationStore | null = null;
@@ -69,11 +79,21 @@ export class AIChatService {
         return conversation;
     }
 
+    /** 3.1.15: the question of [input]: its message, or for "Another answer" the last question of [conversation]. */
+    private async questionOf(conversation: AiConversation | null, input: ChatInput): Promise<Question> {
+        if (!input.regenerate) return { message: input.message, replaces: null };
+        const last = conversation === null ? null : await this.store().lastExchange(conversation.id);
+        if (last === null) {
+            throw AIRequestError.invalid("The conversation has no answer to give again", "regenerate", "invalid");
+        }
+        return { message: last.question.content, replaces: last };
+    }
+
     /**
      * 3.1.9: the chunks the question reads: of the sources of my space (and my agency) when [input].sources, and of the
-     * attachments of the conversation when it has some. null when it reads nothing.
+     * attachments of the conversation when it has some, about [message]. null when it reads nothing.
      */
-    private async groundingFor(viewer: AIViewer, conversationId: string | null, input: ChatInput): Promise<Grounding> {
+    private async groundingFor(viewer: AIViewer, conversationId: string | null, input: ChatInput, message: string): Promise<Grounding> {
         if (!isModuleActive("rag")) {
             if (input.sources) throw AIRequestError.invalid(`"sources" needs the module rag (MODULES.rag)`, "sources", "invalid");
             return null;
@@ -89,7 +109,7 @@ export class AIChatService {
             if (await ragService().countInSpace(space) > 0) parts.push({ scope: { space, collection: CHAT_COLLECTION }, attachment: true });
         }
         if (parts.length === 0) return null;
-        const found = await ragService().searchParts(parts, input.message, config.AI.RAG.TOP_K, { purpose: "chat:sources", userId: viewer.userId });
+        const found = await ragService().searchParts(parts, message, config.AI.RAG.TOP_K, { purpose: "chat:sources", userId: viewer.userId });
         return { hits: found.hits };
     }
 
@@ -98,9 +118,12 @@ export class AIChatService {
      * sources), the history (if any) and the new message (with the numbered sources, 3.1.9); and the context of the
      * call, with the version it used. The history keeps the plain messages.
      */
-    private async requestFor(viewer: AIViewer, conversation: AiConversation | null, message: string, tier: AITier,
+    private async requestFor(viewer: AIViewer, conversation: AiConversation | null, question: Question, tier: AITier,
                              grounding: Grounding): Promise<{ request: AIChatRequest; context: AICallContext }> {
-        const history = conversation ? await this.store().history(conversation.id, config.AI.CHAT.HISTORY_MESSAGES) : [];
+        const message = question.message;
+        // 3.1.15: "Another answer" sends the history before the question it asks again
+        const history = conversation
+            ? await this.store().history(conversation.id, config.AI.CHAT.HISTORY_MESSAGES, question.replaces?.question.id ?? null) : [];
         const grounded = grounding !== null && grounding.hits.length > 0;
         const prompt = await prompts.get(grounded ? GROUNDED_CHAT_PROMPT : CHAT_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
         const content = grounded ? groundedQuestion(message, grounding!.hits) : message;
@@ -114,19 +137,27 @@ export class AIChatService {
      * Stores the question and the answer, and returns what the route answers. A new conversation is
      * created only now, after the model answered: a failed first call leaves no empty conversation.
      */
-    private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, message: string, result: AIChatResult, profile: string,
+    private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, question: Question, result: AIChatResult, profile: string,
                                 grounding: Grounding, context: AICallContext, newId?: string) {
+        const message = question.message;
+        const credits = result.credits ?? 0;
         // 3.1.9: only the citations of sources it was given count (an answer that cites none is not grounded)
         const citations = grounding === null ? null
             : extractCitations(result.text, grounding.hits.length).map(n => chatCitationToResponse(citationOf(n, grounding.hits[n - 1])));
         const conversation = existing ?? await this.store().create(viewer.userId, message, profile, newId);
-        const [, answerId] = await this.store().append(conversation.id, [
-            { role: "user", content: message },
-            // 3.1.6: an answer the person stopped is kept as it came (and stays history for the model)
-            // 3.1.10: with what wrote it (provider, level, prompt and version), for its feedback
-            { role: "assistant", content: result.text, usage: result.usage, model: result.model, kind: result.finishReason === "stopped" ? "stopped" : "message",
-              citations, provider: result.provider, tier: context.tier ?? null, prompt: context.prompt ?? null },
-        ]);
+        // 3.1.6: an answer the person stopped is kept as it came (and stays history for the model)
+        // 3.1.10: with what wrote it (provider, level, prompt and version), for its feedback; 3.1.15: and what it cost
+        const answer = { role: "assistant" as const, content: result.text, usage: result.usage, model: result.model,
+                         kind: result.finishReason === "stopped" ? "stopped" as const : "message" as const,
+                         citations, provider: result.provider, tier: context.tier ?? null, prompt: context.prompt ?? null, credits };
+        let answerId: number;
+        if (question.replaces !== null) {
+            // 3.1.15: the new answer first, then the old one leaves the view (a failure in between shows both, never none)
+            [answerId] = await this.store().append(conversation.id, [answer]);
+            await this.store().replace(conversation.id, Number(question.replaces.answer.id));
+        } else {
+            [, answerId] = await this.store().append(conversation.id, [{ role: "user", content: message }, answer]);
+        }
         return {
             conversation_id: conversation.id,
             // 3.1.10: the answer, to say whether it was useful (PUT /ai/conversations/:id/messages/:messageId/feedback)
@@ -139,6 +170,8 @@ export class AIChatService {
             latency_ms: result.latencyMs,
             citations: citations ?? [],
             grounded: citations === null ? null : citations.length > 0,
+            // 3.1.15: the AI credits this answer was charged
+            credits,
         };
     }
 
@@ -155,6 +188,7 @@ export class AIChatService {
             latency_ms: 0,
             citations: [],
             grounded: false,
+            credits: 0,
         };
     }
 
@@ -173,12 +207,13 @@ export class AIChatService {
 
     async send(viewer: AIViewer, input: ChatInput) {
         const conversation = await this.existingConversation(viewer, input);
+        const question = await this.questionOf(conversation, input);
         const profile = await this.profileFor(viewer, input.tier);
-        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, input);
+        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, input, question.message);
         if (grounding !== null && grounding.hits.length === 0) return this.nothingFound(conversation);
-        const { request, context } = await this.requestFor(viewer, conversation, input.message, input.tier, grounding);
+        const { request, context } = await this.requestFor(viewer, conversation, question, input.tier, grounding);
         const result = await getAIClient(profile).chat(request, context);
-        return this.saveAndAnswer(viewer, conversation, input.message, result, profile, grounding, context);
+        return this.saveAndAnswer(viewer, conversation, question, result, profile, grounding, context);
     }
 
     /**
@@ -190,13 +225,14 @@ export class AIChatService {
         // The id is known before the answer (a new conversation is still created only at the end): a client that
         // stops a new conversation goes on in it
         const conversationId = conversation?.id ?? randomUUID();
+        const question = await this.questionOf(conversation, input);
         const profile = await this.profileFor(viewer, input.tier);
-        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, input);
+        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, input, question.message);
         // Nothing found: no piece is sent, only "done" with this answer
         if (grounding !== null && grounding.hits.length === 0) return this.nothingFound(conversation);
-        const { request, context } = await this.requestFor(viewer, conversation, input.message, input.tier, grounding);
+        const { request, context } = await this.requestFor(viewer, conversation, question, input.tier, grounding);
         const result = await getAIClient(profile).chatStream(stop !== null ? { ...request, signal: stop } : request, context,
             text => onDelta(text, conversationId));
-        return this.saveAndAnswer(viewer, conversation, input.message, result, profile, grounding, context, conversationId);
+        return this.saveAndAnswer(viewer, conversation, question, result, profile, grounding, context, conversationId);
     }
 }

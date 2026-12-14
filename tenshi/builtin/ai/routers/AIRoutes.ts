@@ -7,6 +7,16 @@ import { AI_PIECES, AIPiece, aiPieceGate } from "@TenshiJS/ai/AIFeatures";
 /** Permission module of the AI routes. */
 export const AI_MODULE = "AI";
 
+/** The answer of a chat (POST /ai/chat and 3.1.15 "Another answer"), for the contract. */
+const CHAT_ANSWER_EXAMPLE = {
+    conversation_id: "da6c55a8-53af-4f9a-a370-c4a1c715d385", message_id: 812,
+    answer: "Our refund policy gives 30 days [1].", finish_reason: "stop",
+    usage: { input_tokens: 412, output_tokens: 38, total_tokens: 450 }, model: "fake-chat", provider: "fake", latency_ms: 640,
+    citations: [{ n: 1, document_id: 41, source: "policies/refunds.md", title: "Refunds", chunk_index: 0,
+                  excerpt: "Refunds take 30 days...", from_agency: false, attachment: false }],
+    grounded: true, credits: 4,
+};
+
 /**
  * Sample routes of the AI layer. They are always mounted and answer 404 "AI is turned off" while
  * the module ai is off (MODULES.ai, read on every request: no restart needed). Every route needs a JWT and the
@@ -32,6 +42,7 @@ export const AI_MODULE = "AI";
  *   GET  /ai/conversations/shared                                        3.1.11: the conversations of others shared with me
  *   GET|PUT /ai/conversations/:id/share                                  3.1.11: who reads my conversation (organization, people)
  *   POST /ai/conversations/:id/copy                                      3.1.11: go on in my own copy
+ *   POST /ai/conversations/:id/regenerate { stream?, tier?, sources? }   3.1.15: "Another answer" to the last question
  *   PUT|DELETE /ai/conversations/:id/messages/:messageId/feedback        3.1.10: useful or not (reason, comment), or take it back
  *   GET  /ai/feedback/options                                            3.1.10: the reasons of a "not useful"
  *   GET  /ai/feedback/summary  ?scope=&group_by=&from=&to=&prompt_key=    3.1.10: the useful answers of a period, as the usage
@@ -77,7 +88,8 @@ class AIRoutes extends GenericRoutes {
                 + "request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the "
                 + "text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the "
                 + "conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no "
-                + "source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored.",
+                + "source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored. 3.1.15: credits are the "
+                + "AI credits the answer was charged (0 without the module credits); the conversation keeps them with the answer.",
             body: { type: "object", required: ["message"], properties: {
                 message: { type: "string", minLength: 1, description: "What the user says" },
                 conversation_id: { type: "string", description: "A conversation of the user to go on with" },
@@ -86,6 +98,7 @@ class AIRoutes extends GenericRoutes {
                 sources: { type: "boolean", description: "3.1.9: read the sources of my space too (default false; needs the module rag)" },
             } },
             example: { message: "What can you do?", tier: "standard", sources: true },
+            responseExample: CHAT_ANSWER_EXAMPLE,
         });
 
         this.router.get(`${base}/features`, limit, (req: Request, res: Response) =>
@@ -315,6 +328,23 @@ class AIRoutes extends GenericRoutes {
             responseExample: { id: "5d2e7f10-3b4c-4a5d-9e6f-7a8b9c0d1e2f", title: "Wholesale returns", shared_with: "none",
                                created_date: "2026-12-13T15:04:05.000Z", updated_date: "2026-12-13T15:04:05.000Z",
                                copied_from: "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10", messages: 4 },
+        });
+
+        this.router.post(`${base}/conversations/:id/regenerate`, limit, gate.chat, (req: Request, res: Response) =>
+            controller().regenerate(this.handler(req, res, "aiRegenerate")));
+        this.describe("post", `${base}/conversations/:id/regenerate`, {
+            summary: "Another answer to the last question of one of my conversations",
+            description: "3.1.15: the last question is asked again, with the history before it, and answers like POST /ai/chat (JSON, or live "
+                + "with stream true; Stop works the same). The new answer takes the place of the last one, which is no longer shown or sent to the "
+                + "model (it stays in the export of the account). Only the owner (another one answers 404); 400 when the conversation "
+                + "does not end with an answer of the chat (a run of agents, or no answer yet). It is charged like any question.",
+            body: { type: "object", properties: {
+                stream: { type: "boolean", description: "true: the answer comes in pieces (Server-Sent Events)" },
+                tier: { type: "string", enum: ["standard", "advanced"], description: "The level of AI (default standard)" },
+                sources: { type: "boolean", description: "Read the sources of my space too (default false; needs the module rag)" },
+            } },
+            example: { stream: true, tier: "standard" },
+            responseExample: CHAT_ANSWER_EXAMPLE,
         });
 
         this.router.patch(`${base}/conversations/:id`, limit, gate.chat, (req: Request, res: Response) =>

@@ -2026,7 +2026,7 @@
                 }
               }
             },
-            "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored."
+            "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored. 3.1.15: credits are the AI credits the answer was charged (0 without the module credits); the conversation keeps them with the answer."
           },
           "response": []
         },
@@ -2464,6 +2464,47 @@
               ]
             },
             "description": "3.1.10: deleted false when there was nothing to take back."
+          },
+          "response": []
+        },
+        {
+          "name": "Another answer to the last question of one of my conversations",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}/regenerate",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}",
+                "regenerate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"stream\": true,\n    \"tier\": \"standard\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.15: the last question is asked again, with the history before it, and answers like POST /ai/chat (JSON, or live with stream true; Stop works the same). The new answer takes the place of the last one, which is no longer shown or sent to the model (it stays in the export of the account). Only the owner (another one answers 404); 400 when the conversation does not end with an answer of the chat (a run of agents, or no answer yet). It is charged like any question."
           },
           "response": []
         },

@@ -239,6 +239,53 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         }
     });
 
+    it('"Another answer" asks the last question again: the new answer takes the place of the old one (3.1.15)', async () => {
+        let n = 0;
+        fake.setHandler(request => `take ${++n} of "${request.messages[request.messages.length - 1].content}" with ${request.messages.length} message(s)`);
+        const first = await api().post('/ai/chat').set(auth('alice')).send({ message: 'Name a fruit' });
+        const conversationId = first.body.data.conversation_id;
+        await api().post('/ai/chat').set(auth('alice')).send({ message: 'And a color?', conversation_id: conversationId });
+        const regenerate = (who: string, body: object = {}) => api().post(`/ai/conversations/${conversationId}/regenerate`).set(auth(who)).send(body);
+
+        const again = await regenerate('alice');
+        expect(again.status).toBe(200);
+        // The same question, with the history before it (not the old answer)
+        expect(again.body.data).toEqual(expect.objectContaining({ conversation_id: conversationId, answer: 'take 3 of "And a color?" with 3 message(s)',
+                                                                  finish_reason: 'stop', message_id: expect.any(Number), credits: 0 }));
+        const sent = fake.requests[fake.requests.length - 1].messages.map(m => `${m.role}:${m.content}`);
+        expect(sent).toEqual(['user:Name a fruit', 'assistant:take 1 of "Name a fruit" with 1 message(s)', 'user:And a color?']);
+
+        // The conversation shows the new answer only; the old one stays for the record
+        const read = await api().get(`/ai/conversations/${conversationId}`).set(auth('alice'));
+        expect(read.body.data.messages.map((m: any) => `${m.role}:${m.content}`)).toEqual([
+            'user:Name a fruit', 'assistant:take 1 of "Name a fruit" with 1 message(s)', 'user:And a color?', 'assistant:take 3 of "And a color?" with 3 message(s)',
+        ]);
+        expect(read.body.data.messages.every((m: any) => m.credits === 0)).toBe(true);
+        const stored = await (await Database.getInstance()).getRepository(AiMessage).find({ where: { conversation_id: conversationId }, order: { id: 'ASC' } });
+        expect(stored.map(m => m.kind)).toEqual(['message', 'message', 'message', 'replaced', 'message']);
+
+        // Live, too; and the next question goes on after the new answer
+        const live = await regenerate('alice', { stream: true }).buffer(true).parse((res, done) => {
+            let body = '';
+            res.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+            res.on('end', () => done(null, body));
+        });
+        expect(live.headers['content-type']).toContain('text/event-stream');
+        expect(live.body).toContain('event: done');
+        expect(JSON.parse((live.body as string).match(/event: done\ndata: (.+)\n/)![1]).answer).toBe('take 4 of "And a color?" with 3 message(s)');
+        const next = await api().post('/ai/chat').set(auth('alice')).send({ message: 'Thanks', conversation_id: conversationId });
+        expect(next.body.data.answer).toBe('take 5 of "Thanks" with 5 message(s)');
+
+        // Only the owner; a conversation that does not end with an answer of the chat has nothing to answer again
+        expect((await regenerate('bob')).status).toBe(404);
+        expect((await regenerate('admin')).status).toBe(404);
+        expect((await api().post('/ai/conversations/does-not-exist/regenerate').set(auth('alice')).send({})).status).toBe(404);
+        const empty = await api().post('/ai/conversations').set(auth('alice')).send({ title: 'Empty' });
+        const nothing = await api().post(`/ai/conversations/${empty.body.data.id}/regenerate`).set(auth('alice')).send({});
+        expect(nothing.status).toBe(400);
+        expect(nothing.body.info).toMatch(/no answer to give again/);
+    });
+
     it('conversations: my list with search and pages, rename, and delete for good (3.1.7)', async () => {
         fake.reply('ok', 'ok');
         const firstId = (await api().post('/ai/chat').set(auth('alice')).send({ message: `Refund question ${run}` })).body.data.conversation_id;

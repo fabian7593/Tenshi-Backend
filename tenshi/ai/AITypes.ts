@@ -92,6 +92,8 @@ export interface AIChatResult {
     cached?: boolean;
     /** What the guardrails did with this call (tenshi/ai/guardrails), when they did something */
     guardrails?: GuardrailFinding[];
+    /** 3.1.15: the AI credits this call was charged (module credits; 0 or missing when nothing was charged) */
+    credits?: number;
 }
 
 export interface AIEmbedRequest {

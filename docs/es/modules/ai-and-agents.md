@@ -304,6 +304,25 @@ botonDetener.onclick = () => stop.abort();
 | Ordenar sin perder nada | `PATCH` con un título claro | sigue en la lista y en la exportación |
 | Quitar algo privado | `DELETE` | se va para siempre, como borrar un chat en ChatGPT; no se puede recuperar |
 
+**Otra respuesta, y el costo de cada respuesta (3.1.15).** Una pantalla de chat muestra debajo de cada respuesta lo que costó, y un botón para preguntar de nuevo:
+
+| Ruta o campo | Qué hace |
+|---|---|
+| `credits` en la respuesta de `POST /ai/chat` (y en su evento `done`) | Los créditos de IA que se cobraron por esta respuesta (0 sin el módulo `credits`, o cuando el modelo no cuesta nada). |
+| `credits` de cada mensaje de `GET /ai/conversations/{id}` | Lo mismo, guardado con la respuesta (0 para una pregunta). Una respuesta detenida dice su costo aquí: su stream no manda `done`. |
+| `POST /ai/conversations/{id}/regenerate` `{ "stream"?, "tier"?, "sources"? }` | «Otra respuesta»: la última pregunta se hace de nuevo, con el historial de antes. Responde como `POST /ai/chat` (JSON, o en vivo con `stream: true`; «Detener» funciona igual). |
+
+- La respuesta nueva toma el lugar de la última. La vieja se guarda como `kind: "replaced"`: no se muestra, no se manda al modelo, no se busca y no se copia; solo la trae la exportación de la cuenta.
+- Solo su dueño (la conversación de otra persona responde `404`). `400` cuando la conversación no termina con una respuesta del chat (todavía sin respuesta, o una corrida de agentes). Se cobra como cualquier pregunta; permiso `ai.create`, como el chat.
+- La migración `AiMessageCredits` agrega `ai_messages.credits` (0 para las respuestas guardadas antes).
+
+**¿Cuál elijo? (preguntar de nuevo)**
+
+| Quieres | Haz | Por qué |
+|---|---|---|
+| Una respuesta mejor a la misma pregunta | `POST /ai/conversations/{id}/regenerate` | la respuesta vieja sale de la pantalla y del historial: el modelo empieza de nuevo desde la pregunta |
+| Conservar la primera respuesta y seguir sobre ella | `POST /ai/chat` con una pregunta nueva («más corta, por favor») | las dos respuestas quedan, y el modelo lee la primera |
+
 **Fuentes y adjuntos en el chat (3.1.9).** Con el módulo `rag`, una pregunta de `POST /ai/chat` puede leer archivos:
 
 | Cuerpo | Qué lee la pregunta |
@@ -618,7 +637,7 @@ Los modelos nunca van fijos en el código: pon en `AI.MODEL` o en `AI.PROFILES.<
 | `test/integration/AgentRuns.test.ts` | `a worker that dies in the middle: the lease ends, another worker goes on and no step is done twice`; `a failed run releases the credits it still held`; `the job of the stuck runs...`. |
 | `test/e2e/AgentRuns.e2e.test.ts` | Todo el flujo HTTP: eventos SSE, la pausa a un porcentaje, `continue`, 402, aprobación, cancelación, auditoría. |
 | `test/e2e/AgentRunsMulti.e2e.test.ts` | La organización B nunca ve, sigue, continúa ni cancela una ejecución de A. |
-| `test/e2e/AI.e2e.test.ts` | Memoria del chat y propiedad, streaming, salida estructurada, uso por usuario, 503 cuando el proveedor está caído, límite de peticiones 429. |
+| `test/e2e/AI.e2e.test.ts` | Memoria del chat y propiedad, streaming, «Otra respuesta» (3.1.15), salida estructurada, uso por usuario, 503 cuando el proveedor está caído, límite de peticiones 429. |
 
 ## 7. Para entrevistas
 

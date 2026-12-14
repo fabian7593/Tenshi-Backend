@@ -82,6 +82,9 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - `AI.FREE_PLAN_PAID_MODELS`: `packs` (default) lets a free plan use the models that cost money only with the credits it bought, and only those pay them (`credit_reservations.lot_source`, migration `ReservationLotSource`); `never` keeps it on the models that cost nothing. `GET /ai/tiers` says `needs_pack` when only a pack would open a level.
   - `npm run tenshi config check` warns about the combinations that make no sense, and the skill `tenshi-ai-setup` asks all of it one question at a time.
   - Closure of step 1 of the AI: the full suites pass; the form of the notification templates moved to `notification/utils` (the folders of the standard), and an opt-in real run against a local Ollama (`test/e2e/AIRealOllama.e2e.test.ts`, `TENSHI_AI_OLLAMA_TESTS=1`).
+- **Another answer, and the cost of each answer (3.1.15).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - The answer of `POST /ai/chat` (and its `done` event) has `credits`: the AI credits it was charged. The messages of `GET /ai/conversations/{id}` keep them too, so a stopped answer also says its cost. Migration `AiMessageCredits` adds `ai_messages.credits` (0 for the answers saved before it).
+  - New `POST /ai/conversations/{id}/regenerate` (`stream`, `tier`, `sources`): the last question is asked again with the history before it, and answers like the chat. The new answer takes the place of the old one, which stays only in the export of the account (`kind: "replaced"`). Only the owner; 400 when the conversation does not end with an answer of the chat.
 
 ## [2.1.0] - 2026-11-30
 

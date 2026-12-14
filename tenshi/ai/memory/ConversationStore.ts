@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { In, Like } from "typeorm";
+import { In, LessThan, Like, Not } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { likePattern } from "tenshi/generics/ListQuery";
 import { withTransaction } from "tenshi/persistance/Transaction";
@@ -19,7 +19,8 @@ import { AiMessage, AiMessageKind } from "tenshi/ai/entities/AiMessage";
     The runs of agents write in a conversation too (their input, their pauses, the decisions of
     the user and their answer, each one with its kind and run). Only the chat messages and the partial
     answers (of a run that was closed, or of a chat the person stopped: 3.1.6) are history for a model
-    (history()); the rest is what the user sees (messagesOf()).
+    (history()); the rest is what the user sees (messagesOf()). 3.1.15: an answer the person asked again
+    ("Another answer") stays as "replaced": neither history nor shown, only in the export of the account.
 */
 
 /** Who is reading: the user of the token, and whether it is the super admin. */
@@ -46,6 +47,14 @@ export interface StoredMessageInput {
     provider?: string | null;
     tier?: string | null;
     prompt?: { key: string; version: number } | null;
+    /** 3.1.15: the AI credits the answer was charged */
+    credits?: number;
+}
+
+/** 3.1.15: the last question of a chat and its answer ("Another answer" asks it again). */
+export interface LastExchange {
+    question: AiMessage;
+    answer: AiMessage;
 }
 
 /** The kinds a model receives as the history of a chat. */
@@ -77,11 +86,12 @@ export class ConversationStore {
         return (await this.conversations.findByOptions(true, false, { where })) ?? null;
     }
 
-    /** The last [limit] chat messages, oldest first, ready to send to a model. */
-    async history(conversationId: string, limit: number): Promise<AIMessage[]> {
+    /** The last [limit] chat messages (before the message [beforeId], when given), oldest first, ready to send to a model. */
+    async history(conversationId: string, limit: number, beforeId: number | null = null): Promise<AIMessage[]> {
         if (limit <= 0) return [];
-        const rows: AiMessage[] = await this.messages.findByOptions(false, true,
-            { where: { conversation_id: conversationId, kind: In(HISTORY_KINDS) }, order: { id: "DESC" }, take: limit });
+        const where: Record<string, unknown> = { conversation_id: conversationId, kind: In(HISTORY_KINDS) };
+        if (beforeId !== null) where.id = LessThan(beforeId);
+        const rows: AiMessage[] = await this.messages.findByOptions(false, true, { where, order: { id: "DESC" }, take: limit });
         return rows.reverse().map(row => ({ role: row.role === "assistant" ? "assistant" : "user", content: row.content }));
     }
 
@@ -104,6 +114,7 @@ export class ConversationStore {
                 tier: entry.tier ? entry.tier.slice(0, 20) : null,
                 prompt_key: entry.prompt ? entry.prompt.key.slice(0, 150) : null,
                 prompt_version: entry.prompt ? entry.prompt.version : null,
+                credits: Math.max(0, Math.round(entry.credits ?? 0)),
             }));
             ids.push(Number(saved.id));
         }
@@ -167,8 +178,29 @@ export class ConversationStore {
         return (await this.messages.findByOptions(false, false, { where: { id, conversation_id: conversationId } })) ?? null;
     }
 
-    /** Every message of a conversation, oldest first (at most [limit]). */
+    /** Every message of a conversation the person sees (3.1.15: not the replaced answers), oldest first (at most [limit]). */
     async messagesOf(conversationId: string, limit: number = 200): Promise<AiMessage[]> {
-        return this.messages.findByOptions(false, true, { where: { conversation_id: conversationId }, order: { id: "ASC" }, take: limit });
+        return this.messages.findByOptions(false, true,
+            { where: { conversation_id: conversationId, kind: Not("replaced") }, order: { id: "ASC" }, take: limit });
+    }
+
+    /**
+     * 3.1.15: the last question of the chat and its answer, when the conversation ends with them (an answer of the chat,
+     * also a stopped one; not a moment of a run of agents). null otherwise: there is nothing to answer again.
+     */
+    async lastExchange(conversationId: string): Promise<LastExchange | null> {
+        const [answer, question]: AiMessage[] = await this.messages.findByOptions(false, true,
+            { where: { conversation_id: conversationId, kind: Not("replaced") }, order: { id: "DESC" }, take: 2 });
+        const ofChat = (message: AiMessage | undefined) => message !== undefined && (message.run_id ?? null) === null;
+        if (!ofChat(answer) || !ofChat(question)) return null;
+        if (answer.role !== "assistant" || !["message", "stopped"].includes(answer.kind)) return null;
+        if (question.role !== "user" || question.kind !== "message") return null;
+        return { question, answer };
+    }
+
+    /** 3.1.15: the answer [id] was asked again: it stays for the record only (not history, not shown). */
+    async replace(conversationId: string, id: number): Promise<void> {
+        await this.messages.ready();
+        await this.messages.getRepository().update({ id, conversation_id: conversationId }, { kind: "replaced" });
     }
 }

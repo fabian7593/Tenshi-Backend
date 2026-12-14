@@ -3,7 +3,7 @@ import { AICreditsError, AIError, AILimitError, AIStructuredOutputError } from '
 import { VectorValidationError } from '@TenshiJS/persistance/Vector/VectorSupport';
 import { routeRateLimit, resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import HttpAction from '@TenshiJS/helpers/HttpAction';
-import { readAgentRunInput, readChatInput, readContinueInput, readEmbedInput, readRunStartInput, requiredText } from '@TenshiJS/builtin/ai/dtos/AIRequestDTO';
+import { readAgentRunInput, readChatInput, readContinueInput, readEmbedInput, readRegenerateInput, readRunStartInput, requiredText } from '@TenshiJS/builtin/ai/dtos/AIRequestDTO';
 import { usageToResponse, runRowToResponse, runToResponse, stepToResponse } from '@TenshiJS/builtin/ai/dtos/AIResponseDTO';
 import { AgentRunError } from '@TenshiJS/ai/agents/AgentRunService';
 import { AiRun } from '@TenshiJS/ai/entities/AiRun';
@@ -17,13 +17,21 @@ const ai = ConfigManager.getInstance().getConfig().AI;
 describe('AI module: reading the bodies', () => {
     it('reads the chat input (trimmed, sized, optional conversation and stream)', () => {
         expect(readChatInput({ message: '  hola ', conversation_id: 'c-1', stream: true, role: 'system' }, ai))
-            .toEqual({ message: 'hola', conversationId: 'c-1', stream: true, tier: 'standard', sources: false });
-        expect(readChatInput({ message: 'x', stream: 'yes' }, ai)).toEqual({ message: 'x', conversationId: null, stream: false, tier: 'standard', sources: false });
+            .toEqual({ message: 'hola', conversationId: 'c-1', stream: true, tier: 'standard', sources: false, regenerate: false });
+        expect(readChatInput({ message: 'x', stream: 'yes' }, ai)).toEqual({ message: 'x', conversationId: null, stream: false, tier: 'standard', sources: false, regenerate: false });
         expect(readChatInput({ message: 'x', sources: true }, ai).sources).toBe(true);
         expect(() => readChatInput({}, ai)).toThrow('"message" is required');
         expect(() => readChatInput({ message: 5 }, ai)).toThrow(AIRequestError);
         expect(() => readChatInput({ message: 'x'.repeat(ai.LIMITS.MAX_INPUT_CHARS + 1) }, ai)).toThrow('longer than');
         expect(() => readChatInput({ message: 'x', conversation_id: 7 }, ai)).toThrow('"conversation_id" must be a text');
+    });
+
+    it('3.1.15: reads "Another answer": no message, the conversation of the route, the same options as the chat', () => {
+        expect(readRegenerateInput({ stream: true, tier: 'advanced', message: 'ignored' }, 'c-1'))
+            .toEqual({ message: '', conversationId: 'c-1', stream: true, tier: 'advanced', sources: false, regenerate: true });
+        expect(readRegenerateInput(undefined, 'c-2')).toEqual({ message: '', conversationId: 'c-2', stream: false, tier: 'standard', sources: false, regenerate: true });
+        expect(() => readRegenerateInput({ tier: 'best' }, 'c-1')).toThrow(AIRequestError);
+        expect(() => readRegenerateInput({ sources: 'yes' }, 'c-1')).toThrow('"sources" must be true or false');
     });
 
     it('reads embeddings, documents, questions and agent runs with their limits', () => {

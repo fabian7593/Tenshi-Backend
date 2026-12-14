@@ -303,6 +303,25 @@ stopButton.onclick = () => stop.abort();
 | Tidy up without losing anything | `PATCH` with a clear title | it stays in the list and in the export |
 | Remove something private | `DELETE` | it is gone for good, like deleting a chat in ChatGPT; it cannot be restored |
 
+**Another answer, and the cost of each answer (3.1.15).** A chat screen shows under each answer what it cost, and a button to ask again:
+
+| Route or field | What it does |
+|---|---|
+| `credits` in the answer of `POST /ai/chat` (and in its `done` event) | The AI credits this answer was charged (0 without the module `credits`, or when the model costs nothing). |
+| `credits` of each message of `GET /ai/conversations/{id}` | The same, kept with the answer (0 for a question). A stopped answer says its cost here: its stream sends no `done`. |
+| `POST /ai/conversations/{id}/regenerate` `{ "stream"?, "tier"?, "sources"? }` | "Another answer": the last question is asked again, with the history before it. It answers like `POST /ai/chat` (JSON, or live with `stream: true`; "Stop" works the same). |
+
+- The new answer takes the place of the last one. The old one is kept as `kind: "replaced"`: it is not shown, not sent to the model, not searched and not copied; only the export of the account has it.
+- Only the owner (another person's conversation answers `404`). `400` when the conversation does not end with an answer of the chat (no answer yet, or a run of agents). It is charged like any question; permission `ai.create`, like the chat.
+- Migration `AiMessageCredits` adds `ai_messages.credits` (0 for the answers saved before it).
+
+**Which one do I choose? (ask again)**
+
+| You want | Do | Why |
+|---|---|---|
+| A better answer to the same question | `POST /ai/conversations/{id}/regenerate` | the old answer leaves the screen and the history: the model starts again from the question |
+| Keep the first answer and build on it | `POST /ai/chat` with a new question ("shorter, please") | both answers stay, and the model reads the first one |
+
 **Sources and attachments in the chat (3.1.9).** With the module `rag`, a question of `POST /ai/chat` can read files:
 
 | Body | What the question reads |
@@ -617,7 +636,7 @@ Models are never fixed in code: set `AI.MODEL` or `AI.PROFILES.<name>.MODEL` to 
 | `test/integration/AgentRuns.test.ts` | `a worker that dies in the middle: the lease ends, another worker goes on and no step is done twice`; `a failed run releases the credits it still held`; `the job of the stuck runs...`. |
 | `test/e2e/AgentRuns.e2e.test.ts` | The whole HTTP flow: SSE events, the pause at a percent, `continue`, 402, approval, cancel, audit. |
 | `test/e2e/AgentRunsMulti.e2e.test.ts` | Organization B never sees, follows, continues nor cancels a run of A. |
-| `test/e2e/AI.e2e.test.ts` | Chat memory and ownership, streaming, structured output, usage per user, 503 when the provider is down, rate limit 429. |
+| `test/e2e/AI.e2e.test.ts` | Chat memory and ownership, streaming, "Another answer" (3.1.15), structured output, usage per user, 503 when the provider is down, rate limit 429. |
 
 ## 7. For interviews
 

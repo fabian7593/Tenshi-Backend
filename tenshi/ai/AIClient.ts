@@ -137,7 +137,7 @@ export class AIClient {
             return this.modelChat(request, context, findings);
         }, { tags: cache.tags });
         // What the cache gives back cost nothing now: the tokens of the first call are not counted again
-        return answeredByCache ? { ...result, cached: true, usage: emptyUsage(), latencyMs: 0 } : result;
+        return answeredByCache ? { ...result, cached: true, usage: emptyUsage(), latencyMs: 0, credits: 0 } : result;
     }
 
     /**
@@ -242,7 +242,7 @@ export class AIClient {
      * credits of [estimate] are held first (AICreditsError when there are not enough: the call is
      * not made); the real usage is charged after it, or everything is freed when it fails.
      */
-    private async tracked<T extends { usage: AIUsage; model: string; provider: string; latencyMs: number; guardrails?: GuardrailFinding[] }>(
+    private async tracked<T extends { usage: AIUsage; model: string; provider: string; latencyMs: number; guardrails?: GuardrailFinding[]; credits?: number }>(
         operation: "chat" | "embed", context: AICallContext, estimate: AICallEstimate, call: () => Promise<T>): Promise<T> {
         const meter = currentCreditMeter();
         const hold = meter === null ? null : await meter.reserve(estimate, context);
@@ -253,8 +253,9 @@ export class AIClient {
                 provider: result.provider, model: result.model, usage: result.usage,
                 latencyMs: result.latencyMs || Date.now() - started, status: "ok", errorCode: null, guardrails: summarizeFindings(result.guardrails),
             });
-            await this.closeHold(hold, { provider: result.provider, model: result.model, usage: result.usage, usageId });
-            return result;
+            const credits = await this.closeHold(hold, { provider: result.provider, model: result.model, usage: result.usage, usageId });
+            // 3.1.15: what this call was charged, so an answer can say its cost
+            return credits > 0 ? { ...result, credits } : result;
         } catch (error) {
             const code = error instanceof AIError ? error.code : "error";
             debuggingMessage(`AI ${operation} failed: provider=${this.provider.name} profile=${this.profile} purpose=${context.purpose} code=${code}`);
@@ -271,21 +272,23 @@ export class AIClient {
      * Settles the credits of a call that ended ([outcome]) or frees them (null: it failed), and
      * copies the credits charged to its ai_usage row. Like the usage, it never breaks the call: when
      * it cannot be written, the reservation is released by the job when it expires
-     * (CREDITS.RESERVATION_MINUTES).
+     * (CREDITS.RESERVATION_MINUTES). Answers the credits charged (0 when none).
      */
-    private async closeHold(hold: AICreditHold | null, outcome: AICallOutcome | null): Promise<void> {
-        if (hold === null) return;
+    private async closeHold(hold: AICreditHold | null, outcome: AICallOutcome | null): Promise<number> {
+        if (hold === null) return 0;
         try {
             if (outcome === null) {
                 await hold.release();
-                return;
+                return 0;
             }
             const charged = await hold.settle(outcome);
             if (typeof charged === "number" && charged > 0 && outcome.usageId !== null) {
                 await this.recorder.recordCredits?.(outcome.usageId, charged);
             }
+            return typeof charged === "number" && charged > 0 ? charged : 0;
         } catch (error: any) {
             debuggingMessage(`AI credits were not settled: ${String(error?.message ?? error)}`);
+            return 0;
         }
     }
 
