@@ -77,6 +77,10 @@ export class AiRun {
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   budget_override: boolean;
 
+  /** 3.1.22: the cap of credits of this run (null: none of its own); before the call that would pass it, it pauses */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  max_credits: number | null;
+
   /** 1 = POST /cancel asked a running run to stop at its next step */
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   cancel_requested: boolean;

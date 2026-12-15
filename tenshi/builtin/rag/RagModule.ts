@@ -57,6 +57,12 @@ export const ragModule = defineModule({
         {
             name: "rag_ask", operation: "POST /rag/ask", permission: "rag.create", readOnly: true,
             description: "Answer a question from my documents, with the citations of the passages used.",
+            // 3.1.22: it calls a model: an agent searches (rag_search) and answers itself
+            forAgents: false,
+        },
+        {
+            name: "rag_documents", operation: "GET /rag/documents", permission: "rag.get_all", readOnly: true,
+            description: "List the sources of my space (title, state, size), the newest first.",
         },
     ],
 });

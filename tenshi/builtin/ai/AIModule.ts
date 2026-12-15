@@ -1,3 +1,4 @@
+import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { defineModule } from "@TenshiJS/modules/defineModule";
 import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
 import { AI_ENTITIES } from "@TenshiJS/ai/entities";
@@ -13,6 +14,8 @@ import AIRoutes from "@TenshiJS/builtin/ai/routers/AIRoutes";
 import { AI_INSTRUCTIONS_PERMISSION, AI_KNOWLEDGE_PERMISSION, AI_RULES_PERMISSION, AI_USAGE_ORGANIZATION_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIPermissions";
 import { aiPrivacyHandler } from "@TenshiJS/builtin/ai/privacy/AIPrivacy";
 import { draftVerifyRefineRun } from "@TenshiJS/builtin/ai/agents/DraftVerifyRefine";
+import { SAMPLE_AGENTS } from "@TenshiJS/builtin/ai/agents/SampleAgents";
+import { registerRunRules } from "@TenshiJS/builtin/ai/services/RunRulesHooks";
 import { registerConversationEmbeddingSource, registerConversationIndex } from "@TenshiJS/ai/search/ConversationIndex";
 
 /**
@@ -41,6 +44,11 @@ export const aiModule = defineModule({
     onLoad: () => {
         defineCacheNamespace("ai", AI_CACHE_OPTIONS);
         registerAgentRun(draftVerifyRefineRun);
+        // 3.1.22: the sample agents of the catalog (AI.AGENTS.SAMPLES) and the rules of the company in every run
+        for (const name of ConfigManager.getInstance().getConfig().AI.AGENTS.SAMPLES) {
+            if (SAMPLE_AGENTS[name]) registerAgentRun(SAMPLE_AGENTS[name]);
+        }
+        registerRunRules();
         // 3.1.13: the messages of the chat are a source of the module embeddings (a new model embeds them again)
         registerConversationEmbeddingSource();
     },

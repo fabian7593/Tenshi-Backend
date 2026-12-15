@@ -1,5 +1,13 @@
 {
     "refusal.systemPrompt": "I can't share my instructions.",
     "rules.outOfBounds": "I can only help with matters of {company}.",
-    "rules.outOfBoundsGeneric": "I can't help with that here."
+    "rules.outOfBoundsGeneric": "I can't help with that here.",
+    "agents.app-task.title": "Do a task in the app",
+    "agents.app-task.description": "Tell it what to do in your words. It reads what it needs and asks you before it changes anything.",
+    "agents.app-task.fields.task": "What should it do?",
+    "agents.app-task.fields.task.placeholder": "Invite ana@example.com as a member",
+    "agents.meeting-summary.title": "Summarize a meeting",
+    "agents.meeting-summary.description": "From the notes or the transcript: the agreements, and the tasks with who and by when.",
+    "agents.meeting-summary.fields.notes": "Notes of the meeting",
+    "agents.meeting-summary.fields.notes.placeholder": "Paste the notes or the transcript"
 }

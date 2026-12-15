@@ -51,7 +51,7 @@ const apiKey = config.SERVER.SECRET_API_KEY;
 const PASSWORD = 'Valid#Pass1';
 const emailOf = (who: string) => `${run}-${who}@example.com`;
 const PEOPLE = ['ana', 'poor'];
-const CLIENT_TOOLS = ['ai_chat', 'ai_get_conversation', 'rag_ask', 'rag_search'];
+const CLIENT_TOOLS = ['ai_chat', 'ai_get_conversation', 'rag_ask', 'rag_documents', 'rag_search'];
 
 describeWithDb('e2e: Tenshi as an MCP server (single mode) and the allowlist of external MCP servers', () => {
     let app: Express;
@@ -157,7 +157,7 @@ describeWithDb('e2e: Tenshi as an MCP server (single mode) and the allowlist of 
         expect(client.body.data.tools.map((tool: any) => tool.name)).toEqual(CLIENT_TOOLS);
         expect(client.body.data.prompts.map((prompt: any) => prompt.name)).toEqual(['ai.task_extractor']);
         const admin = await api().get('/mcp/tools').set(as('admin'));
-        expect(admin.body.data.tools.map((tool: any) => tool.name)).toEqual(['ai_chat', 'ai_get_conversation', 'audit_search', 'rag_ask', 'rag_search']);
+        expect(admin.body.data.tools.map((tool: any) => tool.name)).toEqual(['ai_chat', 'ai_get_conversation', 'audit_search', 'rag_ask', 'rag_documents', 'rag_search']);
 
         const listed = await rpc(mcpTokens.ana, 'tools/list');
         expect(listed.status).toBe(200);

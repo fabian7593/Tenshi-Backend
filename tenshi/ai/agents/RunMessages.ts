@@ -29,6 +29,8 @@ export function pauseMessage(reason: PauseReason, detail: Record<string, unknown
     switch (reason) {
         case "budget":
             if (detail.credits === "none") return fillMessage(ConstMessagesJson.AI_RUN_PAUSED_NO_CREDITS);
+            // 3.1.22: the cap of the run itself
+            if (detail.credits === "run_cap") return fillMessage(ConstMessagesJson.AI_RUN_PAUSED_RUN_CAP, { cap: detail.cap });
             // 3.1.5: a monthly cap of the owner (of the whole account, or of the person)
             if (detail.credits === "cap") {
                 return fillMessage(ConstMessagesJson.AI_RUN_PAUSED_CAP, {
@@ -48,8 +50,10 @@ export function pauseMessage(reason: PauseReason, detail: Record<string, unknown
 }
 
 /** What the user can do with a paused run: continue (approving or not, or answering) or close it. */
-export function pauseActions(reason: PauseReason): Array<{ action: string; body: Record<string, unknown> | null }> {
+export function pauseActions(reason: PauseReason, detail: Record<string, unknown> = {}): Array<{ action: string; body: Record<string, unknown> | null }> {
     const close = { action: "close", body: null };
+    // 3.1.22: the cap of the run goes on with a higher one
+    if (reason === "budget" && detail.credits === "run_cap") return [{ action: "continue", body: { max_credits: "..." } }, close];
     if (reason === "approval") return [{ action: "continue", body: { approve: true } }, { action: "continue", body: { approve: false } }, close];
     if (reason === "user") return [{ action: "continue", body: { answer: "..." } }, close];
     return [{ action: "continue", body: null }, close];

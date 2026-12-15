@@ -99,4 +99,22 @@ export const organizationsModule = defineModule({
         "organization.role_created", "organization.role_updated", "organization.role_deleted", "organization.role_reset",
         "organization.suspended", "organization.reactivated", "organization.support_started", "organization.support_ended",
     ],
+    // 3.1.22: what an MCP client and the agents of the app may do here, with the permissions of the person
+    mcpTools: [
+        {
+            name: "organization_members", operation: "GET /organization_member/get_all", permission: "organization.member_read", readOnly: true,
+            description: "List the members of the active organization with their name, email, role and state (q searches).",
+        },
+        {
+            name: "organization_roles", operation: "GET /organization_role/get_all", permission: "organization.member_read", readOnly: true,
+            description: "List the roles of the active organization a member may be given, with their code and name.",
+        },
+        {
+            name: "organization_invite", operation: "POST /organization_invitation/add", permission: "organization.invite",
+            description: "Invite an email to the active organization with a role (role_code, one of organization_roles; leave it out for the member role); the server sends the invitation email.",
+            fixed: { send_email: true },
+            // The link goes only by email: its token never reaches a model nor the steps of a run
+            hidden: ["token", "accept_url"],
+        },
+    ],
 });

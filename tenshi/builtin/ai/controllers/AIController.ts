@@ -52,7 +52,7 @@ import { answerInsufficientCredits, isCreditRefusal, releaseCreditSpend, startCr
 
 /** Message keys of the answers (src/data/json/messages.json; the ones of the runs are of Tenshi). */
 const AI_SUCCESS = "AI_SUCCESS";
-const { AI_RUN_STARTED, AI_RUN_CONTINUED, AI_RUN_CLOSED, AI_RUN_CANCELED, AI_RUN_CANCEL_REQUESTED } = ConstMessagesJson;
+const { AI_RUN_STARTED, AI_RUN_CONTINUED, AI_RUN_CLOSED, AI_RUN_CANCELED, AI_RUN_CANCEL_REQUESTED, AI_RUN_RETRIED } = ConstMessagesJson;
 
 /** What a route that wrote its answer as a stream returns (nothing more is sent). */
 const STREAMED = Symbol("streamed");
@@ -248,7 +248,7 @@ export default class AIController extends GenericController {
     async startRun(reqHandler: RequestHandler): Promise<any> {
         return this.getService().insertService(reqHandler, async (jwtData, httpExec) =>
             this.answer(reqHandler, httpExec, jwtData, viewer =>
-                this.runService.start(viewer, readRunStartInput(reqHandler.getRequest().body), eventContextOf(reqHandler.getResponse())),
+                this.runService.start(viewer, readRunStartInput(reqHandler.getRequest().body, config.AI.AGENTS), eventContextOf(reqHandler.getResponse())),
                 AI_RUN_STARTED));
     }
 
@@ -273,7 +273,18 @@ export default class AIController extends GenericController {
     /** POST /ai/runs/:id/continue { approve?, answer? }: a paused run goes on from its last step */
     async continueRun(reqHandler: RequestHandler): Promise<any> {
         return this.withRole(reqHandler, ConstFunctions.UPDATE, (viewer, id) =>
-            this.runService.continue(viewer, id, readContinueInput(reqHandler.getRequest().body), eventContextOf(reqHandler.getResponse())), AI_RUN_CONTINUED);
+            this.runService.continue(viewer, id, readContinueInput(reqHandler.getRequest().body, config.AI.AGENTS.MAX_CREDITS), eventContextOf(reqHandler.getResponse())), AI_RUN_CONTINUED);
+    }
+
+    /** 3.1.22: POST /ai/runs/:id/retry: a failed run is queued again (what it did is not done nor charged again) */
+    async retryRun(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, (viewer, id) =>
+            this.runService.retry(viewer, id, eventContextOf(reqHandler.getResponse())), AI_RUN_RETRIED);
+    }
+
+    /** 3.1.22: GET /ai/agents: the agents of the catalog the person may start, in their language */
+    async listAgents(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, async viewer => this.runService.catalog(viewer, await languageOfUser(viewer.userId)));
     }
 
     /** POST /ai/runs/:id/close: a paused run ends with its partial result */

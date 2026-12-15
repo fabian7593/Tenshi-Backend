@@ -19,6 +19,8 @@ import { registerAgentRun, unregisterAgentRun } from '@TenshiJS/ai/agents/AgentR
 import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { createApp } from '@TenshiJS/app/App';
+import { setRunRules } from '@TenshiJS/ai/agents/RunRules';
+import { registerRunRules } from '@TenshiJS/builtin/ai/services/RunRulesHooks';
 import { signAccessToken } from '../support/http';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { useAnalystRole } from '../support/rbac';
@@ -80,9 +82,13 @@ describeWithDb('e2e: the runs of agents (queue, events, pauses, credits, approva
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
         config.MODULES.ai = true;
         config.AI.AGENTS.EVENTS_POLL_MS = 50;
+        // At these test prices a call holds hundreds of credits: no cap per run here (AIAgents.e2e tests the cap)
+        config.AI.AGENTS.DEFAULT_MAX_CREDITS = 0;
         resetAI();
         AIProviderFactory.useProvider(fake);
         app = await createApp();
+        // The numbers of the pauses here count on short system prompts: no block of the rules (AIAgents.e2e tests the rules in a run)
+        setRunRules(null);
         const ds = await Database.getInstance();
         await ds.query('INSERT INTO ai_credit_rates (provider, model, input_per_million, output_per_million) VALUES (?, ?, ?, ?)', ['fake', MODEL, 1_000_000, 1_000_000]);
         for (const who of ['alice', 'bob']) {
@@ -134,6 +140,8 @@ describeWithDb('e2e: the runs of agents (queue, events, pauses, credits, approva
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
         config.AI.AGENTS.EVENTS_POLL_MS = 500;
+        config.AI.AGENTS.DEFAULT_MAX_CREDITS = 50;
+        registerRunRules();
         config.AI.CREDITS.PAUSE_AT_PERCENT = 90;
         resetAI();
         resetRateLimitForTests();
@@ -141,7 +149,8 @@ describeWithDb('e2e: the runs of agents (queue, events, pauses, credits, approva
         jest.restoreAllMocks();
     });
 
-    beforeEach(() => fake.setHandler(request => `answer of ${request.system}`));
+    // The role of the agent (3.1.22: the block of the rules of the company follows it in the system prompt)
+    beforeEach(() => fake.setHandler(request => `answer of ${(request.system ?? '').split('\n')[0]}`));
 
     it('start, follow its events (step... then done), read it and list it; only its owner follows it', async () => {
         const started = await api().post('/ai/runs').set(as('bob')).send({ agent: nameOf('pair'), input: {} });

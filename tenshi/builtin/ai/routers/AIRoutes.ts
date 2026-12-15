@@ -302,15 +302,32 @@ class AIRoutes extends GenericRoutes {
         this.router.post(`${base}/runs/:id/cancel`, gate.agents, (req: Request, res: Response) =>
             controller().cancelRun(this.handler(req, res, "aiCancelRun")));
 
+        // 3.1.22: the catalog of agents and the retry of a failed run (no model is called here: no AI.RATE_LIMIT)
+        this.router.get(`${base}/agents`, gate.agents, (req: Request, res: Response) =>
+            controller().listAgents(this.handler(req, res, "aiListAgents")));
+
+        this.router.post(`${base}/runs/:id/retry`, limit, gate.agents, (req: Request, res: Response) =>
+            controller().retryRun(this.handler(req, res, "aiRetryRun")));
+
         this.describe("post", `${base}/runs`, {
             summary: "Start a run of a registered agent run (a job of the durable queue)",
             description: "Answers the run, queued. Follow it with GET /ai/runs/{id}/events; it ends completed, paused (continue or close) or failed.",
             body: { type: "object", required: ["agent"], properties: {
-                agent: { type: "string", description: "The name of the agent run (draft-verify-refine in the sample)" },
-                input: { type: "object", description: "The input of that agent run" },
+                agent: { type: "string", description: "The name of the agent run (GET /ai/agents lists the catalog)" },
+                input: { type: "object", description: "The input of that agent run (the fields of its form)" },
                 conversation_id: { type: "string", description: "A conversation of the user to write the run in (a new one by default)" },
+                max_credits: { type: "integer", minimum: 1, description: "3.1.22: the cap of credits of this run (default AI.AGENTS.DEFAULT_MAX_CREDITS); before the call that would pass it, it pauses" },
             } },
-            example: { agent: "draft-verify-refine", input: { text: "Our refund policy: refunds take 30 days.", max_words: 20, keywords: ["refund"] } },
+            example: { agent: "meeting-summary", input: { notes: "Ana sends the quote on Friday. We keep the Sunday hours." }, max_credits: 20 },
+        });
+        this.describe("get", `${base}/agents`, {
+            summary: "The agents I may start: title, what it does, its form, about how many credits and whether it asks for approval",
+            description: "3.1.22: in the language of the person. max_credits: the cap a run gets when it says none, and the highest one.",
+        });
+        this.describe("post", `${base}/runs/:id/retry`, {
+            noBody: true,
+            summary: "A failed run is queued again: the steps it finished are not done nor charged again",
+            description: "3.1.22: 409 not_failed when the run did not fail.",
         });
         this.describe("get", `${base}/runs`, {
             summary: "My runs of agents, the newest first",
@@ -323,8 +340,8 @@ class AIRoutes extends GenericRoutes {
         });
         this.describe("post", `${base}/runs/:id/continue`, {
             summary: "A paused run goes on from its last step",
-            description: "The pause says what it needs: approve (true or false) for an approval, answer for a question. 402 with the credits when none are left.",
-            body: { type: "object", properties: { approve: { type: "boolean" }, answer: { type: "string" } } },
+            description: "The pause says what it needs: approve (true or false) for an approval, answer for a question, max_credits (more than it used) at the cap of the run. 402 with the credits when none are left.",
+            body: { type: "object", properties: { approve: { type: "boolean" }, answer: { type: "string" }, max_credits: { type: "integer", minimum: 1 } } },
             example: { approve: true },
         });
         this.describe("post", `${base}/runs/:id/close`, { noBody: true, summary: "A paused run ends with its partial result as its answer" });

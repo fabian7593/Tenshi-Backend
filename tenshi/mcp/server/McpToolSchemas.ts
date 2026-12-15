@@ -113,7 +113,14 @@ export function bindTool(document: any, tool: Pick<ModuleMcpTool, "operation" | 
     const bodyAsArgument = hasBody && body === null;
     if (body !== null) {
         for (const [name, schema] of Object.entries(body.properties)) {
-            if (fixed.includes(name) || name in properties) continue;
+            if (fixed.includes(name) || pathParams.includes(name)) continue;
+            // 3.1.22: a field of the body that is also a filter of the query goes in the body (role_code of an invitation)
+            const inQuery = queryParams.indexOf(name);
+            if (inQuery >= 0) {
+                queryParams.splice(inQuery, 1);
+                const at = required.indexOf(name);
+                if (at >= 0) required.splice(at, 1);
+            }
             properties[name] = described(schema, undefined);
             if (body.required.includes(name)) required.push(name);
         }
@@ -125,6 +132,18 @@ export function bindTool(document: any, tool: Pick<ModuleMcpTool, "operation" | 
     const inputSchema: JsonSchema = { type: "object", properties, additionalProperties: false };
     if (required.length > 0) inputSchema.required = [...new Set(required)];
     return { method, path, pathParams, queryParams, hasBody, bodyAsArgument, inputSchema };
+}
+
+/**
+ * [value] without the keys [hidden] at any depth (3.1.22): the secrets a route answers only for a person (the token of an
+ * invitation) never reach a model nor the steps of a run. A copy: [value] is not changed.
+ */
+export function withoutHidden(value: unknown, hidden: readonly string[]): unknown {
+    if (hidden.length === 0 || value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map(item => withoutHidden(item, hidden));
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => !hidden.includes(key))
+        .map(([key, item]) => [key, withoutHidden(item, hidden)]));
 }
 
 /** The request of the route of [binding] for these arguments (and the fixed values of the tool). */

@@ -709,6 +709,72 @@
         "x-role-module": "AI_CREDIT_RATE"
       }
     },
+    "/ai/agents": {
+      "get": {
+        "operationId": "getAiAgents",
+        "summary": "The agents I may start: title, what it does, its form, about how many credits and whether it asks for approval",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.22: in the language of the person. max_credits: the cap a run gets when it says none, and the highest one.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "The agents I may start: title, what it does, its form, about how many credits and whether it asks for approval"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
     "/ai/chat": {
       "post": {
         "operationId": "postAiChat",
@@ -4728,27 +4794,29 @@
                 "properties": {
                   "agent": {
                     "type": "string",
-                    "description": "The name of the agent run (draft-verify-refine in the sample)"
+                    "description": "The name of the agent run (GET /ai/agents lists the catalog)"
                   },
                   "input": {
                     "type": "object",
-                    "description": "The input of that agent run"
+                    "description": "The input of that agent run (the fields of its form)"
                   },
                   "conversation_id": {
                     "type": "string",
                     "description": "A conversation of the user to write the run in (a new one by default)"
+                  },
+                  "max_credits": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "3.1.22: the cap of credits of this run (default AI.AGENTS.DEFAULT_MAX_CREDITS); before the call that would pass it, it pauses"
                   }
                 }
               },
               "example": {
-                "agent": "draft-verify-refine",
+                "agent": "meeting-summary",
                 "input": {
-                  "text": "Our refund policy: refunds take 30 days.",
-                  "max_words": 20,
-                  "keywords": [
-                    "refund"
-                  ]
-                }
+                  "notes": "Ana sends the quote on Friday. We keep the Sunday hours."
+                },
+                "max_credits": 20
               }
             }
           }
@@ -5064,7 +5132,7 @@
         "tags": [
           "ai"
         ],
-        "description": "The pause says what it needs: approve (true or false) for an approval, answer for a question. 402 with the credits when none are left.",
+        "description": "The pause says what it needs: approve (true or false) for an approval, answer for a question, max_credits (more than it used) at the cap of the run. 402 with the credits when none are left.",
         "parameters": [
           {
             "name": "id",
@@ -5087,6 +5155,10 @@
                   },
                   "answer": {
                     "type": "string"
+                  },
+                  "max_credits": {
+                    "type": "integer",
+                    "minimum": 1
                   }
                 }
               },
@@ -5224,6 +5296,88 @@
                   },
                   "data": null,
                   "info": "The progress of a run as Server-Sent Events"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
+    "/ai/runs/{id}/retry": {
+      "post": {
+        "operationId": "postAiRunsByIdRetry",
+        "summary": "A failed run is queued again: the steps it finished are not done nor charged again",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.22: 409 not_failed when the run did not fail.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "A failed run is queued again: the steps it finished are not done nor charged again"
                 }
               }
             }
@@ -18245,84 +18399,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "id",
-                "email",
-                "role_code",
-                "status",
-                "expires_at",
-                "created_date"
-              ],
-              "description": "The column to sort by"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "description": "The direction of the sort"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Text searched in: email"
-            }
-          },
-          {
-            "name": "role_code",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose role_code is this value"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose status is this value"
-            }
-          },
-          {
-            "name": "created_date_from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date from this date (included)"
-            }
-          },
-          {
-            "name": "created_date_to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date up to this date (included)"
-            }
           }
         ],
         "security": [
@@ -24416,84 +24492,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "id",
-                "email",
-                "role_code",
-                "status",
-                "expires_at",
-                "created_date"
-              ],
-              "description": "The column to sort by"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "description": "The direction of the sort"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Text searched in: email"
-            }
-          },
-          {
-            "name": "role_code",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose role_code is this value"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose status is this value"
-            }
-          },
-          {
-            "name": "created_date_from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date from this date (included)"
-            }
-          },
-          {
-            "name": "created_date_to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date up to this date (included)"
-            }
           }
         ],
         "requestBody": {
@@ -24610,86 +24608,6 @@
         "tags": [
           "organizations"
         ],
-        "parameters": [
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "id",
-                "email",
-                "role_code",
-                "status",
-                "expires_at",
-                "created_date"
-              ],
-              "description": "The column to sort by"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "description": "The direction of the sort"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Text searched in: email"
-            }
-          },
-          {
-            "name": "role_code",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose role_code is this value"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose status is this value"
-            }
-          },
-          {
-            "name": "created_date_from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date from this date (included)"
-            }
-          },
-          {
-            "name": "created_date_to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date up to this date (included)"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -24783,86 +24701,6 @@
           "organizations"
         ],
         "description": "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. With send_email false nothing is sent: share accept_url yourself. accept_url and the button of the email use the custom domain of the company while it applies (GET /organization/branding, custom_domain). 402 reason seats_limit when there is no free seat: per_seat true says the plan is paid per seat (buy more with POST /me/subscription/seats); false, that another plan is needed.",
-        "parameters": [
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "id",
-                "email",
-                "role_code",
-                "status",
-                "expires_at",
-                "created_date"
-              ],
-              "description": "The column to sort by"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "description": "The direction of the sort"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Text searched in: email"
-            }
-          },
-          {
-            "name": "role_code",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose role_code is this value"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose status is this value"
-            }
-          },
-          {
-            "name": "created_date_from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date from this date (included)"
-            }
-          },
-          {
-            "name": "created_date_to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date up to this date (included)"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -24988,86 +24826,6 @@
         "tags": [
           "organizations"
         ],
-        "parameters": [
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "id",
-                "email",
-                "role_code",
-                "status",
-                "expires_at",
-                "created_date"
-              ],
-              "description": "The column to sort by"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "description": "The direction of the sort"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Text searched in: email"
-            }
-          },
-          {
-            "name": "role_code",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose role_code is this value"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose status is this value"
-            }
-          },
-          {
-            "name": "created_date_from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date from this date (included)"
-            }
-          },
-          {
-            "name": "created_date_to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date up to this date (included)"
-            }
-          }
-        ],
         "security": [
           {
             "bearerAuth": [],
@@ -25127,9 +24885,6 @@
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -25545,95 +25300,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "id",
-                "user_id",
-                "role_code",
-                "status",
-                "last_used_at",
-                "created_date",
-                "name",
-                "email"
-              ],
-              "description": "The column to sort by"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "description": "The direction of the sort"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Text searched in: person.first_name, person.last_name, person.email"
-            }
-          },
-          {
-            "name": "role_code",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose role_code is this value"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose status is this value"
-            }
-          },
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose user_id is this value"
-            }
-          },
-          {
-            "name": "created_date_from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date from this date (included)"
-            }
-          },
-          {
-            "name": "created_date_to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date up to this date (included)"
-            }
           }
         ],
         "requestBody": {
@@ -25742,97 +25408,6 @@
           "organizations"
         ],
         "description": "Off by default (TENANCY.MEMBERS_DIRECT_ADD = false): the route answers 404 like one that does not exist, for everyone including the owner and the super admin, before reading the body or looking up any account. The default is off because the person does not agree to join, their name and email become visible to the members of the company, and a 404 not_found against 200 tells whether an email has an account. People join with POST /organization_invitation/add and accept it. Turn it on only where the company owns the accounts (an internal tool): then it works as follows. Needs organization.member_manage; the role must be one the caller can give, below its own level; a removed member comes back; the seats of the plan apply (402 seats_limit); the audit event carries via \"direct\". An unknown user_id or email answers 404 not_found. GET /app/capabilities tells it in saas.members_direct_add.",
-        "parameters": [
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "id",
-                "user_id",
-                "role_code",
-                "status",
-                "last_used_at",
-                "created_date",
-                "name",
-                "email"
-              ],
-              "description": "The column to sort by"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "description": "The direction of the sort"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Text searched in: person.first_name, person.last_name, person.email"
-            }
-          },
-          {
-            "name": "role_code",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose role_code is this value"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose status is this value"
-            }
-          },
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose user_id is this value"
-            }
-          },
-          {
-            "name": "created_date_from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date from this date (included)"
-            }
-          },
-          {
-            "name": "created_date_to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date up to this date (included)"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -25953,97 +25528,6 @@
         "tags": [
           "organizations"
         ],
-        "parameters": [
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "id",
-                "user_id",
-                "role_code",
-                "status",
-                "last_used_at",
-                "created_date",
-                "name",
-                "email"
-              ],
-              "description": "The column to sort by"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "description": "The direction of the sort"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Text searched in: person.first_name, person.last_name, person.email"
-            }
-          },
-          {
-            "name": "role_code",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose role_code is this value"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose status is this value"
-            }
-          },
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose user_id is this value"
-            }
-          },
-          {
-            "name": "created_date_from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date from this date (included)"
-            }
-          },
-          {
-            "name": "created_date_to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date up to this date (included)"
-            }
-          }
-        ],
         "security": [
           {
             "bearerAuth": [],
@@ -26102,9 +25586,6 @@
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/Error400"
-          },
           "401": {
             "$ref": "#/components/responses/Error401"
           },
@@ -26129,97 +25610,6 @@
           "organizations"
         ],
         "description": "Needs organization.member_manage. A suspended member gives its seat back, so bringing it back (status active) needs a free one in the plan: 402 with reason seats_limit, metric members, limit, used (members and invitations), plan, upgrade_available and per_seat (true: more seats can be bought, POST /me/subscription/seats) when there is none (TENANCY.SEATS with the module billing).",
-        "parameters": [
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "id",
-                "user_id",
-                "role_code",
-                "status",
-                "last_used_at",
-                "created_date",
-                "name",
-                "email"
-              ],
-              "description": "The column to sort by"
-            }
-          },
-          {
-            "name": "order",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "description": "The direction of the sort"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Text searched in: person.first_name, person.last_name, person.email"
-            }
-          },
-          {
-            "name": "role_code",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose role_code is this value"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose status is this value"
-            }
-          },
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Only the rows whose user_id is this value"
-            }
-          },
-          {
-            "name": "created_date_from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date from this date (included)"
-            }
-          },
-          {
-            "name": "created_date_to",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "created_date up to this date (included)"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {

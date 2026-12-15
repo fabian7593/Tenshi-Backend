@@ -1992,6 +1992,36 @@
       "description": "Chat, structured output, embeddings, agents and RAG",
       "item": [
         {
+          "name": "The agents I may start: title, what it does, its form, about how many credits and whether it asks for approval",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/agents",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "agents"
+              ]
+            },
+            "description": "3.1.22: in the language of the person. max_credits: the cap a run gets when it says none, and the highest one."
+          },
+          "response": []
+        },
+        {
           "name": "Chat with the assistant, with the memory of a conversation",
           "request": {
             "method": "POST",
@@ -3356,7 +3386,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"agent\": \"draft-verify-refine\",\n    \"input\": {\n        \"text\": \"Our refund policy: refunds take 30 days.\",\n        \"max_words\": 20,\n        \"keywords\": [\n            \"refund\"\n        ]\n    }\n}",
+              "raw": "{\n    \"agent\": \"meeting-summary\",\n    \"input\": {\n        \"notes\": \"Ana sends the quote on Friday. We keep the Sunday hours.\"\n    },\n    \"max_credits\": 20\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3508,7 +3538,7 @@
                 }
               }
             },
-            "description": "The pause says what it needs: approve (true or false) for an approval, answer for a question. 402 with the credits when none are left."
+            "description": "The pause says what it needs: approve (true or false) for an approval, answer for a question, max_credits (more than it used) at the cap of the run. 402 with the credits when none are left."
           },
           "response": []
         },
@@ -3548,6 +3578,38 @@
               ]
             },
             "description": "Events: step (one per step), then pause, done or error, and the stream ends. ?after=<step> skips the steps already seen."
+          },
+          "response": []
+        },
+        {
+          "name": "A failed run is queued again: the steps it finished are not done nor charged again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/runs/{{run_id}}/retry",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "runs",
+                "{{run_id}}",
+                "retry"
+              ]
+            },
+            "description": "3.1.22: 409 not_failed when the run did not fail."
           },
           "response": []
         },
@@ -8186,43 +8248,6 @@
                 "invitations",
                 "{{invitation_id}}",
                 "accept"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
               ]
             },
             "description": "The invitation must be for your proven email: any other answers 404 (reason not_found). Expired, used or canceled answer 409 (invitation_expired, invitation_used, invitation_revoked); a company at its seat limit answers 402 (seats_limit)."
@@ -8415,43 +8440,6 @@
                 "organization_invitation",
                 "{{organization_invitation_id}}",
                 "resend"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
               ]
             },
             "body": {
@@ -8491,43 +8479,6 @@
               "path": [
                 "organization_invitation",
                 "accept"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
               ]
             },
             "body": {
@@ -8566,43 +8517,6 @@
               "path": [
                 "organization_invitation",
                 "add"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
               ]
             },
             "body": {
@@ -8657,43 +8571,6 @@
               "path": [
                 "organization_invitation",
                 "delete"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
               ]
             }
           },
@@ -8871,48 +8748,6 @@
                 "organization_member",
                 "{{organization_member_id}}",
                 "transfer_ownership"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
               ]
             },
             "body": {
@@ -8952,48 +8787,6 @@
               "path": [
                 "organization_member",
                 "add"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
               ]
             },
             "body": {
@@ -9033,48 +8826,6 @@
               "path": [
                 "organization_member",
                 "delete"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
               ]
             }
           },
@@ -9104,48 +8855,6 @@
               "path": [
                 "organization_member",
                 "edit"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
               ]
             },
             "body": {

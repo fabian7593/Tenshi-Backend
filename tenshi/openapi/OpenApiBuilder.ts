@@ -255,8 +255,9 @@ function parametersOf(route: DocumentedRoute, context: BuildContext): Array<Reco
         }
         if (route.paged) addPages();
     }
-    // The list convention the route allows: sort, order, q and its filters (tenshi/generics/ListQuery.ts)
-    if (route.listSpec !== null) {
+    // The list convention the route allows: sort, order, q and its filters (tenshi/generics/ListQuery.ts). Only a GET reads
+    // them: a router that gives every handler its list (the invitations) never documents filters on POST, PUT or DELETE
+    if (route.listSpec !== null && route.method.toLowerCase() === "get") {
         for (const [field, schema] of Object.entries(listQueryParameters(route.listSpec))) query.set(field, { schema, required: false });
     }
     for (const [name, { schema, required }] of query) {

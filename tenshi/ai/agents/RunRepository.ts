@@ -33,7 +33,7 @@ export interface StoredRun {
 
 /** The columns a change of state may write (code of Tenshi, never of the request). */
 type RunChanges = Partial<Pick<AiRun, "status" | "job_id" | "resumes" | "lease_token" | "pause_reason" | "pause_detail" | "resume_decision" |
-    "budget_override" | "cancel_requested" | "close_reason" | "is_partial" | "output" | "output_preview" | "error_message" | "finished_date">>;
+    "budget_override" | "max_credits" | "cancel_requested" | "close_reason" | "is_partial" | "output" | "output_preview" | "error_message" | "finished_date">>;
 
 function parseJson(text: string | null | undefined, fallback: unknown): any {
     if (text === null || text === undefined || text === "") return fallback;

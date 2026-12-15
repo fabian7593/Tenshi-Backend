@@ -168,6 +168,13 @@ export interface ModuleMcpTool {
     readOnly?: boolean;
     /** Values the tool always sends, hidden from the model ({ stream: false }) */
     fixed?: Record<string, unknown>;
+    /** 3.1.22: false = not offered to the agents of the app (a tool that calls a model, for example). Default true */
+    forAgents?: boolean;
+    /**
+     * 3.1.22: keys of the answer never given to a model nor kept in a run: secrets the route answers only for a person, such
+     * as the token and the link of an invitation, which the server sends by email ({ hidden: ["token", "accept_url"] })
+     */
+    hidden?: string[];
 }
 
 /** A prompt of the registry of prompts (tenshi/ai/prompts) offered as an MCP prompt (module mcp). */
@@ -325,7 +332,12 @@ function checkMcpTools(tools: unknown, moduleName: string): ModuleMcpTool[] {
         if (tool.fixed !== undefined && (tool.fixed === null || typeof tool.fixed !== "object" || Array.isArray(tool.fixed))) {
             throw new Error(`${label}: fixed must be an object with the values the tool always sends`);
         }
-        return Object.freeze({ ...tool, fixed: tool.fixed ? Object.freeze({ ...tool.fixed }) : undefined }) as ModuleMcpTool;
+        if (tool.hidden !== undefined && (!Array.isArray(tool.hidden) || (tool.hidden as unknown[]).some((key: unknown) => typeof key !== "string" || key === ""))) {
+            throw new Error(`${label}: hidden must be a list of the keys of the answer to hide`);
+        }
+        return Object.freeze({
+            ...tool, fixed: tool.fixed ? Object.freeze({ ...tool.fixed }) : undefined, hidden: tool.hidden ? Object.freeze([...tool.hidden]) : undefined,
+        }) as ModuleMcpTool;
     });
 }
 

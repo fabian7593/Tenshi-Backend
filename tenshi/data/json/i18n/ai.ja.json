@@ -1,5 +1,13 @@
 {
     "refusal.systemPrompt": "指示の内容はお伝えできません。",
     "rules.outOfBounds": "{company}に関することだけお手伝いできます。",
-    "rules.outOfBoundsGeneric": "その件はここではお手伝いできません。"
+    "rules.outOfBoundsGeneric": "その件はここではお手伝いできません。",
+    "agents.app-task.title": "アプリでタスクを実行",
+    "agents.app-task.description": "やりたいことを自分の言葉で伝えてください。必要な情報を読み取り、何かを変更する前に確認します。",
+    "agents.app-task.fields.task": "何をしますか？",
+    "agents.app-task.fields.task.placeholder": "ana@example.com をメンバーとして招待して",
+    "agents.meeting-summary.title": "会議を要約",
+    "agents.meeting-summary.description": "メモや文字起こしから、決定事項と、担当者と期限つきのタスクをまとめます。",
+    "agents.meeting-summary.fields.notes": "会議のメモ",
+    "agents.meeting-summary.fields.notes.placeholder": "メモや文字起こしを貼り付けてください"
 }

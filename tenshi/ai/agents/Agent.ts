@@ -51,6 +51,8 @@ export interface AgentContext {
     toolLoop?: Pick<ToolLoopOptions, "state" | "decision" | "onProgress" | "maxSteps">;
     /** The version of the prompt of the agent to use (a run that goes on keeps the one it started with) */
     promptVersion?: number | null;
+    /** 3.1.22: added at the end of the system prompt (the rules of the company of the run) */
+    systemSuffix?: string;
 }
 
 export interface AgentOutput {
@@ -90,10 +92,11 @@ export async function runAgent(agent: AgentDefinition, input: string, context: A
         ? await prompts.get(agent.prompt.key).render(agent.prompt.values ?? {},
             { userId: context.call.userId, subject: context.call.runId ?? null, version: context.promptVersion ?? null })
         : null;
-    const system = prompt?.text ?? agent.role;
-    if (!system) {
+    const base = prompt?.text ?? agent.role;
+    if (!base) {
         throw new Error(`The agent "${agent.name}" needs a role or a prompt of the registry`);
     }
+    const system = context.systemSuffix ? `${base}\n\n${context.systemSuffix}` : base;
     const used = prompt ? { key: prompt.key, version: prompt.version } : null;
     const call: AICallContext = { ...context.call, purpose: `agent:${agent.name}`, ...(used ? { prompt: used } : {}) };
     const request = {

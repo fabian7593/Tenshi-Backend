@@ -34,11 +34,13 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
     inside the organization of the run: a run of another organization does not exist (404).
 */
 
-export type AgentRunErrorCode = "not_found" | "invalid" | "unknown_agent" | "not_paused" | "finished" | "no_credits" | "queue_off";
+export type AgentRunErrorCode = "not_found" | "invalid" | "unknown_agent" | "not_paused" | "finished" | "no_credits" | "queue_off"
+    // 3.1.22: the input breaks the rules of the company (422); retry of a run that did not fail (409)
+    | "out_of_bounds" | "not_failed";
 
 /** A request about a run that cannot be done as it is (the routes answer it with its status). */
 export class AgentRunError extends RuleError<AgentRunErrorCode> {
-    constructor(code: AgentRunErrorCode, message: string, readonly data: AICreditBalance | null = null) {
+    constructor(code: AgentRunErrorCode, message: string, readonly data: AICreditBalance | Record<string, unknown> | null = null) {
         super(code, message);
     }
 }
@@ -52,6 +54,8 @@ export interface ContinueInput {
     approve?: boolean;
     /** The answer of the question (pause "user") */
     answer?: string;
+    /** 3.1.22: the new cap of the run (a pause at its own cap needs one higher than what it used) */
+    maxCredits?: number;
 }
 
 export class AgentRunService {
@@ -60,7 +64,8 @@ export class AgentRunService {
                 private readonly lifecycle: RunLifecycle = new RunLifecycle(runs, conversations)) {}
 
     /** Starts the agent run [name] with [body] (its input) for the viewer, in a conversation of the viewer (a new one by default). */
-    async start(viewer: AIViewer, name: string, body: unknown, conversationId: string | null, context: EventContext): Promise<StoredRun> {
+    async start(viewer: AIViewer, name: string, body: unknown, conversationId: string | null, context: EventContext,
+                maxCredits: number | null = null): Promise<StoredRun> {
         if (!isModuleActive("queue")) throw new AgentRunError("queue_off", getMessage(ConstMessagesJson.AI_RUNS_NEED_QUEUE));
         const definition = agentRunDefinition(name);
         if (definition === null) throw new AgentRunError("unknown_agent", getMessage(ConstMessagesJson.AI_RUN_UNKNOWN_AGENT));
@@ -78,7 +83,7 @@ export class AgentRunService {
         await withTransaction(async (manager) => {
             const conversation = existing ?? await this.conversations.create(viewer.userId, text, "agents");
             await this.runs.insertRun({ id: runId, user_id: viewer.userId, name, status: "queued", conversation_id: conversation.id,
-                                        input: JSON.stringify(input ?? null), resumes: 0 });
+                                        input: JSON.stringify(input ?? null), resumes: 0, max_credits: maxCredits });
             const job = await jobQueue.enqueue(AGENT_RUN_JOB, { runId }, { manager, idempotencyKey: `${AGENT_RUN_JOB}:${runId}:0` });
             await this.runs.moveRun(runId, ["queued"], { job_id: job.id }, null, manager);
             await this.conversations.append(conversation.id, [{ role: "user", kind: "message", runId, content: text }]);
@@ -129,6 +134,15 @@ export class AgentRunService {
             }
             resume = { step, decision: "answer", answer };
             decision = answer;
+        } else if (reason === "budget" && detail.credits === "run_cap") {
+            // 3.1.22: its own cap: it goes on with a higher one (the percent of the period still applies)
+            const used = Number(detail.used ?? 0);
+            if (typeof body?.maxCredits !== "number" || body.maxCredits <= used) {
+                throw new AgentRunError("invalid", `"max_credits" is required: more than the ${used} credits the run used`)
+                    .withFields(fieldError("max_credits", body?.maxCredits === undefined ? "required" : "invalid"));
+            }
+            resume = { step: null, decision: "continue" };
+            decision = `Continue up to ${body.maxCredits} credits`;
         } else if (reason === "budget") {
             const balance = (await currentCreditMeter()?.balanceOf?.({ userId: run.user_id })) ?? null;
             if (balance !== null && balance.available <= 0) {
@@ -142,6 +156,7 @@ export class AgentRunService {
             const moved = await this.runs.moveRun(run.id, ["paused"], {
                 status: "queued", pause_reason: null, pause_detail: null, resume_decision: JSON.stringify(resume),
                 budget_override: override, resumes: run.resumes + 1,
+                ...(typeof body?.maxCredits === "number" ? { max_credits: body.maxCredits } : {}),
             }, null, manager);
             if (!moved) throw new AgentRunError("not_paused", getMessage(ConstMessagesJson.AI_RUN_NOT_PAUSED));
             const job = await jobQueue.enqueue(AGENT_RUN_JOB, { runId: run.id }, { manager, idempotencyKey: `${AGENT_RUN_JOB}:${run.id}:${run.resumes + 1}` });
@@ -150,6 +165,30 @@ export class AgentRunService {
                 await this.conversations.append(run.conversation_id, [{ role: "user", kind: "run_decision", runId: run.id, content: decision }]);
             }
             await this.publish("ai_run.continued", run.id, run.name, viewer, context, { decision: resume.decision });
+        });
+        return this.find(viewer, run.id);
+    }
+
+    /**
+     * 3.1.22: a failed run is queued again. Its steps that ended come from their checkpoints (not run nor charged again);
+     * the step that failed runs again.
+     */
+    async retry(viewer: AIViewer, id: string, context: EventContext): Promise<StoredRun> {
+        const { run } = await this.ownedRun(viewer, id);
+        if (run.status !== "failed") throw new AgentRunError("not_failed", getMessage(ConstMessagesJson.AI_RUN_NOT_FAILED));
+        if (agentRunDefinition(run.name) === null) throw new AgentRunError("unknown_agent", getMessage(ConstMessagesJson.AI_RUN_UNKNOWN_AGENT));
+        await withTransaction(async (manager) => {
+            const moved = await this.runs.moveRun(run.id, ["failed"], {
+                status: "queued", pause_reason: null, pause_detail: null, resume_decision: null, error_message: null,
+                finished_date: null, resumes: run.resumes + 1,
+            }, null, manager);
+            if (!moved) throw new AgentRunError("not_failed", getMessage(ConstMessagesJson.AI_RUN_NOT_FAILED));
+            const job = await jobQueue.enqueue(AGENT_RUN_JOB, { runId: run.id }, { manager, idempotencyKey: `${AGENT_RUN_JOB}:${run.id}:${run.resumes + 1}` });
+            await this.runs.moveRun(run.id, ["queued"], { job_id: job.id }, null, manager);
+            if (run.conversation_id) {
+                await this.conversations.append(run.conversation_id, [{ role: "user", kind: "run_decision", runId: run.id, content: "Retry" }]);
+            }
+            await this.publish("ai_run.continued", run.id, run.name, viewer, context, { decision: "retry" });
         });
         return this.find(viewer, run.id);
     }

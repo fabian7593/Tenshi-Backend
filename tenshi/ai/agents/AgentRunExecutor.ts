@@ -10,6 +10,7 @@ import { trackRunBudget, untrackRunBudget } from "tenshi/ai/agents/RunBudget";
 import { partialOf, RunLifecycle } from "tenshi/ai/agents/RunLifecycle";
 import { DatabaseRunStore, OPEN_RUN_STATES, RunRepository } from "tenshi/ai/agents/RunRepository";
 import { permissionCheckOf } from "tenshi/rbac/UserIdentity";
+import { runRules } from "tenshi/ai/agents/RunRules";
 
 /*
     The worker of a run of agents: the handler of the job "ai.run" of the durable queue.
@@ -79,16 +80,24 @@ export class AgentRunExecutor {
             return;
         }
 
+        // 3.1.22: the rules of the company of the run, at the end of the system prompt of each agent
+        const rules = run.user_id ? runRules() : null;
         const orchestrator = new Orchestrator({
             name: run.name, runId: run.id, userId: run.user_id, steps, resume: parseResume(run.resume_decision),
             store: new DatabaseRunStore(this.runs, run.id, leaseToken),
             // The tools with a permission run only for a user who has it now (in the organization of the run)
             can: permissionCheckOf(run.user_id, run.tenant_id),
+            systemSuffix: rules ? await rules.systemSuffix(run.user_id as string) : "",
         });
-        trackRunBudget(run.id, { override: Boolean(run.budget_override) });
+        trackRunBudget(run.id, {
+            override: Boolean(run.budget_override),
+            cap: run.max_credits === null || run.max_credits === undefined ? null : Number(run.max_credits),
+            used: () => orchestrator.totals().credits,
+        });
         try {
-            const output = await definition.run(orchestrator, JSON.parse(run.input ?? "null"));
-            await this.lifecycle.complete(run, leaseToken, String(output ?? ""), orchestrator.totals().usage);
+            const raw = String((await definition.run(orchestrator, JSON.parse(run.input ?? "null"))) ?? "");
+            const output = rules ? await rules.checkOutput(run.user_id as string, raw) : raw;
+            await this.lifecycle.complete(run, leaseToken, output, orchestrator.totals().usage);
         } catch (error) {
             await this.stopped(run, leaseToken, job, orchestrator, error);
         } finally {

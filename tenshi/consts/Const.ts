@@ -150,6 +150,9 @@ export class ConstMessagesJson {
     public static readonly AI_RUNS_NEED_QUEUE: string = "AI_RUNS_NEED_QUEUE";
     public static readonly AI_RUN_UNKNOWN_AGENT: string = "AI_RUN_UNKNOWN_AGENT";
     public static readonly AI_RUN_PAUSED_BUDGET: string = "AI_RUN_PAUSED_BUDGET";
+    public static readonly AI_RUN_PAUSED_RUN_CAP: string = "AI_RUN_PAUSED_RUN_CAP";
+    public static readonly AI_RUN_NOT_FAILED: string = "AI_RUN_NOT_FAILED";
+    public static readonly AI_RUN_RETRIED: string = "AI_RUN_RETRIED";
     public static readonly AI_RUN_PAUSED_NO_CREDITS: string = "AI_RUN_PAUSED_NO_CREDITS";
     public static readonly AI_RUN_PAUSED_CAP: string = "AI_RUN_PAUSED_CAP";
     public static readonly AI_RUN_PAUSED_APPROVAL: string = "AI_RUN_PAUSED_APPROVAL";

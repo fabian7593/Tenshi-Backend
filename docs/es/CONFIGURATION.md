@@ -688,6 +688,9 @@ Mira [IA y agentes](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.AGENTS.STUCK_MINUTES` | número | `30` | live | — | Una ejecución sin progreso y sin un «worker» durante este tiempo se pausa como `stalled`. |
 | `AI.AGENTS.EVENTS_POLL_MS` | número | `500` (mín. `50`) | live | — | Cada cuánto `GET /ai/runs/:id/events` lee la ejecución. |
 | `AI.AGENTS.EVENTS_MAX_SECONDS` | número | `300` | live | — | El flujo de eventos queda abierto como máximo este tiempo (el cliente lo vuelve a abrir). |
+| `AI.AGENTS.DEFAULT_MAX_CREDITS` | entero ≥ 0 | `50` | live | — | 3.1.22: el tope de créditos de una ejecución que no dice ninguno (`max_credits`); antes de la llamada que lo pasaría, la ejecución se pausa. `0`: sin tope. |
+| `AI.AGENTS.MAX_CREDITS` | entero ≥ 1 | `100000` | live | — | 3.1.22: el `max_credits` más alto que puede pedir una ejecución. |
+| `AI.AGENTS.SAMPLES` | lista | `["app-task", "meeting-summary"]` | reinicio | — | 3.1.22: los agentes de ejemplo del catálogo (`GET /ai/agents`); `[]` los apaga. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | entero de 1 a 100 | `90` | live | — | Una ejecución se pausa antes de la llamada que llevaría los créditos usados en el período más allá de este porcentaje. Un plan puede fijar su propio valor en la base de datos (límite de plan `ai_credits_pause_at_percent`); este es solo el valor por defecto. Todo lo que no sea un número entero de 1 a 100 se convierte en `90`. |
 
 **RAG** (módulo `rag`)

@@ -48,12 +48,18 @@ describe('AI module: reading the bodies', () => {
     });
 
     it('reads the start of a run and the decision of a paused run', () => {
-        expect(readRunStartInput({ agent: ' draft-verify-refine ', input: { text: 't' }, conversation_id: 'c-1' }))
-            .toEqual({ agent: 'draft-verify-refine', input: { text: 't' }, conversationId: 'c-1' });
-        expect(readRunStartInput({ agent: 'a' })).toEqual({ agent: 'a', input: {}, conversationId: null });
-        expect(() => readRunStartInput({ input: {} })).toThrow('"agent" is required');
-        expect(() => readRunStartInput({ agent: 'a', input: ['x'] })).toThrow('"input" must be an object');
-        expect(() => readRunStartInput({ agent: 'a', input: 'x' })).toThrow('"input" must be an object');
+        const agents = { DEFAULT_MAX_CREDITS: 50, MAX_CREDITS: 1000 };
+        expect(readRunStartInput({ agent: ' draft-verify-refine ', input: { text: 't' }, conversation_id: 'c-1' }, agents))
+            .toEqual({ agent: 'draft-verify-refine', input: { text: 't' }, conversationId: 'c-1', maxCredits: 50 });
+        expect(readRunStartInput({ agent: 'a' }, { DEFAULT_MAX_CREDITS: 0, MAX_CREDITS: 1000 })).toEqual({ agent: 'a', input: {}, conversationId: null, maxCredits: null });
+        // 3.1.22: the cap of the run
+        expect(readRunStartInput({ agent: 'a', max_credits: 20 }, agents).maxCredits).toBe(20);
+        expect(() => readRunStartInput({ agent: 'a', max_credits: 1001 }, agents)).toThrow('"max_credits" must be a whole number from 1 to 1000');
+        expect(() => readRunStartInput({ agent: 'a', max_credits: 2.5 }, agents)).toThrow('"max_credits"');
+        expect(readContinueInput({ max_credits: 80 })).toEqual({ maxCredits: 80 });
+        expect(() => readRunStartInput({ input: {} }, agents)).toThrow('"agent" is required');
+        expect(() => readRunStartInput({ agent: 'a', input: ['x'] }, agents)).toThrow('"input" must be an object');
+        expect(() => readRunStartInput({ agent: 'a', input: 'x' }, agents)).toThrow('"input" must be an object');
         expect(readContinueInput({ approve: false, answer: 'yes', other: 1 })).toEqual({ approve: false, answer: 'yes' });
         expect(readContinueInput(undefined)).toEqual({});
         expect(() => readContinueInput({ approve: 'yes' })).toThrow('"approve" must be true or false');

@@ -1013,9 +1013,14 @@ export interface AIConfig {
      * Bounds of the agents: rounds of a writer/reviewer loop, steps of a tool loop. F1, the runs of
      * agents (jobs of the durable queue): STUCK_MINUTES without progress and nobody working on it
      * pauses a run ("stalled"); GET /ai/runs/:id/events reads the run every EVENTS_POLL_MS and
-     * keeps the stream open at most EVENTS_MAX_SECONDS (the client opens it again).
+     * keeps the stream open at most EVENTS_MAX_SECONDS (the client opens it again). 3.1.22: DEFAULT_MAX_CREDITS is the
+     * cap of a run that does not say one (0 = none), MAX_CREDITS the highest a person may give, and SAMPLES the sample
+     * agents of Tenshi in the catalog ("app-task", "meeting-summary"; [] = none).
      */
-    AGENTS: { MAX_ROUNDS: number; MAX_TOOL_STEPS: number; STUCK_MINUTES: number; EVENTS_POLL_MS: number; EVENTS_MAX_SECONDS: number };
+    AGENTS: {
+        MAX_ROUNDS: number; MAX_TOOL_STEPS: number; STUCK_MINUTES: number; EVENTS_POLL_MS: number; EVENTS_MAX_SECONDS: number;
+        DEFAULT_MAX_CREDITS: number; MAX_CREDITS: number; SAMPLES: string[];
+    };
     /**
      * A run of agents pauses before the call that would take the credits used in the period of
      * the plan past PAUSE_AT_PERCENT (1 to 100, default 90). A plan can set its own value in the
@@ -2046,6 +2051,9 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
             STUCK_MINUTES: positiveNumber(agents.STUCK_MINUTES, 30),
             EVENTS_POLL_MS: Math.max(50, positiveNumber(agents.EVENTS_POLL_MS, 500)),
             EVENTS_MAX_SECONDS: positiveNumber(agents.EVENTS_MAX_SECONDS, 300),
+            DEFAULT_MAX_CREDITS: agents.DEFAULT_MAX_CREDITS === 0 ? 0 : Math.floor(positiveNumber(agents.DEFAULT_MAX_CREDITS, 50)),
+            MAX_CREDITS: Math.floor(positiveNumber(agents.MAX_CREDITS, 100000)),
+            SAMPLES: Array.isArray(agents.SAMPLES) ? uniqueTexts(agents.SAMPLES, 20) : ["app-task", "meeting-summary"],
         },
         CREDITS: { PAUSE_AT_PERCENT: pausePercent(objectOrEmpty(ai.CREDITS).PAUSE_AT_PERCENT) },
         MARGIN: normalizeMarginConfig(ai.MARGIN),

@@ -4,6 +4,15 @@ import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import { AgentRunService } from "@TenshiJS/ai/agents/AgentRunService";
 import { RunStartInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { runRowToResponse, runToResponse, stepToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { AgentRunError } from "@TenshiJS/ai/agents/AgentRunService";
+import { agentRunDefinition, cataloguedAgentRuns } from "@TenshiJS/ai/agents/AgentRuns";
+import { aiRulesService } from "@TenshiJS/builtin/ai/services/AIRulesService";
+import { aiTierService } from "@TenshiJS/ai/AITiers";
+import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
+import { Language } from "@TenshiJS/i18n/Languages";
+import { hasText, translate } from "@TenshiJS/i18n/Texts";
+import { permissionCheckOf } from "@TenshiJS/rbac/UserIdentity";
+import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 
 /*
     The runs of agents of the AI module: what the routes of /ai/runs answer. The work is
@@ -33,7 +42,75 @@ export class AIRunService {
     }
 
     async start(viewer: AIViewer, input: RunStartInput, context: EventContext) {
-        return runToResponse(await this.runs().start(viewer, input.agent, input.input, input.conversationId, context));
+        await this.checkRules(viewer, input);
+        return runToResponse(await this.runs().start(viewer, input.agent, input.input, input.conversationId, context, input.maxCredits));
+    }
+
+    /** 3.1.22: POST /ai/runs/:id/retry: a failed run goes on from its last checkpoint. */
+    async retry(viewer: AIViewer, id: string, context: EventContext) {
+        return runToResponse(await this.runs().retry(viewer, id, context));
+    }
+
+    /**
+     * 3.1.22: GET /ai/agents: the agents of the catalog [viewer] may start, in [language] (the texts of the area "ai",
+     * agents.<name>.*, else the English of the definition), with the cap a run gets when it says none and the highest one.
+     */
+    async catalog(viewer: AIViewer, language: Language) {
+        const can = permissionCheckOf(viewer.userId, currentOrganizationId());
+        const text = (key: string, fallback: string) => (hasText("ai", key) ? translate(language, "ai", key) : fallback);
+        const agents = [];
+        for (const definition of cataloguedAgentRuns()) {
+            const entry = definition.catalog!;
+            if (entry.permission && !(await can(entry.permission))) continue;
+            const key = `agents.${definition.name}`;
+            agents.push({
+                name: definition.name,
+                title: text(`${key}.title`, entry.title),
+                description: text(`${key}.description`, entry.description),
+                fields: entry.fields.map(field => ({
+                    name: field.name, kind: field.kind, required: Boolean(field.required),
+                    label: text(`${key}.fields.${field.name}`, field.name),
+                    placeholder: hasText("ai", `${key}.fields.${field.name}.placeholder`) ? translate(language, "ai", `${key}.fields.${field.name}.placeholder`) : null,
+                    max: field.max ?? (field.kind === "number" ? null : 2000), min: field.kind === "number" ? field.min ?? 0 : null,
+                    choices: field.kind === "choice" ? field.choices ?? [] : null,
+                })),
+                estimate_credits: entry.estimateCredits,
+                uses_app: Boolean(entry.usesApp),
+                asks_approval: Boolean(entry.asksApproval ?? entry.usesApp),
+            });
+        }
+        const settings = config.AI.AGENTS;
+        return { agents, max_credits: { default: settings.DEFAULT_MAX_CREDITS > 0 ? settings.DEFAULT_MAX_CREDITS : null, max: settings.MAX_CREDITS } };
+    }
+
+    /**
+     * 3.1.22: the input of a run passes the rules of the company before it is queued (d27), checked as the task of an
+     * agent of the app (using the app is everyday work). Out of bounds: 422 out_of_bounds with the message of the company
+     * in data.message, recorded in the questions stopped; nothing is queued. An input the agent cannot
+     * read is left to the start (its 400).
+     */
+    private async checkRules(viewer: AIViewer, input: RunStartInput): Promise<void> {
+        const definition = agentRunDefinition(input.agent);
+        if (definition === null) return;
+        let parsed: unknown;
+        try {
+            parsed = definition.readInput(input.input ?? {});
+        } catch {
+            return;
+        }
+        const text = definition.describeInput ? definition.describeInput(parsed) : JSON.stringify(parsed);
+        const rules = aiRulesService();
+        const tiers = aiTierService();
+        const [effective, language, access] = await Promise.all([rules.effective(), languageOfUser(viewer.userId), tiers.accessOfUser(viewer.userId)]);
+        const profile = await tiers.profileFor("standard", access);
+        const checked = await rules.checkQuestion(viewer, effective, text, { profile, tier: "standard", language, subject: "agent_task" });
+        if (checked.stop === null) return;
+        await rules.record(viewer, checked.stop);
+        // The message of the company goes in data.message: a client shows data, never the info of an error
+        const message = await rules.messageOf(effective, language);
+        throw new AgentRunError("out_of_bounds", message, {
+            reason: "out_of_bounds", message, stopped: { rule: checked.stop.rule, stage: checked.stop.stage }, rules_credits: checked.credits,
+        });
     }
 
     async find(viewer: AIViewer, id: string) {

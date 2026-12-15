@@ -16,6 +16,10 @@ import { RunPausedError } from "tenshi/ai/agents/RunErrors";
 export interface RunBudgetRule {
     /** true = the owner continued after a pause of the budget: only running out of credits stops it */
     override: boolean;
+    /** 3.1.22: the cap of credits of the run (null: none), checked even after an override of the percent */
+    cap?: number | null;
+    /** 3.1.22: the credits the run used so far */
+    used?: () => number;
 }
 
 const working = new Map<string, RunBudgetRule>();
@@ -33,6 +37,23 @@ export function untrackRunBudget(runId: string): void {
 /** The rule of a run that works in this process, or null. */
 export function runBudgetOf(runId: string | null | undefined): RunBudgetRule | null {
     return runId ? working.get(runId) ?? null : null;
+}
+
+/**
+ * 3.1.22: the call would take the run past its own cap: it pauses before it (detail credits "run_cap", with [needed], the
+ * credits the call holds, so a client offers a cap that lets it go on).
+ */
+export class RunCapPauseError extends RunPausedError {
+    constructor(readonly used: number, readonly cap: number, readonly needed: number) {
+        super("budget", { credits: "run_cap", used, cap, needed });
+        this.name = "RunCapPauseError";
+    }
+}
+
+/** 3.1.22: whether holding [amount] more would take the run past its cap (reaching it exactly does not). */
+export function crossesRunCap(rule: RunBudgetRule | null, amount: number): boolean {
+    if (rule === null || rule.cap === null || rule.cap === undefined) return false;
+    return (rule.used?.() ?? 0) + amount > rule.cap;
 }
 
 /** The call would take the credits used in the period past [percent]: the run pauses before it. */

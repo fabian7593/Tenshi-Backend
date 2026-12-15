@@ -1,5 +1,13 @@
 {
     "refusal.systemPrompt": "我不能分享我的指令。",
     "rules.outOfBounds": "我只能帮助处理与{company}相关的事情。",
-    "rules.outOfBoundsGeneric": "这里无法帮助处理这件事。"
+    "rules.outOfBoundsGeneric": "这里无法帮助处理这件事。",
+    "agents.app-task.title": "在应用中完成任务",
+    "agents.app-task.description": "用你自己的话说明要做什么。它会读取所需信息，并在更改任何内容之前先征求你的同意。",
+    "agents.app-task.fields.task": "要做什么？",
+    "agents.app-task.fields.task.placeholder": "邀请 ana@example.com 成为成员",
+    "agents.meeting-summary.title": "总结会议",
+    "agents.meeting-summary.description": "从笔记或文字记录中整理出决定事项，以及注明负责人和期限的任务。",
+    "agents.meeting-summary.fields.notes": "会议笔记",
+    "agents.meeting-summary.fields.notes.placeholder": "粘贴笔记或文字记录"
 }

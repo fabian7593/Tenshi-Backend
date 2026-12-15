@@ -1448,8 +1448,13 @@ export class TenshiClient {
         return this.request<ApiEnvelope<AiCreditRate>>("GET", "/ai_credit_rate/get_all");
     }
 
+    /** The agents I may start: title, what it does, its form, about how many credits and whether it asks for approval */
+    getAiAgents(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/agents");
+    }
+
     /** Chat with the assistant, with the memory of a conversation */
-    postAiChat(options: { body: { message: string; conversation_id: string; stream: boolean; tier: string; sources: boolean } }): Promise<ApiEnvelope<unknown>> {
+    postAiChat(options: { body: { message: string; conversation_id: string; stream: boolean; tier: string; sources: boolean; general: boolean; web: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/chat", options);
     }
 
@@ -1498,6 +1503,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/attachments/{attachmentId}/save", options);
     }
 
+    /** How full the context of the model is for one of my conversations */
+    getAiConversationsByIdContext(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/{id}/context", options);
+    }
+
     /** Go on in my own copy of a conversation (mine, or shared with me) */
     postAiConversationsByIdCopy(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/copy", options);
@@ -1514,7 +1524,7 @@ export class TenshiClient {
     }
 
     /** Another answer to the last question of one of my conversations */
-    postAiConversationsByIdRegenerate(options: { params: { id: string }; body: { stream: boolean; tier: string; sources: boolean } }): Promise<ApiEnvelope<unknown>> {
+    postAiConversationsByIdRegenerate(options: { params: { id: string }; body: { stream: boolean; tier: string; sources: boolean; general: boolean; web: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/regenerate", options);
     }
 
@@ -1526,6 +1536,11 @@ export class TenshiClient {
     /** Share one of my conversations inside the organization, read only, or stop sharing it */
     putAiConversationsByIdShare(options: { params: { id: string }; body: { audience: string; user_ids: Array<string> } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/ai/conversations/{id}/share", options);
+    }
+
+    /** Summarize the older messages of one of my conversations and go on */
+    postAiConversationsByIdSummarize(options: { params: { id: string }; body: { tier: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/summarize", options);
     }
 
     /** The conversations of others shared with me, the last shared first */
@@ -1578,9 +1593,34 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("PUT", "/ai/instructions", options);
     }
 
+    /** What the AI may use here: the sources, the general knowledge of the model and the web */
+    getAiKnowledge(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/knowledge");
+    }
+
+    /** Decide what the AI may use in the company */
+    putAiKnowledge(options: { body: { sources: { mode: string; default: boolean }; general: { mode: string; default: boolean }; web: { mode: string; default: boolean } } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/knowledge", options);
+    }
+
     /** The margins of the AI: what a credit brings, the margin of each model and the AI cost of each plan (the platform) */
     getAiMargins(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/margins");
+    }
+
+    /** The rules of the AI here: what it talks about and what it never does */
+    getAiRules(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/rules");
+    }
+
+    /** Set the rules of the AI of the company */
+    putAiRules(options: { body: { business: string; competitors: Array<string>; speak_well: boolean; forbidden_topics: Array<{ name: string; example: string }>; blocked_words: Array<string>; no_promises: boolean; harmful: string; message: string; shared_with_clients: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/rules", options);
+    }
+
+    /** The questions and answers the rules of the AI stopped here */
+    getAiRulesStopped(options?: { query?: { days?: number; limit?: number; offset?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/rules/stopped", options);
     }
 
     /** My runs of agents, the newest first */
@@ -1589,7 +1629,7 @@ export class TenshiClient {
     }
 
     /** Start a run of a registered agent run (a job of the durable queue) */
-    postAiRuns(options: { body: { agent: string; input: Record<string, unknown>; conversation_id: string } }): Promise<ApiEnvelope<unknown>> {
+    postAiRuns(options: { body: { agent: string; input: Record<string, unknown>; conversation_id: string; max_credits: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/runs", options);
     }
 
@@ -1609,13 +1649,18 @@ export class TenshiClient {
     }
 
     /** A paused run goes on from its last step */
-    postAiRunsByIdContinue(options: { params: { id: string }; body: { approve: boolean; answer: string } }): Promise<ApiEnvelope<unknown>> {
+    postAiRunsByIdContinue(options: { params: { id: string }; body: { approve: boolean; answer: string; max_credits: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/runs/{id}/continue", options);
     }
 
     /** The progress of a run as Server-Sent Events */
     getAiRunsByIdEvents(options: { params: { id: string }; query?: { after?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/runs/{id}/events", options);
+    }
+
+    /** A failed run is queued again: the steps it finished are not done nor charged again */
+    postAiRunsByIdRetry(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/runs/{id}/retry", options);
     }
 
     /** The sources and the conversations I may read that are about a query, even in other words */
@@ -2229,7 +2274,7 @@ export class TenshiClient {
     }
 
     /** Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization) */
-    postMeInvitationsByIdAccept(options: { params: { id: string }; query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
+    postMeInvitationsByIdAccept(options: { params: { id: string } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
         return this.request<ApiEnvelope<OrganizationInvitationAccepted>>("POST", "/me/invitations/{id}/accept", options);
     }
 
@@ -2489,23 +2534,23 @@ export class TenshiClient {
     }
 
     /** Send a pending or expired invitation again (a new link; the old one stops working) */
-    postOrganizationInvitationByIdResend(options: { params: { id: string }; query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { send_email: boolean } }): Promise<ApiEnvelope<OrganizationInvitationDelivery>> {
+    postOrganizationInvitationByIdResend(options: { params: { id: string }; body: { send_email: boolean } }): Promise<ApiEnvelope<OrganizationInvitationDelivery>> {
         return this.request<ApiEnvelope<OrganizationInvitationDelivery>>("POST", "/organization_invitation/{id}/resend", options);
     }
 
     /** The invited user joins the organization (then enter it with POST /me/organization) */
-    postOrganizationInvitationAccept(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { token: string } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
+    postOrganizationInvitationAccept(options: { body: { token: string } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
         return this.request<ApiEnvelope<OrganizationInvitationAccepted>>("POST", "/organization_invitation/accept", options);
     }
 
     /** Invite an email to the active organization (the answer has the token and the link, only now) */
-    postOrganizationInvitationAdd(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: string; role_code: string; send_email: boolean } }): Promise<ApiEnvelope<OrganizationInvitationDelivery>> {
+    postOrganizationInvitationAdd(options: { body: { email: string; role_code: string; send_email: boolean } }): Promise<ApiEnvelope<OrganizationInvitationDelivery>> {
         return this.request<ApiEnvelope<OrganizationInvitationDelivery>>("POST", "/organization_invitation/add", options);
     }
 
     /** Cancel a pending invitation */
-    deleteOrganizationInvitationDelete(options?: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationInvitation>> {
-        return this.request<ApiEnvelope<OrganizationInvitation>>("DELETE", "/organization_invitation/delete", options);
+    deleteOrganizationInvitationDelete(): Promise<ApiEnvelope<OrganizationInvitation>> {
+        return this.request<ApiEnvelope<OrganizationInvitation>>("DELETE", "/organization_invitation/delete");
     }
 
     /** One invitation of the active organization */
@@ -2519,22 +2564,22 @@ export class TenshiClient {
     }
 
     /** Hand the ownership of the active organization to another active member (the owner keeps a role below) */
-    postOrganizationMemberByIdTransferOwnership(options: { params: { id: string }; query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { previous_owner_role: string } }): Promise<ApiEnvelope<OrganizationMember>> {
+    postOrganizationMemberByIdTransferOwnership(options: { params: { id: string }; body: { previous_owner_role: string } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/{id}/transfer_ownership", options);
     }
 
     /** Add an existing account (by user_id or email) as a member with a role, without an invitation (off by default) */
-    postOrganizationMemberAdd(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: string; email: string; role_code: string } }): Promise<ApiEnvelope<OrganizationMember>> {
+    postOrganizationMemberAdd(options: { body: { user_id: string; email: string; role_code: string } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/add", options);
     }
 
     /** Remove a member (the row stays as removed) */
-    deleteOrganizationMemberDelete(options?: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationMember>> {
-        return this.request<ApiEnvelope<OrganizationMember>>("DELETE", "/organization_member/delete", options);
+    deleteOrganizationMemberDelete(): Promise<ApiEnvelope<OrganizationMember>> {
+        return this.request<ApiEnvelope<OrganizationMember>>("DELETE", "/organization_member/delete");
     }
 
     /** Change the role or the state of a member (its sessions in the organization end) */
-    putOrganizationMemberEdit(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { role_code: string; status: string } }): Promise<ApiEnvelope<OrganizationMember>> {
+    putOrganizationMemberEdit(options: { body: { role_code: string; status: string } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("PUT", "/organization_member/edit", options);
     }
 

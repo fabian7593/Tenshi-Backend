@@ -51,6 +51,7 @@ import { MaintenanceMiddleware } from '@TenshiJS/middlewares/MaintenanceMiddlewa
 import ErrorHandlerMiddleware from '@TenshiJS/middlewares/ErrorHandlerMiddleware';
 import RequestIdMiddleware from '@TenshiJS/middlewares/RequestIdMiddleware';
 import { httpCacheRules } from '@TenshiJS/middlewares/HttpCacheMiddleware';
+import { rememberApplication } from '@TenshiJS/ai/agents/AppTools';
 
 // Registers the modules of the application (safe to call more than once)
 loadAppModules();
@@ -147,6 +148,8 @@ export async function createApp(options: TenshiAppOptions = {}): Promise<Express
 
     const app = express();
     app.disable('x-powered-by');
+    // 3.1.22: the tools of the app of the agents run their routes in this app (as the person of the run)
+    rememberApplication(app);
     // An ETag is something a route asks for (httpCache / CACHE.HTTP.RULES), not an implicit header of every answer
     app.set('etag', false);
 

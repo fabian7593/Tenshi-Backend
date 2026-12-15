@@ -139,7 +139,8 @@ describe('the tools and prompts a module declares', () => {
 
     it('every tool the modules of the application declare has its route in openapi.json (npm run contract)', () => {
         const declared = APP_MODULES.flatMap(module => module.mcpTools ?? []);
-        expect(declared.map(item => item.name).sort()).toEqual(['ai_chat', 'ai_get_conversation', 'rag_ask', 'rag_search']);
+        // 3.1.22: the members, the roles and the invitation of the organization, and the documents of the sources
+        expect(declared.map(item => item.name).sort()).toEqual(['ai_chat', 'ai_get_conversation', 'organization_invite', 'organization_members', 'organization_roles', 'rag_ask', 'rag_documents', 'rag_search']);
         for (const item of declared) {
             expect([item.name, bindTool(document, item) !== null]).toEqual([item.name, true]);
         }
@@ -212,6 +213,19 @@ describe('the input of a tool, from the OpenAPI document', () => {
         expect(get.inputSchema.required).toEqual(['id']);
     });
 
+    it('3.1.22: a field of the body that is also a filter of the query goes in the body', () => {
+        const invites = { paths: { '/invites': { post: {
+            parameters: [{ name: 'role_code', in: 'query', required: true, schema: { type: 'string', description: 'A filter' } }, { name: 'sort', in: 'query', schema: { type: 'string' } }],
+            requestBody: { content: { 'application/json': { schema: { type: 'object', required: ['email'], properties: { email: { type: 'string' }, role_code: { type: 'string' } } } } } },
+        } } } };
+        const binding = bindTool(invites, { operation: 'POST /invites' })!;
+        expect(binding.queryParams).toEqual(['sort']);
+        expect(binding.inputSchema.properties!.role_code).toEqual({ type: 'string' });
+        expect(binding.inputSchema.required).toEqual(['email']);
+        expect(routeCallOf(binding, { email: 'a@example.com', role_code: 'admin' }))
+            .toEqual({ method: 'post', path: '/invites', query: {}, body: { email: 'a@example.com', role_code: 'admin' } });
+    });
+
     it('a body that is not an object is the argument "body"', () => {
         const bulk = bindTool(doc, { operation: 'POST /bulk' })!;
         expect(bulk.bodyAsArgument).toBe(true);
@@ -237,7 +251,9 @@ describe('the input of a tool, from the OpenAPI document', () => {
 describe('the catalog: only the declared tools of the modules that are on, for a user who may use them', () => {
     it('binds the declared tools of the application to openapi.json, and leaves out (once warned) one without its route', () => {
         const names = catalogTools().map(item => item.name).sort();
-        expect(names).toEqual(['ai_chat', 'ai_get_conversation', 'rag_ask', 'rag_search']);
+        // The tools of the organizations only while that module is active (TENANCY.MODE = multi)
+        const organizationTools = moduleRegistry.isActive('organizations') ? ['organization_invite', 'organization_members', 'organization_roles'] : [];
+        expect(names).toEqual(['ai_chat', 'ai_get_conversation', ...organizationTools, 'rag_ask', 'rag_documents', 'rag_search']);
         const chat = catalogTools().find(item => item.name === 'ai_chat')!;
         expect(chat.binding.inputSchema.properties).toEqual(expect.objectContaining({ message: expect.objectContaining({ type: 'string' }) }));
         expect(chat.binding.inputSchema.properties!.stream).toBeUndefined();
@@ -266,7 +282,8 @@ describe('the catalog: only the declared tools of the modules that are on, for a
 
     it('filters by the permissions of the role and the scope of the token', async () => {
         jest.spyOn(getPermissionService(), 'check').mockImplementation(async (_role, key) => ({ allowed: key !== 'rag.create', scope: 'all' } as any));
-        expect((await toolsFor(identity, null)).map(item => item.name)).toEqual(['ai_chat', 'ai_get_conversation', 'rag_search']);
+        // The tools of the organization need an active organization (this identity has none)
+        expect((await toolsFor(identity, null)).map(item => item.name)).toEqual(['ai_chat', 'ai_get_conversation', 'rag_documents', 'rag_search']);
         expect((await toolsFor(identity, ['rag_search', 'rag_ask'])).map(item => item.name)).toEqual(['rag_search']);
         expect(inScope(null, 'x')).toBe(true);
         expect(inScope(['y'], 'x')).toBe(false);

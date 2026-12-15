@@ -462,12 +462,48 @@ They are checked in layers (the usual "defense in depth"):
   in single mode those are the rules. The forbidden topics and blocked words of `AI.RULES.DEFAULTS` also apply in every
   company, on top of its own (the floor of the platform). An agency may share its rules with its client workspaces
   (`shared_with_clients`): they follow both, the stricter of each.
-- **Where they apply.** The chat now; the agents, the reports and Complete with AI follow them when they come (phase 3).
+- **Where they apply.** The chat and the runs of agents (3.1.22); the reports and Complete with AI follow them when they come (phase 3).
 
 > **Is this standard?** Yes. Amazon Bedrock Guardrails has denied topics, word filters, content filters and a grounding
 > check; Salesforce Agentforce gives each agent topics with a scope; Microsoft Copilot Studio has content moderation per
 > agent. Public cases explain the defaults: an airline was held liable in 2024 for a refund policy its chatbot made up, a
 > car dealer's chatbot "agreed" to sell a car for one dollar, and a delivery company's chatbot criticized its own company.
+
+**The agents use the app (3.1.22).** A run of agents (step 2 above) can now work with the app itself, as the person who
+started it. `GET /ai/agents` is the catalog: the agents the person may start, with a title, what each one does, its form,
+about how many credits it uses and whether it asks for approval, in the language of the person.
+
+| Sample agent | What it does | Tools |
+|---|---|---|
+| `app-task`, "Do a task in the app" | The person says what to do in words ("invite ana@example.com as a member"). | The MCP tools of the app the person may use. |
+| `meeting-summary`, "Summarize a meeting" | The agreements, the tasks (who and by when) and the open questions of the notes of a meeting. | None. |
+
+- **Reading runs alone; changing asks first.** The tools are the `mcpTools` of the modules (the same ones an MCP client
+  sees), run inside the process with the identity, the organization and the permissions of the person. A tool marked
+  `readOnly` (list the members, the roles, the sources) runs alone. Any other one (invite a member) pauses the run with
+  reason `approval` and the exact call: the tool, its arguments and the route (`operation`, such as
+  `POST /organization_invitation/add`). Only `{ "approve": true }` makes the call; `false` changes nothing. The tools of
+  `/ai` are never offered, and a module hides one with `forAgents: false` (`rag_ask`, which calls a model).
+- **A cap per run.** `POST /ai/runs` takes `max_credits` (default `AI.AGENTS.DEFAULT_MAX_CREDITS`, 50; at most
+  `AI.AGENTS.MAX_CREDITS`). Before the call that would pass it, the run pauses with reason `budget` and
+  `{ "credits": "run_cap", "used", "cap", "needed" }` (`needed`: the credits its next step holds, so a cap of at least
+  `used + needed` lets it go on); it goes on with `{ "max_credits": <more than it used> }` or closes.
+- **Retry.** `POST /ai/runs/{id}/retry` queues a failed run again from its last checkpoint: the steps it finished are not
+  done nor charged again (409 `not_failed` for any other run).
+- **The rules apply.** The input of a run passes the rules of the company before it is queued (422 `out_of_bounds` with
+  the message of the company in `data.message`, recorded in the questions stopped; nothing is queued nor charged). The
+  check of the topic reads it as the task of an agent of the app: using the app (its members, roles, invitations, files
+  and settings) is everyday work of the team, also in the chat. The check answers first a few words of what the request
+  is about (`about`, never stored), which makes a small local model much more accurate. The block of the rules goes at the end of the system
+  prompt of each agent, and the final output is checked again.
+- **Your own agents.** `registerAgentRun({ name, catalog: { title, description, fields, estimateCredits, usesApp }, ... })`
+  in the `onLoad` of a module; `readAgentFields(fields, body)` validates the form, and `appToolsFor(userId, organizationId)`
+  gives the tools of the app. `AI.AGENTS.SAMPLES` turns the samples off (`[]`). Texts: `agents.<name>.title`,
+  `.description` and `.fields.<field>` in `tenshi/data/json/i18n/ai.<language>.json`.
+
+> **Is this standard?** Yes. ChatGPT agent and Claude ask before an action with consequences; Microsoft Copilot Studio
+> and Salesforce Agentforce give agents the actions of the app with the permissions of the user; OWASP LLM06 (excessive
+> agency) asks for least privilege and a person in the loop for what changes data.
 
 **Sources and attachments in the chat (3.1.9).** With the module `rag`, a question of `POST /ai/chat` can read files:
 
@@ -724,11 +760,12 @@ sequenceDiagram
 | Route | Permission | Notes |
 |---|---|---|
 | `POST /ai/chat`, `/ai/structured`, `/ai/embed` | `ai.create` | Shared rate limit `AI.RATE_LIMIT`. |
-| `POST /ai/runs` | `ai.create` | 400 unknown agent, 503 when `MODULES.queue` is off. |
+| `POST /ai/runs` | `ai.create` | 400 unknown agent, 503 when `MODULES.queue` is off. 3.1.22: 422 `out_of_bounds` when the input breaks the rules. |
+| `GET /ai/agents` | `ai.get_all` | 3.1.22: the catalog; an agent with its own `permission` only for who has it. |
 | `GET /ai/runs`, `GET /ai/runs/:id`, `/events`, `GET /ai/conversations/:id`, `GET /ai/usage` | `ai.get_all` / `ai.get_by_id` | Own data; super admin reads all. |
 | `GET /ai/conversations` | `ai.get_all` | Always my own (the super admin too). |
 | `GET /ai/usage/summary` | `ai.get_all`, plus `ai.usage_organization` for `scope=organization` | `mine` for everybody; `organization` for the owner and the admins of the organization; `platform` for the super admin. |
-| `POST /ai/runs/:id/continue`, `/close`, `/cancel` | `ai.update` | Only the owner (not even the super admin). |
+| `POST /ai/runs/:id/continue`, `/close`, `/cancel`, `/retry` | `ai.update` | Only the owner (not even the super admin). |
 | `PATCH /ai/conversations/:id` / `DELETE /ai/conversations/:id` | `ai.update` / `ai.delete` | Only the owner (not even the super admin). |
 | `GET /ai/rules` / `PUT /ai/rules` / `GET /ai/rules/stopped` | `ai.get_all` / `ai.update` plus `ai.rules` / `ai.get_all` plus `ai.rules` | 3.1.21: everybody reads the rules; only who has `ai.rules` changes them (409 in single mode) and sees the questions stopped. |
 
@@ -744,6 +781,7 @@ Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.
 | `AI.FALLBACK_PROFILE` | empty | Profile used when the primary is down. |
 | `AI.TIMEOUT_MS`, `MAX_RETRIES`, `MAX_CONCURRENCY` | 120000, 2, 2 | HTTP behavior per provider. |
 | `AI.AGENTS.*` | rounds 3, tool steps 5, stuck 30 min | Limits of runs. |
+| `AI.AGENTS.DEFAULT_MAX_CREDITS`, `AI.AGENTS.MAX_CREDITS`, `AI.AGENTS.SAMPLES` | `50`, `100000`, both samples | 3.1.22: the cap of a run that says none (`0`: none), the highest one, and the sample agents of the catalog. |
 | `AI.RULES.DEFAULTS`, `AI.RULES.CHECK` | speak well and no promises on, the rest empty; the check on with the profile of the chat | 3.1.21: the rules of a company that never wrote its own (and the floor of the platform), and the check before the model. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | 90 | Default pause percent. |
 
@@ -788,6 +826,8 @@ Models are never fixed in code: set `AI.MODEL` or `AI.PROFILES.<name>.MODEL` to 
 | `test/e2e/AgentRunsMulti.e2e.test.ts` | Organization B never sees, follows, continues nor cancels a run of A. |
 | `test/e2e/AI.e2e.test.ts` | Chat memory and ownership, streaming, "Another answer" (3.1.15), structured output, usage per user, 503 when the provider is down, rate limit 429. |
 | `test/unit/CompanyRules.test.ts` | 3.1.21: `finds whole words and phrases, accents, case and spaces aside`; `an agency only makes the rules of its clients stricter...`; `the refusal of LLM07 is in the language of the call`. |
+| `test/e2e/AIAgents.e2e.test.ts` | 3.1.22: the catalog; `app-task` reads alone and pauses before inviting with the exact call; a rejected call changes nothing; the cap of a run; a retry that does not repeat its steps; an input out of bounds. |
+| `test/unit/AgentCatalog.test.ts` | 3.1.22: the form of an agent, the cap of a run, which tools of the app an agent gets. |
 | `test/e2e/AIRules.e2e.test.ts` | 3.1.21: a stopped question is not charged nor stored and is recorded without its text; the check model and its failure; an answer that names a competitor; the texts in the language of the person. |
 
 ## 7. For interviews

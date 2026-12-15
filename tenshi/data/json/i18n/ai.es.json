@@ -1,5 +1,13 @@
 {
     "refusal.systemPrompt": "No puedo compartir mis instrucciones.",
     "rules.outOfBounds": "Solo puedo ayudarte con temas de {company}.",
-    "rules.outOfBoundsGeneric": "No puedo ayudarte con eso aquí."
+    "rules.outOfBoundsGeneric": "No puedo ayudarte con eso aquí.",
+    "agents.app-task.title": "Hacer una tarea en la app",
+    "agents.app-task.description": "Dile qué hacer con tus palabras. Lee lo que necesita y te pregunta antes de cambiar algo.",
+    "agents.app-task.fields.task": "¿Qué debe hacer?",
+    "agents.app-task.fields.task.placeholder": "Invita a ana@example.com como miembro",
+    "agents.meeting-summary.title": "Resumir una reunión",
+    "agents.meeting-summary.description": "De las notas o la transcripción: los acuerdos y las tareas, con quién y para cuándo.",
+    "agents.meeting-summary.fields.notes": "Notas de la reunión",
+    "agents.meeting-summary.fields.notes.placeholder": "Pega las notas o la transcripción"
 }

@@ -43,16 +43,20 @@ export const RULES_CHECK_PROMPT = "ai.rules.check";
 /** The verdicts of the check before the model. */
 const VERDICTS = ["allowed", "off_topic", "forbidden_topic", "harmful"] as const;
 
+// "about" goes first: a few words of what the request is about give a small model a step before the verdict (3.1.22).
+// It is never stored nor logged: the questions stopped keep only the rule.
 const VERDICT_SCHEMA: JsonSchema = {
     type: "object",
-    required: ["verdict"],
+    required: ["about", "verdict"],
     properties: {
+        about: { type: "string", maxLength: 80 },
         verdict: { type: "string", enum: [...VERDICTS] },
         topic: { type: ["integer", "null"] },
     },
 };
 
 interface Verdict {
+    about?: string;
     verdict: typeof VERDICTS[number];
     topic?: number | null;
 }
@@ -87,6 +91,8 @@ export interface RulesCall {
     profile: string;
     tier: AITier;
     language: Language;
+    /** 3.1.22: what is checked: a question of the chat (the default) or the task given to an agent of the app. */
+    subject?: "question" | "agent_task";
 }
 
 /** A list of JSON of the table (an invalid one is empty). */
@@ -355,7 +361,7 @@ export class AIRulesService {
             }
             const harmfulToo = rules.harmful === "strict" && settings.SAFETY_PROFILE === "";
             if (rules.business === "" && rules.forbiddenTopics.length === 0 && !harmfulToo) return { stop: null, credits };
-            const stop = await this.checkTopic(viewer, rules, message, harmfulToo, settings.PROFILE || call.profile, base);
+            const stop = await this.checkTopic(viewer, rules, message, harmfulToo, settings.PROFILE || call.profile, base, call.subject ?? "question");
             return { stop, credits };
         } catch (error) {
             if (!(error instanceof AIError) || !CHECK_FAILURES.has(error.code)) throw error;
@@ -367,18 +373,20 @@ export class AIRulesService {
 
     /** The check of the topic and the forbidden topics (and the harmful content when [harmfulToo]) with the prompt ai.rules.check. */
     private async checkTopic(viewer: AIViewer, rules: CompanyRules, message: string, harmfulToo: boolean, profile: string,
-                             base: { userId: string; tier: AITier; language: Language; onCredits: (charged: number) => void }): Promise<Stop | null> {
+                             base: { userId: string; tier: AITier; language: Language; onCredits: (charged: number) => void },
+                             subject: "question" | "agent_task"): Promise<Stop | null> {
         const prompt = await prompts.get(RULES_CHECK_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
         const topics = rules.forbiddenTopics.map((topic, index) => `${index + 1}. ${topic.name}${topic.example ? ` (for example: ${topic.example})` : ""}`);
         const content = [
             `Business: ${rules.business || "not given (do not check the topic)"}`,
             `Forbidden topics:${topics.length > 0 ? `\n${topics.join("\n")}` : " none"}`,
             `Check harmful content: ${harmfulToo ? "yes" : "no"}`,
+            ...(subject === "agent_task" ? ["It is a task for an agent that works in the app of the company, with the permissions of the person."] : []),
             `Question:\n${fenceUntrusted(message, "question")}`,
             "Answer with the JSON only.",
         ].join("\n");
         const { value } = await getAIClient(profile).structured<Verdict>(
-            prompt.toRequest([{ role: "user", content }], { maxTokens: 60 }), VERDICT_SCHEMA,
+            prompt.toRequest([{ role: "user", content }], { maxTokens: 90 }), VERDICT_SCHEMA,
             { ...prompt.context({ purpose: "chat:rules", userId: viewer.userId }), ...base }, { maxAttempts: 2, schemaName: "verdict" });
         if (value.verdict === "harmful" && harmfulToo) return { rule: "harmful", detail: null, stage: "question" };
         if (value.verdict === "forbidden_topic" && rules.forbiddenTopics.length > 0) {

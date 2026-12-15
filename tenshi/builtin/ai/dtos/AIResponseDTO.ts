@@ -5,6 +5,7 @@ import { RunStep } from "@TenshiJS/ai/agents/RunStore";
 import { PauseReason } from "@TenshiJS/ai/agents/RunErrors";
 import { pauseActions, pauseMessage } from "@TenshiJS/ai/agents/RunMessages";
 import { parseDetail } from "@TenshiJS/ai/agents/AgentRunService";
+import { operationOfTool } from "@TenshiJS/ai/agents/AppTools";
 import { AiRun } from "@TenshiJS/ai/entities/AiRun";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AiMessage } from "@TenshiJS/ai/entities/AiMessage";
@@ -55,7 +56,9 @@ export function pauseToResponse(run: AiRun) {
     if (run.status !== "paused" || !run.pause_reason) return null;
     const reason = run.pause_reason as PauseReason;
     const detail = parseDetail(run.pause_detail);
-    return { reason, message: pauseMessage(reason, detail), detail, actions: pauseActions(reason) };
+    // 3.1.22: an approval of a tool of the app says exactly which route it runs
+    const operation = reason === "approval" && typeof detail.tool === "string" ? operationOfTool(detail.tool) : null;
+    return { reason, message: pauseMessage(reason, detail), detail: operation ? { ...detail, operation } : detail, actions: pauseActions(reason, detail) };
 }
 
 /** A run without its steps (GET /ai/runs and the event "done"). */
@@ -74,6 +77,8 @@ export function runRowToResponse(run: AiRun) {
         output_preview: run.output_preview,
         error_message: run.error_message,
         steps_count: run.steps,
+        // 3.1.22: the cap of credits of the run (null: none of its own)
+        max_credits: run.max_credits ?? null,
         usage: { input_tokens: run.input_tokens, output_tokens: run.output_tokens, total_tokens: run.input_tokens + run.output_tokens },
         credits: run.credits,
         duration_ms: run.duration_ms,

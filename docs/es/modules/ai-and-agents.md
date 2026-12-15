@@ -465,13 +465,51 @@ Se revisan por capas (la «defensa en profundidad» de siempre):
   `AI.RULES.DEFAULTS`; en modo single esas son las reglas. Los temas prohibidos y las palabras bloqueadas de
   `AI.RULES.DEFAULTS` también aplican en cada empresa, encima de las suyas (el piso de la plataforma). Una agencia puede
   compartir sus reglas con los espacios de sus clientes (`shared_with_clients`): siguen las dos, la más estricta de cada una.
-- **Dónde aplican.** En el chat ahora; los agentes, los reportes y Completar con IA las siguen cuando lleguen (fase 3).
+- **Dónde aplican.** En el chat y en las ejecuciones de agentes (3.1.22); los reportes y Completar con IA las siguen cuando lleguen (fase 3).
 
 > **¿Es estándar?** Sí. Amazon Bedrock Guardrails tiene temas denegados, filtros de palabras, filtros de contenido y una
 > revisión de fundamento; Salesforce Agentforce le da a cada agente temas con un alcance; Microsoft Copilot Studio tiene
 > moderación de contenido por agente. Casos públicos explican los valores por defecto: una aerolínea fue declarada
 > responsable en 2024 por una política de reembolsos que inventó su chatbot, el chatbot de un concesionario «aceptó»
 > vender un carro por un dólar, y el chatbot de una empresa de envíos criticó a su propia empresa.
+
+**Los agentes usan la app (3.1.22).** Una ejecución de agentes (el paso 2 de arriba) ahora puede trabajar con la propia
+app, como la persona que la empezó. `GET /ai/agents` es el catálogo: los agentes que la persona puede empezar, con un
+título, lo que hace cada uno, su formulario, cuántos créditos usa más o menos y si pide aprobación, en el idioma de la
+persona.
+
+| Agente de ejemplo | Qué hace | Herramientas |
+|---|---|---|
+| `app-task`, «Hacer una tarea en la app» | La persona dice qué hacer con sus palabras («invita a ana@example.com como miembro»). | Las herramientas MCP de la app que la persona puede usar. |
+| `meeting-summary`, «Resumir una reunión» | Los acuerdos, las tareas (quién y para cuándo) y las preguntas abiertas de las notas de una reunión. | Ninguna. |
+
+- **Leer va solo; cambiar pregunta antes.** Las herramientas son las `mcpTools` de los módulos (las mismas que ve un
+  cliente MCP), que corren dentro del proceso con la identidad, la organización y los permisos de la persona. Una
+  herramienta marcada `readOnly` (listar los miembros, los roles, las fuentes) corre sola. Cualquier otra (invitar a un
+  miembro) pausa la ejecución con el motivo `approval` y la llamada exacta: la herramienta, sus argumentos y la ruta
+  (`operation`, como `POST /organization_invitation/add`). Solo `{ "approve": true }` hace la llamada; `false` no cambia
+  nada. Las herramientas de `/ai` nunca se ofrecen, y un módulo oculta una con `forAgents: false` (`rag_ask`, que llama a
+  un modelo).
+- **Un tope por ejecución.** `POST /ai/runs` recibe `max_credits` (por defecto `AI.AGENTS.DEFAULT_MAX_CREDITS`, 50; como
+  máximo `AI.AGENTS.MAX_CREDITS`). Antes de la llamada que lo pasaría, la ejecución se pausa con el motivo `budget` y
+  `{ "credits": "run_cap", "used", "cap", "needed" }` (`needed`: los créditos que reserva su próximo paso, así que un
+  tope de al menos `used + needed` la deja seguir); sigue con `{ "max_credits": <más de lo que usó> }` o se cierra.
+- **Reintentar.** `POST /ai/runs/{id}/retry` vuelve a encolar una ejecución fallida desde su último punto de control: los
+  pasos que terminó no se repiten ni se cobran otra vez (409 `not_failed` para cualquier otra ejecución).
+- **Las reglas aplican.** La entrada de una ejecución pasa las reglas de la empresa antes de encolarse (422
+  `out_of_bounds` con el mensaje de la empresa en `data.message`, registrada en las preguntas frenadas; no se encola ni se
+  cobra nada). La revisión del tema la lee como la tarea de un agente de la app: usar la app (sus miembros, roles,
+  invitaciones, archivos y ajustes) es trabajo diario del equipo, también en el chat. La revisión responde primero unas
+  palabras de qué trata el pedido (`about`, nunca se guarda), y eso hace mucho más preciso a un modelo local pequeño. El bloque de las reglas va al final
+  del prompt de sistema de cada agente, y la salida final se revisa otra vez.
+- **Tus propios agentes.** `registerAgentRun({ name, catalog: { title, description, fields, estimateCredits, usesApp }, ... })`
+  en el `onLoad` de un módulo; `readAgentFields(fields, body)` valida el formulario, y `appToolsFor(userId, organizationId)`
+  da las herramientas de la app. `AI.AGENTS.SAMPLES` apaga los ejemplos (`[]`). Textos: `agents.<name>.title`,
+  `.description` y `.fields.<field>` en `tenshi/data/json/i18n/ai.<idioma>.json`.
+
+> **¿Es estándar?** Sí. ChatGPT agent y Claude preguntan antes de una acción con consecuencias; Microsoft Copilot Studio
+> y Salesforce Agentforce les dan a los agentes las acciones de la app con los permisos del usuario; OWASP LLM06 (agencia
+> excesiva) pide el mínimo privilegio y una persona en el ciclo para lo que cambia datos.
 
 **Fuentes y adjuntos en el chat (3.1.9).** Con el módulo `rag`, una pregunta de `POST /ai/chat` puede leer archivos:
 
@@ -728,11 +766,12 @@ sequenceDiagram
 | Ruta | Permiso | Notas |
 |---|---|---|
 | `POST /ai/chat`, `/ai/structured`, `/ai/embed` | `ai.create` | Límite de peticiones compartido `AI.RATE_LIMIT`. |
-| `POST /ai/runs` | `ai.create` | 400 si el agente no existe, 503 cuando `MODULES.queue` está apagado. |
+| `POST /ai/runs` | `ai.create` | 400 si el agente no existe, 503 cuando `MODULES.queue` está apagado. 3.1.22: 422 `out_of_bounds` cuando la entrada rompe las reglas. |
+| `GET /ai/agents` | `ai.get_all` | 3.1.22: el catálogo; un agente con su propio `permission` solo para quien lo tiene. |
 | `GET /ai/conversations` | `ai.get_all` | Siempre las mías (también para el super admin). |
 | `GET /ai/runs`, `GET /ai/runs/:id`, `/events`, `GET /ai/conversations/:id`, `GET /ai/usage` | `ai.get_all` / `ai.get_by_id` | Datos propios; el super admin lee todo. |
 | `GET /ai/usage/summary` | `ai.get_all`, y `ai.usage_organization` para `scope=organization` | `mine` para todos; `organization` para el dueño y los administradores de la empresa; `platform` para el super admin. |
-| `POST /ai/runs/:id/continue`, `/close`, `/cancel` | `ai.update` | Solo el dueño (ni siquiera el super admin). |
+| `POST /ai/runs/:id/continue`, `/close`, `/cancel`, `/retry` | `ai.update` | Solo el dueño (ni siquiera el super admin). |
 | `PATCH /ai/conversations/:id` / `DELETE /ai/conversations/:id` | `ai.update` / `ai.delete` | Solo el dueño (ni siquiera el super admin). |
 | `GET /ai/rules` / `PUT /ai/rules` / `GET /ai/rules/stopped` | `ai.get_all` / `ai.update` más `ai.rules` / `ai.get_all` más `ai.rules` | 3.1.21: todos leen las reglas; solo quien tiene `ai.rules` las cambia (409 en modo single) y ve las preguntas frenadas. |
 
@@ -748,6 +787,7 @@ Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_r
 | `AI.FALLBACK_PROFILE` | vacío | Perfil que se usa cuando el principal está caído. |
 | `AI.TIMEOUT_MS`, `MAX_RETRIES`, `MAX_CONCURRENCY` | 120000, 2, 2 | Comportamiento HTTP por proveedor. |
 | `AI.AGENTS.*` | rondas 3, pasos de herramientas 5, atascada 30 min | Límites de las ejecuciones. |
+| `AI.AGENTS.DEFAULT_MAX_CREDITS`, `AI.AGENTS.MAX_CREDITS`, `AI.AGENTS.SAMPLES` | `50`, `100000`, los dos ejemplos | 3.1.22: el tope de una ejecución que no dice ninguno (`0`: ninguno), el más alto, y los agentes de ejemplo del catálogo. |
 | `AI.RULES.DEFAULTS`, `AI.RULES.CHECK` | hablar bien y sin promesas encendidos, lo demás vacío; la revisión encendida con el perfil del chat | 3.1.21: las reglas de una empresa que nunca escribió las suyas (y el piso de la plataforma), y la revisión antes del modelo. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | 90 | Porcentaje de pausa por defecto. |
 
@@ -792,6 +832,8 @@ Los modelos nunca van fijos en el código: pon en `AI.MODEL` o en `AI.PROFILES.<
 | `test/e2e/AgentRunsMulti.e2e.test.ts` | La organización B nunca ve, sigue, continúa ni cancela una ejecución de A. |
 | `test/e2e/AI.e2e.test.ts` | Memoria del chat y propiedad, streaming, «Otra respuesta» (3.1.15), salida estructurada, uso por usuario, 503 cuando el proveedor está caído, límite de peticiones 429. |
 | `test/unit/CompanyRules.test.ts` | 3.1.21: `finds whole words and phrases, accents, case and spaces aside`; `an agency only makes the rules of its clients stricter...`; `the refusal of LLM07 is in the language of the call`. |
+| `test/e2e/AIAgents.e2e.test.ts` | 3.1.22: el catálogo; `app-task` lee solo y se pausa antes de invitar con la llamada exacta; una llamada rechazada no cambia nada; el tope de una ejecución; un reintento que no repite sus pasos; una entrada fuera de límites. |
+| `test/unit/AgentCatalog.test.ts` | 3.1.22: el formulario de un agente, el tope de una ejecución, qué herramientas de la app recibe un agente. |
 | `test/e2e/AIRules.e2e.test.ts` | 3.1.21: una pregunta frenada no se cobra ni se guarda y se registra sin su texto; el modelo de la revisión y su falla; una respuesta que nombra a un competidor; los textos en el idioma de la persona. |
 
 ## 7. Para entrevistas

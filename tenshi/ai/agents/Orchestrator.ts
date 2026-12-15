@@ -116,6 +116,8 @@ export interface OrchestratorOptions {
      * without it they are refused. The worker of the runs gives the permissions of the user of the run.
      */
     can?: (permission: string) => boolean | Promise<boolean>;
+    /** 3.1.22: added at the end of the system prompt of every agent (the rules of the company of the run) */
+    systemSuffix?: string;
 }
 
 /** The default input of a reviser: the task, the draft (fenced as data, it is text of a model) and what to fix. */
@@ -142,6 +144,11 @@ export class Orchestrator {
     private next = 0;
     private cancelRequested = false;
 
+    /** 3.1.22: the user of the run (its tools of the app run as them) */
+    get userId(): string | null {
+        return this.options.userId ?? null;
+    }
+
     constructor(private readonly options: OrchestratorOptions) {
         const agents = ConfigManager.getInstance().getConfig().AI.AGENTS;
         this.id = options.runId ?? randomUUID();
@@ -156,6 +163,7 @@ export class Orchestrator {
             call: { purpose: `run:${options.name}`, userId: options.userId ?? null, runId: this.id, ...(options.can ? { can: options.can } : {}) },
             approve: options.approve,
             maxToolSteps: options.maxToolSteps ?? agents.MAX_TOOL_STEPS,
+            ...(options.systemSuffix ? { systemSuffix: options.systemSuffix } : {}),
         };
     }
 

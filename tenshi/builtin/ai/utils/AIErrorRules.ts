@@ -49,6 +49,8 @@ const STATUS_BY_RUN_CODE: Record<AgentRunErrorCode, string> = {
     finished: ConstStatusJson.CONFLICT,
     no_credits: ConstStatusJson.PAYMENT_REQUIRED,
     queue_off: ConstStatusJson.SERVICE_UNAVAILABLE,
+    out_of_bounds: ConstStatusJson.UNPROCESSABLE_ENTITY,
+    not_failed: ConstStatusJson.CONFLICT,
 };
 
 const STATUS_BY_CODE: Record<AIErrorCode, string> = {

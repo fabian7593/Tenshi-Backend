@@ -686,6 +686,9 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.AGENTS.STUCK_MINUTES` | number | `30` | live | — | A run without progress and without a worker for this long is paused as `stalled`. |
 | `AI.AGENTS.EVENTS_POLL_MS` | number | `500` (min `50`) | live | — | How often `GET /ai/runs/:id/events` reads the run. |
 | `AI.AGENTS.EVENTS_MAX_SECONDS` | number | `300` | live | — | The stream of events stays open at most this long (the client opens it again). |
+| `AI.AGENTS.DEFAULT_MAX_CREDITS` | integer ≥ 0 | `50` | live | — | 3.1.22: the cap of credits of a run that says none (`max_credits`); before the call that would pass it, the run pauses. `0`: no cap. |
+| `AI.AGENTS.MAX_CREDITS` | integer ≥ 1 | `100000` | live | — | 3.1.22: the highest `max_credits` a run may ask for. |
+| `AI.AGENTS.SAMPLES` | list | `["app-task", "meeting-summary"]` | restart | — | 3.1.22: the sample agents of the catalog (`GET /ai/agents`); `[]` turns them off. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | integer 1 to 100 | `90` | live | — | A run pauses before the call that would take the credits used in the period past this percent. A plan can set its own value in the database (plan limit `ai_credits_pause_at_percent`); this is only the default. Anything that is not a whole number from 1 to 100 becomes `90`. |
 
 **RAG** (module `rag`)

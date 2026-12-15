@@ -173,21 +173,39 @@ export interface RunStartInput {
     agent: string;
     input: unknown;
     conversationId: string | null;
+    /** 3.1.22: the cap of credits of the run (null: none) */
+    maxCredits: number | null;
 }
 
-export function readRunStartInput(body: any): RunStartInput {
+/** 3.1.22: "max_credits" of [body]: a whole number from 1 to [max] (absent: [fallback], where 0 means none). */
+function readMaxCredits(body: any, fallback: number, max: number, required: boolean): number | null {
+    const raw = body?.max_credits;
+    if (raw === undefined || raw === null) {
+        if (required) throw AIRequestError.invalid(`"max_credits" is required`, "max_credits", "required");
+        return fallback > 0 ? Math.min(fallback, max) : null;
+    }
+    if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > max) {
+        throw AIRequestError.invalid(`"max_credits" must be a whole number from 1 to ${max}`, "max_credits", "invalid");
+    }
+    return raw;
+}
+
+export function readRunStartInput(body: any, agents: { DEFAULT_MAX_CREDITS: number; MAX_CREDITS: number }): RunStartInput {
     const agent = requiredText(body, "agent", 100);
     const input = body?.input ?? {};
     if (input === null || typeof input !== "object" || Array.isArray(input)) {
         throw AIRequestError.invalid(`"input" must be an object with the input of the agent run`, "input", "invalid");
     }
     const conversationId = optionalText(body, "conversation_id", 36, "");
-    return { agent, input, conversationId: conversationId === "" ? null : conversationId };
+    return { agent, input, conversationId: conversationId === "" ? null : conversationId,
+             maxCredits: readMaxCredits(body, agents.DEFAULT_MAX_CREDITS, agents.MAX_CREDITS, false) };
 }
 
 /** POST /ai/runs/:id/continue { approve?, answer? } (the service says which one the pause needs). */
-export function readContinueInput(body: any): { approve?: boolean; answer?: string } {
-    const input: { approve?: boolean; answer?: string } = {};
+export function readContinueInput(body: any, maxCredits: number = 100000): { approve?: boolean; answer?: string; maxCredits?: number } {
+    const input: { approve?: boolean; answer?: string; maxCredits?: number } = {};
+    // 3.1.22: a pause at the cap of the run goes on with a higher one
+    if (body?.max_credits !== undefined) input.maxCredits = readMaxCredits(body, 0, maxCredits, true) as number;
     if (body?.approve !== undefined) {
         if (typeof body.approve !== "boolean") throw AIRequestError.invalid(`"approve" must be true or false`, "approve", "invalid");
         input.approve = body.approve;

@@ -48,7 +48,7 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
     let chats: AIChatRequest[] = [];
     let checks: AIChatRequest[] = [];
     let reply = 'Two days.';
-    let verdict: FakeReply | string = '{"verdict":"allowed","topic":null}';
+    let verdict: FakeReply | string = '{"about":"a question","verdict":"allowed","topic":null}';
 
     async function switchTo(who: string, organizationId: string) {
         const res = await api().post('/me/organization').set(as(who)).send({ organization_id: organizationId });
@@ -101,7 +101,7 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
         chats = [];
         checks = [];
         reply = 'Two days.';
-        verdict = '{"verdict":"allowed","topic":null}';
+        verdict = '{"about":"a question","verdict":"allowed","topic":null}';
         resetRateLimitForTests();
     });
 
@@ -239,7 +239,7 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
         expect((await write('owner', {
             business: 'A bakery: bread, cakes and orders', forbidden_topics: [{ name: 'Politics', example: 'Who should I vote for?' }],
         })).status).toBe(200);
-        verdict = '{"verdict":"off_topic","topic":null}';
+        verdict = '{"about":"a question","verdict":"off_topic","topic":null}';
         const off = await chat('member', 'Who won the football match?');
         expect(off.body.data).toEqual(expect.objectContaining({ finish_reason: 'out_of_bounds', stopped: { rule: 'off_topic', stage: 'question' } }));
         expect(checks).toHaveLength(1);
@@ -250,13 +250,13 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
         expect(content).toContain('<untrusted_data source="question">');
         expect(chats).toHaveLength(0);
 
-        verdict = '{"verdict":"forbidden_topic","topic":1}';
+        verdict = '{"about":"a question","verdict":"forbidden_topic","topic":1}';
         const politics = await chat('member', 'Who should I vote for?');
         expect(politics.body.data.stopped).toEqual({ rule: 'forbidden_topic', stage: 'question' });
         const list = await stoppedList('owner');
         expect(list.body.data.items[0]).toEqual(expect.objectContaining({ rule: 'forbidden_topic', detail: 'Politics' }));
 
-        verdict = '{"verdict":"allowed","topic":null}';
+        verdict = '{"about":"a question","verdict":"allowed","topic":null}';
         const allowed = await chat('member', 'Write an email to a customer about their order');
         expect(allowed.body.data.finish_reason).not.toBe('out_of_bounds');
         expect(chats).toHaveLength(1);
@@ -270,7 +270,7 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
         // Turned off by the platform: no check, only the code and the prompt
         config.AI.RULES.CHECK.ENABLED = false;
         checks = [];
-        verdict = '{"verdict":"off_topic","topic":null}';
+        verdict = '{"about":"a question","verdict":"off_topic","topic":null}';
         const unchecked = await chat('member', 'Who won the football match?');
         expect(unchecked.body.data.finish_reason).not.toBe('out_of_bounds');
         expect(checks).toHaveLength(0);

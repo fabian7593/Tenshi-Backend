@@ -1,5 +1,5 @@
 import ConfigManager, { pausePercent } from "tenshi/config/ConfigManager";
-import { RunBudgetPauseError, runBudgetOf } from "tenshi/ai/agents/RunBudget";
+import { crossesRunCap, RunBudgetPauseError, RunCapPauseError, runBudgetOf } from "tenshi/ai/agents/RunBudget";
 import { defaultPlanCode, getPlan, limitOf } from "tenshi/billing/Plans";
 import { SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
 import { CreditOwner } from "tenshi/credits/CreditOwner";
@@ -72,6 +72,8 @@ export function runBudgetCheck(repository: Pick<CreditRepository, "spentInPeriod
     let reader = subscriptions;
     return async (state) => {
         const rule = runBudgetOf(state.runId);
+        // 3.1.22: the cap of the run first (an override of the percent does not lift it)
+        if (rule !== null && crossesRunCap(rule, state.amount)) throw new RunCapPauseError(rule.used?.() ?? 0, rule.cap as number, state.amount);
         if (rule === null || rule.override) return;
         // Created on the first call of a run (the database is connected by then)
         reader = reader ?? new SubscriptionRepository();
