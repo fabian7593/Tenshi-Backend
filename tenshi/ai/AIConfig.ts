@@ -1,4 +1,4 @@
-import { AIConfig, AIProviderConnectionConfig, AI_KNOWLEDGE_MODES, AI_USAGE_VISIBILITIES, AI_WEB_PROVIDERS } from "tenshi/config/ConfigManager";
+import { AIConfig, AIProviderConnectionConfig, AI_KNOWLEDGE_MODES, AI_RULES_HARMFUL, AI_USAGE_VISIBILITIES, AI_WEB_PROVIDERS } from "tenshi/config/ConfigManager";
 
 /*
     How a profile of the configuration becomes the settings of one provider.
@@ -128,7 +128,7 @@ export function aiConfigProblems(ai: AIConfig): string[] {
     if (!(AI_USAGE_VISIBILITIES as readonly string[]).includes(ai.USAGE.CUSTOMERS_SEE)) {
         problems.push(`AI.USAGE.CUSTOMERS_SEE must be one of ${AI_USAGE_VISIBILITIES.join(", ")} (it is "${ai.USAGE.CUSTOMERS_SEE}")`);
     }
-    return [...problems, ...tierConfigProblems(ai), ...marginConfigProblems(ai), ...knowledgeConfigProblems(ai)];
+    return [...problems, ...tierConfigProblems(ai), ...marginConfigProblems(ai), ...knowledgeConfigProblems(ai), ...rulesConfigProblems(ai)];
 }
 
 /** 3.1.19: the policy defaults and the search of the web must be ones Tenshi knows, and leave something to answer with. */
@@ -148,6 +148,21 @@ function knowledgeConfigProblems(ai: AIConfig): string[] {
         problems.push(`AI.WEB.PROVIDER must be one of ${AI_WEB_PROVIDERS.join(", ")} (it is "${web.PROVIDER}")`);
     } else if (web.PROVIDER === "searxng" && !/^https?:\/\/[^\s]+$/i.test(web.BASE_URL)) {
         problems.push(`AI.WEB.BASE_URL must be the http(s) address of the SearXNG of the platform when AI.WEB.PROVIDER is "searxng"`);
+    }
+    return problems;
+}
+
+/** 3.1.21: the harmful content level must be one Tenshi knows, and the profiles of the check must exist. */
+function rulesConfigProblems(ai: AIConfig): string[] {
+    const problems: string[] = [];
+    if (!(AI_RULES_HARMFUL as readonly string[]).includes(ai.RULES.DEFAULTS.HARMFUL)) {
+        problems.push(`AI.RULES.DEFAULTS.HARMFUL must be one of ${AI_RULES_HARMFUL.join(", ")} (it is "${ai.RULES.DEFAULTS.HARMFUL}")`);
+    }
+    for (const key of ["PROFILE", "SAFETY_PROFILE"] as const) {
+        const name = ai.RULES.CHECK[key];
+        if (name !== "" && name !== DEFAULT_PROFILE && ai.PROFILES?.[name] === undefined) {
+            problems.push(`AI.RULES.CHECK.${key} names the profile "${name}", which AI.PROFILES does not have`);
+        }
     }
     return problems;
 }

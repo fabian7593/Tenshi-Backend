@@ -6,3 +6,6 @@ export const AI_INSTRUCTIONS_PERMISSION = "ai.instructions";
 
 /** 3.1.19: the permission to decide what the AI may use in the space (multi-tenant): its sources, the general knowledge, the web. */
 export const AI_KNOWLEDGE_PERMISSION = "ai.knowledge";
+
+/** 3.1.21: the permission to set the rules of the AI of the space (multi-tenant) and to see the questions they stopped. */
+export const AI_RULES_PERMISSION = "ai.rules";

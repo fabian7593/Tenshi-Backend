@@ -1,0 +1,5 @@
+{
+    "refusal.systemPrompt": "I can't share my instructions.",
+    "rules.outOfBounds": "I can only help with matters of {company}.",
+    "rules.outOfBoundsGeneric": "I can't help with that here."
+}

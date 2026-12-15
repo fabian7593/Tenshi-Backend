@@ -142,8 +142,9 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         expect(second.body.data.answer).toBe('answer to "And now?" with 3 message(s)');
         expect(second.body.data.conversation_id).toBe(conversationId);
         const sent = fake.requests[fake.requests.length - 1];
-        // The system prompt is the prompt ai.chat of the registry (AI.CHAT.SYSTEM_PROMPT is gone)
-        expect(sent.system).toBe((await prompts.get('ai.chat').render()).text);
+        // The system prompt is the prompt ai.chat of the registry (AI.CHAT.SYSTEM_PROMPT is gone), and 3.1.21 the rules last
+        expect(sent.system!.startsWith((await prompts.get('ai.chat').render()).text)).toBe(true);
+        expect(sent.system).toContain('\n\nThe rules of the organization.');
         expect(sent.messages.map(m => m.role)).toEqual(['user', 'assistant', 'user']);
 
         // Another user: the conversation does not exist for them (not even the admin writes in it)
@@ -294,8 +295,11 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
     });
 
     it('the context of a conversation: every message goes, a summary by hand and by itself near the window, nothing cut (3.1.18)', async () => {
-        const saved = { window: config.AI.CONTEXT_TOKENS, max: config.AI.MAX_TOKENS, context: { ...config.AI.CHAT.CONTEXT } };
-        // A small model: 800 tokens, 200 kept for the answer, so 600 of room (80 % = 480)
+        const saved = { window: config.AI.CONTEXT_TOKENS, max: config.AI.MAX_TOKENS, context: { ...config.AI.CHAT.CONTEXT }, rules: { ...config.AI.RULES.DEFAULTS } };
+        // A small model: 800 tokens, 200 kept for the answer, so 600 of room (80 % = 480); 3.1.21: the rules as small as
+        // they go (only the harmful content), so the sums below stay the ones of the messages
+        config.AI.RULES.DEFAULTS.SPEAK_WELL = false;
+        config.AI.RULES.DEFAULTS.NO_PROMISES = false;
         config.AI.CONTEXT_TOKENS = 800;
         config.AI.MAX_TOKENS = 200;
         let summaries = 0;
@@ -378,6 +382,7 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
             config.AI.CONTEXT_TOKENS = saved.window;
             config.AI.MAX_TOKENS = saved.max;
             Object.assign(config.AI.CHAT.CONTEXT, saved.context);
+            Object.assign(config.AI.RULES.DEFAULTS, saved.rules);
         }
     });
 
@@ -428,10 +433,12 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         expect((await api().post('/ai/chat').set(auth('bob')).send({ message: 'Hi' })).status).toBe(200);
         const sent = fake.requests[fake.requests.length - 1];
         expect(sent.system!.startsWith((await prompts.get('ai.chat').render()).text)).toBe(true);
-        expect(sent.system!.endsWith('<person_instructions>\nAnswer short.\n</person_instructions>')).toBe(true);
+        // 3.1.21: the rules of the platform go after them, last
+        const block = '<person_instructions>\nAnswer short.\n</person_instructions>\n\nThe rules of the organization.';
+        expect(sent.system).toContain(block);
         // Only mine: another person's chat has none
         expect((await api().post('/ai/chat').set(auth('alice')).send({ message: 'Hi' })).status).toBe(200);
-        expect(fake.requests[fake.requests.length - 1].system).toBe((await prompts.get('ai.chat').render()).text);
+        expect(fake.requests[fake.requests.length - 1].system).not.toContain('person_instructions');
     });
 
     it('conversations: my list with search and pages, rename, and delete for good (3.1.7)', async () => {
@@ -627,7 +634,7 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         expect(failed?.error_code).toBe('unavailable');
     });
 
-    it('the AI routes have their own rate limit per user (429)', async () => {
+    it('the calls to a model have their own rate limit per user (429); the reads do not spend it', async () => {
         config.AI.RATE_LIMIT = { ENABLED: true, MAX_REQUESTS: 2, WINDOW_SECONDS: 60 };
         try {
             expect((await api().post('/ai/embed').set(auth('bob')).send({ texts: ['a'] })).status).toBe(200);
@@ -638,6 +645,10 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
             expect(limited.body.data).toEqual({ reason: 'rate_limited' });
             // Another user still has its budget
             expect((await api().post('/ai/embed').set(auth('alice')).send({ texts: ['a'] })).status).toBe(200);
+            // 3.1.20: the reads and the settings do not spend it (only the global SERVER.RATE_LIMIT)
+            for (const path of ['/ai/features', '/ai/tiers', '/ai/conversations', '/ai/usage']) {
+                expect((await api().get(path).set(auth('bob'))).status).toBe(200);
+            }
         } finally {
             config.AI.RATE_LIMIT = { ENABLED: false, MAX_REQUESTS: 30, WINDOW_SECONDS: 60 };
         }

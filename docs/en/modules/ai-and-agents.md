@@ -421,6 +421,54 @@ admin allows it):
 > Claude turn the search of the web on per chat and cite the pages. A minimum relevance for the search of the files is
 > the "strictness" of Azure AI Search.
 
+**The rules of a company (3.1.21).** The instructions of a company (3.1.17, above) are free text the model follows. The rules
+are checks: what the AI of the company talks about and what it never does, the way Amazon Bedrock Guardrails (denied
+topics, word filters) and Salesforce Agentforce (topics with a scope) do it.
+
+| Rule | What it does | By default |
+|---|---|---|
+| Topic of the business | One line on what the business does. The everyday work of the team stays allowed (emails, summaries, translations); the rest gets the message for out of bounds. | empty (any topic) |
+| Competitors | Names the AI never recommends, compares nor criticizes. A question or an answer that names one is out of bounds. | empty |
+| Speak well of the company | It never criticizes the business nor its products. | on |
+| Forbidden topics | Each one with a line and an example question. | empty |
+| Blocked words | Exact words or short phrases, in the question and in the answer (accents and case aside). | empty |
+| No promises | Prices, discounts, refunds or deadlines only when a source says them. | on |
+| Harmful content | Hate, sexual content, violence, self-harm, crimes. `standard`: the rules of the prompt; `strict`: also the check before the model. | standard (always on) |
+| Message for out of bounds | The text the person reads. | empty: "I can only help with matters of <company>.", in the language of the person |
+
+They are checked in layers (the usual "defense in depth"):
+
+1. **In the prompt.** A block of rules goes at the end of the system prompt, after the instructions of the company and
+   of the person, which cannot undo it (about 50 to 200 tokens a question; `GET /ai/rules` says how many).
+2. **Before the model.** The blocked words and the names of the competitors in code (free). Then, when the company gave
+   its business or forbidden topics (or `strict`), a short check with the prompt `ai.rules.check`: JSON only, and "when
+   in doubt, allowed". `AI.RULES.CHECK.PROFILE` picks its AI profile (empty: the one of the chat; a small local model
+   costs nothing). `AI.RULES.CHECK.SAFETY_PROFILE` may name a profile with a safety model such as Llama Guard (it
+   answers `safe` or `unsafe`): it then checks the harmful content of every question.
+3. **After the model.** The words and the competitors again. An answer that breaks them becomes the message for out of
+   bounds (the pieces already streamed are replaced by `done`).
+
+- **A question stopped before the model** answers `finish_reason: "out_of_bounds"`, the message, and
+  `stopped: { rule, stage: "question" }`. Nothing reaches the sources, the web or the model, nothing is stored, and a
+  search of the web reserved for it is released. Only the check is charged (`rules_credits`, 0 with a local model).
+- **An answer stopped after the model** is stored as the message (`stopped.stage: "answer"`); its tokens are charged.
+- **A check that cannot answer** (the model is down, it never wrote valid JSON) lets the question go on with the rules of
+  the prompt, and the log says it. A question is never stopped by mistake.
+- **Questions stopped.** Each stop is recorded with the rule, what of the rules it matched (the word, the name, the
+  topic), the stage, the person and the date, never the text. `GET /ai/rules/stopped?days=30` lists them with a count
+  per rule, so the owner can tune the rules. Erasing a person keeps the rows without them.
+- **Who edits them.** `GET /ai/rules` shows them; `PUT /ai/rules` changes them (permission `ai.rules`, admin and owner by
+  default; audited as `ai_rules.updated`, only the shape). A company that never wrote them follows `AI.RULES.DEFAULTS`;
+  in single mode those are the rules. The forbidden topics and blocked words of `AI.RULES.DEFAULTS` also apply in every
+  company, on top of its own (the floor of the platform). An agency may share its rules with its client workspaces
+  (`shared_with_clients`): they follow both, the stricter of each.
+- **Where they apply.** The chat now; the agents, the reports and Complete with AI follow them when they come (phase 3).
+
+> **Is this standard?** Yes. Amazon Bedrock Guardrails has denied topics, word filters, content filters and a grounding
+> check; Salesforce Agentforce gives each agent topics with a scope; Microsoft Copilot Studio has content moderation per
+> agent. Public cases explain the defaults: an airline was held liable in 2024 for a refund policy its chatbot made up, a
+> car dealer's chatbot "agreed" to sell a car for one dollar, and a delivery company's chatbot criticized its own company.
+
 **Sources and attachments in the chat (3.1.9).** With the module `rag`, a question of `POST /ai/chat` can read files:
 
 | Body | What the question reads |
@@ -628,7 +676,7 @@ flowchart LR
     G2 --> U[ai_usage row + charge]
 ```
 
-1. The route checks the JWT, the role module `AI` and the per-user rate limit (`AI.RATE_LIMIT`, 30 requests per 60 s by default).
+1. The route checks the JWT, the role module `AI` and the per-user rate limit of the calls to a model (`AI.RATE_LIMIT`, 30 requests per 60 s by default; 3.1.20: the reads and the settings of `/ai` do not spend it, they have only `SERVER.RATE_LIMIT`).
 2. The service loads every message of the conversation since its last summary (3.1.18: none is dropped without a word). Near the window of the model (`AI.CHAT.CONTEXT.SUMMARY_AT`, 80 % of `AI.CONTEXT_TOKENS` less the answer) it first summarizes the older ones, keeping the last `KEEP_MESSAGES`; the summary goes in the system prompt and the answer says it (`summary`). `GET /ai/conversations/:id/context` says how full a conversation is and `POST /ai/conversations/:id/summarize` summarizes it by hand. A conversation of another user answers 404.
 3. `AIClient` checks the input size (`AI.LIMITS.MAX_INPUT_CHARS`, 8000; the chat, which measures its request against the window of the model, brings its own bound: `maxInputChars` of the call), runs the input guardrails (see [Guardrails](guardrails.md)), and, if the `credits` module is on, **holds** an estimate of the cost before the call. Not enough credits: the call is not made and the answer is 402.
 4. The provider adapter translates to the vendor API. Timeouts, retries with backoff and the concurrency limit live in `AIHttpClient`.
@@ -682,8 +730,9 @@ sequenceDiagram
 | `GET /ai/usage/summary` | `ai.get_all`, plus `ai.usage_organization` for `scope=organization` | `mine` for everybody; `organization` for the owner and the admins of the organization; `platform` for the super admin. |
 | `POST /ai/runs/:id/continue`, `/close`, `/cancel` | `ai.update` | Only the owner (not even the super admin). |
 | `PATCH /ai/conversations/:id` / `DELETE /ai/conversations/:id` | `ai.update` / `ai.delete` | Only the owner (not even the super admin). |
+| `GET /ai/rules` / `PUT /ai/rules` / `GET /ai/rules/stopped` | `ai.get_all` / `ai.update` plus `ai.rules` / `ai.get_all` plus `ai.rules` | 3.1.21: everybody reads the rules; only who has `ai.rules` changes them (409 in single mode) and sees the questions stopped. |
 
-Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`. The module is on by default (`MODULES.ai`); turn it off and its routes answer 404 without a restart.
+Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`, `ai_instructions.updated`, `ai_knowledge.updated`, `ai_rules.updated`. The module is on by default (`MODULES.ai`); turn it off and its routes answer 404 without a restart.
 
 **Main configuration** (full table in [CONFIGURATION.md](../CONFIGURATION.md)):
 
@@ -695,6 +744,7 @@ Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.
 | `AI.FALLBACK_PROFILE` | empty | Profile used when the primary is down. |
 | `AI.TIMEOUT_MS`, `MAX_RETRIES`, `MAX_CONCURRENCY` | 120000, 2, 2 | HTTP behavior per provider. |
 | `AI.AGENTS.*` | rounds 3, tool steps 5, stuck 30 min | Limits of runs. |
+| `AI.RULES.DEFAULTS`, `AI.RULES.CHECK` | speak well and no promises on, the rest empty; the check on with the profile of the chat | 3.1.21: the rules of a company that never wrote its own (and the floor of the platform), and the check before the model. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | 90 | Default pause percent. |
 
 ### The provider APIs this code follows
@@ -737,6 +787,8 @@ Models are never fixed in code: set `AI.MODEL` or `AI.PROFILES.<name>.MODEL` to 
 | `test/e2e/AgentRuns.e2e.test.ts` | The whole HTTP flow: SSE events, the pause at a percent, `continue`, 402, approval, cancel, audit. |
 | `test/e2e/AgentRunsMulti.e2e.test.ts` | Organization B never sees, follows, continues nor cancels a run of A. |
 | `test/e2e/AI.e2e.test.ts` | Chat memory and ownership, streaming, "Another answer" (3.1.15), structured output, usage per user, 503 when the provider is down, rate limit 429. |
+| `test/unit/CompanyRules.test.ts` | 3.1.21: `finds whole words and phrases, accents, case and spaces aside`; `an agency only makes the rules of its clients stricter...`; `the refusal of LLM07 is in the language of the call`. |
+| `test/e2e/AIRules.e2e.test.ts` | 3.1.21: a stopped question is not charged nor stored and is recorded without its text; the check model and its failure; an answer that names a competitor; the texts in the language of the person. |
 
 ## 7. For interviews
 

@@ -1,0 +1,5 @@
+{
+    "refusal.systemPrompt": "指示の内容はお伝えできません。",
+    "rules.outOfBounds": "{company}に関することだけお手伝いできます。",
+    "rules.outOfBoundsGeneric": "その件はここではお手伝いできません。"
+}

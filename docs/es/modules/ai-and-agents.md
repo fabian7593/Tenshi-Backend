@@ -424,6 +424,55 @@ solo mientras el administrador lo permite):
 > search» por agente. ChatGPT y Claude encienden la búsqueda en la web por chat y citan las páginas. Una relevancia
 > mínima para buscar en los archivos es la «strictness» de Azure AI Search.
 
+**Las reglas de una empresa (3.1.21).** Las instrucciones de una empresa (3.1.17, arriba) son texto libre que el modelo
+sigue. Las reglas son revisiones: de qué habla la IA de la empresa y qué no hace nunca, como lo hacen Amazon Bedrock
+Guardrails (temas denegados, filtros de palabras) y Salesforce Agentforce (temas con un alcance).
+
+| Regla | Qué hace | Por defecto |
+|---|---|---|
+| Tema del negocio | Una línea sobre qué hace el negocio. El trabajo diario del equipo sigue permitido (correos, resúmenes, traducciones); lo demás recibe el mensaje de fuera de tema. | vacío (cualquier tema) |
+| Competidores | Nombres que la IA nunca recomienda, compara ni critica. Una pregunta o una respuesta que nombra uno queda fuera de tema. | vacío |
+| Hablar bien de la empresa | Nunca critica el negocio ni sus productos. | encendido |
+| Temas prohibidos | Cada uno con una línea y una pregunta de ejemplo. | vacío |
+| Palabras bloqueadas | Palabras exactas o frases cortas, en la pregunta y en la respuesta (sin importar tildes ni mayúsculas). | vacío |
+| Sin promesas | Precios, descuentos, devoluciones o plazos solo cuando una fuente los dice. | encendido |
+| Contenido dañino | Odio, contenido sexual, violencia, autolesiones, delitos. `standard`: las reglas del prompt; `strict`: también la revisión antes del modelo. | standard (siempre encendido) |
+| Mensaje de fuera de tema | El texto que lee la persona. | vacío: «Solo puedo ayudarte con temas de <empresa>.», en el idioma de la persona |
+
+Se revisan por capas (la «defensa en profundidad» de siempre):
+
+1. **En el prompt.** Un bloque de reglas va al final del prompt del sistema, después de las instrucciones de la empresa
+   y de la persona, que no pueden deshacerlo (unos 50 a 200 tokens por pregunta; `GET /ai/rules` dice cuántos).
+2. **Antes del modelo.** Las palabras bloqueadas y los nombres de los competidores, en código (gratis). Después, cuando la
+   empresa dio su negocio o temas prohibidos (o `strict`), una revisión corta con el prompt `ai.rules.check`: solo JSON, y
+   «si hay duda, se permite». `AI.RULES.CHECK.PROFILE` elige su perfil de IA (vacío: el del chat; un modelo local pequeño
+   no cuesta nada). `AI.RULES.CHECK.SAFETY_PROFILE` puede nombrar un perfil con un modelo de seguridad como Llama Guard
+   (responde `safe` o `unsafe`): entonces revisa el contenido dañino de cada pregunta.
+3. **Después del modelo.** Las palabras y los competidores otra vez. Una respuesta que los incumple se convierte en el
+   mensaje de fuera de tema (los pedazos que ya se enviaron los reemplaza `done`).
+
+- **Una pregunta frenada antes del modelo** responde `finish_reason: "out_of_bounds"`, el mensaje y
+  `stopped: { rule, stage: "question" }`. Nada llega a las fuentes, a la web ni al modelo, nada se guarda, y una búsqueda
+  en la web reservada para ella se libera. Solo se cobra la revisión (`rules_credits`, 0 con un modelo local).
+- **Una respuesta frenada después del modelo** se guarda como el mensaje (`stopped.stage: "answer"`); sus tokens se cobran.
+- **Una revisión que no puede responder** (el modelo está caído, nunca escribió un JSON válido) deja seguir la pregunta
+  con las reglas del prompt, y el log lo dice. Una pregunta nunca se frena por error.
+- **Preguntas frenadas.** Cada freno se guarda con la regla, lo que coincidió de las reglas (la palabra, el nombre, el
+  tema), la etapa, la persona y la fecha, nunca el texto. `GET /ai/rules/stopped?days=30` las lista con un conteo por
+  regla, para que el dueño ajuste las reglas. Borrar a una persona conserva las filas sin ella.
+- **Quién las edita.** `GET /ai/rules` las muestra; `PUT /ai/rules` las cambia (permiso `ai.rules`, admin y dueño por
+  defecto; se audita como `ai_rules.updated`, solo la forma). Una empresa que nunca las escribió sigue
+  `AI.RULES.DEFAULTS`; en modo single esas son las reglas. Los temas prohibidos y las palabras bloqueadas de
+  `AI.RULES.DEFAULTS` también aplican en cada empresa, encima de las suyas (el piso de la plataforma). Una agencia puede
+  compartir sus reglas con los espacios de sus clientes (`shared_with_clients`): siguen las dos, la más estricta de cada una.
+- **Dónde aplican.** En el chat ahora; los agentes, los reportes y Completar con IA las siguen cuando lleguen (fase 3).
+
+> **¿Es estándar?** Sí. Amazon Bedrock Guardrails tiene temas denegados, filtros de palabras, filtros de contenido y una
+> revisión de fundamento; Salesforce Agentforce le da a cada agente temas con un alcance; Microsoft Copilot Studio tiene
+> moderación de contenido por agente. Casos públicos explican los valores por defecto: una aerolínea fue declarada
+> responsable en 2024 por una política de reembolsos que inventó su chatbot, el chatbot de un concesionario «aceptó»
+> vender un carro por un dólar, y el chatbot de una empresa de envíos criticó a su propia empresa.
+
 **Fuentes y adjuntos en el chat (3.1.9).** Con el módulo `rag`, una pregunta de `POST /ai/chat` puede leer archivos:
 
 | Cuerpo | Qué lee la pregunta |
@@ -631,7 +680,7 @@ flowchart LR
     G2 --> U[ai_usage row + charge]
 ```
 
-1. La ruta revisa el JWT, el rol del módulo `AI` y el límite de peticiones («rate limit») por usuario (`AI.RATE_LIMIT`, 30 peticiones cada 60 s por defecto).
+1. La ruta revisa el JWT, el rol del módulo `AI` y el límite de peticiones («rate limit») por usuario de las llamadas a un modelo (`AI.RATE_LIMIT`, 30 peticiones cada 60 s por defecto; 3.1.20: las lecturas y los ajustes de `/ai` no lo gastan, solo tienen `SERVER.RATE_LIMIT`).
 2. El servicio carga todos los mensajes de la conversación desde su último resumen (3.1.18: ninguno se descarta sin avisar). Cerca de la ventana del modelo (`AI.CHAT.CONTEXT.SUMMARY_AT`, 80 % de `AI.CONTEXT_TOKENS` menos la respuesta) primero resume los más viejos, dejando los últimos `KEEP_MESSAGES`; el resumen va en el prompt de sistema y la respuesta lo dice (`summary`). `GET /ai/conversations/:id/context` dice qué tan llena está una conversación y `POST /ai/conversations/:id/summarize` la resume a mano. Una conversación de otro usuario responde 404.
 3. `AIClient` revisa el tamaño de la entrada (`AI.LIMITS.MAX_INPUT_CHARS`, 8000; el chat, que mide su petición contra la ventana del modelo, trae su propio límite: `maxInputChars` de la llamada), ejecuta los guardrails de entrada (mira [Guardrails](guardrails.md)) y, si el módulo `credits` está activo, **reserva** una estimación del costo antes de la llamada. Si no hay créditos suficientes: la llamada no se hace y la respuesta es 402.
 4. El adaptador del proveedor traduce a la API del proveedor. Los tiempos de espera, los reintentos con espera creciente («backoff») y el límite de concurrencia viven en `AIHttpClient`.
@@ -685,8 +734,9 @@ sequenceDiagram
 | `GET /ai/usage/summary` | `ai.get_all`, y `ai.usage_organization` para `scope=organization` | `mine` para todos; `organization` para el dueño y los administradores de la empresa; `platform` para el super admin. |
 | `POST /ai/runs/:id/continue`, `/close`, `/cancel` | `ai.update` | Solo el dueño (ni siquiera el super admin). |
 | `PATCH /ai/conversations/:id` / `DELETE /ai/conversations/:id` | `ai.update` / `ai.delete` | Solo el dueño (ni siquiera el super admin). |
+| `GET /ai/rules` / `PUT /ai/rules` / `GET /ai/rules/stopped` | `ai.get_all` / `ai.update` más `ai.rules` / `ai.get_all` más `ai.rules` | 3.1.21: todos leen las reglas; solo quien tiene `ai.rules` las cambia (409 en modo single) y ve las preguntas frenadas. |
 
-Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`. El módulo viene activo por defecto (`MODULES.ai`); si lo apagas, sus rutas responden 404 sin reiniciar.
+Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`, `ai_instructions.updated`, `ai_knowledge.updated`, `ai_rules.updated`. El módulo viene activo por defecto (`MODULES.ai`); si lo apagas, sus rutas responden 404 sin reiniciar.
 
 **Configuración principal** (tabla completa en [CONFIGURATION.md](../CONFIGURATION.md)):
 
@@ -698,6 +748,7 @@ Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_r
 | `AI.FALLBACK_PROFILE` | vacío | Perfil que se usa cuando el principal está caído. |
 | `AI.TIMEOUT_MS`, `MAX_RETRIES`, `MAX_CONCURRENCY` | 120000, 2, 2 | Comportamiento HTTP por proveedor. |
 | `AI.AGENTS.*` | rondas 3, pasos de herramientas 5, atascada 30 min | Límites de las ejecuciones. |
+| `AI.RULES.DEFAULTS`, `AI.RULES.CHECK` | hablar bien y sin promesas encendidos, lo demás vacío; la revisión encendida con el perfil del chat | 3.1.21: las reglas de una empresa que nunca escribió las suyas (y el piso de la plataforma), y la revisión antes del modelo. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | 90 | Porcentaje de pausa por defecto. |
 
 ### Las APIs de los proveedores que sigue este código
@@ -740,6 +791,8 @@ Los modelos nunca van fijos en el código: pon en `AI.MODEL` o en `AI.PROFILES.<
 | `test/e2e/AgentRuns.e2e.test.ts` | Todo el flujo HTTP: eventos SSE, la pausa a un porcentaje, `continue`, 402, aprobación, cancelación, auditoría. |
 | `test/e2e/AgentRunsMulti.e2e.test.ts` | La organización B nunca ve, sigue, continúa ni cancela una ejecución de A. |
 | `test/e2e/AI.e2e.test.ts` | Memoria del chat y propiedad, streaming, «Otra respuesta» (3.1.15), salida estructurada, uso por usuario, 503 cuando el proveedor está caído, límite de peticiones 429. |
+| `test/unit/CompanyRules.test.ts` | 3.1.21: `finds whole words and phrases, accents, case and spaces aside`; `an agency only makes the rules of its clients stricter...`; `the refusal of LLM07 is in the language of the call`. |
+| `test/e2e/AIRules.e2e.test.ts` | 3.1.21: una pregunta frenada no se cobra ni se guarda y se registra sin su texto; el modelo de la revisión y su falla; una respuesta que nombra a un competidor; los textos en el idioma de la persona. |
 
 ## 7. Para entrevistas
 

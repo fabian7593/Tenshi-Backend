@@ -844,6 +844,9 @@ export const AI_KNOWLEDGE_MODES = ["off", "on", "choice"] as const;
 export type AIKnowledgeMode = typeof AI_KNOWLEDGE_MODES[number];
 /** 3.1.19: the search providers of the web (AI.WEB.PROVIDER): none, SearXNG (open source, run by the SaaS) or fake (tests). */
 export const AI_WEB_PROVIDERS = ["none", "searxng", "fake"] as const;
+/** 3.1.21: how much the harmful content is checked: "standard" (the rules of the prompt) or "strict" (also the check before the model). */
+export const AI_RULES_HARMFUL = ["standard", "strict"] as const;
+export type AIRulesHarmful = typeof AI_RULES_HARMFUL[number];
 /** 3.1.14: whether a free plan may use the models that cost money (AI.FREE_PLAN_PAID_MODELS). */
 export const AI_FREE_PLAN_PAID_MODELS = ["packs", "never"] as const;
 
@@ -869,6 +872,33 @@ export interface AIKnowledgeRule {
 }
 
 /** 3.1.19: the search of the web (AI.WEB). */
+/** 3.1.21: a topic the AI does not talk about: one line, and an example question (it helps the check). */
+export interface AIForbiddenTopic {
+    NAME: string;
+    EXAMPLE: string;
+}
+
+/**
+ * 3.1.21, the rules of a company (tenshi/builtin/ai/services/AIRulesService.ts). DEFAULTS are the rules of a company that never
+ * wrote its own, and the only ones in single mode; their FORBIDDEN_TOPICS and BLOCKED_WORDS are also the floor: they apply in
+ * every company, on top of its own. CHECK: the check before the model (the topic, the forbidden topics and, when strict, the
+ * harmful content), with the AI profile PROFILE ("" the one of the chat); SAFETY_PROFILE ("" none) is a profile with a safety
+ * model such as Llama Guard, which answers "safe" or "unsafe", for the harmful content.
+ */
+export interface AIRulesConfig {
+    DEFAULTS: {
+        BUSINESS: string;
+        COMPETITORS: string[];
+        SPEAK_WELL: boolean;
+        FORBIDDEN_TOPICS: AIForbiddenTopic[];
+        BLOCKED_WORDS: string[];
+        NO_PROMISES: boolean;
+        HARMFUL: AIRulesHarmful;
+        MESSAGE: string;
+    };
+    CHECK: { ENABLED: boolean; PROFILE: string; SAFETY_PROFILE: string };
+}
+
 export interface AIWebConfig {
     PROVIDER: typeof AI_WEB_PROVIDERS[number];
     /** The address of the SearXNG of the SaaS (its JSON format on) */
@@ -977,6 +1007,8 @@ export interface AIConfig {
     KNOWLEDGE: { DEFAULTS: Record<"SOURCES" | "GENERAL" | "WEB", AIKnowledgeRule> };
     /** 3.1.19: the search of the web (off with PROVIDER "none") */
     WEB: AIWebConfig;
+    /** 3.1.21: the rules of a company, checked before and after the model (see AIRulesConfig) */
+    RULES: AIRulesConfig;
     /**
      * Bounds of the agents: rounds of a writer/reviewer loop, steps of a tool loop. F1, the runs of
      * agents (jobs of the durable queue): STUCK_MINUTES without progress and nobody working on it
@@ -2027,6 +2059,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         },
         KNOWLEDGE: knowledgeConfig(ai.KNOWLEDGE),
         WEB: webConfig(ai.WEB),
+        RULES: rulesConfig(ai.RULES),
         PROMPTS: normalizePromptsConfig(ai.PROMPTS),
         EVALS: normalizeEvalsConfig(ai.EVALS),
         GUARDRAILS: normalizeGuardrailsConfig(ai.GUARDRAILS),
@@ -2061,6 +2094,48 @@ function knowledgeConfig(raw: unknown): AIConfig["KNOWLEDGE"] {
         };
     };
     return { DEFAULTS: { SOURCES: rule("SOURCES"), GENERAL: rule("GENERAL"), WEB: rule("WEB") } };
+}
+
+/** A list of short texts: trimmed, without empty ones nor repeats (case aside), at most [max]. */
+function uniqueTexts(raw: unknown, max: number): string[] {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const item of Array.isArray(raw) ? raw : []) {
+        const text = String(item ?? "").trim();
+        if (text === "" || seen.has(text.toLowerCase())) continue;
+        seen.add(text.toLowerCase());
+        list.push(text);
+    }
+    return list.slice(0, max);
+}
+
+/**
+ * 3.1.21: AI.RULES with every key filled: the defaults speak well of the company and make no promises, the rest is empty and
+ * the check is on with the profile of the chat (a value of HARMFUL it does not know is kept: aiConfigProblems refuses it).
+ */
+function rulesConfig(raw: unknown): AIRulesConfig {
+    const rules = objectOrEmpty(raw);
+    const defaults = objectOrEmpty(rules.DEFAULTS);
+    const check = objectOrEmpty(rules.CHECK);
+    return {
+        DEFAULTS: {
+            BUSINESS: String(defaults.BUSINESS ?? "").trim(),
+            COMPETITORS: uniqueTexts(defaults.COMPETITORS, 100),
+            SPEAK_WELL: flag(defaults.SPEAK_WELL, true),
+            FORBIDDEN_TOPICS: (Array.isArray(defaults.FORBIDDEN_TOPICS) ? defaults.FORBIDDEN_TOPICS : [])
+                .map((topic: unknown) => ({ NAME: String(objectOrEmpty(topic).NAME ?? "").trim(), EXAMPLE: String(objectOrEmpty(topic).EXAMPLE ?? "").trim() }))
+                .filter((topic: AIForbiddenTopic) => topic.NAME !== "").slice(0, 50),
+            BLOCKED_WORDS: uniqueTexts(defaults.BLOCKED_WORDS, 200),
+            NO_PROMISES: flag(defaults.NO_PROMISES, true),
+            HARMFUL: String(defaults.HARMFUL ?? "standard").trim().toLowerCase() as AIRulesHarmful,
+            MESSAGE: String(defaults.MESSAGE ?? "").trim(),
+        },
+        CHECK: {
+            ENABLED: flag(check.ENABLED, true),
+            PROFILE: String(check.PROFILE ?? "").trim(),
+            SAFETY_PROFILE: String(check.SAFETY_PROFILE ?? "").trim(),
+        },
+    };
 }
 
 /** AI.WEB with every key filled: no provider by default (a name it does not know is kept: aiConfigProblems refuses it). */

@@ -150,7 +150,7 @@ Order of the built-in steps: `consumption`, `prompt_injection`, `sensitive_data`
 | **LLM04 Data and Model Poisoning** | The prompt registry: a published version never changes, seeds never overwrite one, and a row altered outside Tenshi no longer matches its `content_hash` and is refused (audited). RAG is per owner and organization. See [Prompts and evals](prompts-and-evals.md). | registry |
 | **LLM05 Improper Output Handling** | `output_handling`: removes images to hosts not allowed (exfiltration by URL), `javascript:`/`data:` links and bidi characters; `escapeHtml()` to display; structured output validated by schema. | output |
 | **LLM06 Excessive Agency** | `tool_policy`: a tool with `permission` runs only if `context.can(permission)` is true (no `can`, no run); at most `MAX_CALLS_PER_TOOL` per loop; tools with side effects wait for a person. | tool_call |
-| **LLM07 System Prompt Leakage** | `system_prompt_leak`: an answer that repeats 12+ consecutive words of the system prompt is replaced; asking for the prompt is refused (`reveal_prompt`); templates with secrets are rejected. | output |
+| **LLM07 System Prompt Leakage** | `system_prompt_leak`: an answer that repeats 12+ consecutive words of the system prompt is replaced by "I can't share my instructions." in the language of the person of the call (3.1.21; English without one); asking for the prompt is refused (`reveal_prompt`); templates with secrets are rejected. | output |
 | **LLM08 Vector and Embedding Weaknesses** | RAG search always by owner + collection + organization and only vectors of the active model; retrieved chunks are fenced and escaped. See [Embeddings, RAG](embeddings-and-rag.md). | RAG |
 | **LLM09 Misinformation** | RAG keeps only real citations and, with `AI.RAG.REQUIRE_CITATIONS` (true), replaces an answer with no citation by "I could not confirm that in the documents."; the eval judge must quote the answer it judges. | RAG, evals |
 | **LLM10 Unbounded Consumption** | `consumption`: `max_tokens` lowered to `AI.LIMITS.MAX_OUTPUT_TOKENS` (4096), at most `MAX_MESSAGES` (200); plus `MAX_INPUT_CHARS`, `AI.RATE_LIMIT`, AI credits and the bounded tool loop. | input |
@@ -212,7 +212,7 @@ A call from your code can skip one by name with `context.guardrails.skip: ["syst
 **A:** The user's own email and phone are often legitimate content of the conversation. Redacting them would break normal use. Secrets (keys, passwords, cards) are different: they are always removed. PII is a switch.
 
 **Q:** How do you add a company-specific rule?
-**A:** `registerGuardrail({ name, risks, isOn, input?, output?, toolCall?, toolResult? })`. It runs after the built-in ones, and a refusal is an `AIGuardrailError`, which becomes HTTP 422, an `ai_usage` row and a security audit event.
+**A:** In code, for every company: `registerGuardrail({ name, risks, isOn, input?, output?, toolCall?, toolResult? })`. It runs after the built-in ones, and a refusal is an `AIGuardrailError`, which becomes HTTP 422, an `ai_usage` row and a security audit event. Without code, per company (3.1.21): the rules of a company (topic, competitors, forbidden topics, blocked words, no promises), checked before and after the model; see "The rules of a company" in [AI and agents](ai-and-agents.md).
 
 ## 8. Try it yourself
 

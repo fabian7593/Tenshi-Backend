@@ -13,6 +13,8 @@
     "ai.instructions.description": "Escribir las instrucciones que sigue la IA en la empresa (o la agencia, o el espacio del cliente): qué es, cómo responder, qué evitar.",
     "ai.knowledge.name": "Decidir qué puede usar la IA",
     "ai.knowledge.description": "Decidir qué puede usar la IA en la empresa: sus archivos, lo que sabe el modelo y la web; apagado, encendido o que cada persona elija.",
+    "ai.rules.name": "Definir las reglas de la IA",
+    "ai.rules.description": "Definir de qué habla la IA de la empresa y qué no hace nunca (temas, competidores, palabras, promesas), y ver las preguntas que frenó.",
     "ai.usage_organization.name": "Ver el uso de IA de la empresa",
     "ai.usage_organization.description": "Ver cuánta IA usó cada persona de la empresa, en créditos y tokens, por día, persona, función o nivel.",
     "ai_credit_rate.create.name": "Agregar tarifas de modelos",

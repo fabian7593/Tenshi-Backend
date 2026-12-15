@@ -67,8 +67,17 @@ export async function startCreditSpend(res: Response, userId: string, code: stri
         end(res.statusCode < 400);
         return send.apply(res, parts);
     }) as Response["end"];
-    res.locals.creditSpend = { action: code, credits: price.credits, reservationId: reservation.id };
+    res.locals.creditSpend = { action: code, credits: price.credits, reservationId: reservation.id, release: () => end(false) };
     return "reserved";
+}
+
+/**
+ * 3.1.21: releases now the reservation of startCreditSpend on [res] (nothing is charged, whatever the route answers): for work the
+ * route did not do after all, such as a search of the web for a question the rules of the AI stopped. Nothing without one.
+ */
+export function releaseCreditSpend(res: Response): void {
+    const release = res.locals.creditSpend?.release;
+    if (typeof release === "function") release();
 }
 
 /** Whether [error] is a refusal of the credits that answers 402 (not enough, or a monthly cap: 3.1.5). */

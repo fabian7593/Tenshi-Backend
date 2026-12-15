@@ -13,6 +13,8 @@
     "ai.instructions.description": "编写 AI 在公司（或代理机构、客户空间）中遵循的指令：公司是做什么的、如何回答、应避免什么。",
     "ai.knowledge.name": "决定 AI 可以使用什么",
     "ai.knowledge.description": "决定 AI 在公司中可以使用什么：公司的文件、模型的知识和网络；关闭、开启或由每个人选择。",
+    "ai.rules.name": "设置 AI 的规则",
+    "ai.rules.description": "设置公司的 AI 可以谈论什么、绝不做什么（话题、竞争对手、词语、承诺），并查看它拦下的问题。",
     "ai.usage_organization.name": "查看公司的 AI 用量",
     "ai.usage_organization.description": "按天、人员、功能或级别查看公司每位成员使用的 AI 用量（积分和令牌）。",
     "ai_credit_rate.create.name": "添加模型费率",

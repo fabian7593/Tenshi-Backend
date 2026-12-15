@@ -3,6 +3,8 @@ import { AIChatRequest, AIMessage } from "tenshi/ai/AITypes";
 import { redactSensitive } from "tenshi/ai/guardrails/SensitiveData";
 import { detectInjection, fenceUntrusted, hasFencedData, UNTRUSTED_NOTICE, withoutFencedData } from "tenshi/ai/guardrails/UntrustedContent";
 import { Guardrail, GuardrailContext, GuardrailFinding } from "tenshi/ai/guardrails/GuardrailTypes";
+import { translate } from "tenshi/i18n/Texts";
+import { isSupportedLanguage } from "tenshi/i18n/Languages";
 
 /*
     The guardrails that come with Tenshi, each one for an entry of the OWASP Top 10 for LLM
@@ -11,8 +13,13 @@ import { Guardrail, GuardrailContext, GuardrailFinding } from "tenshi/ai/guardra
     table of tenshi/ai/guardrails/Guardrails.ts.
 */
 
-/** The text an answer that repeats the system prompt becomes (LLM07). */
+/** The text an answer that repeats the system prompt becomes (LLM07), in English. */
 export const SYSTEM_PROMPT_REFUSAL = "I can't share my instructions.";
+
+/** 3.1.21: the same in [language] (the language of the person of the call; English when it has none). */
+export function systemPromptRefusal(language: string | null | undefined): string {
+    return isSupportedLanguage(language) ? translate(language, "ai", "refusal.systemPrompt") || SYSTEM_PROMPT_REFUSAL : SYSTEM_PROMPT_REFUSAL;
+}
 
 function finding(context: GuardrailContext, item: GuardrailFinding): void {
     context.findings.push(item);
@@ -133,7 +140,7 @@ function wordsOf(text: string): string[] {
 
 /**
  * LLM07, system prompt leakage: an answer that repeats MIN_WORDS words in a row of the system prompt
- * (its own notice aside) is replaced by SYSTEM_PROMPT_REFUSAL. Keep secrets out of prompts anyway: the
+ * (its own notice aside) is replaced by the refusal in the language of the call (3.1.21). Keep secrets out of prompts anyway: the
  * registry refuses a template that holds one.
  */
 export const systemPromptLeakGuard: Guardrail = {
@@ -150,7 +157,7 @@ export const systemPromptLeakGuard: Guardrail = {
         for (let i = 0; i + size <= answer.length; i++) {
             if (windows.has(answer.slice(i, i + size).join(" "))) {
                 finding(context, { guard: "system_prompt_leak", risk: "LLM07", stage: "output", action: "replaced", detail: `${size} words of the system prompt` });
-                return { ...result, text: SYSTEM_PROMPT_REFUSAL, toolCalls: [] };
+                return { ...result, text: systemPromptRefusal(context.call.language), toolCalls: [] };
             }
         }
         return result;

@@ -151,7 +151,7 @@ Orden de los pasos integrados: `consumption`, `prompt_injection`, `sensitive_dat
 | **LLM04 Data and Model Poisoning** | El registro de prompts: una versión publicada nunca cambia, las semillas nunca sobrescriben una, y una fila alterada fuera de Tenshi ya no coincide con su `content_hash` y se rechaza (queda auditado). RAG es por dueño y organización. Mira [Prompts y evals](prompts-and-evals.md). | registro |
 | **LLM05 Improper Output Handling** | `output_handling`: quita imágenes hacia hosts no permitidos (exfiltración por URL), enlaces `javascript:`/`data:` y caracteres bidi; `escapeHtml()` para mostrar; la salida estructurada se valida con un esquema. | output |
 | **LLM06 Excessive Agency** | `tool_policy`: una herramienta con `permission` se ejecuta solo si `context.can(permission)` es true (sin `can`, no se ejecuta); como máximo `MAX_CALLS_PER_TOOL` por bucle; las herramientas con efectos secundarios esperan a una persona. | tool_call |
-| **LLM07 System Prompt Leakage** | `system_prompt_leak`: una respuesta que repite 12 o más palabras seguidas del prompt del sistema se reemplaza; pedir el prompt se rechaza (`reveal_prompt`); las plantillas con secretos se rechazan. | output |
+| **LLM07 System Prompt Leakage** | `system_prompt_leak`: una respuesta que repite 12 o más palabras seguidas del prompt del sistema se reemplaza por «No puedo compartir mis instrucciones.» en el idioma de la persona de la llamada (3.1.21; inglés si no tiene); pedir el prompt se rechaza (`reveal_prompt`); las plantillas con secretos se rechazan. | output |
 | **LLM08 Vector and Embedding Weaknesses** | La búsqueda RAG siempre es por dueño + colección + organización y solo con vectores del modelo activo; los fragmentos recuperados se encierran en una valla y se escapan. Mira [Embeddings y RAG](embeddings-and-rag.md). | RAG |
 | **LLM09 Misinformation** | RAG conserva solo citas reales y, con `AI.RAG.REQUIRE_CITATIONS` (true), reemplaza una respuesta sin citas por «I could not confirm that in the documents.»; el juez de evals debe citar la respuesta que juzga. | RAG, evals |
 | **LLM10 Unbounded Consumption** | `consumption`: `max_tokens` se baja a `AI.LIMITS.MAX_OUTPUT_TOKENS` (4096), como máximo `MAX_MESSAGES` (200); además de `MAX_INPUT_CHARS`, `AI.RATE_LIMIT`, los créditos de IA y el bucle de herramientas acotado. | input |
@@ -213,7 +213,7 @@ Una llamada desde tu código puede saltarse uno por nombre con `context.guardrai
 **R:** El correo y el teléfono del propio usuario suelen ser contenido legítimo de la conversación. Censurarlos rompería el uso normal. Los secretos (llaves, contraseñas, tarjetas) son diferentes: siempre se quitan. El PII es un interruptor.
 
 **P:** ¿Cómo agregas una regla específica de tu empresa?
-**R:** `registerGuardrail({ name, risks, isOn, input?, output?, toolCall?, toolResult? })`. Se ejecuta después de los integrados, y un rechazo es un `AIGuardrailError`, que se convierte en HTTP 422, una fila de `ai_usage` y un evento de auditoría de seguridad.
+**R:** En código, para todas las empresas: `registerGuardrail({ name, risks, isOn, input?, output?, toolCall?, toolResult? })`. Se ejecuta después de los integrados, y un rechazo es un `AIGuardrailError`, que se convierte en HTTP 422, una fila de `ai_usage` y un evento de auditoría de seguridad. Sin código, por empresa (3.1.21): las reglas de una empresa (tema, competidores, temas prohibidos, palabras bloqueadas, sin promesas), revisadas antes y después del modelo; mira «Las reglas de una empresa» en [IA y agentes](ai-and-agents.md).
 
 ## 8. Pruébalo tú
 

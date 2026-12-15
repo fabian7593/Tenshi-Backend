@@ -49,6 +49,8 @@ export interface AIToolContext {
     prompt?: { key: string; version: number } | null;
     /** 3.1.4: the level of AI the call was made for ("standard", "advanced"; recorded in ai_usage) */
     tier?: string | null;
+    /** 3.1.21: the language of the person of the call ("es"...): the texts the guardrails answer by themselves use it */
+    language?: string | null;
     /** Guardrails this call of the code skips by name (an eval that must see the raw answer); use it rarely */
     guardrails?: { skip?: string[] };
     /** Whether the user of the call has a permission (the tools with a permission need it: OWASP LLM06) */

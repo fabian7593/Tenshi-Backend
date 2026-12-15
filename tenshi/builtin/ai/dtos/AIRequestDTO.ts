@@ -1,9 +1,11 @@
-import { AIConfig } from "@TenshiJS/config/ConfigManager";
+import { AIConfig, AI_RULES_HARMFUL } from "@TenshiJS/config/ConfigManager";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { USAGE_GROUPS, UsageGroup } from "@TenshiJS/ai/usage/UsageRepository";
 import { FEEDBACK_GROUPS, FeedbackGroup } from "@TenshiJS/ai/feedback/FeedbackRepository";
 import { AI_TIERS, AITier, tierOf } from "@TenshiJS/ai/AITiers";
 import type { Knowledge, KnowledgeRequest } from "@TenshiJS/builtin/ai/services/AIKnowledgeService";
+import type { RulesInput } from "@TenshiJS/builtin/ai/services/AIRulesService";
+import { ForbiddenTopic, RULE_LIMITS } from "@TenshiJS/builtin/ai/utils/CompanyRules";
 
 /*
     Reads and checks the bodies of the AI routes. Only the listed fields are read (nothing else of
@@ -450,4 +452,89 @@ function readDay(query: any, field: string, fallback: string): string {
         throw AIRequestError.invalid(`${field} must be a day written YYYY-MM-DD`, field, "format", { format: "YYYY-MM-DD" });
     }
     return value;
+}
+
+/** 3.1.21: a list of short texts of PUT /ai/rules: each one trimmed and one line, without empty ones nor repeats (case aside). */
+function textListOf(body: any, field: string, maxItems: number, maxChars: number): string[] {
+    const value = body?.[field];
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value)) throw AIRequestError.invalid(`"${field}" must be a list of texts`, field, "invalid");
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const [index, item] of value.entries()) {
+        if (typeof item !== "string") throw AIRequestError.invalid(`"${field}" must be a list of texts`, `${field}.${index}`, "invalid");
+        const text = item.replace(/\s+/g, " ").trim();
+        if (text.length > maxChars) {
+            throw AIRequestError.invalid(`An item of "${field}" is longer than ${maxChars} characters`, `${field}.${index}`, "too_long", { max: maxChars });
+        }
+        if (text === "" || seen.has(text.toLowerCase())) continue;
+        seen.add(text.toLowerCase());
+        list.push(text);
+    }
+    if (list.length > maxItems) throw AIRequestError.invalid(`"${field}" has more than ${maxItems} items`, field, "too_long", { max: maxItems });
+    return list;
+}
+
+/** 3.1.21: one line of PUT /ai/rules (the spaces and the new lines become one space). */
+function lineOf(body: any, field: string, maxChars: number): string {
+    const value = body?.[field];
+    if (value !== undefined && value !== null && typeof value !== "string") throw AIRequestError.invalid(`"${field}" must be a text`, field, "invalid");
+    const text = String(value ?? "").replace(/\s+/g, " ").trim();
+    if (text.length > maxChars) throw AIRequestError.invalid(`"${field}" is longer than ${maxChars} characters`, field, "too_long", { max: maxChars });
+    return text;
+}
+
+/** 3.1.21: the body of PUT /ai/rules (every rule is sent: a missing one is empty, or off for a switch). */
+export function readRulesInput(body: any): RulesInput {
+    const topicsRaw = body?.forbidden_topics;
+    if (topicsRaw !== undefined && topicsRaw !== null && !Array.isArray(topicsRaw)) {
+        throw AIRequestError.invalid('"forbidden_topics" must be a list of { name, example }', "forbidden_topics", "invalid");
+    }
+    const topics: ForbiddenTopic[] = [];
+    const names = new Set<string>();
+    for (const [index, topic] of (Array.isArray(topicsRaw) ? topicsRaw : []).entries()) {
+        if (topic === null || typeof topic !== "object") {
+            throw AIRequestError.invalid('"forbidden_topics" must be a list of { name, example }', `forbidden_topics.${index}`, "invalid");
+        }
+        const name = lineOf(topic, "name", RULE_LIMITS.TOPIC_NAME_CHARS);
+        const example = lineOf(topic, "example", RULE_LIMITS.TOPIC_EXAMPLE_CHARS);
+        if (name === "") {
+            if (example === "") continue;
+            throw AIRequestError.invalid("A forbidden topic needs its name", `forbidden_topics.${index}.name`, "required");
+        }
+        if (names.has(name.toLowerCase())) continue;
+        names.add(name.toLowerCase());
+        topics.push({ name, example });
+    }
+    if (topics.length > RULE_LIMITS.TOPICS) {
+        throw AIRequestError.invalid(`"forbidden_topics" has more than ${RULE_LIMITS.TOPICS} items`, "forbidden_topics", "too_long", { max: RULE_LIMITS.TOPICS });
+    }
+    const harmful = body?.harmful === undefined || body?.harmful === null || body?.harmful === "" ? "standard" : body.harmful;
+    if (!(AI_RULES_HARMFUL as readonly string[]).includes(harmful)) {
+        throw AIRequestError.invalid(`"harmful" must be one of ${AI_RULES_HARMFUL.join(", ")}`, "harmful", "invalid");
+    }
+    const sharedWithClients = body?.shared_with_clients === undefined || body?.shared_with_clients === null
+        ? null : optionalBoolean(body, "shared_with_clients", false);
+    return {
+        rules: {
+            business: lineOf(body, "business", RULE_LIMITS.BUSINESS_CHARS),
+            competitors: textListOf(body, "competitors", RULE_LIMITS.COMPETITORS, RULE_LIMITS.COMPETITOR_CHARS),
+            speakWell: optionalBoolean(body, "speak_well", false),
+            forbiddenTopics: topics,
+            blockedWords: textListOf(body, "blocked_words", RULE_LIMITS.WORDS, RULE_LIMITS.WORD_CHARS),
+            noPromises: optionalBoolean(body, "no_promises", false),
+            harmful,
+            message: lineOf(body, "message", RULE_LIMITS.MESSAGE_CHARS),
+        },
+        sharedWithClients,
+    };
+}
+
+/** 3.1.21: the query of GET /ai/rules/stopped: the last days (1 to 365, 30 by default) and a page (limit 1 to 200, 50 by default). */
+export function readStoppedQuery(query: any): { days: number; limit: number; offset: number } {
+    return {
+        days: optionalInteger(query, "days", 1, 365) ?? 30,
+        limit: optionalInteger(query, "limit", 1, 200) ?? 50,
+        offset: optionalInteger(query, "offset", 0, 1_000_000) ?? 0,
+    };
 }

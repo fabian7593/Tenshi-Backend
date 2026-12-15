@@ -34,11 +34,15 @@ export const aiPrivacyHandler: PrivacyHandler = {
             "SELECT COUNT(*) AS calls, COALESCE(SUM(total_tokens), 0) AS total_tokens, COALESCE(SUM(cost_usd), 0) AS cost_usd FROM ai_usage WHERE user_id = ?", [userId]);
         const [instructions] = await manager.query(
             "SELECT text, created_date, updated_date FROM ai_instructions WHERE scope = 'person' AND subject = ?", [userId]);
+        // 3.1.21: the questions of theirs the rules stopped (the rule and the date: the text was never kept)
+        const stopped = await manager.query(
+            "SELECT rule, detail, stage, created_date FROM ai_stopped_questions WHERE user_id = ? ORDER BY id", [userId]);
         return {
             conversations,
             feedback,
             runs,
             instructions: instructions ?? null,
+            stopped_questions: stopped,
             usage: { calls: Number(usage?.calls ?? 0), total_tokens: Number(usage?.total_tokens ?? 0), cost_usd: Number(usage?.cost_usd ?? 0) },
         };
     },
@@ -56,5 +60,10 @@ export const aiPrivacyHandler: PrivacyHandler = {
         // 3.1.17: their own instructions go; those of a company stay, without who wrote them
         await manager.query("DELETE FROM ai_instructions WHERE scope = 'person' AND subject = ?", [userId]);
         await manager.query("UPDATE ai_instructions SET updated_by = NULL WHERE updated_by = ?", [userId]);
+        // 3.1.19 and 3.1.21: the policy and the rules of a company stay, without who changed them; the questions stopped stay
+        // for the counts of the owner, without the person
+        await manager.query("UPDATE ai_knowledge_policies SET updated_by = NULL WHERE updated_by = ?", [userId]);
+        await manager.query("UPDATE ai_rules SET updated_by = NULL WHERE updated_by = ?", [userId]);
+        await manager.query("UPDATE ai_stopped_questions SET user_id = NULL WHERE user_id = ?", [userId]);
     },
 };

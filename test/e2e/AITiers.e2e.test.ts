@@ -179,7 +179,9 @@ describeWithDb('e2e: the levels of AI of the plans (standard and advanced)', () 
         try {
             expect(await features('starter')).toEqual({
                 plan: plans.starter.code,
-                features: { chat: 'on', attachments: 'on', agents: 'on', complete: 'on', search: 'on', share: 'on', feedback: 'on', sources: expect.any(String) },
+                features: { chat: 'on', attachments: 'on', agents: 'on', complete: 'on', search: 'on', share: 'on', feedback: 'on', sources: expect.any(String),
+                    // 3.1.17 and 3.1.19: the instructions are on; the web is off without a search provider
+                    instructions: 'on', web: 'off' },
                 search_mode: expect.any(String),
                 by_plan: [],
                 free_plan_paid_models: 'packs',

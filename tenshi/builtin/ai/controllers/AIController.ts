@@ -12,6 +12,7 @@ import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import {
     readAttachmentInput, readChatInput, readContinueInput, readRegenerateInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
     readFormCompleteInput, readInstructionsInput, readNewConversationTitle, readSearchQuery, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput, readTier,
+    readRulesInput, readStoppedQuery,
 } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIFeedbackService } from "@TenshiJS/builtin/ai/services/AIFeedbackService";
 import { AIShareService } from "@TenshiJS/builtin/ai/services/AIShareService";
@@ -34,7 +35,9 @@ import { answerRuleErrorOrGeneral } from "@TenshiJS/errors/answerRuleError";
 import { AI_RULES } from "@TenshiJS/builtin/ai/utils/AIErrorRules";
 import { featuresOf } from "@TenshiJS/ai/AIFeatures";
 import { AI_WEB_SEARCH_ACTION, aiKnowledgeService, readKnowledgePolicy } from "@TenshiJS/builtin/ai/services/AIKnowledgeService";
-import { answerInsufficientCredits, isCreditRefusal, startCreditSpend } from "@TenshiJS/credits/SpendCredits";
+import { aiRulesService } from "@TenshiJS/builtin/ai/services/AIRulesService";
+import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
+import { answerInsufficientCredits, isCreditRefusal, releaseCreditSpend, startCreditSpend } from "@TenshiJS/credits/SpendCredits";
 
 /*
     The controller of the AI sample module. Like every Tenshi controller it lets GenericService
@@ -73,6 +76,11 @@ async function usageReaderOf(jwtData: JWTObject | null): Promise<UsageReader> {
 }
 
 /** 3.1.10: the :messageId of the path (one that is not a whole number is not found). */
+/** 3.1.21: a question the rules stopped before the model never searched the web: its reserved credits are released. */
+function releaseUnusedWeb(res: Response, answer: { stopped?: { stage: string } | null }): void {
+    if (answer.stopped?.stage === "question") releaseCreditSpend(res);
+}
+
 function messageIdOf(reqHandler: RequestHandler): number {
     const id = Number(reqHandler.getRequest().params.messageId);
     if (!Number.isInteger(id) || id < 1) throw AIRequestError.notFound("Message");
@@ -148,7 +156,11 @@ export default class AIController extends GenericController {
             if (input.stream) {
                 return this.streamChat(reqHandler, httpExec, jwtData, input);
             }
-            return this.answer(reqHandler, httpExec, jwtData, viewer => this.chatService.send(viewer, input));
+            return this.answer(reqHandler, httpExec, jwtData, async viewer => {
+                const answer = await this.chatService.send(viewer, input);
+                releaseUnusedWeb(reqHandler.getResponse(), answer);
+                return answer;
+            });
         });
     }
 
@@ -202,6 +214,7 @@ export default class AIController extends GenericController {
                 send("delta", { text });
             }, stop.signal);
             if (stop.signal.aborted) return;
+            releaseUnusedWeb(res, answer);
             send("done", answer);
             res.end();
         } catch (error) {
@@ -397,6 +410,42 @@ export default class AIController extends GenericController {
             }
             return result;
         }, ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** GET /ai/rules (3.1.21: the rules of the AI here, the shared ones and the floor of the platform) */
+    async getRules(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, async viewer => aiRulesService().view(viewer, await languageOfUser(viewer.userId)));
+    }
+
+    /** PUT /ai/rules { business, competitors, ... } (3.1.21: the rules of the space, audited when they change) */
+    async putRules(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, async viewer => {
+            const input = readRulesInput(reqHandler.getRequest().body);
+            const result = await aiRulesService().update(viewer, input, await languageOfUser(viewer.userId));
+            if (result.changed) {
+                const rules = input.rules;
+                // Only the shape of the rules: their texts stay in the table
+                await recordAudit({
+                    action: "ai_rules.updated", entity: "organization", entityId: currentOrganizationId(),
+                    changes: {
+                        business: rules.business !== "", competitors: rules.competitors.length, speak_well: rules.speakWell,
+                        forbidden_topics: rules.forbiddenTopics.length, blocked_words: rules.blockedWords.length, no_promises: rules.noPromises,
+                        harmful: rules.harmful, message: rules.message !== "",
+                        ...(input.sharedWithClients !== null ? { shared_with_clients: input.sharedWithClients } : {}),
+                    },
+                    context: eventContextOf(reqHandler.getResponse()),
+                });
+            }
+            return result;
+        }, ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** GET /ai/rules/stopped?days=&limit=&offset= (3.1.21: the questions the rules stopped here, without their text) */
+    async getStoppedQuestions(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => {
+            const query = readStoppedQuery(reqHandler.getRequest().query);
+            return aiRulesService().stopped(viewer, query.days, query.limit, query.offset);
+        });
     }
 
     /** POST /ai/conversations/:id/copy (3.1.11: go on in my own copy of a conversation mine or shared with me) */
