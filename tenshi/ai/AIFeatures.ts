@@ -14,6 +14,8 @@ import { aiTierService, TierAccess } from "tenshi/ai/AITiers";
                       "SEARCH": true, "SHARE": true, "FEEDBACK": true },
         "PLAN_FEATURES": ["agents", "complete", "share"]
 
+    3.1.19: the web is a piece of the chat that is on only while the platform has a search provider (AI.WEB.PROVIDER).
+
     - A piece that is off does not exist for the people: its routes answer 404 (like a module that is off) and
       GET /ai/features says "off", so the web does not show it. Its tables stay: turning it on again months later
       finds everything as it was. Attachments, sharing and the useful / not useful marks live in the chat: with the
@@ -50,6 +52,8 @@ export function switchOf(features: AIFeaturesConfig, piece: AIPiece): boolean {
 export function isAIPieceOn(piece: AIPiece, config?: AppConfig): boolean {
     const features = aiConfig(config).FEATURES;
     if (!switchOf(features, piece)) return false;
+    // 3.1.19: the web needs a search provider of the platform (AI.WEB.PROVIDER)
+    if (piece === "web" && aiConfig(config).WEB.PROVIDER === "none") return false;
     return !(AI_CHAT_PIECES as readonly string[]).includes(piece) || switchOf(features, "chat");
 }
 

@@ -414,9 +414,12 @@ export class RagService {
 
     /**
      * 3.1.9: the [k] chunks most related to [query] among [parts] (the sources of the request, the ones an agency shares,
-     * the attachments of a conversation), each part ranked the same way, so their scores compare.
+     * the attachments of a conversation), each part ranked the same way, so their scores compare. 3.1.19: with
+     * [minSimilarity], a search by meaning keeps only the chunks the vectors found that similar (a search by words alone
+     * has no similarity, and keeps every chunk it finds).
      */
-    async searchParts(parts: RagSearchPart[], query: string, k: number, context: AICallContext): Promise<RagSearchResult> {
+    async searchParts(parts: RagSearchPart[], query: string, k: number, context: AICallContext,
+                      options: { minSimilarity?: number } = {}): Promise<RagSearchResult> {
         const candidates = Math.min(MAX_CANDIDATES, k * CANDIDATES_PER_HIT);
         const terms = keywordTerms(query, MAX_TERMS);
         // Only the vectors of the active model (and its dimensions): a re-indexing never mixes two models
@@ -438,7 +441,9 @@ export class RagService {
             }
         }
         // The same ranking in every part (FULLTEXT relevance, or RRF): the scores compare (a stable sort keeps the order of ties)
-        return { hits: hits.sort((a, b) => b.score - a.score).slice(0, k), mode };
+        const min = options.minSimilarity ?? 0;
+        const kept = mode === "hybrid" && min > 0 ? hits.filter(hit => (hit.similarity ?? 0) >= min) : hits;
+        return { hits: kept.sort((a, b) => b.score - a.score).slice(0, k), mode };
     }
 
     /** The chunks of one scope, by keywords or by keywords and vectors (in the organization of the context). */
@@ -450,7 +455,7 @@ export class RagService {
         const found = await this.chunks.inScope(scopeKey, nearest.map(neighbour => Number(neighbour.sourceId)), sharedOnly);
         const byVectors = nearest
             .filter(neighbour => found.has(Number(neighbour.sourceId)))
-            .map(neighbour => ({ ...found.get(Number(neighbour.sourceId))!, score: neighbour.similarity }));
+            .map(neighbour => ({ ...found.get(Number(neighbour.sourceId))!, score: neighbour.similarity, similarity: neighbour.similarity }));
         return reciprocalRankFusion([byVectors, byKeywords], this.settings().RRF_K);
     }
 

@@ -49,6 +49,8 @@ export interface StoredMessageInput {
     prompt?: { key: string; version: number } | null;
     /** 3.1.15: the AI credits the answer was charged */
     credits?: number;
+    /** 3.1.19: what the answer used ("sources", "general", "web") */
+    knowledge?: string[] | null;
 }
 
 /** 3.1.15: the last question of a chat and its answer ("Another answer" asks it again). */
@@ -136,6 +138,7 @@ export class ConversationStore {
                 prompt_key: entry.prompt ? entry.prompt.key.slice(0, 150) : null,
                 prompt_version: entry.prompt ? entry.prompt.version : null,
                 credits: Math.max(0, Math.round(entry.credits ?? 0)),
+                knowledge: entry.knowledge ? entry.knowledge.join(",").slice(0, 40) : null,
             }));
             ids.push(Number(saved.id));
         }

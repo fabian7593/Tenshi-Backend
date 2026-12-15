@@ -1,5 +1,6 @@
 import { RagHit } from "tenshi/ai/rag/RagTypes";
 import { fenceUntrusted } from "tenshi/ai/guardrails/UntrustedContent";
+import { hostOf, WebResult } from "tenshi/ai/web/WebSearch";
 
 /*
     The prompt of a grounded answer: the model answers only from numbered sources and cites them
@@ -17,11 +18,16 @@ export const GROUNDED_ANSWER_PROMPT = "rag.answer";
 /** Longest text of one source inside the prompt (the chunks are already short; this is a guard). */
 const MAX_SOURCE_CHARS = 2000;
 
-/** The user message for [question] with [hits] as numbered sources, each one fenced as data. */
-export function groundedQuestion(question: string, hits: RagHit[]): string {
-    const sources = hits.map((hit, index) =>
-        `[${index + 1}] ${fenceUntrusted(hit.content.slice(0, MAX_SOURCE_CHARS), `document:${hit.source}`)}`).join("\n\n");
-    return `Sources:\n\n${sources}\n\nQuestion: ${question}`;
+/**
+ * The user message for [question] with [hits] as numbered sources, each one fenced as data. 3.1.19: the results of the
+ * web [web] follow them, numbered after the files, each one with its title and its text inside the fence.
+ */
+export function groundedQuestion(question: string, hits: RagHit[], web: WebResult[] = []): string {
+    const files = hits.map((hit, index) =>
+        `[${index + 1}] ${fenceUntrusted(hit.content.slice(0, MAX_SOURCE_CHARS), `document:${hit.source}`)}`);
+    const pages = web.map((result, index) =>
+        `[${hits.length + index + 1}] ${fenceUntrusted(`${result.title}\n${result.snippet}`.slice(0, MAX_SOURCE_CHARS), `web:${hostOf(result.url)}`)}`);
+    return `Sources:\n\n${[...files, ...pages].join("\n\n")}\n\nQuestion: ${question}`;
 }
 
 /** The source numbers cited in [answer] that exist (1..sourceCount), in order of first use, without repeats. */

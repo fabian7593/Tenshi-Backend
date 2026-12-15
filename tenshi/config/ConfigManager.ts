@@ -831,11 +831,19 @@ export const AI_USAGE_VISIBILITIES = ["tiers", "models"] as const;
 export type AIUsageVisibility = typeof AI_USAGE_VISIBILITIES[number];
 
 /** 3.1.14: the pieces of the module ai that can be turned off (AI.FEATURES, tenshi/ai/AIFeatures.ts). */
-export const AI_FEATURE_PIECES = ["chat", "attachments", "agents", "complete", "search", "share", "feedback", "instructions"] as const;
+export const AI_FEATURE_PIECES = ["chat", "attachments", "agents", "complete", "search", "share", "feedback", "instructions", "web"] as const;
 /** 3.1.14: the pieces a plan may have to include (AI.PLAN_FEATURES): the chat is never by plan. */
-export const AI_PLAN_FEATURE_PIECES = ["attachments", "agents", "complete", "search", "share", "instructions"] as const;
+export const AI_PLAN_FEATURE_PIECES = ["attachments", "agents", "complete", "search", "share", "instructions", "web"] as const;
 /** 3.1.14: the pieces that live in the chat: off with it. */
-export const AI_CHAT_PIECES = ["attachments", "share", "feedback", "instructions"] as const;
+export const AI_CHAT_PIECES = ["attachments", "share", "feedback", "instructions", "web"] as const;
+/** 3.1.19: the kinds of knowledge an answer may use (AI.KNOWLEDGE, tenshi/builtin/ai/services/AIKnowledgeService.ts). */
+export const AI_KNOWLEDGE_KINDS = ["sources", "general", "web"] as const;
+export type AIKnowledgeKind = typeof AI_KNOWLEDGE_KINDS[number];
+/** 3.1.19: who decides a kind: off, on, or each person (with its default). */
+export const AI_KNOWLEDGE_MODES = ["off", "on", "choice"] as const;
+export type AIKnowledgeMode = typeof AI_KNOWLEDGE_MODES[number];
+/** 3.1.19: the search providers of the web (AI.WEB.PROVIDER): none, SearXNG (open source, run by the SaaS) or fake (tests). */
+export const AI_WEB_PROVIDERS = ["none", "searxng", "fake"] as const;
 /** 3.1.14: whether a free plan may use the models that cost money (AI.FREE_PLAN_PAID_MODELS). */
 export const AI_FREE_PLAN_PAID_MODELS = ["packs", "never"] as const;
 
@@ -850,6 +858,27 @@ export interface AIFeaturesConfig {
     FEEDBACK: boolean;
     /** 3.1.17: the instructions of a space and of each person, sent with every question of the chat */
     INSTRUCTIONS: boolean;
+    /** 3.1.19: the search of the web in the chat (on only with AI.WEB.PROVIDER) */
+    WEB: boolean;
+}
+
+/** 3.1.19: one kind of knowledge in a policy: who decides it, and its default when each person chooses. */
+export interface AIKnowledgeRule {
+    MODE: AIKnowledgeMode;
+    DEFAULT: boolean;
+}
+
+/** 3.1.19: the search of the web (AI.WEB). */
+export interface AIWebConfig {
+    PROVIDER: typeof AI_WEB_PROVIDERS[number];
+    /** The address of the SearXNG of the SaaS (its JSON format on) */
+    BASE_URL: string;
+    /** How many results go to the model */
+    RESULTS: number;
+    TIMEOUT_MS: number;
+    /** The longest question sent to the search, and the longest text of one result */
+    MAX_QUERY_CHARS: number;
+    MAX_SNIPPET_CHARS: number;
 }
 
 /** Price of a model in US dollars per million tokens (AI.PRICES.<model>), for the cost of ai_usage and the margins. */
@@ -942,6 +971,13 @@ export interface AIConfig {
      */
     INSTRUCTIONS: { SPACE_MAX_CHARS: number; PERSON_MAX_CHARS: number };
     /**
+     * 3.1.19, what an answer may use: the sources (module rag), the general knowledge of the model and the web. DEFAULTS
+     * is the policy of a company that never chose one, and the only one in single mode.
+     */
+    KNOWLEDGE: { DEFAULTS: Record<"SOURCES" | "GENERAL" | "WEB", AIKnowledgeRule> };
+    /** 3.1.19: the search of the web (off with PROVIDER "none") */
+    WEB: AIWebConfig;
+    /**
      * Bounds of the agents: rounds of a writer/reviewer loop, steps of a tool loop. F1, the runs of
      * agents (jobs of the durable queue): STUCK_MINUTES without progress and nobody working on it
      * pauses a run ("stalled"); GET /ai/runs/:id/events reads the run every EVENTS_POLL_MS and
@@ -959,9 +995,10 @@ export interface AIConfig {
     /**
      * Retrieval-augmented generation (module rag): the size of the chunks, how many chunks answer, and
      * the k of the Reciprocal Rank Fusion that merges the keyword and the vector rankings (with the
-     * module embeddings on; bigger k = the top positions weigh less)
+     * module embeddings on; bigger k = the top positions weigh less). MIN_SIMILARITY (3.1.19, 0 to 1): a hit of the
+     * chat found by meaning needs at least this similarity, so a question about something else reads no sources
      */
-    RAG: { CHUNK_SIZE: number; CHUNK_OVERLAP: number; TOP_K: number; RRF_K: number; REQUIRE_CITATIONS: boolean };
+    RAG: { CHUNK_SIZE: number; CHUNK_OVERLAP: number; TOP_K: number; RRF_K: number; REQUIRE_CITATIONS: boolean; MIN_SIMILARITY: number };
     /** The registry of versioned prompts (tenshi/ai/prompts, module prompts) */
     PROMPTS: AIPromptsConfig;
     /** The evals of prompts (npm run evals, tenshi/ai/evals) */
@@ -1986,7 +2023,10 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
             TOP_K: Math.floor(positiveNumber(rag.TOP_K, 4)),
             RRF_K: positiveNumber(rag.RRF_K, 60),
             REQUIRE_CITATIONS: flag(rag.REQUIRE_CITATIONS, true),
+            MIN_SIMILARITY: similarity(rag.MIN_SIMILARITY, 0.35),
         },
+        KNOWLEDGE: knowledgeConfig(ai.KNOWLEDGE),
+        WEB: webConfig(ai.WEB),
         PROMPTS: normalizePromptsConfig(ai.PROMPTS),
         EVALS: normalizeEvalsConfig(ai.EVALS),
         GUARDRAILS: normalizeGuardrailsConfig(ai.GUARDRAILS),
@@ -1994,6 +2034,45 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         PLAN_FEATURES: planFeaturePieces(ai.PLAN_FEATURES),
         FREE_PLAN_PAID_MODELS: (AI_FREE_PLAN_PAID_MODELS as readonly string[]).includes(String(ai.FREE_PLAN_PAID_MODELS))
             ? String(ai.FREE_PLAN_PAID_MODELS) as AIConfig["FREE_PLAN_PAID_MODELS"] : "packs",
+    };
+}
+
+/** A number between 0 and 1 (anything else is [fallback]). */
+function similarity(value: unknown, fallback: number): number {
+    const number = Number(value);
+    return value !== undefined && value !== null && Number.isFinite(number) && number >= 0 && number <= 1 ? number : fallback;
+}
+
+/** 3.1.19: the defaults of the policy of what the AI may use: the files first (sources and general on), the web off. */
+const KNOWLEDGE_DEFAULTS: Record<"SOURCES" | "GENERAL" | "WEB", AIKnowledgeRule> = {
+    SOURCES: { MODE: "choice", DEFAULT: true },
+    GENERAL: { MODE: "choice", DEFAULT: true },
+    WEB: { MODE: "choice", DEFAULT: false },
+};
+
+/** AI.KNOWLEDGE with every key filled (a mode it does not know is kept: aiConfigProblems refuses it). */
+function knowledgeConfig(raw: unknown): AIConfig["KNOWLEDGE"] {
+    const defaults = objectOrEmpty(objectOrEmpty(raw).DEFAULTS);
+    const rule = (key: "SOURCES" | "GENERAL" | "WEB"): AIKnowledgeRule => {
+        const written = objectOrEmpty(defaults[key]);
+        return {
+            MODE: written.MODE === undefined ? KNOWLEDGE_DEFAULTS[key].MODE : String(written.MODE).trim().toLowerCase() as AIKnowledgeMode,
+            DEFAULT: written.DEFAULT === undefined ? KNOWLEDGE_DEFAULTS[key].DEFAULT : written.DEFAULT === true,
+        };
+    };
+    return { DEFAULTS: { SOURCES: rule("SOURCES"), GENERAL: rule("GENERAL"), WEB: rule("WEB") } };
+}
+
+/** AI.WEB with every key filled: no provider by default (a name it does not know is kept: aiConfigProblems refuses it). */
+function webConfig(raw: unknown): AIWebConfig {
+    const web = objectOrEmpty(raw);
+    return {
+        PROVIDER: String(web.PROVIDER ?? "none").trim().toLowerCase() as AIWebConfig["PROVIDER"] || "none",
+        BASE_URL: String(web.BASE_URL ?? "").trim().replace(/\/+$/, ""),
+        RESULTS: Math.min(10, Math.floor(positiveNumber(web.RESULTS, 4))),
+        TIMEOUT_MS: Math.floor(positiveNumber(web.TIMEOUT_MS, 8000)),
+        MAX_QUERY_CHARS: Math.floor(positiveNumber(web.MAX_QUERY_CHARS, 300)),
+        MAX_SNIPPET_CHARS: Math.floor(positiveNumber(web.MAX_SNIPPET_CHARS, 500)),
     };
 }
 

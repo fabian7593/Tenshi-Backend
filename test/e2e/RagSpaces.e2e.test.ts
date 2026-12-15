@@ -198,7 +198,7 @@ describeWithDb('e2e 3.1.8 multi-tenant: the sources of each space, their version
         expect(asked.status).toBe(200);
         expect(asked.body.data.citations.map((citation: any) => [citation.source, citation.from_agency])).toEqual([['guide.md', true]]);
         // Another company is no client of the agency: nothing found, no model
-        expect((await api().post('/ai/chat').set(as('bOwner')).send({ message: 'What does the zircon style guide say?', sources: true })).body.data.finish_reason)
+        expect((await api().post('/ai/chat').set(as('bOwner')).send({ message: 'What does the zircon style guide say?', sources: true, general: false })).body.data.finish_reason)
             .toBe('no_sources');
     });
 });

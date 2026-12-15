@@ -11,6 +11,8 @@ export class AIRequestError extends Error {
     readonly status: string;
     /** The stable codes of a validation error (data.errors) */
     fieldErrors: FieldError[] = [];
+    /** 3.1.19: what the answer carries besides them ({ reason, kind }), or null */
+    data: Record<string, unknown> | null = null;
 
     constructor(status: string, message: string) {
         super(message);
@@ -23,6 +25,12 @@ export class AIRequestError extends Error {
         const error = new AIRequestError(ConstStatusJson.VALIDATIONS, message);
         if (field !== undefined) error.fieldErrors = [fieldError(field, code, params)];
         return error;
+    }
+
+    /** 3.1.19: the same error with [data] in its answer ({ reason: "knowledge_locked", kind: "web" }). */
+    with(data: Record<string, unknown>): this {
+        this.data = { ...(this.data ?? {}), ...data };
+        return this;
     }
 
     static notFound(what: string): AIRequestError {

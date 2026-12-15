@@ -115,7 +115,7 @@ export const RAG_ERROR_RULE: RuleTable = {
 };
 
 export const AI_RULES: RuleTable[] = [
-    { errorClass: AIRequestError, codes: {}, otherwise: (error: AIRequestError, httpExec) => httpExec.dynamicErrorMessageDirectly(error.status, error.message, dataOf(error, null)) },
+    { errorClass: AIRequestError, codes: {}, otherwise: (error: AIRequestError, httpExec) => httpExec.dynamicErrorMessageDirectly(error.status, error.message, dataOf(error, error.data)) },
     {
         errorClass: AgentRunError,
         codes: {},

@@ -71,6 +71,10 @@ export class AiMessage {
   @Column({ type: "text", nullable: true, default: null })
   citations: string | null;
 
+  /** 3.1.19: what an answer used ("sources,general,web": the files, the knowledge of the model, the web); null before 3.1.19 */
+  @Column({ type: "varchar", length: 40, nullable: true, default: null })
+  knowledge: string | null;
+
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;
 }

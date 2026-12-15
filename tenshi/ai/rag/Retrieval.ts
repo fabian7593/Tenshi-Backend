@@ -44,8 +44,10 @@ export function reciprocalRankFusion(rankings: RagHit[][], k: number = 60): RagH
         ranking.forEach((hit, index) => {
             const contribution = 1 / (k + index + 1);
             const existing = fused.get(hit.chunkId);
+            // 3.1.19: the similarity of the vectors stays, whichever ranking found the chunk first
             fused.set(hit.chunkId, existing
-                ? { ...existing, score: existing.score + contribution, matchedBy: [...new Set([...existing.matchedBy, ...hit.matchedBy])] }
+                ? { ...existing, score: existing.score + contribution, matchedBy: [...new Set([...existing.matchedBy, ...hit.matchedBy])],
+                    ...(existing.similarity === undefined && hit.similarity !== undefined ? { similarity: hit.similarity } : {}) }
                 : { ...hit, score: contribution });
         });
     }

@@ -3,6 +3,7 @@ import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { USAGE_GROUPS, UsageGroup } from "@TenshiJS/ai/usage/UsageRepository";
 import { FEEDBACK_GROUPS, FeedbackGroup } from "@TenshiJS/ai/feedback/FeedbackRepository";
 import { AI_TIERS, AITier, tierOf } from "@TenshiJS/ai/AITiers";
+import type { Knowledge, KnowledgeRequest } from "@TenshiJS/builtin/ai/services/AIKnowledgeService";
 
 /*
     Reads and checks the bodies of the AI routes. Only the listed fields are read (nothing else of
@@ -16,8 +17,15 @@ export interface ChatInput {
     stream: boolean;
     /** 3.1.4: the level of AI ("standard" when the body does not say) */
     tier: AITier;
-    /** 3.1.9: read the sources of my space (the attachments of the conversation are always read) */
-    sources: boolean;
+    /**
+     * 3.1.19: what the person asks to use: the sources of my space (the attachments of the conversation are always
+     * read), the general knowledge of the model and the web; null when not sent (the default of the company)
+     */
+    use: KnowledgeRequest;
+    /** 3.1.19: what the question uses, once the controller resolved it against the policy (null: the service resolves it) */
+    knowledge: Knowledge | null;
+    /** 3.1.19: the price of the search of the web the controller reserved (0 when none) */
+    webCredits: number;
     /** 3.1.15: "Another answer" (POST /ai/conversations/:id/regenerate): the last question of the conversation again, no message */
     regenerate: boolean;
 }
@@ -85,13 +93,15 @@ export function readChatInput(body: any, ai: AIConfig): ChatInput {
         conversationId: conversationId === "" ? null : conversationId,
         stream: body?.stream === true,
         tier: readTier(body),
-        sources: optionalBoolean(body, "sources", false),
+        use: readKnowledgeRequest(body),
+        knowledge: null,
+        webCredits: 0,
         regenerate: false,
     };
 }
 
 /**
- * 3.1.15: POST /ai/conversations/:id/regenerate { stream?, tier?, sources? }, "Another answer": the last question of the
+ * 3.1.15: POST /ai/conversations/:id/regenerate { stream?, tier?, sources?, general?, web? }, "Another answer": the last question of the
  * conversation [conversationId] again. It has no message: the question is the one already asked.
  */
 export function readRegenerateInput(body: any, conversationId: string): ChatInput {
@@ -100,9 +110,17 @@ export function readRegenerateInput(body: any, conversationId: string): ChatInpu
         conversationId,
         stream: body?.stream === true,
         tier: readTier(body),
-        sources: optionalBoolean(body, "sources", false),
+        use: readKnowledgeRequest(body),
+        knowledge: null,
+        webCredits: 0,
         regenerate: true,
     };
+}
+
+/** 3.1.19: sources, general and web of the body: true, false, or null when missing (the default of the company). */
+function readKnowledgeRequest(body: any): KnowledgeRequest {
+    const read = (field: string): boolean | null => body?.[field] === undefined || body?.[field] === null ? null : optionalBoolean(body, field, false);
+    return { sources: read("sources"), general: read("general"), web: read("web") };
 }
 
 /** An optional boolean (default when missing); anything else than true or false is refused. */

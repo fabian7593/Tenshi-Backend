@@ -33,6 +33,8 @@ import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { answerRuleErrorOrGeneral } from "@TenshiJS/errors/answerRuleError";
 import { AI_RULES } from "@TenshiJS/builtin/ai/utils/AIErrorRules";
 import { featuresOf } from "@TenshiJS/ai/AIFeatures";
+import { AI_WEB_SEARCH_ACTION, aiKnowledgeService, readKnowledgePolicy } from "@TenshiJS/builtin/ai/services/AIKnowledgeService";
+import { answerInsufficientCredits, isCreditRefusal, startCreditSpend } from "@TenshiJS/credits/SpendCredits";
 
 /*
     The controller of the AI sample module. Like every Tenshi controller it lets GenericService
@@ -137,7 +139,10 @@ export default class AIController extends GenericController {
             let input: ChatInput;
             try {
                 input = read(reqHandler.getRequest());
+                // 3.1.19: what the question uses is decided first, and a search of the web is reserved now (402 without credits)
+                input = await this.withKnowledge(reqHandler, viewerOf(jwtData), input);
             } catch (error) {
+                if (isCreditRefusal(error)) return answerInsufficientCredits(httpExec, AI_WEB_SEARCH_ACTION.code, error);
                 return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: null });
             }
             if (input.stream) {
@@ -145,6 +150,21 @@ export default class AIController extends GenericController {
             }
             return this.answer(reqHandler, httpExec, jwtData, viewer => this.chatService.send(viewer, input));
         });
+    }
+
+    /**
+     * 3.1.19: [input] with what it uses (the policy of the space and the choice of the person: 403 against a lock, 400 with
+     * nothing left) and, when it searches the web, the credits of the action ai.web_search reserved for the owner: charged
+     * when the route answers well, released when it fails.
+     */
+    private async withKnowledge(reqHandler: RequestHandler, viewer: AIViewer, input: ChatInput): Promise<ChatInput> {
+        const knowledge = await aiKnowledgeService().resolve(viewer, input.use);
+        let webCredits = 0;
+        if (knowledge.web) {
+            const res: Response = reqHandler.getResponse();
+            if (await startCreditSpend(res, viewer.userId, AI_WEB_SEARCH_ACTION.code) === "reserved") webCredits = Number(res.locals.creditSpend?.credits ?? 0);
+        }
+        return { ...input, knowledge, webCredits };
     }
 
     /**
@@ -351,6 +371,27 @@ export default class AIController extends GenericController {
                     action: "ai_instructions.updated", entity: "organization", entityId: currentOrganizationId(),
                     // The length, not the text: the audit says that they changed, the screen says what they are
                     changes: { chars: input.text.length, shared_with_clients: result.space?.shared_with_clients ?? null },
+                    context: eventContextOf(reqHandler.getResponse()),
+                });
+            }
+            return result;
+        }, ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** GET /ai/knowledge (3.1.19: what the AI may use here, and what each kind is for me) */
+    async getKnowledge(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => aiKnowledgeService().view(viewer));
+    }
+
+    /** PUT /ai/knowledge { sources, general, web } (3.1.19: the policy of the space, audited when it changes) */
+    async putKnowledge(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, async viewer => {
+            const policy = readKnowledgePolicy(reqHandler.getRequest().body);
+            const result = await aiKnowledgeService().update(viewer, policy);
+            if (result.changed) {
+                await recordAudit({
+                    action: "ai_knowledge.updated", entity: "organization", entityId: currentOrganizationId(),
+                    changes: Object.fromEntries(Object.entries(policy).map(([kind, rule]) => [kind, `${rule.mode}${rule.mode === "choice" ? (rule.default ? ":on" : ":off") : ""}`])),
                     context: eventContextOf(reqHandler.getResponse()),
                 });
             }

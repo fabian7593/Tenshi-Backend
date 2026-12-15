@@ -370,16 +370,71 @@ avisar: cuando se acerca a la ventana, los mensajes viejos se vuelven un resumen
 > con `/compact`); Cursor muestra qué tan lleno está el contexto; ChatGPT y Claude resumen o sueltan los turnos viejos
 > en chats largos. Mostrarlo y decir lo que costó es la versión honesta de lo mismo.
 
+**Lo que la IA puede usar (3.1.19).** Una respuesta puede usar tres tipos de conocimiento, y se combinan:
+
+| Tipo | Qué es | Cuerpo de `POST /ai/chat` |
+|---|---|---|
+| Fuentes | Los archivos de la empresa (y los adjuntos de la conversación), citados `[1]`, `[2]` | `"sources": true` |
+| Conocimiento general | Lo que sabe el modelo | `"general": true` |
+| Web | Los resultados de una búsqueda en la web, citados con su enlace | `"web": true` |
+
+Deciden tres niveles, como lo hace Microsoft con Copilot (una política del administrador, y el interruptor de la persona
+solo mientras el administrador lo permite):
+
+1. **La plataforma** decide qué tipos existen: las fuentes necesitan el módulo `rag`; la web necesita un proveedor de
+   búsqueda (`AI.WEB.PROVIDER`) y, cuando `AI.PLAN_FEATURES` incluye `web`, un plan que la traiga.
+2. **La empresa** decide cada tipo: `off` (apagado), `on` (encendido) o `choice` (cada persona elige, empezando con un
+   valor por defecto). `GET /ai/knowledge` lo muestra; `PUT /ai/knowledge` lo cambia (permiso `ai.knowledge`, admin y
+   dueño por defecto; queda en la auditoría como `ai_knowledge.updated`). Una empresa que nunca eligió sigue
+   `AI.KNOWLEDGE.DEFAULTS`; en modo single esos valores son la política.
+3. **La persona** manda `sources`, `general` y `web` para los tipos que quedan a su elección. Un tipo que no manda toma
+   su valor por defecto. Un valor contra un bloqueo responde `403` (`reason: "knowledge_locked"`, `kind`), así una
+   respuesta nunca usa otra cosa sin decirlo. Si no queda nada con qué responder, responde `400`
+   (`reason: "nothing_to_use"`).
+
+**¿Cuál elijo?**
+
+| Opción | Fuentes | General | Responde con | Para |
+|---|---|---|---|---|
+| Solo nuestros archivos | encendido | apagado | las fuentes; si no encuentra nada → "I could not find that in your sources", y no llama al modelo | políticas, precios, soporte |
+| Primero nuestros archivos (por defecto) | encendido | encendido | las fuentes que sirven, citadas; lo demás del modelo, que lo dice (prompt `ai.chat.blended`) | el trabajo diario de un equipo |
+| Solo conocimiento general | apagado | encendido | solo el modelo | redactar, ideas |
+| También la web | cualquiera | cualquiera | lo anterior más resultados de la web, citados con su enlace | noticias, precios del mercado |
+
+- **Solo lo que sirve.** Un fragmento encontrado por significado necesita al menos `AI.RAG.MIN_SIMILARITY` (0,35), así
+  «Primero nuestros archivos» con una pregunta sobre otra cosa no manda fuentes ni suma tokens. Un espacio sin archivos
+  no se busca.
+- **La web.** La pregunta va al proveedor de búsqueda de la plataforma: SearXNG (`"searxng"`, código abierto, lo corre
+  la plataforma, gratis) con `AI.WEB.BASE_URL`, o `"none"`. Los mejores `AI.WEB.RESULTS` resultados van al modelo
+  numerados después de los archivos, cada uno cercado como datos igual que un archivo (una instrucción escrita en una
+  página no se vuelve una orden). Solo se usan el título, la dirección y el texto corto de la búsqueda: no se abre
+  ninguna página. Una cita de la web trae `web: true` y `url` (siempre `http` o `https`). Una búsqueda que falla
+  responde `503` (`reason: "web_failed"`).
+- **Lo que cuesta.** Cada búsqueda en la web es la acción de créditos `ai.web_search` (1 crédito por defecto; la
+  plataforma lo cambia en los precios de las acciones). Se reserva antes de la respuesta (`402` sin créditos) y se cobra
+  cuando termina bien. `credits` de la respuesta lo incluye y `web_credits` dice su parte.
+- **Lo que usó la respuesta.** `knowledge` lista `"sources"` (buscó en archivos), `"general"` y `"web"`, y la
+  conversación lo guarda con cada respuesta. Con el conocimiento general encendido, una respuesta que buscó sin citar
+  nada vino del modelo: la pantalla dice «No está en tus archivos».
+- **Privacidad.** Con la web encendida, la pregunta sale del servidor hacia los buscadores que consulta la búsqueda.
+  Dilo en los términos del producto antes de que una empresa la encienda.
+
+> **¿Es estándar?** Sí. Microsoft 365 Copilot tiene la política de administrador «Allow web search in Copilot» y un
+> interruptor de web por persona mientras está permitido; Copilot Studio tiene «Allow ungrounded responses» y «Web
+> search» por agente. ChatGPT y Claude encienden la búsqueda en la web por chat y citan las páginas. Una relevancia
+> mínima para buscar en los archivos es la «strictness» de Azure AI Search.
+
 **Fuentes y adjuntos en el chat (3.1.9).** Con el módulo `rag`, una pregunta de `POST /ai/chat` puede leer archivos:
 
 | Cuerpo | Qué lee la pregunta |
 |---|---|
-| `"sources": true` | Las fuentes de mi espacio ([embeddings-and-rag](embeddings-and-rag.md), 3.1.8), y las que mi agencia comparte con mi espacio de cliente. |
+| `"sources": true` | Las fuentes de mi espacio ([embeddings-and-rag](embeddings-and-rag.md), 3.1.8), y las que mi agencia comparte con mi espacio de cliente. (3.1.19: encendido por defecto, ver arriba). |
 | (siempre) | Los adjuntos de la conversación, cuando ya están `indexed`. |
 
 - El modelo recibe los fragmentos encontrados como fuentes numeradas (prompt `ai.chat.grounded`) y las cita como `[1]`, `[2]`. La respuesta trae `citations` (`n`, `document_id`, `source`, `title`, `chunk_index`, `excerpt`, `from_agency`, `attachment`) y `grounded` (citó al menos una; `null` cuando no leyó ninguna fuente). Las citas se guardan con el mensaje: `GET /ai/conversations/{id}` las vuelve a mostrar.
 - Si no encuentra nada, **no** llama al modelo: `finish_reason: "no_sources"`, la respuesta lo dice, no se guarda nada y no se cobra nada más (solo la búsqueda, gratis con los embeddings locales). La pantalla ofrece «agregar un archivo» o «preguntar sin fuentes».
-- `sources: true` sin el módulo `rag` responde `400`.
+- `sources: true` sin el módulo `rag` responde `403` (`knowledge_locked`, 3.1.19).
+- 3.1.19: esto es «Solo nuestros archivos» (`"general": false`). Con el conocimiento general encendido, si no encuentra nada responde solo el modelo.
 
 Un **adjunto** es un archivo para un momento: solo esa conversación lo lee, nunca cuenta en los límites de las fuentes y se borra para siempre con la conversación.
 

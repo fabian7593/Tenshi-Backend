@@ -16,6 +16,7 @@ import { AiUsage } from "@TenshiJS/ai/entities/AiUsage";
 import { UsageSummaryRow, UsageTotals } from "@TenshiJS/ai/usage/UsageRepository";
 import { MarginReport } from "@TenshiJS/ai/margin/MarginService";
 import { CreditRate } from "@TenshiJS/credits/CreditMath";
+import { hostOf, WebResult } from "@TenshiJS/ai/web/WebSearch";
 
 /*
     What the AI routes answer (snake_case, like the rest of the API). Only these fields leave the
@@ -110,6 +111,12 @@ function citationsOf(stored: string | null | undefined): unknown[] {
     }
 }
 
+/** 3.1.19: the kinds of knowledge an answer used, as stored ("sources,general"), or null. */
+function knowledgeOf(stored: string | null | undefined): string[] | null {
+    if (!stored) return null;
+    return stored.split(",").filter(kind => kind === "sources" || kind === "general" || kind === "web");
+}
+
 /** 3.1.9: an attachment of a conversation (a document of the RAG in the space of the conversation). */
 export function attachmentToResponse(document: RagDocument) {
     return {
@@ -137,6 +144,25 @@ export function chatCitationToResponse(citation: RagCitation) {
         excerpt: citation.excerpt,
         from_agency: citation.fromAgency === true,
         attachment: citation.attachment === true,
+        // 3.1.19: a result of the web (its link in url), not a file
+        web: false,
+        url: null as string | null,
+    };
+}
+
+/** 3.1.19: the citation [n] of a result of the web: its title, its host as the source, its link and its text. */
+export function webCitationToResponse(n: number, result: WebResult) {
+    return {
+        n,
+        document_id: null,
+        source: hostOf(result.url),
+        title: result.title,
+        chunk_index: null,
+        excerpt: result.snippet,
+        from_agency: false,
+        attachment: false,
+        web: true,
+        url: result.url,
     };
 }
 
@@ -173,8 +199,10 @@ export function conversationToResponse(conversation: AiConversation, messages: A
                 output_tokens: Number(message.output_tokens ?? 0),
                 total_tokens: Number(message.input_tokens ?? 0) + Number(message.output_tokens ?? 0),
             },
-            // 3.1.9: the citations of an answer that read sources or attachments
+            // 3.1.9: the citations of an answer that read sources or attachments (3.1.19: or the web)
             citations: citationsOf(message.citations),
+            // 3.1.19: what the answer used ("sources", "general", "web"); null for a question, or an answer before 3.1.19
+            knowledge: knowledgeOf(message.knowledge),
             feedback: feedback.has(Number(message.id)) ? feedbackToResponse(feedback.get(Number(message.id))!) : null,
             created_date: message.created_date,
         })),

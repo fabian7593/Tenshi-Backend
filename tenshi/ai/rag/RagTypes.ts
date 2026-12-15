@@ -28,6 +28,8 @@ export interface RagHit {
     content: string;
     /** Bigger = more relevant. Its scale depends on the search: FULLTEXT relevance, similarity, or the fusion of both */
     score: number;
+    /** 3.1.19: the similarity by meaning (0 to 1) when the vectors found it; absent for a hit found only by its words */
+    similarity?: number;
     /** Which searches found it */
     matchedBy: Array<"keywords" | "vectors">;
     /** 3.1.8: a source the agency shares with this client workspace (read only), not one of the workspace */

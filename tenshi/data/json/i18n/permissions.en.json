@@ -11,6 +11,8 @@
     "ai.delete.description": "Delete your own AI conversations for good, with their messages.",
     "ai.instructions.name": "Write the AI instructions",
     "ai.instructions.description": "Write the instructions the AI follows in the company (or the agency, or the client workspace): what it is, how to answer, what to avoid.",
+    "ai.knowledge.name": "Decide what the AI may use",
+    "ai.knowledge.description": "Decide what the AI may use in the company: its files, what the model knows and the web; off, on, or the choice of each person.",
     "ai.usage_organization.name": "See the AI usage of the company",
     "ai.usage_organization.description": "See how much AI every person of the company used, in credits and tokens, by day, person, function or level.",
     "ai_credit_rate.create.name": "Add model rates",

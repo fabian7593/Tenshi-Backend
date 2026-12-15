@@ -370,16 +370,68 @@ it gets near the window, the older messages become a summary that the model read
 > (or with `/compact`); Cursor shows how full the context is; ChatGPT and Claude summarize or drop older turns in long
 > chats. Showing it and saying what it cost is the honest version of the same thing.
 
+**What the AI may use (3.1.19).** An answer can use three kinds of knowledge, and they combine:
+
+| Kind | What it is | Body of `POST /ai/chat` |
+|---|---|---|
+| Sources | The files of the company (and the ones attached to the conversation), cited `[1]`, `[2]` | `"sources": true` |
+| General knowledge | What the model knows | `"general": true` |
+| Web | The results of a search of the web, cited with their link | `"web": true` |
+
+Three levels decide, the way Microsoft does it for Copilot (an admin policy, and the switch of the person only while the
+admin allows it):
+
+1. **The platform** decides which kinds exist: the sources need the module `rag`; the web needs a search provider
+   (`AI.WEB.PROVIDER`) and, when `AI.PLAN_FEATURES` lists `web`, a plan that includes it.
+2. **The company** decides each kind: `off`, `on`, or `choice` (each person chooses, starting with a default).
+   `GET /ai/knowledge` shows it; `PUT /ai/knowledge` changes it (permission `ai.knowledge`, admin and owner by default;
+   audited as `ai_knowledge.updated`). A company that never chose follows `AI.KNOWLEDGE.DEFAULTS`; in single mode
+   those defaults are the policy.
+3. **The person** sends `sources`, `general` and `web` for the kinds left to choose. A kind that is not sent takes its
+   default. A value against a lock answers `403` (`reason: "knowledge_locked"`, `kind`), so an answer never uses
+   something else without a word. Nothing left to answer with answers `400` (`reason: "nothing_to_use"`).
+
+**Which one do I pick?**
+
+| Choice | Sources | General | Answers with | For |
+|---|---|---|---|---|
+| Only our files | on | off | the sources; nothing found → "I could not find that in your sources", and the model is not called | policies, prices, support |
+| Our files first (default) | on | on | the sources that are relevant, cited; the rest from the model, which says so (prompt `ai.chat.blended`) | the daily work of a team |
+| General knowledge only | off | on | the model alone | writing, ideas |
+| Also the web | any | any | the above plus web results, cited with their link | news, prices of the market |
+
+- **Only what is relevant.** A chunk found by meaning needs at least `AI.RAG.MIN_SIMILARITY` (0.35), so "Our files
+  first" with a question about something else sends no sources and adds no tokens. A space without files is not searched.
+- **The web.** The question goes to the search provider of the platform: SearXNG (`"searxng"`, open source, run by the
+  platform, free) with `AI.WEB.BASE_URL`, or `"none"`. The best `AI.WEB.RESULTS` results go to the model numbered after
+  the files, each one fenced as data like a file (an instruction written on a page does not become an order). Only the
+  title, the address and the short text of the search are used: no page is opened. A citation of the web has
+  `web: true` and `url` (always `http` or `https`). A search that fails answers `503` (`reason: "web_failed"`).
+- **What it costs.** Each search of the web is the credit action `ai.web_search` (1 credit by default; the platform
+  changes it in the prices of the actions). It is reserved before the answer (`402` without credits) and charged when it
+  ends well. `credits` of the answer includes it and `web_credits` says its part.
+- **What the answer used.** `knowledge` lists `"sources"` (it searched files), `"general"` and `"web"`, and the
+  conversation keeps it with each answer. With the general knowledge on, an answer that searched without citing anything
+  came from the model: the screen says "Not in your files".
+- **Privacy.** With the web on, the question leaves the server to the engines the search asks. Say it in the terms of the
+  product before a company turns it on.
+
+> **Is this standard?** Yes. Microsoft 365 Copilot has the admin policy "Allow web search in Copilot" and a web switch
+> per person while it is allowed; Copilot Studio has "Allow ungrounded responses" and "Web search" per agent. ChatGPT and
+> Claude turn the search of the web on per chat and cite the pages. A minimum relevance for the search of the files is
+> the "strictness" of Azure AI Search.
+
 **Sources and attachments in the chat (3.1.9).** With the module `rag`, a question of `POST /ai/chat` can read files:
 
 | Body | What the question reads |
 |---|---|
-| `"sources": true` | The sources of my space ([embeddings-and-rag](embeddings-and-rag.md), 3.1.8), and the ones my agency shares with my client workspace. |
+| `"sources": true` | The sources of my space ([embeddings-and-rag](embeddings-and-rag.md), 3.1.8), and the ones my agency shares with my client workspace (3.1.19: on by default, see above). |
 | (always) | The attachments of the conversation, once they are `indexed`. |
 
 - The model gets the chunks found as numbered sources (prompt `ai.chat.grounded`) and cites them as `[1]`, `[2]`. The answer has `citations` (`n`, `document_id`, `source`, `title`, `chunk_index`, `excerpt`, `from_agency`, `attachment`) and `grounded` (it cited at least one; `null` when it read no source). The citations are kept with the message: `GET /ai/conversations/{id}` shows them again.
 - When nothing is found, the model is **not** called: `finish_reason: "no_sources"`, the answer says it, nothing is stored and nothing more is charged (only the search, free with local embeddings). The screen offers "add a file" or "ask without sources".
-- `sources: true` without the module `rag` answers `400`.
+- `sources: true` without the module `rag` answers `403` (`knowledge_locked`, 3.1.19).
+- 3.1.19: this is "Only our files" (`"general": false`). With the general knowledge on, nothing found means the model answers alone.
 
 An **attachment** is a file for one moment: only that conversation reads it, it never counts in the limits of the sources, and it is deleted for good with the conversation.
 

@@ -3,6 +3,8 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import AIController from "@TenshiJS/builtin/ai/controllers/AIController";
 import { AI_PIECES, AIPiece, aiPieceGate } from "@TenshiJS/ai/AIFeatures";
+// 3.1.19: the credit action of a search of the web is declared with the routes, before the start seeds the prices
+import "@TenshiJS/builtin/ai/services/AIKnowledgeService";
 
 /** Permission module of the AI routes. */
 export const AI_MODULE = "AI";
@@ -13,8 +15,25 @@ const CHAT_ANSWER_EXAMPLE = {
     answer: "Our refund policy gives 30 days [1].", finish_reason: "stop",
     usage: { input_tokens: 412, output_tokens: 38, total_tokens: 450 }, model: "fake-chat", provider: "fake", latency_ms: 640,
     citations: [{ n: 1, document_id: 41, source: "policies/refunds.md", title: "Refunds", chunk_index: 0,
-                  excerpt: "Refunds take 30 days...", from_agency: false, attachment: false }],
-    grounded: true, credits: 4, summary: null,
+                  excerpt: "Refunds take 30 days...", from_agency: false, attachment: false, web: false, url: null }],
+    grounded: true, credits: 4, web_credits: 0, summary: null, knowledge: ["sources", "general"],
+};
+
+/** 3.1.19: GET /ai/knowledge, as an example (a company that chose "Our files first" and has no search of the web). */
+const KNOWLEDGE_EXAMPLE = {
+    sources: { mode: "choice", default: true, available: true, unavailable_reason: null, locked: false, value: true },
+    general: { mode: "on", default: true, available: true, unavailable_reason: null, locked: true, value: true },
+    web: { mode: "off", default: false, available: false, unavailable_reason: "no_provider", locked: true, value: false },
+    scope: "company", custom: true, can_edit: true, web_credits: 1,
+    updated_by: { id: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", name: "Lucía Mora" }, updated_date: "2026-12-14T15:04:05.000Z",
+};
+
+/** 3.1.19: one kind of PUT /ai/knowledge. */
+const KNOWLEDGE_RULE_SCHEMA = {
+    type: "object", required: ["mode"], properties: {
+        mode: { type: "string", enum: ["off", "on", "choice"], description: "off, on, or each person chooses" },
+        default: { type: "boolean", description: "For choice: on to start (default false)" },
+    },
 };
 
 /** 3.1.18: GET /ai/conversations/:id/context, as an example. */
@@ -31,6 +50,8 @@ const CONTEXT_EXAMPLE = {
  *
  *   POST /ai/chat              { message, conversation_id?, stream?, tier? }   chat with memory (3.1.4: tier standard or advanced)
  *   GET  /ai/features                                                    3.1.14: the pieces of the AI I find (on, off, not_in_plan)
+ *   GET  /ai/knowledge                                                   3.1.19: what the AI may use here (sources, general, web)
+ *   PUT  /ai/knowledge         { sources, general, web }                 3.1.19: the policy of the company (ai.knowledge)
  *   GET  /ai/tiers                                                       3.1.4: the levels of AI my plan may use now
  *   POST /ai/structured        { text }                                  a task as validated JSON
  *   GET  /ai/search?q=&limit=                                            3.1.13: sources and conversations about q (by meaning)
@@ -98,15 +119,25 @@ class AIRoutes extends GenericRoutes {
                 + "text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the "
                 + "conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no "
                 + "source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored. 3.1.15: credits are the "
-                + "AI credits the answer was charged (0 without the module credits); the conversation keeps them with the answer.",
+                + "AI credits the answer was charged (0 without the module credits); the conversation keeps them with the answer. "
+                + "3.1.19, what it uses (GET /ai/knowledge): sources, general and web, each one true or false; a missing one takes the default "
+                + "of the company, one against a lock answers 403 (reason knowledge_locked, kind) and nothing left 400 (reason nothing_to_use). "
+                + "The sources read only the chunks found by meaning with AI.RAG.MIN_SIMILARITY. With general false the answer uses only the "
+                + "sources and the web (nothing found: no_sources); with it true the model answers what they do not cover and says so. The web "
+                + "is the credit action ai.web_search (402 without credits; web_credits says its part of credits), its results are numbered "
+                + "after the files and their citations have web true and url. A search that fails answers 503 (reason web_failed). knowledge: "
+                + "what the answer used.",
             body: { type: "object", required: ["message"], properties: {
                 message: { type: "string", minLength: 1, description: "What the user says" },
                 conversation_id: { type: "string", description: "A conversation of the user to go on with" },
                 stream: { type: "boolean", description: "true: the answer comes in pieces (Server-Sent Events)" },
                 tier: { type: "string", enum: ["standard", "advanced"], description: "3.1.4: the level of AI (default standard); advanced needs a plan that includes it (403 model_not_in_plan)" },
-                sources: { type: "boolean", description: "3.1.9: read the sources of my space too (default false; needs the module rag)" },
+                sources: { type: "boolean", description: "3.1.9: read the sources of my space too (3.1.19: default of the company; needs the module rag)" },
+                general: { type: "boolean", description: "3.1.19: the model may answer with what it knows (default of the company)" },
+                web: { type: "boolean", description: "3.1.19: search the web too (default of the company; needs a search provider and costs ai.web_search)" },
             } },
-            example: { message: "What can you do?", tier: "standard", sources: true },
+            example: { message: "What can you do?", tier: "standard", sources: true, general: true },
+            errors: [402, 403, 503],
             responseExample: CHAT_ANSWER_EXAMPLE,
         });
 
@@ -116,12 +147,13 @@ class AIRoutes extends GenericRoutes {
             summary: "The pieces of the AI I find, so the screens show only those",
             description: "3.1.14: each piece is on, off (AI.FEATURES: its routes answer 404 and the screens hide it) or not_in_plan "
                 + "(AI.PLAN_FEATURES: the plan of the owner must have the feature ai_<piece>; its routes answer 403, the screens offer a better plan). "
+                + "web (3.1.19) is off while the platform has no search provider (AI.WEB.PROVIDER). "
                 + "sources is the module rag. search_mode: hybrid with the module embeddings, else keywords. by_plan: the pieces a plan must "
                 + "include (the editor of plans shows a switch for their features). free_plan_paid_models: "
                 + "packs (a free plan uses the models that cost money only with the credits it bought) or never.",
             responseExample: {
                 plan: "free",
-                features: { chat: "on", attachments: "on", agents: "not_in_plan", complete: "on", search: "on", share: "on", feedback: "on", instructions: "on", sources: "on" },
+                features: { chat: "on", attachments: "on", agents: "not_in_plan", complete: "on", search: "on", share: "on", feedback: "on", instructions: "on", web: "off", sources: "on" },
                 search_mode: "hybrid",
                 by_plan: ["agents", "complete", "share"],
                 free_plan_paid_models: "packs",
@@ -352,7 +384,9 @@ class AIRoutes extends GenericRoutes {
             body: { type: "object", properties: {
                 stream: { type: "boolean", description: "true: the answer comes in pieces (Server-Sent Events)" },
                 tier: { type: "string", enum: ["standard", "advanced"], description: "The level of AI (default standard)" },
-                sources: { type: "boolean", description: "Read the sources of my space too (default false; needs the module rag)" },
+                sources: { type: "boolean", description: "Read the sources of my space too (3.1.19: default of the company; needs the module rag)" },
+                general: { type: "boolean", description: "3.1.19: the model may answer with what it knows (default of the company)" },
+                web: { type: "boolean", description: "3.1.19: search the web too (default of the company)" },
             } },
             example: { stream: true, tier: "standard" },
             responseExample: CHAT_ANSWER_EXAMPLE,
@@ -522,6 +556,35 @@ class AIRoutes extends GenericRoutes {
                 },
             },
             example: { scope: "space", text: "We are a bakery in San José. Prices in colones." },
+        });
+
+        // 3.1.19: what the AI may use, the policy of the company
+        this.router.get(`${base}/knowledge`, limit, gate.chat, (req: Request, res: Response) =>
+            controller().getKnowledge(this.handler(req, res, "aiGetKnowledge")));
+        this.describe("get", `${base}/knowledge`, {
+            summary: "What the AI may use here: the sources, the general knowledge of the model and the web",
+            description: "3.1.19: for each kind, the policy (mode off, on or choice, and its default for choice), whether it is available "
+                + "(unavailable_reason: no_rag, no_provider or not_in_plan), locked (I may not change it in the chat) and value (what a "
+                + "question uses when it does not say). scope: company, or platform in single mode (AI.KNOWLEDGE.DEFAULTS); custom: the "
+                + "company chose its own; can_edit: I may change it (ai.knowledge); web_credits: what a search of the web costs.",
+            responseExample: KNOWLEDGE_EXAMPLE,
+        });
+
+        this.router.put(`${base}/knowledge`, limit, gate.chat, (req: Request, res: Response) =>
+            controller().putKnowledge(this.handler(req, res, "aiPutKnowledge")));
+        this.describe("put", `${base}/knowledge`, {
+            summary: "Decide what the AI may use in the company",
+            description: "3.1.19: needs the permission ai.knowledge (403) and companies (409 in single mode). Each kind: mode off, on or "
+                + "choice (each person chooses, starting with default). A kind that is not available must be off, and at least one must "
+                + "stay on or be a choice (400, reasons knowledge_unavailable and nothing_to_use). Audited (ai_knowledge.updated) when "
+                + "it changes. Answers the view of GET /ai/knowledge.",
+            errors: [403, 409],
+            body: {
+                type: "object", required: ["sources", "general", "web"],
+                properties: { sources: KNOWLEDGE_RULE_SCHEMA, general: KNOWLEDGE_RULE_SCHEMA, web: KNOWLEDGE_RULE_SCHEMA },
+            },
+            example: { sources: { mode: "choice", default: true }, general: { mode: "on" }, web: { mode: "off" } },
+            responseExample: KNOWLEDGE_EXAMPLE,
         });
 
         // 3.1.9: a conversation that starts with a file, and the attachments of a conversation (module rag)

@@ -7,7 +7,7 @@ import { prompts } from "@TenshiJS/ai/prompts/PromptRegistry";
 import { AIViewer, ConversationStore, LastExchange } from "@TenshiJS/ai/memory/ConversationStore";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
-import { chatCitationToResponse, summaryOf, usageToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { chatCitationToResponse, summaryOf, usageToResponse, webCitationToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { aiTierService, AITier } from "@TenshiJS/ai/AITiers";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
@@ -20,6 +20,9 @@ import { sharingAgencyOfRequest, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess"
 import { AIChatContext, SummaryMade, summaryBlock } from "@TenshiJS/builtin/ai/services/AIChatContext";
 import { estimateTextTokens } from "@TenshiJS/ai/AIClient";
 import { conversationSpaceOf, ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag/RagSpace";
+import { webSearchProvider, WebResult, WebSearchError } from "@TenshiJS/ai/web/WebSearch";
+import { aiKnowledgeService, Knowledge } from "@TenshiJS/builtin/ai/services/AIKnowledgeService";
+import { ConstStatusJson } from "@TenshiJS/consts/Const";
 
 /*
     The sample chat with memory (POST /ai/chat). Each message is stored in the conversation of the
@@ -43,6 +46,13 @@ import { conversationSpaceOf, ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag
 
     3.1.17, instructions (AI.FEATURES.INSTRUCTIONS): the ones of the space and of the person go after the system prompt,
     each in its own block (AIInstructionsService), with every question. They are input tokens, paid in every message.
+
+    3.1.19, what the question uses (d25, AIKnowledgeService): the sources (the files of the space when it has some, and
+    always the attachments), the general knowledge of the model and the web. The chunks found by meaning need at least
+    AI.RAG.MIN_SIMILARITY, so a question about something else adds no tokens. The files come first as numbered sources,
+    then the results of the web (each one fenced as data). With the general knowledge off the answer uses only them
+    ("ai.chat.grounded"; nothing found: no model, as 3.1.9); with it on the model answers what they do not cover and
+    says so ("ai.chat.blended"), or answers alone when nothing was found. The answer says what it used (knowledge).
 */
 
 
@@ -52,19 +62,52 @@ export const CHAT_PROMPT = "ai.chat";
 /** 3.1.9: the system prompt of a chat that reads sources or attachments (tenshi/ai/prompts/seeds/ai.chat.grounded.md). */
 export const GROUNDED_CHAT_PROMPT = "ai.chat.grounded";
 
+/** 3.1.19: the system prompt when the sources come first and the model may answer the rest (ai.chat.blended.md). */
+export const BLENDED_CHAT_PROMPT = "ai.chat.blended";
+
 /** 3.1.9: the answer when the sources and the attachments have nothing about the question (the model is not called). */
 export const NO_SOURCES_ANSWER = "I could not find that in your sources.";
 
 /** The collection of the sources and attachments the chat reads. */
 export const CHAT_COLLECTION = "default";
 
-/** 3.1.9: what a question read: the chunks given to the model (none: nothing was found). null: it read nothing. */
-type Grounding = { hits: RagHit[] } | null;
+/**
+ * 3.1.9: what a question read: the chunks of the files given to the model and (3.1.19) the results of the web, whether
+ * it searched files at all (sources of the space with documents, or attachments), and what it may use.
+ */
+interface Grounding {
+    hits: RagHit[];
+    web: WebResult[];
+    files: boolean;
+    knowledge: Knowledge;
+}
+
+/** 3.1.19: how many numbered sources the model gets (files first, then the web). */
+function sourceCount(grounding: Grounding): number {
+    return grounding.hits.length + grounding.web.length;
+}
+
+/** 3.1.19: whether the question looked for sources (files or the web): only then an answer says whether it is grounded. */
+function searched(grounding: Grounding): boolean {
+    return grounding.files || grounding.knowledge.web;
+}
+
+/** 3.1.19: what an answer used, as it is stored and answered ("sources", "general", "web"). */
+function kindsUsed(grounding: Grounding): string[] {
+    return [...(grounding.files ? ["sources"] : []), ...(grounding.knowledge.general ? ["general"] : []), ...(grounding.knowledge.web ? ["web"] : [])];
+}
 
 /** 3.1.15: what a call asks: a new question, or the last one again (and the answer it replaces). */
 interface Question {
     message: string;
     replaces: LastExchange | null;
+    /** 3.1.19: the price of a search of the web the controller reserved (0: none, or free) */
+    webCredits: number;
+}
+
+/** 3.1.19: the credits of the search of the web of [grounding] (0 when it did not search the web). */
+function webCreditsOf(grounding: Grounding, credits: number): number {
+    return grounding.knowledge.web ? credits : 0;
 }
 
 export class AIChatService {
@@ -98,36 +141,56 @@ export class AIChatService {
 
     /** 3.1.15: the question of [input]: its message, or for "Another answer" the last question of [conversation]. */
     private async questionOf(conversation: AiConversation | null, input: ChatInput): Promise<Question> {
-        if (!input.regenerate) return { message: input.message, replaces: null };
+        if (!input.regenerate) return { message: input.message, replaces: null, webCredits: input.webCredits };
         const last = conversation === null ? null : await this.store().lastExchange(conversation.id);
         if (last === null) {
             throw AIRequestError.invalid("The conversation has no answer to give again", "regenerate", "invalid");
         }
-        return { message: last.question.content, replaces: last };
+        return { message: last.question.content, replaces: last, webCredits: input.webCredits };
+    }
+
+    /** 3.1.19: what [input] uses: resolved by the controller (it charges the web first), or now. */
+    private async knowledgeOf(viewer: AIViewer, input: ChatInput): Promise<Knowledge> {
+        return input.knowledge ?? aiKnowledgeService().resolve(viewer, input.use);
     }
 
     /**
-     * 3.1.9: the chunks the question reads: of the sources of my space (and my agency) when [input].sources, and of the
-     * attachments of the conversation when it has some, about [message]. null when it reads nothing.
+     * 3.1.9: the chunks the question reads: of the sources of my space (and my agency) when [knowledge].sources and the
+     * space has documents, and of the attachments of the conversation when it has some, about [message]; only the ones
+     * found by meaning with AI.RAG.MIN_SIMILARITY (3.1.19). And the results of the web when [knowledge].web.
      */
-    private async groundingFor(viewer: AIViewer, conversationId: string | null, input: ChatInput, message: string): Promise<Grounding> {
-        if (!isModuleActive("rag")) {
-            if (input.sources) throw AIRequestError.invalid(`"sources" needs the module rag (MODULES.rag)`, "sources", "invalid");
-            return null;
-        }
+    private async groundingFor(viewer: AIViewer, conversationId: string | null, knowledge: Knowledge, message: string,
+                               stop: AbortSignal | null = null): Promise<Grounding> {
         const parts: RagSearchPart[] = [];
-        if (input.sources) {
-            parts.push({ scope: { space: spaceOfUser(viewer.userId), collection: CHAT_COLLECTION } });
-            const agencyId = await sharingAgencyOfRequest();
-            if (agencyId !== null) parts.push({ scope: { space: `${ORGANIZATION_SPACE_PREFIX}${agencyId}`, collection: CHAT_COLLECTION }, agencyId });
+        if (isModuleActive("rag")) {
+            if (knowledge.sources) {
+                const space = spaceOfUser(viewer.userId);
+                if (await ragService().countInSpace(space) > 0) parts.push({ scope: { space, collection: CHAT_COLLECTION } });
+                const agencyId = await sharingAgencyOfRequest();
+                if (agencyId !== null) parts.push({ scope: { space: `${ORGANIZATION_SPACE_PREFIX}${agencyId}`, collection: CHAT_COLLECTION }, agencyId });
+            }
+            if (conversationId !== null) {
+                const space = conversationSpaceOf(conversationId);
+                if (await ragService().countInSpace(space) > 0) parts.push({ scope: { space, collection: CHAT_COLLECTION }, attachment: true });
+            }
         }
-        if (conversationId !== null) {
-            const space = conversationSpaceOf(conversationId);
-            if (await ragService().countInSpace(space) > 0) parts.push({ scope: { space, collection: CHAT_COLLECTION }, attachment: true });
+        const hits = parts.length === 0 ? [] : (await ragService().searchParts(parts, message, config.AI.RAG.TOP_K,
+            { purpose: "chat:sources", userId: viewer.userId }, { minSimilarity: config.AI.RAG.MIN_SIMILARITY })).hits;
+        return { hits, web: knowledge.web ? await this.searchWeb(message, stop) : [], files: parts.length > 0, knowledge };
+    }
+
+    /** 3.1.19: the results of the web about [message] (a search that fails answers 503: the answer never goes on without it). */
+    private async searchWeb(message: string, stop: AbortSignal | null): Promise<WebResult[]> {
+        const provider = webSearchProvider();
+        if (provider === null) throw new AIRequestError(ConstStatusJson.SERVICE_UNAVAILABLE, "The platform has no search of the web").with({ reason: "web_failed" });
+        try {
+            return await provider.search(message, config.AI.WEB.RESULTS, stop !== null ? { signal: stop } : {});
+        } catch (error) {
+            if (error instanceof WebSearchError) {
+                throw new AIRequestError(ConstStatusJson.SERVICE_UNAVAILABLE, error.message).with({ reason: "web_failed" });
+            }
+            throw error;
         }
-        if (parts.length === 0) return null;
-        const found = await ragService().searchParts(parts, message, config.AI.RAG.TOP_K, { purpose: "chat:sources", userId: viewer.userId });
-        return { hits: found.hits };
     }
 
     /**
@@ -139,9 +202,11 @@ export class AIChatService {
     private async requestFor(viewer: AIViewer, conversation: AiConversation | null, question: Question, tier: AITier,
                              grounding: Grounding, profile: string): Promise<{ request: AIChatRequest; context: AICallContext; summary: SummaryMade | null }> {
         const message = question.message;
-        const grounded = grounding !== null && grounding.hits.length > 0;
-        const prompt = await prompts.get(grounded ? GROUNDED_CHAT_PROMPT : CHAT_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
-        const content = grounded ? groundedQuestion(message, grounding!.hits) : message;
+        const numbered = sourceCount(grounding) > 0;
+        // 3.1.19: only the sources (grounded), the sources first and the model for the rest (blended), or the model alone
+        const key = !numbered ? CHAT_PROMPT : grounding.knowledge.general ? BLENDED_CHAT_PROMPT : GROUNDED_CHAT_PROMPT;
+        const prompt = await prompts.get(key).render({}, { userId: viewer.userId, role: viewer.role ?? null });
+        const content = numbered ? groundedQuestion(message, grounding.hits, grounding.web) : message;
         // 3.1.17: the instructions of the space and of the person go after the prompt of the chat
         const instructions = await this.instructionsOf(viewer);
         const base = prompt.toRequest([]).system ?? "";
@@ -216,16 +281,22 @@ export class AIChatService {
     private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, question: Question, result: AIChatResult, profile: string,
                                 grounding: Grounding, context: AICallContext, summary: SummaryMade | null, newId?: string) {
         const message = question.message;
-        const credits = result.credits ?? 0;
-        // 3.1.9: only the citations of sources it was given count (an answer that cites none is not grounded)
-        const citations = grounding === null ? null
-            : extractCitations(result.text, grounding.hits.length).map(n => chatCitationToResponse(citationOf(n, grounding.hits[n - 1])));
+        // 3.1.19: the answer costs its model calls and the search of the web (charged when the route answers)
+        const webCredits = webCreditsOf(grounding, question.webCredits);
+        const credits = (result.credits ?? 0) + webCredits;
+        // 3.1.9: only the citations of sources it was given count (an answer that cites none is not grounded); 3.1.19: the
+        // files first, then the web
+        const files = grounding.hits.length;
+        const citations = !searched(grounding) ? null
+            : extractCitations(result.text, sourceCount(grounding)).map(n => n <= files
+                ? chatCitationToResponse(citationOf(n, grounding.hits[n - 1])) : webCitationToResponse(n, grounding.web[n - files - 1]));
         const conversation = existing ?? await this.store().create(viewer.userId, message, profile, newId);
         // 3.1.6: an answer the person stopped is kept as it came (and stays history for the model)
         // 3.1.10: with what wrote it (provider, level, prompt and version), for its feedback; 3.1.15: and what it cost
         const answer = { role: "assistant" as const, content: result.text, usage: result.usage, model: result.model,
                          kind: result.finishReason === "stopped" ? "stopped" as const : "message" as const,
-                         citations, provider: result.provider, tier: context.tier ?? null, prompt: context.prompt ?? null, credits };
+                         citations, provider: result.provider, tier: context.tier ?? null, prompt: context.prompt ?? null, credits,
+                         knowledge: kindsUsed(grounding) };
         let answerId: number;
         if (question.replaces !== null) {
             // 3.1.15: the new answer first, then the old one leaves the view (a failure in between shows both, never none)
@@ -246,15 +317,19 @@ export class AIChatService {
             latency_ms: result.latencyMs,
             citations: citations ?? [],
             grounded: citations === null ? null : citations.length > 0,
-            // 3.1.15: the AI credits this answer was charged
+            // 3.1.15: the AI credits this answer was charged (3.1.19: with its search of the web, also in web_credits)
             credits,
+            web_credits: webCredits,
             // 3.1.18: the older messages were summarized before this answer (the last one it covers, and its credits)
             summary,
+            // 3.1.19: what the answer used ("sources" when it searched files, "general", "web")
+            knowledge: kindsUsed(grounding),
         };
     }
 
     /** 3.1.9: the answer when the sources and the attachments have nothing about the question: no model, nothing stored. */
-    private nothingFound(conversation: AiConversation | null) {
+    private nothingFound(conversation: AiConversation | null, grounding: Grounding, question: Question) {
+        const webCredits = webCreditsOf(grounding, question.webCredits);
         return {
             conversation_id: conversation?.id ?? null,
             message_id: null,
@@ -266,8 +341,11 @@ export class AIChatService {
             latency_ms: 0,
             citations: [],
             grounded: false,
-            credits: 0,
+            // 3.1.19: a search of the web that found nothing was still made
+            credits: webCredits,
+            web_credits: webCredits,
             summary: null,
+            knowledge: kindsUsed(grounding),
         };
     }
 
@@ -288,8 +366,9 @@ export class AIChatService {
         const conversation = await this.existingConversation(viewer, input);
         const question = await this.questionOf(conversation, input);
         const profile = await this.profileFor(viewer, input.tier);
-        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, input, question.message);
-        if (grounding !== null && grounding.hits.length === 0) return this.nothingFound(conversation);
+        const knowledge = await this.knowledgeOf(viewer, input);
+        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, knowledge, question.message);
+        if (!knowledge.general && sourceCount(grounding) === 0) return this.nothingFound(conversation, grounding, question);
         const { request, context, summary } = await this.requestFor(viewer, conversation, question, input.tier, grounding, profile);
         const result = await getAIClient(profile).chat(request, context);
         return this.saveAndAnswer(viewer, conversation, question, result, profile, grounding, context, summary);
@@ -306,9 +385,10 @@ export class AIChatService {
         const conversationId = conversation?.id ?? randomUUID();
         const question = await this.questionOf(conversation, input);
         const profile = await this.profileFor(viewer, input.tier);
-        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, input, question.message);
-        // Nothing found: no piece is sent, only "done" with this answer
-        if (grounding !== null && grounding.hits.length === 0) return this.nothingFound(conversation);
+        const knowledge = await this.knowledgeOf(viewer, input);
+        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, knowledge, question.message, stop);
+        // Nothing found (with the general knowledge off): no piece is sent, only "done" with this answer
+        if (!knowledge.general && sourceCount(grounding) === 0) return this.nothingFound(conversation, grounding, question);
         const { request, context, summary } = await this.requestFor(viewer, conversation, question, input.tier, grounding, profile);
         const result = await getAIClient(profile).chatStream(stop !== null ? { ...request, signal: stop } : request, context,
             text => onDelta(text, conversationId));

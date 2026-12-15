@@ -121,19 +121,19 @@ describeWithDb('e2e: the chat with sources and attachments, and the limits of th
         expect(conversation.body.data.messages.map((message: any) => message.citations.map((citation: any) => citation.source)))
             .toEqual([[], ['refunds.md']]);
 
-        // Without sources it reads nothing
-        const plain = await api().post('/ai/chat').set(as('ana')).send({ message: 'How many days for a refund?' });
+        // Without sources it reads nothing (3.1.19: the sources are on by default, "Our files first")
+        const plain = await api().post('/ai/chat').set(as('ana')).send({ message: 'How many days for a refund?', sources: false });
         expect(plain.body.data).toEqual(expect.objectContaining({ citations: [], grounded: null }));
         expect(plain.body.data.answer).not.toContain('[1]');
 
-        // Nothing found: no model, nothing stored, nothing charged
+        // Nothing found with only the sources (3.1.19: general false): no model, nothing stored, nothing charged
         const before = await conversationsOf('ana');
-        const nothing = await api().post('/ai/chat').set(as('ana')).send({ message: 'zebra quantum telescope', sources: true });
+        const nothing = await api().post('/ai/chat').set(as('ana')).send({ message: 'zebra quantum telescope', sources: true, general: false });
         expect(nothing.status).toBe(200);
         expect(nothing.body.data).toEqual(expect.objectContaining({ finish_reason: 'no_sources', conversation_id: null, citations: [], grounded: false, model: null }));
         expect(await conversationsOf('ana')).toBe(before);
         // The sources of ana are not bob's
-        expect((await api().post('/ai/chat').set(as('bob')).send({ message: 'How many days for a refund?', sources: true })).body.data.finish_reason).toBe('no_sources');
+        expect((await api().post('/ai/chat').set(as('bob')).send({ message: 'How many days for a refund?', sources: true, general: false })).body.data.finish_reason).toBe('no_sources');
         // sources must be true or false
         expect((await api().post('/ai/chat').set(as('ana')).send({ message: 'Hi', sources: 'yes' })).status).toBe(400);
     });
