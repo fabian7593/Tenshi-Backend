@@ -12,6 +12,11 @@ const INTL_LOCALES: Readonly<Record<Language, string>> = Object.freeze({
     en: "en-US", es: "es-419", "pt-BR": "pt-BR", "zh-CN": "zh-CN", ja: "ja-JP",
 });
 
+/** The locale of [language], for what needs its own format. */
+export function localeOf(language: Language): string {
+    return INTL_LOCALES[language];
+}
+
 /** A date written in full in [language] ("December 9, 2026", "9 de diciembre de 2026", "2026年12月9日"), in [timeZone]. */
 export function formatDate(date: Date | string, language: Language, timeZone: string): string {
     return new Intl.DateTimeFormat(INTL_LOCALES[language], { dateStyle: "long", timeZone }).format(new Date(date));

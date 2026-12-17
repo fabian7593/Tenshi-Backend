@@ -11,7 +11,7 @@ import { RagHit } from "@TenshiJS/ai/rag/RagTypes";
 import { sharingAgencyOfRequest, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess";
 import { ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag/RagSpace";
 import { AI_MESSAGE_SOURCE, conversationScopeKey, SEARCHED_KINDS } from "@TenshiJS/ai/search/ConversationIndex";
-import { CHAT_COLLECTION } from "@TenshiJS/builtin/ai/services/AIChatService";
+import { CHAT_COLLECTION } from "@TenshiJS/builtin/ai/utils/CompanyFiles";
 import { SearchQuery } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { isAIPieceOn } from "tenshi/ai/AIFeatures";
 

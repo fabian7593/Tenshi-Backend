@@ -141,9 +141,9 @@ export function isStale(since: string | null, reviewDays: number, today: Date): 
     return reviewDays > 0 && today.getTime() - checked > reviewDays * 24 * 60 * 60 * 1000;
 }
 
-/** What a plan may cost in AI in one period, against its price. */
+/** What a plan may cost in AI each time it gives its credits (a month at most), against its price. */
 export interface PlanAiCheck {
-    /** The price of one period, in US dollars (0 = free; null = in a currency without exchange rate) */
+    /** The price of one period (of a month of it, when the period is longer), in US dollars (0 = free; null = in a currency without exchange rate) */
     priceUsd: number | null;
     credits: number;
     /** Every credit spent in the most expensive model the plan may use */
@@ -154,7 +154,7 @@ export interface PlanAiCheck {
 }
 
 /**
- * Rule 4: the credits of a period of a plan, spent in the most expensive model it may use
+ * Rule 4: the credits of a period of a plan (of a month, in a longer one), spent in the most expensive model it may use
  * ([worstPerCredit] US dollars a credit), cost at most [maxPercent] of the price of that period.
  * A free plan may only give credits that cost nothing.
  */

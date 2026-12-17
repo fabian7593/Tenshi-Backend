@@ -34,6 +34,7 @@ export function balanceToResponse(owner: CreditOwner, balance: CreditBalance): a
         balance: balance.balance,
         reserved: balance.reserved,
         available: balance.available,
+        total: balance.total,
         expiring_soon: balance.expiringSoon.map(item => ({ credits: item.credits, expires_at: item.expiresAt })),
     };
 }

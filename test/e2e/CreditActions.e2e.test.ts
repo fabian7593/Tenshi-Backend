@@ -17,8 +17,8 @@ import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 /*
-    2.1p.2 end to end (single mode): the price in credits of any action. The start added the sample action export_pdf; a person sees
-    what each active action costs (GET /me/credits/prices); POST /examples/credits/export answers 402 without enough credits and
+    2.1p.2 end to end (single mode): the price in credits of any action. The start added the sample action product_description; a person sees
+    what each active action costs (GET /me/credits/prices); POST /examples/credits/product-description answers 402 without enough credits and
     charges the price when it ends well (the ledger says which action); the platform edits the price (403 for a client, always
     audited) and the next charge uses it; an action it turned off is free and is no longer listed. It restores the price it
     edited and only removes the rows it created.
@@ -59,7 +59,7 @@ describeWithDb('e2e: credits for any action (prices, spendCredits, 402, the plat
         tokens.admin = await login(config.SUPER_ADMIN.USER_EMAIL, config.SUPER_ADMIN.PASSWORD);
         for (const who of PEOPLE) tokens[who] = await login(emailOf(who), PASSWORD);
         // The start seeded the sample action: what it is now is restored at the end
-        original = await ds.getRepository(CreditActionPrice).findOneByOrFail({ code: 'export_pdf' });
+        original = await ds.getRepository(CreditActionPrice).findOneByOrFail({ code: 'product_description' });
     });
 
     afterAll(async () => {
@@ -98,29 +98,29 @@ describeWithDb('e2e: credits for any action (prices, spendCredits, 402, the plat
         }
         throw new Error('the reservation was never closed');
     };
-    const exportNow = (who: string) => api().post('/examples/credits/export').set(as(who));
+    const describeNow = (who: string) => api().post('/examples/credits/product-description').set(as(who));
 
-    it('the price list shows the active actions, and the sample route charges export_pdf (402 without enough credits)', async () => {
+    it('the price list shows the active actions, and the sample route charges product_description (402 without enough credits)', async () => {
         const listed = (await api().get('/me/credits/prices').set(as('spender'))).body.data;
-        if (original.is_active) expect(listed).toContainEqual({ code: 'export_pdf', name: original.name, description: original.description, credits: original.credits });
+        if (original.is_active) expect(listed).toContainEqual({ code: 'product_description', name: original.name, description: original.description, credits: original.credits });
         // A known price for the rest of the suite
-        const row = (await api().get('/credit_action_price/get_all').set(as('admin'))).body.data.find((item: any) => item.code === 'export_pdf');
+        const row = (await api().get('/credit_action_price/get_all').set(as('admin'))).body.data.find((item: any) => item.code === 'product_description');
         expect(row).toEqual(expect.objectContaining({ id: original.id, declared: true }));
         expect((await api().put(`/credit_action_price/edit?id=${original.id}`).set(as('admin')).send({ credits: 5, is_active: true })).status).toBe(200);
 
-        const refused = await exportNow('spender');
+        const refused = await describeNow('spender');
         expect(refused.status).toBe(402);
-        expect(refused.body.data).toEqual({ reason: 'insufficient_credits', action: 'export_pdf', credits: 5, available: 0 });
+        expect(refused.body.data).toEqual({ reason: 'insufficient_credits', action: 'product_description', credits: 5, available: 0 });
         await give('spender', 2);
-        expect((await exportNow('spender')).body.data).toEqual({ reason: 'insufficient_credits', action: 'export_pdf', credits: 5, available: 2 });
+        expect((await describeNow('spender')).body.data).toEqual({ reason: 'insufficient_credits', action: 'product_description', credits: 5, available: 2 });
 
         await give('spender', 10);
-        const done = await exportNow('spender');
+        const done = await describeNow('spender');
         expect(done.status).toBe(200);
-        expect(done.body.data).toEqual({ done: true, action: 'export_pdf', credits: 5 });
+        expect(done.body.data).toEqual({ done: true, action: 'product_description', credits: 5 });
         expect(await settled('spender')).toEqual(expect.objectContaining({ balance: 7, reserved: 0, available: 7 }));
         const history = (await api().get('/me/credits/history').set(as('spender'))).body.data.rows;
-        expect(history.find((entry: any) => entry.type === 'consume')).toEqual(expect.objectContaining({ amount: -5, action: 'export_pdf', reference: 'action:export_pdf' }));
+        expect(history.find((entry: any) => entry.type === 'consume')).toEqual(expect.objectContaining({ amount: -5, action: 'product_description', reference: 'action:product_description' }));
         expect(history.find((entry: any) => entry.type === 'grant').action).toBeNull();
     });
 
@@ -133,19 +133,19 @@ describeWithDb('e2e: credits for any action (prices, spendCredits, 402, the plat
         expect((await api().put(path).set(as('admin')).send({ credits: -1 })).status).toBe(400);
         expect((await api().get('/credit_action_price/get?id=999999999').set(as('admin'))).status).toBe(404);
 
-        const edited = await api().put(path).set(as('admin')).send({ credits: 3, name: 'PDF export' });
+        const edited = await api().put(path).set(as('admin')).send({ credits: 3, name: 'Describe a product' });
         expect(edited.status).toBe(200);
-        expect(edited.body.data).toEqual(expect.objectContaining({ code: 'export_pdf', credits: 3, name: 'PDF export', is_active: true, declared: true }));
+        expect(edited.body.data).toEqual(expect.objectContaining({ code: 'product_description', credits: 3, name: 'Describe a product', is_active: true, declared: true }));
         expect((await api().get(`/credit_action_price/get?id=${original.id}`).set(as('admin'))).body.data.credits).toBe(3);
-        expect((await api().get('/me/credits/prices').set(as('client'))).body.data).toContainEqual(expect.objectContaining({ code: 'export_pdf', name: 'PDF export', credits: 3 }));
+        expect((await api().get('/me/credits/prices').set(as('client'))).body.data).toContainEqual(expect.objectContaining({ code: 'product_description', name: 'Describe a product', credits: 3 }));
 
         await give('client', 10);
-        expect((await exportNow('client')).body.data).toEqual({ done: true, action: 'export_pdf', credits: 3 });
+        expect((await describeNow('client')).body.data).toEqual({ done: true, action: 'product_description', credits: 3 });
         expect((await settled('client')).available).toBe(7);
 
         expect((await api().put(path).set(as('admin')).send({ is_active: false })).status).toBe(200);
-        expect((await api().get('/me/credits/prices').set(as('client'))).body.data.some((item: any) => item.code === 'export_pdf')).toBe(false);
-        expect((await exportNow('client')).body.data).toEqual({ done: true, action: 'export_pdf', credits: 0 });
+        expect((await api().get('/me/credits/prices').set(as('client'))).body.data.some((item: any) => item.code === 'product_description')).toBe(false);
+        expect((await describeNow('client')).body.data).toEqual({ done: true, action: 'product_description', credits: 0 });
         expect(await settled('client')).toEqual(expect.objectContaining({ balance: 7, available: 7 }));
 
         const audited = await (await Database.getInstance()).getRepository(AuditLog)

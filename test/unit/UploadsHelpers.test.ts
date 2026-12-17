@@ -141,7 +141,7 @@ describe('sendStoredFile', () => {
         expect(answer.body.equals(content)).toBe(true);
         expect(answer.headers['accept-ranges']).toBe('bytes');
         expect(answer.headers['content-length']).toBe('20');
-        expect(answer.headers['content-disposition']).toBe('attachment; filename="my_file_1_.txt"');
+        expect(answer.headers['content-disposition']).toBe('attachment; filename="my_file_1_.txt"; filename*=UTF-8\'\'my%20file%20%281%29.txt');
         expect(answer.headers['x-content-type-options']).toBe('nosniff');
     });
 

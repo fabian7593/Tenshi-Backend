@@ -103,7 +103,7 @@ export interface MaintenanceResult {
     retriesQueued: number;
     /** B9: notices of free trials that end soon */
     trialNotices: number;
-    /** Notices (and last-day reminders) to pay the next period, for owners that pay each period by hand */
+    /** Notices (and last-day reminders) to pay the next period, for owners that pay each period by hand, and the ones of a long period charged by itself */
     renewalNotices: number;
     /** Phase 2.1n: calls to the provider (pause, resume) that a failure left half done and this run finished */
     providerSynced: number;
@@ -345,7 +345,7 @@ export class SubscriptionService {
             changeCredit = await this.creditOfChange(current, { credit: Number(change.credit), left: 0, asked: new Date(change.effective_at), since: new Date(change.created_date), upTo: change.paid_up_to ?? null }, manager);
             if (changeCredit < Number(change.credit) - 1) {
                 tellPlatform("applySucceededPayment", "SubscriptionService", `The change of plan ${change.id} (payment ${payment.reference}) counted a credit of ${change.credit} ${payment.currency} (minor units), ` +
-                    `and ${Number(change.credit) - changeCredit} of it was refunded while it waited for its payment: the owner has the new plan for less than it costs`);
+                    `and ${Number(change.credit) - changeCredit} of it was refunded while it waited for its payment: the owner has the new plan for less than it costs`, { payment, reason: "paid_less" });
             }
             await this.giveBack(current, await this.unusedAfterChange(current, change, now, manager), manager);
             subscription = Object.assign(current, { plan_code: payment.plan_code, price_id: price?.id ?? null, quantity, status: "active",
@@ -577,7 +577,8 @@ export class SubscriptionService {
         if (amount > 0) {
             tellPlatform("keepAsCredit", "SubscriptionService", `The payment ${payment.id} (${payment.reference}) was charged by ${payment.provider}` +
                 `${about.providerSubscriptionId ? ` (${about.providerSubscriptionId})` : ""} but nothing could be given for it: ${why}. ` +
-                (kept ? `Its ${amount} ${payment.currency} (minor units) are a credit of its owner, in the subscription ${kept.id}` : "Its price does not exist any more, so it has no credit to go to: refund it"));
+                (kept ? `Its ${amount} ${payment.currency} (minor units) are a credit of its owner, in the subscription ${kept.id}` : "Its price does not exist any more, so it has no credit to go to: refund it"),
+                { payment, reason: kept ? "kept_as_credit" : "no_credit" });
         }
         if (kept && isCurrent(kept)) {
             // The next charge is lower now: a provider that renews it by itself would charge all of it
@@ -636,7 +637,7 @@ export class SubscriptionService {
         const { taken, used } = await this.credit.takeBack(payment, refunded, manager);
         if (used <= 0) return;
         tellPlatform("paymentRefunded", "SubscriptionService", `The payment ${payment.id} (${payment.reference}) was refunded ${refunded} ${payment.currency} (minor units) and ${used} of them had already paid ` +
-            `something else as a credit of its owner (${taken} were taken back from its balance): the owner has both`);
+            `something else as a credit of its owner (${taken} were taken back from its balance): the owner has both`, { payment, reason: "refund_spent" });
     }
 
     /** [unused] (what was paid and not used of the plan [subscription] leaves; the caller saves it) is a credit of its owner. A refund of what paid it takes it back. */
@@ -1513,6 +1514,9 @@ export class SubscriptionService {
         if (plans.RENEWAL_NOTICE_DAYS > 0) {
             result.renewalNotices += await this.noticesToPay(now, plans.RENEWAL_NOTICE_DAYS, events);
         }
+        if (plans.AUTO_RENEWAL_NOTICE_DAYS > 0) {
+            result.renewalNotices += await this.noticesOfRenewal(now, plans.AUTO_RENEWAL_NOTICE_DAYS, events);
+        }
         if (plans.EXPIRY_NOTICE_DAYS > 0) {
             for (const ending of await this.repository.expiringBefore(addDays(now, plans.EXPIRY_NOTICE_DAYS))) {
                 await withTransaction(manager => manager.query("UPDATE subscriptions SET expiry_notified_at = ? WHERE id = ?", [now, ending.id]));
@@ -1541,6 +1545,25 @@ export class SubscriptionService {
             if (!(await this.repository.claimRenewalNotice(candidate.id, lastDay))) continue;
             events.add("subscription.renewal_due", { ...subscriptionEvent(candidate), dueAt: new Date(candidate.current_period_end).toISOString(),
                 amount: next.total, currency: next.currency, reminder: lastDay });
+            sent++;
+        }
+        return sent;
+    }
+
+    /**
+     * 3.1.27: the notice of a long period (6 months or more) that is charged by itself, [noticeDays] before it ends: nobody remembers the
+     * card they left a year ago, and that charge is the one people dispute. Once per period, and none when there is nothing to charge.
+     * Answers how many were published.
+     */
+    private async noticesOfRenewal(now: Date, noticeDays: number, events: PendingEvents): Promise<number> {
+        let sent = 0;
+        for (const candidate of await this.repository.longRenewalsBefore(addDays(now, noticeDays), now)) {
+            if (!renewsAutomatically(candidate, this.canChargeRecurring)) continue;
+            const next = await nextChargeOf(candidate);
+            if (!next || next.price.type !== "recurring" || next.total <= 0) continue;
+            if (!(await this.repository.claimAutoRenewalNotice(candidate.id))) continue;
+            events.add("subscription.renewing_soon", { ...subscriptionEvent(candidate), renewsAt: new Date(candidate.current_period_end).toISOString(),
+                amount: next.total, currency: next.currency, card: await this.repository.paymentMethodSummaryOf(candidate.id) });
             sent++;
         }
         return sent;

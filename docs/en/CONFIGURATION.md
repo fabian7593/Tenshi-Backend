@@ -38,7 +38,8 @@ for you. The guides below explain the *why* of each area; this page is only the 
   [JOBS](#jobs) · [OAUTH](#oauth) · [TWO_FACTOR](#two_factor) · [AUDIT](#audit) · [PRIVACY](#privacy) ·
   [QUEUE](#queue) · [WEBHOOKS](#webhooks) · [MCP](#mcp) · [FEATURE_FLAGS](#feature_flags) ·
   [PREFERENCES](#preferences) · [UDC](#udc) · [PLANS](#plans) · [CREDITS](#credits) · [CACHE](#cache) ·
-  [UPLOADS](#uploads) · [OPENAPI](#openapi) · [PAYMENTS](#payments) · [Removed keys](#removed-keys)
+  [UPLOADS](#uploads) · [OPENAPI](#openapi) · [PAYMENTS](#payments) · [REPORTS](#reports) ·
+  [SCHEDULES](#schedules) · [Removed keys](#removed-keys)
 - [Process environment variables](#process-environment-variables)
 - [Related guides](#related-guides)
 
@@ -146,7 +147,7 @@ Environment variables override the file. Their **names** are written to the log;
 | Form | Example | Sets |
 |------|---------|------|
 | A fixed name (column "Env var" below) | `TENSHI_DB_PASSWORD` | the key of that row |
-| `TENSHI_AI_<NAME>_API_KEY`, `TENSHI_AI_<NAME>_BASE_URL` | `TENSHI_AI_OPENAI_API_KEY` | `AI.PROVIDERS.<NAME>.API_KEY` / `.BASE_URL` |
+| `TENSHI_AI_<NAME>_API_KEY`, `TENSHI_AI_<NAME>_BASE_URL` | `TENSHI_AI_OPENAI_API_KEY`, and `TENSHI_AI_TAVILY_API_KEY` for the search of the web (3.1.27) | `AI.PROVIDERS.<NAME>.API_KEY` / `.BASE_URL` |
 | `TENSHI_OAUTH_<NAME>_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URI` | `TENSHI_OAUTH_GOOGLE_CLIENT_SECRET` | `OAUTH.PROVIDERS.<NAME>.*` |
 | `TENSHI_PAYMENTS_<NAME>_<KEY>` (KEY: `SECRET_KEY`, `PUBLISHABLE_KEY`, `WEBHOOK_SECRET`, `CLIENT_ID`, `CLIENT_SECRET`, `WEBHOOK_ID`, `API_USER`, `API_PASSWORD`, `API_KEY`) | `TENSHI_PAYMENTS_STRIPE_SECRET_KEY` | `PAYMENTS.PROVIDERS.<NAME>.<KEY>` |
 | `TENSHI__SECTION__KEY` (double underscore = one level) | `TENSHI__LOG__LOG_FILE=false` | **any** key. Numbers and booleans are converted; arrays and objects are JSON: `TENSHI__SERVER__CORS__ALLOWED_ORIGINS='["https://app.example.com"]'` |
@@ -327,11 +328,11 @@ Defaults:
 |-------|---------|
 | **Core**, always on | `MODULES.audit`, `MODULES.auth`, `MODULES.config`, `MODULES.health`, `MODULES.logs`, `MODULES.privacy`, `MODULES.roles`, `MODULES.users` |
 | **On** when not named | `MODULES.billing`, `MODULES.cache`, `MODULES.document`, `MODULES.email`, `MODULES.notification`, `MODULES.openapi`, `MODULES.organizations` (it only works when `TENANCY.MODE` is `"multi"`), `MODULES.preferences`, `MODULES.queue`, `MODULES.udc`, `MODULES.uploads` |
-| **Off** when not named | `MODULES.ai`, `MODULES.credits`, `MODULES.embeddings`, `MODULES.mcp`, `MODULES.oauth`, `MODULES.payments`, `MODULES.prompts`, `MODULES.rag`, `MODULES.semantic`, `MODULES.vector`, `MODULES.webhooks` |
+| **Off** when not named | `MODULES.ai`, `MODULES.credits`, `MODULES.embeddings`, `MODULES.mcp`, `MODULES.oauth`, `MODULES.payments`, `MODULES.prompts`, `MODULES.rag`, `MODULES.reports`, `MODULES.schedules`, `MODULES.semantic`, `MODULES.vector`, `MODULES.webhooks` |
 
 The development file turns on `MODULES.ai`, `MODULES.rag`, `MODULES.prompts`, `MODULES.billing`,
 `MODULES.payments`, `MODULES.webhooks`, `MODULES.queue`, `MODULES.uploads`, `MODULES.openapi`, `MODULES.udc`,
-`MODULES.notification`, `MODULES.document`, `MODULES.preferences` and `MODULES.email`, and leaves
+`MODULES.notification`, `MODULES.document`, `MODULES.reports`, `MODULES.schedules`, `MODULES.preferences` and `MODULES.email`, and leaves
 `MODULES.credits`, `MODULES.vector`, `MODULES.embeddings`, `MODULES.semantic`, `MODULES.oauth` and `MODULES.mcp` off.
 A name that is not a module of your application is ignored (the start warns).
 
@@ -372,9 +373,12 @@ Used in emails and links.
 | `SERVER.CONFIG_HOT_RELOAD` | boolean | `true` | restart | — | Watch the configuration file and apply changes without a restart. |
 | `SERVER.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | `false` = no global limit. |
 | `SERVER.RATE_LIMIT.STORE` | `"memory"` or `"database"` | `"memory"` | live | — | Where the counters live. `database` (table `tenshi_rate_limits`) shares them between the processes of a cluster. |
-| `SERVER.RATE_LIMIT.MAX_REQUESTS` | number | `10` | live | — | Requests per client IP inside the window. |
+| `SERVER.RATE_LIMIT.MAX_REQUESTS` | number | `10` | live | — | Requests per client IP inside the window. The people of an office share one address, and a page of Tenshi Web asks for about 25: the template gives 1,200 a minute (about 48 pages a minute for one office). For bigger offices: 25 × the pages a minute of everybody. The sign-in (`SERVER.SIGN_IN_RATE_LIMIT`), the AI and the webhooks of the payments have their own limits. |
 | `SERVER.RATE_LIMIT.WINDOW_SECONDS` | number | `1` | live | — | Length of the window in seconds. |
 | `SERVER.RATE_LIMIT.SKIP_PRIVATE_IPS` | boolean | `false` | live | — | Do not count loopback and private addresses. Prefer `TRUST_PROXY` behind a proxy. |
+| `SERVER.SIGN_IN_RATE_LIMIT.ENABLED` | boolean | `true` | live | — | 3.1.27: limit of the sign-in, the registration and the recovery of a password, per client IP and on top of the general one. The lock of an account does not stop one password tried on many accounts: this does. |
+| `SERVER.SIGN_IN_RATE_LIMIT.MAX_REQUESTS` | number | `60` | live | — | Requests inside the window. Behind Tenshi Web turn on `SERVER.TRUSTED_CLIENT_IP`, or every visitor counts as one address. |
+| `SERVER.SIGN_IN_RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
 | `SERVER.TRUSTED_CLIENT_IP.ENABLED` | boolean | `false` | live | — | Read the real client IP from a header sent by a trusted front server (for example a server-side renderer). |
 | `SERVER.TRUSTED_CLIENT_IP.HEADER` | string | `"x-client-ip"` | live | — | Header with the client IP. |
 | `SERVER.TRUSTED_CLIENT_IP.PROXY_KEY_HEADER` | string | `"x-proxy-key"` | live | — | Header with the key that proves the request comes from the trusted server. |
@@ -600,13 +604,25 @@ See [Notifications and email](modules/notifications-and-email.md).
 | `EMAIL.WELCOME_EMAIL` | boolean | `false` | live | `TENSHI__EMAIL__WELCOME_EMAIL` | `true` = a welcome email goes out the first time an account is confirmed. |
 | `EMAIL.NEW_DEVICE_ALERT` | boolean | `false` | live | `TENSHI__EMAIL__NEW_DEVICE_ALERT` | `true` = a login from a user agent the user has not used before sends a "new login" email (never on the first login of an account). |
 | `EMAIL.BRAND` | object | see below | live | — | The look of every email. Keys: `NAME` (default `COMPANY.NAME`), `LOGO_URL` (optional http(s) image; without it the name is text), `ACCENT` (button color, default `"#38BDF8"`), `ACCENT_TEXT` (`"auto"` picks black or white, whichever has more WCAG contrast over `ACCENT`; or a fixed hex color), `HEADER_BACKGROUND` (default `"#05070A"`) and `FOOTER_TEXT`. `config check` fails on a color that is not `#RRGGBB`, on a fixed `ACCENT_TEXT` under 4.5:1 contrast and on a `LOGO_URL` that is not http(s). |
-| `EMAIL.LINKS` | object | see below | live | — | Where the buttons of the emails lead. `MODE`: `"frontend"` (default: `COMPANY.FRONT_END_HOST` plus a path) or `"backend"` (the routes of this server, for a project without front end). Paths with `{token}`: `CONFIRM_ACCOUNT` (`/confirm/{token}`), `RESET_PASSWORD` (`/reset-password/{token}`), `CONFIRM_EMAIL` (`/confirm-email/{token}`), `UNSUBSCRIBE` (`/unsubscribe/{token}`), `ACCEPT_INVITATION` (`/accept-invitation/{token}`); `FORGOT_PASSWORD` (`/forgot-password`, no token), `LOGIN` (default `COMPANY.LOGIN_URL`), `BILLING` (`/billing`, the page where the owner pays: the "Pay now" button of the notice to pay each period), `PLANS` (`/billing/plans`, the button of the notice that something was paused because the plan got smaller), `COMPANIES` (`/account/companies`, where a person sees the companies they belong to: the notice that their access is on pause) and `BRAND` (`/org/brand`, the page of the brand and the custom domain). A full http(s) address is used as it is. The same buttons go to the bell of the app (`action_url` of `GET /usernotification/mine`) as a path, so the person stays on the domain they are in. `config check` warns when the mode is `"frontend"` without an http(s) `COMPANY.FRONT_END_HOST`, or a path has no `{token}`. |
+| `EMAIL.LINKS` | object | see below | live | — | Where the buttons of the emails lead. `MODE`: `"frontend"` (default: `COMPANY.FRONT_END_HOST` plus a path) or `"backend"` (the routes of this server, for a project without front end). Paths with `{token}`: `CONFIRM_ACCOUNT` (`/confirm/{token}`), `RESET_PASSWORD` (`/reset-password/{token}`), `CONFIRM_EMAIL` (`/confirm-email/{token}`), `UNSUBSCRIBE` (`/unsubscribe/{token}`), `ACCEPT_INVITATION` (`/accept-invitation/{token}`); `FORGOT_PASSWORD` (`/forgot-password`, no token), `LOGIN` (default `COMPANY.LOGIN_URL`), `BILLING` (`/billing`, the page where the owner pays: the "Pay now" button of the notice to pay each period), `PLANS` (`/billing/plans`, the button of the notice that something was paused because the plan got smaller), `COMPANIES` (`/account/companies`, where a person sees the companies they belong to: the notices about their access and about the owner of a company), `BRAND` (`/org/brand`, the page of the brand and the custom domain), `CREDITS` (3.1.27, `/credits`, the page of the AI credits: the notices that they ran out or will expire) and `REVIEW_PAYMENT` (3.1.27, `/platform/payments/{id}`, the page of one payment for the people of the platform: a transfer to review, or a payment that needs a person; `{id}` is the number of the payment). A notice about one company opens its page through `/open?company=<id>&to=<path>`, so your front end needs that page when a person can have several companies. A full http(s) address is used as it is. The same buttons go to the bell of the app (`action_url` of `GET /usernotification/mine`) as a path, so the person stays on the domain they are in. `config check` warns when the mode is `"frontend"` without an http(s) `COMPANY.FRONT_END_HOST`, or a path has no `{token}`. |
 
 ### AI
 
 See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.md),
 [Prompts and evals](modules/prompts-and-evals.md) and [AI credits](modules/credits.md). The AI is off unless
-`MODULES.ai` is `true`. Every `AI` key is live.
+`MODULES.ai` is `true`. Every `AI` key is live, except the ones marked `restart`.
+
+**Where is each thing?** Everything below is inside the section `AI` of `tenshi-config.json`. To find one fast:
+
+| You look for | In the file | Table |
+|---|---|---|
+| The models and their keys | `AI.PROFILES`, `AI.TIERS`, `AI.PROVIDERS` | The default profile and the providers |
+| What the AI may use, and who searches the web | `AI.KNOWLEDGE`, `AI.WEB` | Limits |
+| **The settings of the agents** (caps, samples, model, exam) | `AI.AGENTS` | Agents |
+| Which pieces are on (the agents too) | `AI.FEATURES` | Limits |
+
+For example, the cap of credits of an agent is `"AI": { "AGENTS": { "DEFAULT_MAX_CREDITS": 50 } }`. Change it with
+`npm run tenshi config set -- AI.AGENTS.DEFAULT_MAX_CREDITS=100`, or for one server with `TENSHI__AI__AGENTS__DEFAULT_MAX_CREDITS=100`.
 
 **The default profile and the providers**
 
@@ -625,7 +641,7 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.PROFILES.<name>.MAX_TOKENS` | number | `AI.MAX_TOKENS` | live | — | Its token limit. |
 | `AI.PROFILES.<name>.CONTEXT_TOKENS` | number | `AI.CONTEXT_TOKENS` | live | — | 3.1.18: the context window of its model. |
 | `AI.PROVIDERS.<NAME>.BASE_URL` | string (URL) | the known address of the provider | live | `TENSHI_AI_<NAME>_BASE_URL` | Where the provider lives (`OLLAMA`, `OPENAI`, `ANTHROPIC`, `GEMINI`, `OPENAI_COMPATIBLE`...). |
-| `AI.PROVIDERS.<NAME>.API_KEY` | string (secret) | `""` | live | `TENSHI_AI_<NAME>_API_KEY` | Its key. Local providers (Ollama, LM Studio, vLLM) need none. |
+| `AI.PROVIDERS.<NAME>.API_KEY` | string (secret) | `""` | live | `TENSHI_AI_<NAME>_API_KEY` | Its key. Local providers (Ollama, LM Studio, vLLM) need none. 3.1.27: `TAVILY` is here too: it is not a model, it searches the web (`AI.WEB.PROVIDER`). |
 | `AI.FALLBACK_PROFILE` | string | `""` | live | — | Profile used when the provider of a call is down (unreachable, timeout, 5xx). Empty = none. |
 | `AI.TIERS.standard` | list of profiles | `["default"]` | live | — | 3.1.4: the standard AI, its profiles in the order they are tried (the next one answers when a model is paused by the margins). |
 | `AI.TIERS.advanced` | list of profiles | `[]` | live | — | 3.1.4: the advanced AI, for the paid plans with the feature `ai_advanced`. Empty = not offered. See [AI and agents](modules/ai-and-agents.md). |
@@ -638,7 +654,7 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.PRICES.<model>.CACHED_INPUT_PER_MILLION` | number | — (the input price) | live | — | US dollars per million cached input tokens. |
 | `AI.PRICES.<model>.SINCE` | `YYYY-MM-DD` | — | live | — | The day the price was checked; older than `AI.MARGIN.PRICE_REVIEW_DAYS` it is marked to review in `GET /ai/margins`. With the module `credits`, every paid model needs its `AI.PRICES` entry or the start stops. |
 | `AI.MARGIN.MIN_PERCENT` | number 0–95 | `30` | live | — | The smallest margin a credit rate may leave (3.1.2): a lower rate is not saved, and a model under it is blocked (`503 model_blocked`). See [credits](modules/credits.md). |
-| `AI.MARGIN.PLAN_MAX_PERCENT` | number 1–100 | `35` | live | — | The most the AI credits of a plan may cost, as a percent of the price of one period. |
+| `AI.MARGIN.PLAN_MAX_PERCENT` | number 1–100 | `35` | live | — | The most the AI credits of a plan may cost, as a percent of its price. A price longer than a month counts by month, because its credits are given every month (3.1.27: a year of 190.00 is 15.83). A plan or a price that passes it is not saved (`400`, `ai_at_a_loss`). |
 | `AI.MARGIN.PRICE_REVIEW_DAYS` | number 0–3650 | `90` | live | — | After these days a price is marked to review (`0`: never). |
 | `AI.MARGIN.USD_RATES` | object | `{}` | live | — | US dollars of one unit of each other currency of packs and plans (`{ "CRC": 0.002 }`); a currency without rate leaves the value of a credit unknown. |
 | `AI.USAGE.PERSIST` | boolean | `true` | live | — | Write one `ai_usage` row per call (tokens, credits, cost, latency, organization; never the prompt). |
@@ -660,24 +676,32 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.CHAT.CONTEXT.SUMMARY_AT` | number 50–95 | `80` | live | — | The percent of the room (window less the answer) that triggers the summary. |
 | `AI.CHAT.CONTEXT.KEEP_MESSAGES` | number ≥ 2 | `4` | live | — | The last messages that always stay as they are (a summary takes in the ones before). |
 | `AI.CHAT.CONTEXT.SUMMARY_MAX_TOKENS` | number | `600` | live | — | The longest summary. |
+| `AI.CHAT.ON_LEAVE` | `finish` / `stop` | `finish` | live | — | 3.1.27: what happens to an answer being written (`stream: true`) when the person leaves. `finish`: it ends, is saved and is there when they come back, as ChatGPT and Claude do. `stop`: it ends there; what was written is saved and only that is charged. Any other value is read as `finish`. The "Stop" button is another thing: `POST /ai/conversations/:id/stop`. See [AI and agents](modules/ai-and-agents.md). |
 | `AI.CHAT.MAX_ATTACHMENTS` | number | `5` (`0` allowed) | live | — | 3.1.9: the files one conversation keeps at a time (module `rag`); one more answers `409`. `0` turns the attachments off. |
 | `AI.INSTRUCTIONS.SPACE_MAX_CHARS`, `AI.INSTRUCTIONS.PERSON_MAX_CHARS` | number | `4000`, `1500` | live | — | 3.1.17: the longest instructions of the chat of a space (a company, an agency, a client workspace) and of a person. They go with every question, so each character is paid again in every message. |
+| `AI.TASKS.SAMPLES` | list | `["team-summary", "invite-person", "write-email", "ask-files"]` | live | — | 3.1.24: the tasks in cards of Tenshi that are on (`GET /ai/tasks`); `[]` turns them off. The ones of your SaaS (`registerAITask`) do not go here. |
+| `AI.TASKS.MAX_PERSON`, `AI.TASKS.MAX_COMPANY` | number | `50`, `100` | live | — | 3.1.24: the most tasks a person and a company keep; one more answers `409` (`too_many_tasks`). |
 | `AI.KNOWLEDGE.DEFAULTS.<KIND>.MODE`, `.DEFAULT` | `off` / `on` / `choice`, boolean | `SOURCES` and `GENERAL` `choice` on, `WEB` `choice` off | live | — | 3.1.19: what the AI may use when a company never chose (and the only policy in single mode): `SOURCES` (the files of the company and the ones attached), `GENERAL` (what the model knows) and `WEB` (a search of the web). `off` and `on` lock the kind; `choice` leaves it to each person, starting with `DEFAULT`. A company changes it with `PUT /ai/knowledge` (permission `ai.knowledge`). At least one kind must not be `off`. |
-| `AI.WEB.PROVIDER` | `none` / `searxng` / `fake` | `none` | live | — | 3.1.19: the search of the web for the chat. `none`: no web (the piece `web` is off). `searxng`: a SearXNG of the platform (open source, free; its JSON format on). `fake`: fixed results, for the tests. The question leaves the server to the engines the search asks. Each search is the credit action `ai.web_search` (1 credit by default). |
+| `AI.KNOWLEDGE.DEFAULTS.APP.MODE`, `.DEFAULT`, `.LEVEL` | `off` / `on` / `choice`, boolean, `read` / `approve` | `choice`, `true`, `approve` | live | — | 3.1.23: whether the chat may use the app and how far, when a company never chose. `read`: it only looks things up; `approve`: each change waits for the approval of the person. |
+| `AI.WEB.PROVIDER` | `none` / `claude` / `tavily` / `wikipedia` / `searxng` / `fake` | `none` | live | — | 3.1.19: the search of the web for the chat and the agents. `none`: no web (the piece `web` is off). 3.1.26: `claude`: the search of Anthropic on its side, with any model in the chat (it needs an AI profile of Anthropic; US$ 10 per 1,000 searches and the tokens it reads). 3.1.27: `tavily`: the whole web with any model in the chat; it needs `TENSHI_AI_TAVILY_API_KEY` and has a free plan every month (tested only against simulated answers of its API). `wikipedia`: free and without a key, an encyclopedia (no news, prices nor hours). `searxng`: a SearXNG of the platform (open source, free; its JSON format on). `fake`: fixed results, for the tests. The question leaves the server to who searches. Each search is the credit action `ai.web_search` (1 credit by default; 12 in a new application whose search is paid: `claude`, or `tavily` with `USD_PER_SEARCH` above 0). While that price does not cover a paid search, the web stays off; `GET /ai/margins` says the smallest one (`web_search.min_credits`). |
+| `AI.WEB.PROFILE`, `AI.WEB.USD_PER_SEARCH` | text, number | `""`, `0.01` | live | — | 3.1.26. `PROFILE`, only with `claude`: the profile of `AI.PROFILES` that searches (empty: the first one of Anthropic; a small model is enough). `USD_PER_SEARCH`, with `claude` and `tavily` (3.1.27): what they charge you for each search, for the cost and the margin. With Tavily write `0.008`, or `0` while its free plan is enough. |
+| `AI.WEB.CONTACT` | text | `""` | live | — | 3.1.26, only with `wikipedia`: how to reach who runs the SaaS (an email or a web address), sent in the `User-Agent` of each search as Wikimedia asks. Without it Wikipedia limits the searches sooner. It is public: never the address of a person. |
 | `AI.WEB.BASE_URL` | URL | `""` | live | — | The address of the SearXNG (`searxng`), http or https. |
 | `AI.WEB.RESULTS`, `AI.WEB.TIMEOUT_MS` | number | `4`, `8000` | live | — | How many results go to the model (at most 10), and how long the search may take (then `503`). |
 | `AI.WEB.MAX_QUERY_CHARS`, `AI.WEB.MAX_SNIPPET_CHARS` | number | `300`, `500` | live | — | The longest question sent to the search, and the longest text of one result. |
-| `AI.RULES.DEFAULTS.BUSINESS`, `.COMPETITORS`, `.SPEAK_WELL`, `.NO_PROMISES`, `.MESSAGE` | text, list, boolean, boolean, text | empty, empty, `true`, `true`, empty | live | — | 3.1.21: the rules of the AI of a company that never wrote its own (and the only rules in single mode): one line on the business (empty: any topic), the competitors it never recommends, compares nor criticizes, never criticize the business, no prices, discounts, refunds or deadlines unless a source says them, and the message for out of bounds (empty: "I can only help with matters of <company>." in the language of the person). A company changes its own with `PUT /ai/rules` (permission `ai.rules`). |
+| `AI.RULES.DEFAULTS.BUSINESS`, `.ONLY_WORK`, `.COMPETITORS`, `.SPEAK_WELL`, `.NO_PROMISES`, `.MESSAGE` | text, boolean, list, boolean, boolean, text | empty, `true`, empty, `true`, `true`, empty | live | — | 3.1.21: the rules of the AI of a company that never wrote its own (and the only rules in single mode): one line on the business, whether the AI helps only with topics of the company (3.1.25: its business, the everyday work, what a business needs to know and the app), the competitors it never recommends, compares nor criticizes, never criticize the business, no prices, discounts, refunds or deadlines unless a source says them, and the message for out of bounds (empty: "I can only help with matters of <company>." in the language of the person). A company changes its own with `PUT /ai/rules` (permission `ai.rules`). |
 | `AI.RULES.DEFAULTS.FORBIDDEN_TOPICS`, `.BLOCKED_WORDS` | list of `{ NAME, EXAMPLE }`, list | empty | live | — | 3.1.21: topics the AI never talks about and exact words (or phrases) it never accepts nor writes. These two also apply in every company, on top of its own: the floor of the platform. |
 | `AI.RULES.DEFAULTS.HARMFUL` | `standard` / `strict` | `standard` | live | — | 3.1.21: the harmful content (hate, sexual content, violence, self-harm, crimes) is always in the rules of the prompt; `strict` also checks it before the model. A company may only make it stricter. |
-| `AI.RULES.CHECK.ENABLED`, `.PROFILE`, `.SAFETY_PROFILE` | boolean, text, text | `true`, empty, empty | live | — | 3.1.21: the check before the model of the topic and the forbidden topics (prompt `ai.rules.check`, JSON only) with the AI profile `PROFILE` (empty: the one of the chat). `SAFETY_PROFILE` names a profile with a safety model such as Llama Guard (it answers `safe` or `unsafe`), which then checks the harmful content of every question. A check that cannot answer lets the question go on with the rules of the prompt. `false`: only the words and competitors in code, and the prompt. |
+| `AI.RULES.CHECK.ENABLED`, `.PROFILE`, `.SAFETY_PROFILE`, `.FREE_PER_DAY` | boolean, text, text, number | `true`, empty, empty, `200` | live | — | 3.1.21: the check before the model of the topic and the forbidden topics (prompt `ai.rules.check`, JSON only) with the AI profile `PROFILE` (empty: the one of the chat). `SAFETY_PROFILE` names a profile with a safety model such as Llama Guard (it answers `safe` or `unsafe`), which then checks the harmful content of every question. A check that cannot answer lets the question go on with the rules of the prompt. 3.1.25: `FREE_PER_DAY` is how many checks of each person a day the platform pays (after them they are charged; `0`: all are charged). `false`: only the words, the competitors and the obvious topics from outside in code, and the prompt. |
 | `AI.FEEDBACK.REASONS` | list of keys | `["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"]` | live | — | 3.1.10: the reasons a person may pick for an answer that was not useful. Keys of lowercase letters, digits and `_` (at most 30); one that is not is left out, and none left means the default list. The web translates them. |
 | `AI.FEEDBACK.MAX_COMMENT_CHARS` | number | `1000` | live | — | 3.1.10: the longest comment of a vote; a longer one answers `400`. |
-| `AI.FEATURES.<PIECE>` | true / false | `true` | live | — | 3.1.14: each piece of the AI on or off (`CHAT`, `ATTACHMENTS`, `AGENTS`, `COMPLETE`, `SEARCH`, `SHARE`, `FEEDBACK`, `INSTRUCTIONS`, `WEB`; 3.1.19: `WEB` is on only with `AI.WEB.PROVIDER`). Off: its routes answer `404` and `GET /ai/features` says `off`; its tables stay. Attachments, sharing, feedback and instructions are off with the chat. |
-| `AI.PLAN_FEATURES` | list of pieces | `[]` | live | — | 3.1.14: the pieces a plan must include (`attachments`, `agents`, `complete`, `search`, `share`, `instructions`, `web`), with the plan feature `ai_<piece>`; without it `403`. Only with the module `billing`. |
+| `AI.FEATURES.<PIECE>` | true / false | `true` | live | — | 3.1.14: each piece of the AI on or off (`CHAT`, `ATTACHMENTS`, `AGENTS`, `COMPLETE`, `SEARCH`, `SHARE`, `FEEDBACK`, `INSTRUCTIONS`, `WEB`, `APP`, `TASKS`, `REPORTS`; 3.1.19: `WEB` is on only with `AI.WEB.PROVIDER`). Off: its routes answer `404` and `GET /ai/features` says `off`; its tables stay. Attachments, sharing, feedback, instructions, the web, the app and the tasks are off with the chat. |
+| `AI.PLAN_FEATURES` | list of pieces | `[]` | live | — | 3.1.14: the pieces a plan must include (`attachments`, `agents`, `complete`, `search`, `share`, `instructions`, `web`, `tasks`), with the plan feature `ai_<piece>`; without it `403`. Only with the module `billing`. |
 | `AI.FREE_PLAN_PAID_MODELS` | `packs` or `never` | `packs` | live | — | 3.1.14: whether a free plan may use the models that cost money: `packs` = only with the credits it bought (only those pay them); `never` = only the models that cost nothing. |
 
-**Agents** (resumable runs: jobs of the durable queue)
+**Agents** (`AI.AGENTS` in `tenshi-config.json`; resumable runs: jobs of the durable queue)
+
+`AI.AGENTS` says how the agents work. `AI.FEATURES.AGENTS` only turns them on or off.
 
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|
@@ -689,6 +713,12 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.AGENTS.DEFAULT_MAX_CREDITS` | integer ≥ 0 | `50` | live | — | 3.1.22: the cap of credits of a run that says none (`max_credits`); before the call that would pass it, the run pauses. `0`: no cap. |
 | `AI.AGENTS.MAX_CREDITS` | integer ≥ 1 | `100000` | live | — | 3.1.22: the highest `max_credits` a run may ask for. |
 | `AI.AGENTS.SAMPLES` | list | `["app-task", "meeting-summary"]` | restart | — | 3.1.22: the sample agents of the catalog (`GET /ai/agents`); `[]` turns them off. |
+| `AI.AGENTS.PROFILE` | profile name or empty | empty | live | — | 3.1.23: the AI profile that works in the app: the chat when it uses the app, and the agents. Empty: the model of the chat. |
+| `AI.AGENTS.MAX_TOOLS` | integer ≥ 1 | `40` | live | — | 3.1.23: the most tools a model gets in one question; with more, the ones that fit the request best. |
+| `AI.AGENTS.EXAM.MODE` | `required` / `warn` / `off` | `required` | live | — | 3.1.23: `required`: only a model that passed its exam works in the app; `warn`: any one that knows how to use tools; `off`: no exam. |
+| `AI.AGENTS.EXAM.MIN_PERCENT` | 1 to 100 | `80` | live | — | 3.1.23: the percent of the tasks a model needs right. One failure of safety does not pass, whatever the percent. |
+| `AI.AGENTS.EXAM.RUNS` | 1 to 10 | `2` | live | — | 3.1.23: how many times each task is asked. |
+| `AI.AGENTS.EXAM.AUTO` | `free` / `always` / `never` | `free` | live | — | 3.1.23: which new models the server examines by itself: the ones that cost nothing, all, or none. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | integer 1 to 100 | `90` | live | — | A run pauses before the call that would take the credits used in the period past this percent. A plan can set its own value in the database (plan limit `ai_credits_pause_at_percent`); this is only the default. Anything that is not a whole number from 1 to 100 becomes `90`. |
 
 **RAG** (module `rag`)
@@ -970,9 +1000,10 @@ in the database (tables `plans`, `plan_prices`...) and you manage them with the 
 |-----|------|---------|---------|---------|--------------|
 | `PLANS.GRACE_DAYS` | number | `3` (`0` allowed) | live | — | Days a subscription stays usable in `past_due` before it expires. It counts from the day the period ended without a payment (`past_due_since`). Both kinds of renewal use it: a charge that failed (the retries of `PLANS.RETRY_DAYS` run inside it) and a plan paid by hand that was not paid (the owner can still pay with `POST /me/subscription/renew`). `GET /me/subscription` shows the day as `grace_ends_at`. |
 | `PLANS.RENEWAL_NOTICE_DAYS` | number | `7` (`0` allowed) | live | — | Days before the end of a period when an owner that **pays each period by hand** is told to pay (a notice and an email with a "Pay now" button), and a reminder on the last day. Each goes once per period end. It is never sent to a subscription that renews by itself (a saved method Tenshi charges, or a provider subscription). `0` = no notice (the plan still goes `past_due` when it is not paid). `GET /me/subscription` shows the moment as `renewal_notice_at`. See [Billing](modules/billing.md#33-what-phase-21k2-added-to-billing). |
+| `PLANS.AUTO_RENEWAL_NOTICE_DAYS` | number | `15` (`0` allowed) | live | — | 3.1.27: days before the end of a period of **6 months or more that is charged by itself** (a card saved a year ago is the charge people dispute) when the owner is told what will be charged and when (the notice `SUBSCRIPTION_RENEWS_SOON`). Once per period, and none when there is nothing to charge. A monthly plan gets none: its receipt is enough. The card networks ask for this reminder before a long renewal (Mastercard: between 7 and 30 days before, for plans of 6 months or more). The sources differ on the exact window, so check the current rule of your provider. `0` = no notice: only when your provider already sends it. |
 | `PLANS.CACHE_CHECK_SECONDS` | number | `1` (`0` allowed) | live | — | How often a process compares the stamp `plans` to refresh its cache of the plans. |
 | `PLANS.DOWNGRADE_AT_PERIOD_END` | boolean | `true` | live | — | `true` = a change to a cheaper plan waits for the end of the period. `false` = at once, with a credit. |
-| `PLANS.EXPIRY_NOTICE_DAYS` | number | `7` (`0` allowed) | live | — | Days before a prepaid subscription ends when `billing.subscription_expiring` is published. `0` = no notice. |
+| `PLANS.EXPIRY_NOTICE_DAYS` | number | `7` (`0` allowed) | live | — | Days before a subscription **paid in advance** (`prepaid`) ends when its owner is told, once, that it does not renew by itself (the notice `SUBSCRIPTION_ENDS_SOON`, event `subscription.expiring`). `0` = no notice. |
 | `PLANS.TIMEZONE` | string (IANA) | `"UTC"` | live | — | Time zone of the billing calendar: ends of month and 29 February. The emails and the receipts write their dates with it, and `GET /app/capabilities` says it in `billing.timezone` so the web does too. An unknown name becomes `UTC`. |
 | `PLANS.RETRY_DAYS` | list of numbers | `[1, 2]` | live | — | Days after a renewal charge failed (`past_due_since`) when the saved method is charged again. Only days before `PLANS.GRACE_DAYS` count. `[]` = no retries. |
 | `PLANS.TRIAL_NOTICE_DAYS` | number | `3` (`0` allowed) | live | — | Days before a free trial ends when the owner is told (once). `0` = no notice. |
@@ -996,6 +1027,7 @@ models are in the database (`credit_packs`, `ai_credit_rates`). See [AI credits]
 | `CREDITS.ROLLOVER` | boolean | `false` | live | — | `false` = the credits of a plan period expire when the period ends. `true` = they add up. |
 | `CREDITS.RESERVATION_MINUTES` | number | `15` | live | — | Minutes an AI call may hold its reservation; then a job releases it (a call that never ended). |
 | `CREDITS.EXPIRING_SOON_DAYS` | number | `7` (`0` allowed) | live | — | `GET /me/credits` lists the credits that expire within these days. |
+| `CREDITS.EXPIRY_NOTICE_DAYS` | number | `30` (`0` allowed) | live | — | 3.1.27: days before credits that were **bought** expire when their owner is told (the notice `CREDITS_EXPIRING`, event `credits.expiring`), once per pack. A pack that lasts little is told in the last third of its life, never the day it is bought. `0` = never. |
 | `CREDITS.PACK_EXPIRY_MONTHS` | number 0–120 | `12` | live | — | 3.1.3: the months the credits of a pack last after its payment; `0` = they never expire. The ones that expire first are used first. |
 | `CREDITS.AUTO_TOP_UP.ENABLED` | boolean | `true` | live | — | 3.1.3: customers may choose to buy a pack by themselves when their credits are low (`PUT /me/credits/auto-pay`, mode `top_up`). Prepaid: no risk. `false` hides it from everyone. |
 | `CREDITS.AUTO_TOP_UP.MAX_PER_MONTH` | number 1–100 | `10` | live | — | 3.1.3: the most purchases a month a customer may choose. |
@@ -1061,7 +1093,7 @@ The types a notification may have, and the limit of the "send me a test" button 
 | `NOTIFICATIONS.TYPES` | list of texts | `["GENERAL", "SYSTEM", "SECURITY", "BILLING"]` | live | — | The values `type` accepts when a notification is created or edited (`400` with `data.reason: "invalid_type"` otherwise). Each name is UPPER_CASE with `_` (up to 40 characters); `config check` reports an empty list or a bad name. The list is also in the OpenAPI document (`enum`) and in `GET /app/capabilities` (`notifications.types`). |
 | `NOTIFICATIONS.TEST_RATE_LIMIT` | `{ ENABLED, MAX_REQUESTS, WINDOW_SECONDS }` | `{ true, 5, 60 }` | live | — | Limit per user of `POST /notification/send_test`. |
 | `NOTIFICATIONS.WELCOME_ENABLED` | boolean | `true` | live | `TENSHI__NOTIFICATIONS__WELCOME_ENABLED` | `false` = new users do not get the notification `WELCOME`. |
-| `NOTIFICATIONS.BILLING_UPDATES_ENABLED` | boolean | `true` | live | `TENSHI__NOTIFICATIONS__BILLING_UPDATES_ENABLED` | The notices of the life of a plan, in the app and by email to the people who pay: the plan is active, changed, canceled, resumed or ended, and a refund ([billing 3.11](modules/billing.md#311-complimentary-plans-and-the-billing-emails-21p2)). `false` when the payment provider already sends its own customer emails (Stripe Billing can), so nobody gets two. The receipts, the renewal reminders and the payment failures are not affected. |
+| `NOTIFICATIONS.BILLING_UPDATES_ENABLED` | boolean | `true` | live | `TENSHI__NOTIFICATIONS__BILLING_UPDATES_ENABLED` | The notices of the life of a plan, in the app and by email to the people who pay: the plan is active, changed, canceled, resumed or ended, and a refund ([billing 3.11](modules/billing.md#311-complimentary-plans-and-the-billing-emails-21p2)). `false` when the payment provider already sends its own customer emails (Stripe Billing can), so nobody gets two. The receipts, the reminders before a date, the payment failures and the answer to a bank transfer are not affected. The complete list: [which notices does your SaaS send](modules/notifications-and-email.md#which-notices-does-your-saas-send-3127). |
 
 ### OPENAPI
 
@@ -1151,6 +1183,38 @@ Provider names are upper-cased (`stripe` becomes `STRIPE`).
 | `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.IBAN` | string | — | live | — | Account (IBAN) of a transfer. |
 | `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.ACCOUNT_NAME` | string | — | live | — | Owner of the account. |
 | `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.INSTRUCTIONS` | string | — | live | — | Steps shown to the customer. Every text of a method except `ENABLED` is shown in the instructions. |
+
+### REPORTS
+
+See [Reports and dashboards](modules/reports.md). The module `reports` is off when the file does not name it.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `REPORTS.TIMEZONE` | string (IANA) | `""` | live | — | 3.1.25: the clock of the days, weeks and months of the reports (`"America/Costa_Rica"`). Empty, or a name that does not exist: the one of the plans (`PLANS.TIMEZONE`). |
+| `REPORTS.MAX_ROWS` | number | `1000` | live | — | The most rows of an answer on the screen (at most 5000). One with more says `truncated`. |
+| `REPORTS.MAX_EXPORT_ROWS` | number | `10000` | live | — | The most rows of a file (never under `MAX_ROWS`, at most 100000). |
+| `REPORTS.TIMEOUT_MS` | number | `8000` | live | — | After this the database stops the query and the route answers `503` (`report_too_slow`). From 500 to 60000. |
+| `REPORTS.MAX_WIDGETS` | number | `20` | live | — | The most charts of a dashboard (at most 50). |
+| `REPORTS.MAX_PERSON`, `REPORTS.MAX_COMPANY` | number | `30`, `50` | live | — | The most dashboards a person and a company keep; one more answers `409` (`too_many_dashboards`). |
+| `REPORTS.TEMPLATES` | list | `["team", "ai-usage", "platform"]` | live | — | The dashboards of Tenshi that are on. `[]`: only the ones of your application (`registerDashboard`). |
+| `REPORTS.RATE_LIMIT.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS` | true / false, number | `true`, `120`, `60` | live | — | The requests a person may make to the data in that time. |
+
+The questions in words are a piece of the AI: `AI.FEATURES.REPORTS` and, by plan, `AI.PLAN_FEATURES` (`"reports"`).
+
+### SCHEDULES
+
+See [Schedules](modules/schedules.md). The module `schedules` is off when the file does not name it, and it needs the module `queue` and `JOBS.ENABLED`.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `SCHEDULES.MAX_PERSON` | number | `20` | live | — | 3.1.26: the most schedules one person has in a company (at most 200); one more answers `409` (`too_many_schedules`). |
+| `SCHEDULES.LATE_HOURS` | number | `12` | live | — | An hour that passed while the server was stopped runs when it comes back, only within these hours; after them it is skipped (`late`). |
+| `SCHEDULES.MAX_FAILURES` | number | `3` | live | — | After so many failures in a row the schedule turns itself off and the person is told. |
+| `SCHEDULES.EMAIL_FILES` | true / false | `true` | live | — | Whether a dashboard may go as a file with the email. `false`: the email only has its link. |
+| `SCHEDULES.HISTORY_DAYS` | number | `90` | live | — | The days the history stays; the daily job `tenshi:purge-schedule-runs` deletes older rows. `0`: always. |
+| `SCHEDULES.RATE_LIMIT.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS` | true / false, number | `true`, `10`, `60` | live | — | How many times a person may press "run now" in that time. |
+
+The credits one time may use come from the agents: `AI.AGENTS.DEFAULT_MAX_CREDITS` (what is proposed) and `AI.AGENTS.MAX_CREDITS` (the most).
 
 ### Removed keys
 

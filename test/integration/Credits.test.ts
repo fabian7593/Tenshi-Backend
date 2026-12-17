@@ -304,7 +304,7 @@ describeWithDb('AI credits in MariaDB (wallet, insert-only ledger, reservations,
         expect(wallet.types).toEqual(['adjust 40', 'adjust -15']);
         expect((await credits.history(who, 1, 1)).total).toBe(2);
         expect(await credits.history(owner('nobody'), 1, 10)).toEqual({ rows: [], total: 0 });
-        expect(await credits.balanceOf(owner('nobody'))).toEqual({ balance: 0, reserved: 0, available: 0, expiringSoon: [] });
+        expect(await credits.balanceOf(owner('nobody'))).toEqual({ balance: 0, reserved: 0, available: 0, total: 0, expiringSoon: [] });
     });
 
     it('a refund of a pack takes back its share, only what is left unused of that pack, once per refund', async () => {

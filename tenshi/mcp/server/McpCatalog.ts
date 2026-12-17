@@ -3,9 +3,11 @@ import ConfigManager, { resolveAppFile } from "tenshi/config/ConfigManager";
 import JWTObject from "tenshi/objects/JWTObject";
 import { moduleRegistry } from "tenshi/modules/ModuleRegistry";
 import type { ModuleMcpPrompt, ModuleMcpTool } from "tenshi/modules/defineModule";
+import { isSuperAdminRole } from "tenshi/rbac/SuperAdmin";
 import { identityCan } from "tenshi/rbac/UserIdentity";
 import { McpToolDescriptor } from "tenshi/mcp/McpProtocol";
 import { bindTool, ToolBinding } from "tenshi/mcp/server/McpToolSchemas";
+import { toolPersonOf } from "tenshi/mcp/server/ToolPerson";
 
 /*
     What the MCP server of Tenshi offers: ONLY the tools and prompts the modules declare in
@@ -71,11 +73,22 @@ export function inScope(scope: string[] | null, name: string): boolean {
     return scope === null || scope.includes(name);
 }
 
+/** 3.1.25: [tool] with its words and its arguments for [identity], or null when it has nothing to offer them (ModuleMcpTool.prepare). */
+async function preparedFor(tool: CatalogTool, identity: JWTObject): Promise<CatalogTool | null> {
+    if (tool.prepare === undefined) return tool;
+    const person = await toolPersonOf(String(identity.id), typeof identity.org === "string" ? identity.org : null);
+    const own = await tool.prepare({ ...person, role: identity.role ?? null, isAdmin: isSuperAdminRole(identity.role) });
+    if (own === null) return null;
+    return { ...tool, description: own.description ?? tool.description, binding: own.inputSchema === undefined ? tool.binding : { ...tool.binding, inputSchema: own.inputSchema } };
+}
+
 /** The tools [identity] may use with a token of [scope], by name. */
 export async function toolsFor(identity: JWTObject, scope: string[] | null): Promise<CatalogTool[]> {
     const allowed: CatalogTool[] = [];
     for (const tool of catalogTools()) {
-        if (inScope(scope, tool.name) && await identityCan(identity, tool.permission)) allowed.push(tool);
+        if (!inScope(scope, tool.name) || !(await identityCan(identity, tool.permission))) continue;
+        const prepared = await preparedFor(tool, identity);
+        if (prepared !== null) allowed.push(prepared);
     }
     return allowed.sort((a, b) => a.name.localeCompare(b.name));
 }

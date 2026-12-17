@@ -406,6 +406,8 @@ Lists a project may choose (check the licence and the terms of each before you u
 
 `/user/*` manages other accounts and needs the `user.*` permissions. A customer needs something else: to edit **its own** profile and to change **its own** password. Those routes need only a JWT (no permission) and always work on the user of the token: an `id` in the body or in the URL is ignored.
 
+`PUT /user/edit` is the route of who manages accounts. On your **own** account it ignores `email` and `password` (3.1.27), as it already ignored the role and the status: a session somebody left open on a shared computer must not be enough to take the account. Use `POST /me/email` and `POST /me/password`, which ask for the current password.
+
 | Route | Body | Answer (`data`) |
 |---|---|---|
 | `GET /me/profile` | none | `{ id, first_name, last_name, full_name, email, user_name, phone_number, language, profile_picture_url, role, account_status, email_status, news_emails, pending_email }` |
@@ -428,7 +430,7 @@ Lists a project may choose (check the licence and the terms of each before you u
 2. The new password follows the [password policy](#the-password-policy) with the email and the name of the user (400 with `data: { "field": "password", "rules": [...] }`, the same as the register), and cannot be the current one (400).
 3. The hash is saved, the counters of failed attempts start again and a "forgot password" link sent before stops working.
 4. **Every other session of the user ends** (its access and refresh tokens stop at once, in every process); the session of this request goes on, with the same tokens.
-5. The event `user.password_changed` (`via: "change"`, a security event) is published and an email (`passwordChanged` template, in the language of the user) tells the owner. If you use another channel, subscribe to that event.
+5. The event `user.password_changed` (`via: "change"`, a security event) is published and an email (`passwordChanged` template, in the language of the user) tells the owner. The same email goes out when the password is set with the link of "forgot password" and when an admin changes it with `PUT /user/edit` (3.1.27). If you use another channel, subscribe to that event.
 
 An account of a social login that never had a password cannot prove a current one: it sets its first password with the forgot password flow.
 
@@ -461,6 +463,8 @@ An account of a social login that never had a password cannot prove a current on
 2. The email **does not change yet**. The address waits in `pending_email` (`GET /me/profile` shows it) with the SHA-256 of a single-use token (never the token) that expires after `AUTH.EMAIL_CHANGE_TTL_MINUTES` (60). The **new** address gets the link; the **old** one gets a notice with the new address. A second request replaces the first.
 3. `GET /me/email/confirm/:token` (the link; public, no JWT and no API key): checks the hash and the expiry, checks again that nobody took the address (409 `email_in_use`, and the change is dropped), changes the email, clears the old reset and activation links, **ends every session** (the link has no session to keep: log in again with the new email, reason `email_changed`), tells the old address and writes the security event `user.email_changed` (`user.email_change_requested` at step 1). A wrong, used or expired link answers 401 `data: { "reason": "link_invalid" }`. The button of the email leads to the front end (`EMAIL.LINKS.CONFIRM_EMAIL`, default `/confirm-email/{token}`); that page calls this route, which answers JSON.
 4. `DELETE /me/email` (JWT, no permission) cancels the pending change: it clears the address, the token and the expiry and answers `{ "pending_email": null }` (the same 200 when nothing was pending). The link that was sent stops working.
+
+**When an admin changes the email or the password of somebody** (`PUT /user/edit?id=`), that person gets the same emails (`emailChangedEmail`, `passwordChangedEmail`) at the address the account had **before** (3.1.27). The old one is the one that is surely theirs: a wrong or hostile change would point to the new one. Nobody can turn these emails off; why is in [which notices does your SaaS send](notifications-and-email.md#which-notices-does-your-saas-send-3127).
 
 ### What the backend offers: `GET /app/capabilities`
 
@@ -520,7 +524,7 @@ flowchart TD
 
 **Refresh.** `POST /auth/refresh_token` checks the signature of the refresh token **and** that its session is still open in the database (never from cache), writes the last activity and returns a new access token. The old `GET /refresh_token/:token` still works for old clients but answers `Deprecation: true`: a token in a URL ends up in access logs.
 
-**Password recovery.** `POST /forgot_password` emails a link, `GET /verify_forgot_password/:token` checks it and `POST /reset_password/:token` sets the new password and ends every session. `POST /auth/recover_user` unlocks an account locked by too many failures.
+**Password recovery.** `POST /forgot_password` emails a link, `GET /verify_forgot_password/:token` checks it and `POST /reset_password/:token` sets the new password, ends every session and tells the person by email that the password changed (3.1.27): whoever opens a mailbox can do this, so its owner finds out. `POST /auth/recover_user` unlocks an account locked by too many failures. It never opens an account an admin suspended, nor a closed one (3.1.27): the answer is the same, so nobody learns that the account is suspended, but no email goes out and a link from before stops working.
 
 **Social login** (`OAuthLoginService` + `tenshi/oauth/`):
 1. `start` creates a **state ticket** in `auth_tickets` (table of short-lived, single-use values) with a random `nonce` and a PKCE verifier. Only the SHA-256 of the value is stored.

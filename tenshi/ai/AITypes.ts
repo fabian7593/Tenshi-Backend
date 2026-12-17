@@ -111,6 +111,17 @@ export interface AIEmbedResult {
     latencyMs: number;
 }
 
+/** 3.1.26: what the search of the web of a provider brought (nothing of it is cleaned yet: it is text of other people). */
+export interface AIWebSearchResult {
+    results: Array<{ title: string; url: string; snippet: string }>;
+    /** How many searches it made (the provider charges each one, apart from the tokens) */
+    searches: number;
+    model: string;
+    provider: string;
+    usage: AIUsage;
+    latencyMs: number;
+}
+
 /** What a provider can do (the callers check it before asking). */
 export interface AICapabilities {
     chat: boolean;

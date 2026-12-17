@@ -32,6 +32,17 @@ export interface PeriodOfLot {
     currentEnd: Date;
 }
 
+/** 3.1.27: credits somebody bought that expire soon, with their owner. */
+export interface ExpiringLot {
+    id: number;
+    walletId: number;
+    ownerType: string;
+    ownerId: string;
+    tenantId: string | null;
+    credits: number;
+    expiresAt: Date;
+}
+
 /** 3.1.3: a period longer than a month that runs now. */
 export interface LongPeriod {
     periodId: number;
@@ -86,6 +97,18 @@ export class CreditRepository extends GenericRepository {
     /** Writes the two numbers of the wallet (after its movements were written). */
     async saveNumbers(manager: EntityManager, wallet: CreditWallet): Promise<void> {
         await manager.query("UPDATE credit_wallets SET balance = ?, reserved = ? WHERE id = ?", [wallet.balance, wallet.reserved, wallet.id]);
+    }
+
+    /** 3.1.27: takes the notice "the credits ran out" of the wallet [id] (true for exactly one caller, until credits come in again). */
+    async claimExhausted(id: number, now: Date): Promise<boolean> {
+        const manager = await this.getEntityManager();
+        const result: any = await manager.query("UPDATE credit_wallets SET exhausted_notified_at = ? WHERE id = ? AND exhausted_notified_at IS NULL", [now, id]);
+        return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
+    }
+
+    /** Credits came in: the next time they run out it is told again. */
+    async clearExhausted(manager: EntityManager, id: number): Promise<void> {
+        await manager.query("UPDATE credit_wallets SET exhausted_notified_at = NULL WHERE id = ?", [id]);
     }
 
     //*************************************** */
@@ -169,6 +192,28 @@ export class CreditRepository extends GenericRepository {
         return manager.query("SELECT id, wallet_id FROM credit_lots WHERE expires_at <= ? AND remaining > 0 ORDER BY id LIMIT ?", [now, limit]);
     }
 
+    /**
+     * 3.1.27: the credits bought (lots "purchase") that expire within [days] and whose owner was not told, the ones of one wallet together.
+     * A pack that lasts little waits for the last third of its life, so nobody is told the day they buy it.
+     */
+    async boughtExpiringSoon(now: Date, days: number, limit: number): Promise<ExpiringLot[]> {
+        const manager = await this.getEntityManager();
+        const rows: any[] = await manager.query(
+            "SELECT l.id, l.wallet_id, l.remaining, l.expires_at, w.owner_type, w.owner_id, w.tenant_id FROM credit_lots l INNER JOIN credit_wallets w ON w.id = l.wallet_id " +
+            "WHERE l.source = 'purchase' AND l.remaining > 0 AND l.expiry_notified_at IS NULL AND l.is_deleted = 0 AND l.expires_at > ? " +
+            "AND l.expires_at <= DATE_ADD(?, INTERVAL LEAST(?, CEIL(DATEDIFF(l.expires_at, l.created_date) / 3)) DAY) ORDER BY l.wallet_id, l.expires_at, l.id LIMIT ?",
+            [now, now, days, limit]);
+        return rows.map(row => ({ id: Number(row.id), walletId: Number(row.wallet_id), ownerType: String(row.owner_type), ownerId: String(row.owner_id),
+                                  tenantId: row.tenant_id ?? null, credits: Number(row.remaining), expiresAt: new Date(row.expires_at) }));
+    }
+
+    /** Takes that notice for the lot [id] (true for exactly one caller). */
+    async claimExpiryNotice(id: number, now: Date): Promise<boolean> {
+        const manager = await this.getEntityManager();
+        const result: any = await manager.query("UPDATE credit_lots SET expiry_notified_at = ? WHERE id = ? AND expiry_notified_at IS NULL", [now, id]);
+        return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
+    }
+
     //*************************************** */
     //   3.1.3: rollover and the months of a long period
     //*************************************** */
@@ -228,6 +273,14 @@ export class CreditRepository extends GenericRepository {
     }
 
     /** What expires before [until], by date (GET /me/credits). */
+    /** 3.1.27: the credits that came and still count at [now]: the ones of a period until it ends, even when used, and the packs with something left. */
+    async validCredits(walletId: number, now: Date): Promise<number> {
+        const manager = await this.getEntityManager();
+        const [row] = await manager.query("SELECT COALESCE(SUM(credits), 0) AS total FROM credit_lots WHERE wallet_id = ? AND source <> 'overage' " +
+            "AND (expires_at IS NULL OR expires_at > ?) AND (remaining > 0 OR (source <> 'purchase' AND expires_at IS NOT NULL))", [walletId, now]);
+        return Number(row.total);
+    }
+
     async expiringBefore(walletId: number, until: Date): Promise<Array<{ credits: number; expiresAt: Date }>> {
         const manager = await this.getEntityManager();
         const rows = await manager.query("SELECT expires_at, SUM(remaining) AS credits FROM credit_lots " +

@@ -2,6 +2,8 @@ import { defineModule } from "@TenshiJS/modules/defineModule";
 import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
+import { registerAITask } from "@TenshiJS/ai/tasks/AITasks";
+import { invitationArguments, invitationTexts, TEAM_TASKS } from "@TenshiJS/builtin/organization/ai/TeamTasks";
 import { Organization } from "@TenshiJS/entity/Organization";
 import { OrganizationMember } from "@TenshiJS/entity/OrganizationMember";
 import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation";
@@ -23,6 +25,7 @@ import { organizationDomainService } from "@TenshiJS/builtin/organization/servic
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { PLAN_FIT_EVENTS, reconcilePlanFit } from "@TenshiJS/builtin/organization/services/PlanFitEnforcement";
 import { SubscriptionEventPayload } from "@TenshiJS/events/TenshiEvents";
+import { ORGANIZATION_DATASETS } from "@TenshiJS/builtin/organization/reports/OrganizationDatasets";
 
 /**
  * Module organizations (multi-tenant): the organizations, their members (with a role in
@@ -51,6 +54,10 @@ export const organizationsModule = defineModule({
     privacy: [organizationPrivacyHandler],
     // 2.1p: after every change of a subscription, what the company has active is fitted to its plan (paused, never deleted; see
     // PlanFitEnforcement.ts). Sync: the events arrive after the commit, and the answer of a cancel already shows what was paused
+    // 3.1.24: the tasks about the team in the chat (AI.TASKS.SAMPLES)
+    onLoad: () => {
+        for (const task of TEAM_TASKS) registerAITask(task);
+    },
     subscribers: (bus) => {
         const fit = async (event: SubscriptionEventPayload): Promise<void> => {
             if (event.organizationId) await reconcilePlanFit(event.organizationId, { context: event.context, payerUserId: event.userId });
@@ -64,6 +71,8 @@ export const organizationsModule = defineModule({
         { name: "tenshi:custom-domains", cron: "40 4 * * *", handler: async () => { await organizationDomainService().checkDue(); } },
     ],
     // The names and descriptions people read are in tenshi/data/json/i18n/permissions.<language>.json, by the key of the permission
+    // 3.1.25: what it opens to the reports (module reports)
+    datasets: ORGANIZATION_DATASETS,
     permissions: [
         { key: ORGANIZATION_PERMISSIONS.LIST, description: "See every organization of the platform", scope: "platform" },
         // Any account can create an organization (it becomes its owner): take it from the client role to stop it
@@ -103,18 +112,27 @@ export const organizationsModule = defineModule({
     mcpTools: [
         {
             name: "organization_members", operation: "GET /organization_member/get_all", permission: "organization.member_read", readOnly: true,
-            description: "List the members of the active organization with their name, email, role and state (q searches).",
+            description: "List the people of the team (the members of the active organization) with their name, email, role and state.",
+            arguments: {
+                q: "Part of the name or of the email of a person. Leave it out to list everybody",
+                role_code: "A code of organization_roles, to list only the people with that role. Leave it out for every role",
+            },
+            fields: ["first_name", "last_name", "email", "role_code", "status"],
         },
         {
             name: "organization_roles", operation: "GET /organization_role/get_all", permission: "organization.member_read", readOnly: true,
-            description: "List the roles of the active organization a member may be given, with their code and name.",
+            description: "List the roles a person of the team may have, with their code and name.",
+            arguments: {},
+            fields: ["code", "name", "description"],
         },
         {
             name: "organization_invite", operation: "POST /organization_invitation/add", permission: "organization.invite",
-            description: "Invite an email to the active organization with a role (role_code, one of organization_roles; leave it out for the member role); the server sends the invitation email.",
+            description: "Invite an email to the active organization with a role (leave role_code out for the member role); the server sends the invitation email.",
             fixed: { send_email: true },
             // The link goes only by email: its token never reaches a model nor the steps of a run
             hidden: ["token", "accept_url"],
+            texts: invitationTexts,
+            prepare: invitationArguments,
         },
     ],
 });

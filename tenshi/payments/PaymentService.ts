@@ -389,7 +389,7 @@ export class PaymentService {
                 // Told once, however many times the provider says it
                 if (payment.failure_reason === "amount_mismatch") return { payment, changed: false };
                 tellPlatform("applyStatus", "PaymentService", `The payment ${payment.id} (${payment.reference}) was paid with another amount at ${payment.provider}: ${state.amount ?? "?"} ${state.currency ?? ""} instead of ` +
-                    `${payment.amount} ${payment.currency}. Nothing was delivered: check it there and refund it`);
+                    `${payment.amount} ${payment.currency}. Nothing was delivered: check it there and refund it`, { payment, reason: "wrong_amount" });
                 if (closedBefore) return { payment: await this.payments.savePayment({ ...payment, failure_reason: "amount_mismatch" }, manager), changed: false };
                 target = "failed";
                 reason = "amount_mismatch";
@@ -780,7 +780,7 @@ export class PaymentService {
      * failed frees its amount; pending keeps it waiting (with the id of the provider). The payment and
      * the refund are locked: a refund that is no longer open is left as it is (changed false).
      */
-    async settleRefund(refundId: number, outcome: { status: "succeeded" | "failed" | "pending"; providerRefundId?: string | null; failureReason?: string | null },
+    async settleRefund(refundId: number, outcome: { status: "succeeded" | "failed" | "pending"; providerRefundId?: string | null; failureReason?: string | null; byAdmin?: boolean },
                        context: EventContext = systemContext()): Promise<{ refund: Refund; payment: Payment; changed: boolean }> {
         const events = new PendingEvents();
         const result = await withTransaction(async (manager) => {
@@ -800,6 +800,11 @@ export class PaymentService {
             refund.failure_reason = outcome.status === "failed" ? String(outcome.failureReason ?? "failed").slice(0, 500) : null;
             const saved = await this.refunds.saveRefund(refund, manager);
             const paid = outcome.status === "succeeded" ? await this.addRefundToPayment(payment, saved, manager, events, context) : payment;
+            // The customer waits for money that never left: who manages the payments is told (an admin that closed it by hand knows)
+            if (outcome.status === "failed" && outcome.byAdmin !== true) {
+                tellPlatform("settleRefund", "PaymentService", `The refund ${saved.id} of the payment ${payment.id} (${payment.reference}) failed at ${payment.provider}: ` +
+                    `${saved.failure_reason}. The customer did not get ${saved.amount} ${payment.currency} (minor units)`, { payment, reason: "refund_failed" });
+            }
             return { refund: saved, payment: paid, changed: true };
         });
         await events.publish();
@@ -820,7 +825,7 @@ export class PaymentService {
         if (refund.status !== "pending" && refund.status !== "unknown") {
             throw new PaymentError("invalid_transition", `The refund is ${refund.status}: only an open refund (pending or unknown) is resolved`);
         }
-        return this.settleRefund(refund.id, { status, failureReason: status === "failed" ? `resolved by an admin${note ? `: ${note}` : ""}` : null }, context);
+        return this.settleRefund(refund.id, { status, byAdmin: true, failureReason: status === "failed" ? `resolved by an admin${note ? `: ${note}` : ""}` : null }, context);
     }
 
     /** The open refunds the reconciliation asks about (every unknown one, and the pending ones older than [pendingBefore]). */

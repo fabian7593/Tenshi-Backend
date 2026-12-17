@@ -5,7 +5,7 @@ import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
 import { MemoryUsageRecorder } from '@TenshiJS/ai/usage/UsageRecorder';
 import { AITool } from '@TenshiJS/ai/tools/ToolLoop';
 import { findSensitive, passesLuhn, redactSensitive } from '@TenshiJS/ai/guardrails/SensitiveData';
-import { detectInjection, fenceUntrusted, hasFencedData, UNTRUSTED_NOTICE, withoutFencedData } from '@TenshiJS/ai/guardrails/UntrustedContent';
+import { detectInjection, fenceUntrusted, hasFencedData, UNTRUSTED_NOTICE, withoutFencedData, withoutFences, withoutFencesLive } from '@TenshiJS/ai/guardrails/UntrustedContent';
 import {
     activeGuardrails, guardRequest, guardResult, guardToolCall, guardToolResult, registerGuardrail, risksWithSteps, summarizeFindings, unregisterGuardrail,
 } from '@TenshiJS/ai/guardrails/Guardrails';
@@ -140,6 +140,27 @@ describe('the patterns', () => {
         const result = { text: 'Short system words here', toolCalls: [], finishReason: 'stop' as const, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, model: '', provider: '', latencyMs: 0 };
         expect(systemPromptLeakGuard.output!(result, { system: 'Short system', messages: [] }, context)).toBe(result);
         expect(systemPromptLeakGuard.output!({ ...result, text: '' }, { system: 'one two three four five six seven eight nine ten eleven twelve', messages: [] }, context).text).toBe('');
+    });
+});
+
+describe('an answer that copied the block of data it read (3.1.25)', () => {
+    const block = fenceUntrusted('{"rows":[{"Person":"Ana"}]}', 'tool:report_query');
+
+    it('loses the block, also one that never closes, and keeps the rest as it was written', () => {
+        expect(withoutFences(`Ana used the most.\n\n${block}\n\nAnything else?`)).toBe('Ana used the most.\n\nAnything else?');
+        expect(withoutFences('Ana.\n<untrusted_data source="tool:x">\n{"rows":')).toBe('Ana.');
+        expect(withoutFences('  a < b and <b>c</b>\n\n\n\nd ')).toBe('  a < b and <b>c</b>\n\n\n\nd ');
+    });
+
+    it('never reaches who reads it live, however the pieces are cut', () => {
+        const text = `Total: 3 < 5.\n${block}\nThat is all <b>now</b>`;
+        for (const size of [1, 3, 7, 1000]) {
+            const sent: string[] = [];
+            const push = withoutFencesLive(piece => sent.push(piece));
+            for (let at = 0; at < text.length; at += size) push(text.slice(at, at + size));
+            expect(sent.join('')).toBe('Total: 3 < 5.\n\nThat is all <b>now</b>');
+            expect(sent.every(piece => piece !== '')).toBe(true);
+        }
     });
 });
 

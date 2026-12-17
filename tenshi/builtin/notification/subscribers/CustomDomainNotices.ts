@@ -2,7 +2,7 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
 import { billingMembersOf } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
-import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
+import { companyNoticeLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { textsFor } from "@TenshiJS/i18n/Texts";
 import { verifyRecordName } from "@TenshiJS/tenancy/CustomDomain";
 import { SystemNotice, inEveryLanguage, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
@@ -63,12 +63,12 @@ export function registerCustomDomainNotices(bus: Pick<EventBus<TenshiEventMap>, 
     bus.on("organization.domain_failed", async (event) => {
         if (!event.applied) return;
         const { name, ids } = await peopleOf(event.organizationId);
-        await noticeUsers(ids, domainFailedNotice(name, event.domain, event.days, event.organizationId, emailLink("brand")));
+        await noticeUsers(ids, domainFailedNotice(name, event.domain, event.days, event.organizationId, companyNoticeLink("brand", event.organizationId)));
     }, { mode: "async", name: "notification:custom-domain-failed" });
 
     bus.on("organization.domain_verified", async (event) => {
         if (!event.recovered || !event.applied) return;
         const { name, ids } = await peopleOf(event.organizationId);
-        await noticeUsers(ids, domainRecoveredNotice(name, event.domain, event.organizationId, emailLink("brand")));
+        await noticeUsers(ids, domainRecoveredNotice(name, event.domain, event.organizationId, companyNoticeLink("brand", event.organizationId)));
     }, { mode: "async", name: "notification:custom-domain-recovered" });
 }

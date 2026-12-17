@@ -87,7 +87,7 @@ const LOGIN_ONLY: Record<string, string> = {
     'GET /privacy/export': 'the export of the own data',
     'GET /features': 'the features of the plan of the person',
     'POST /examples/quota/export':'the sample route of the quotas (the plan limit is the guard)',
-    'POST /examples/credits/export': 'the sample route of spendCredits (the credits of the own wallet are the guard)',
+    'POST /examples/credits/product-description': 'the sample route of spendCredits (the credits of the own wallet are the guard)',
     'POST /uploads/files': 'the resumable upload (tus): the rows belong to the user and the company of the token',
     'PATCH /uploads/files/{id}': 'the resumable upload (tus): the rows belong to the user and the company of the token',
     'HEAD /uploads/files/{id}': 'the resumable upload (tus): the rows belong to the user and the company of the token',
@@ -121,7 +121,9 @@ const ORGANIZATION_KEYS: Record<string, string> = {
     'organization.role_manage': 'the owner manages the roles of the own company',
     'organization.transfer': 'the owner passes the company to another member',
     'organization.update': 'the company edits itself',
+    'report.manage': 'the company writes the dashboards its people see',
     'role.get_all': 'lists the roles a person of the company may give',
+    'schedule.use': 'a person schedules for themselves, in the company they are in',
     'ui.organizations': 'the screen of the company',
 };
 
@@ -220,7 +222,10 @@ describeWithDb('e2e: who may call what (every route has a way in, no platform ac
 
     it('a route guarded by a permission of the scope "organization" belongs to a module that declares company rows', () => {
         const tenantModules = new Set(moduleRegistry.list().filter(definition => (definition.tenantEntities ?? []).length > 0).map(definition => definition.name));
-        const exceptions = new Set(['role.get_all']);
+        // Rows without tenantEntities: the roles are a list of the application; report_dashboards and schedules carry the space of
+        // the company ("org:<id>"), like the tasks of the AI, and every query of their service is bound to it (Reports.e2e and
+        // Schedules.e2e: 404 from another company)
+        const exceptions = new Set(['role.get_all', 'report.manage', 'schedule.use']);
         const hole = catalog
             .filter(entry => entry.scope === 'organization' && !exceptions.has(entry.key) && !tenantModules.has(entry.module))
             .map(entry => `${entry.key} (module ${entry.module})`);

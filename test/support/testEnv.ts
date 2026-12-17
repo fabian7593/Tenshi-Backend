@@ -74,6 +74,8 @@ function useFakeAI(): void {
     // 3.1.4: without profiles the levels are the default ones (standard: the default profile; no advanced)
     process.env.TENSHI__AI__TIERS = '{}';
     process.env.TENSHI__AI__FALLBACK_PROFILE = '';
+    // 3.1.25: only the work of the company asks one more call before each question; the suites of the rules turn it on
+    process.env.TENSHI__AI__RULES__DEFAULTS__ONLY_WORK = 'false';
     // The deterministic embeddings too (the local model is never loaded by the tests)
     process.env.TENSHI__EMBEDDINGS__PROVIDER = 'fake';
     for (const name of Object.keys(process.env)) {

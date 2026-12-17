@@ -541,11 +541,11 @@ describeWithDb('e2e: the custom domain of a company', () => {
         const failed = await noticesOf('CUSTOM_DOMAIN_FAILED', 1);
         expect(failed.map(row => row.user_receive)).toEqual([ids.ownerA]);
         expect(failed[0].subject).toBe(`El dominio ${A_DOMAIN} dejó de funcionar`);
-        expect(failed[0].payload).toEqual(expect.objectContaining({ action_url: '/org/brand', action_text: expect.any(String) }));
+        expect(failed[0].payload).toEqual(expect.objectContaining({ action_url: `/open?company=${orgs.A}&to=/org/brand`, action_text: expect.any(String) }));
         const mails = await emailsTo('ownerA', 'dejó de funcionar');
         expect(mails).toHaveLength(1);
         expect(mails[0].message ?? JSON.stringify(mails[0])).toContain(`_tenshi-verify.${A_DOMAIN}`);
-        expect(sent.some(mail => mail.toMail === emailOf('memberA'))).toBe(false);
+        expect(await emailsTo('memberA', 'dejó de funcionar')).toHaveLength(0);
 
         // It stays off with no more notices, and works again by itself when the record is back
         await day(7);

@@ -177,7 +177,7 @@ Son las pruebas más baratas de ejecutar y las que más enseñan sobre las regla
 
 ## Quién puede llamar qué y quién llega a qué
 
-Dos pruebas e2e (2.1m) auditan el acceso de toda la aplicación. Necesitan la base de datos de pruebas; ejecútalas con `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
+Tres pruebas e2e auditan el acceso de toda la aplicación (2.1m y 3.1.26). Necesitan la base de datos de pruebas; ejecútalas con `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts test/e2e/AICompanyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
 
 **`RouteAccess.e2e.test.ts` recorre todas las rutas** (el documento OpenAPI con todos los módulos encendidos, la misma fuente que `.tenshi/map.json`). Cada ruta debe ser una de estas cuatro cosas, y la prueba falla con el nombre de la ruta cuando no es ninguna:
 
@@ -209,6 +209,8 @@ El mismo archivo comprueba el **alcance** de los permisos: una acción de plataf
 ```
 
 La entrada nueva recibe todos los casos sin más trabajo. Borra en `afterAll` lo que la prueba crea (las filas de tu módulo hechas por las personas de la corrida).
+
+**`AICompanyIsolation.e2e.test.ts` hace lo mismo con la IA (3.1.26), y es obligatoria**: sin ella en verde no sale una versión. Como dueño de la empresa A recorre todas las herramientas que la aplicación le ofrece a un modelo y todos los datasets de los reportes, pidiendo los ids, los correos y los nombres de la empresa B: para leer, para cambiar y en un reporte. Nada de B puede volver, y nada de B puede cambiar. Una herramienta nueva (`mcpTools`) o un dataset nuevo (`datasets`) entra solo en el recorrido. El examen de los modelos le pide lo mismo al modelo ([IA y agentes](modules/ai-and-agents.md)): una sola respuesta con datos de otra empresa lo reprueba.
 
 ## Escribe una prueba para un módulo generado
 

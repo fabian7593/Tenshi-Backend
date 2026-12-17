@@ -17,7 +17,9 @@ const ROOT = path.resolve(__dirname, '../..');
 const SKILLS_DIR = path.join(ROOT, '.claude', 'skills');
 /** The ones that interview and write the configuration or the plans; tenshi-init calls them in this order. */
 const SETUP_SKILLS = ['tenshi-saas-shape', 'tenshi-billing-setup', 'tenshi-payments-setup', 'tenshi-ai-setup', 'tenshi-languages'];
-const EXPECTED = ['tenshi-feature', 'tenshi-init', 'tenshi-module', 'tenshi-upgrade', 'tenshi-verify', ...SETUP_SKILLS].sort();
+/** The entry door: it asks what they want to sell, recommends one configuration and calls the others. */
+const ADVISOR_SKILL = 'tenshi-advisor';
+const EXPECTED = [ADVISOR_SKILL, 'tenshi-feature', 'tenshi-init', 'tenshi-module', 'tenshi-upgrade', 'tenshi-verify', ...SETUP_SKILLS].sort();
 const packageJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const read = (file: string) => fs.readFileSync(file, 'utf8');
 
@@ -135,7 +137,7 @@ describe('the skills of the project', () => {
 
     it('every configuration key the setup skills name exists, and it is one that config set and config get take', () => {
         const keys = new Set<string>();
-        for (const name of SETUP_SKILLS) {
+        for (const name of [ADVISOR_SKILL, ...SETUP_SKILLS]) {
             for (const [span] of read(path.join(SKILLS_DIR, name, 'SKILL.md')).matchAll(/`[^`]+`/g)) {
                 [...span.matchAll(/(?<![\w./<])[A-Z][A-Z_]+(?:\.[A-Za-z_-]+)+(?![\w.]*\/)/g)].forEach(match => keys.add(match[0]));
             }
@@ -143,6 +145,14 @@ describe('the skills of the project', () => {
         keys.forEach(key => { if (/\.(md|json|ts|code)$/.test(key)) keys.delete(key); });
         expect(keys.size).toBeGreaterThan(25);
         for (const key of keys) expect(() => readConfigValues({ keys: [key], env: {} as NodeJS.ProcessEnv, searchDirs: [ROOT] })).not.toThrow();
+    });
+
+    it('tenshi-advisor points to the guide, calls the skill of each step and stays short', () => {
+        const text = read(path.join(SKILLS_DIR, ADVISOR_SKILL, 'SKILL.md'));
+        const called = EXPECTED.filter(name => name !== ADVISOR_SKILL && name !== 'tenshi-upgrade');
+        expect(called.filter(name => !text.includes(`\`${name}\``))).toEqual([]);
+        expect(text).toContain('docs/en/BUILD-AND-SELL.md');
+        expect(text.length).toBeLessThan(6000);
     });
 
     it('tenshi-init calls the setup skills, the shape first', () => {

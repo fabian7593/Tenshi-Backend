@@ -1204,25 +1204,39 @@
       ],
       "events": [
         "ai.model_blocked",
+        "ai.provider_refused",
         "credits.auto_pay_failed",
         "credits.cap_reached",
+        "credits.exhausted",
+        "credits.expiring",
+        "organization.client_transferred",
         "organization.closed",
         "organization.closing_canceled",
         "organization.closing_scheduled",
         "organization.domain_failed",
         "organization.domain_verified",
+        "organization.member_added",
+        "organization.member_changed",
+        "organization.member_removed",
+        "organization.ownership_transferred",
         "organization.plan_fit_enforced",
         "organization.reactivated",
         "organization.suspended",
+        "payment.failed",
+        "payment.needs_attention",
+        "payment.proof_uploaded",
         "payment.refunded",
+        "payment.succeeded",
         "payment_method.backup_charged",
         "subscription.activated",
         "subscription.canceled",
         "subscription.changed",
         "subscription.expired",
+        "subscription.expiring",
         "subscription.renewal_due",
         "subscription.renewal_failed",
         "subscription.renewed",
+        "subscription.renewing_soon",
         "subscription.resumed",
         "subscription.trial_ending",
         "user.registered"
@@ -2336,7 +2350,7 @@
         },
         {
           "method": "POST",
-          "path": "/examples/credits/export",
+          "path": "/examples/credits/product-description",
           "access": "login"
         },
         {
@@ -2449,16 +2463,23 @@
           "tenshi/builtin/ai/controllers/AIController.ts"
         ],
         "services": [
+          "tenshi/builtin/ai/services/AIAppService.ts",
           "tenshi/builtin/ai/services/AIAttachmentsService.ts",
           "tenshi/builtin/ai/services/AIBasicService.ts",
+          "tenshi/builtin/ai/services/AIChatContext.ts",
           "tenshi/builtin/ai/services/AIChatService.ts",
+          "tenshi/builtin/ai/services/AIExamService.ts",
           "tenshi/builtin/ai/services/AIFeedbackService.ts",
           "tenshi/builtin/ai/services/AIFormService.ts",
           "tenshi/builtin/ai/services/AIInstructionsService.ts",
+          "tenshi/builtin/ai/services/AIKnowledgeService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
+          "tenshi/builtin/ai/services/AIRulesService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
           "tenshi/builtin/ai/services/AISearchService.ts",
-          "tenshi/builtin/ai/services/AIShareService.ts"
+          "tenshi/builtin/ai/services/AIShareService.ts",
+          "tenshi/builtin/ai/services/AITaskService.ts",
+          "tenshi/builtin/ai/services/RunRulesHooks.ts"
         ]
       },
       "routes": [],
@@ -2697,22 +2718,39 @@
           "tenshi/builtin/ai/controllers/AIController.ts"
         ],
         "services": [
+          "tenshi/builtin/ai/services/AIAppService.ts",
           "tenshi/builtin/ai/services/AIAttachmentsService.ts",
           "tenshi/builtin/ai/services/AIBasicService.ts",
+          "tenshi/builtin/ai/services/AIChatContext.ts",
           "tenshi/builtin/ai/services/AIChatService.ts",
+          "tenshi/builtin/ai/services/AIExamService.ts",
           "tenshi/builtin/ai/services/AIFeedbackService.ts",
           "tenshi/builtin/ai/services/AIFormService.ts",
           "tenshi/builtin/ai/services/AIInstructionsService.ts",
+          "tenshi/builtin/ai/services/AIKnowledgeService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
+          "tenshi/builtin/ai/services/AIRulesService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
           "tenshi/builtin/ai/services/AISearchService.ts",
-          "tenshi/builtin/ai/services/AIShareService.ts"
+          "tenshi/builtin/ai/services/AIShareService.ts",
+          "tenshi/builtin/ai/services/AITaskService.ts",
+          "tenshi/builtin/ai/services/RunRulesHooks.ts"
         ]
       },
       "routes": [
         {
+          "method": "GET",
+          "path": "/ai/agents",
+          "access": "role:AI"
+        },
+        {
           "method": "POST",
           "path": "/ai/chat",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/context",
           "access": "role:AI"
         },
         {
@@ -2756,8 +2794,23 @@
           "access": "role:AI"
         },
         {
+          "method": "GET",
+          "path": "/ai/conversations/{id}/attachments/{attachmentId}/file",
+          "access": "role:AI"
+        },
+        {
           "method": "POST",
           "path": "/ai/conversations/{id}/attachments/{attachmentId}/save",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/conversations/{id}/attachments/{attachmentId}/text",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/conversations/{id}/context",
           "access": "role:AI"
         },
         {
@@ -2791,6 +2844,16 @@
           "access": "role:AI"
         },
         {
+          "method": "POST",
+          "path": "/ai/conversations/{id}/stop",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/conversations/{id}/summarize",
+          "access": "role:AI"
+        },
+        {
           "method": "GET",
           "path": "/ai/conversations/shared",
           "access": "role:AI"
@@ -2798,6 +2861,16 @@
         {
           "method": "POST",
           "path": "/ai/embed",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/exams",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/exams",
           "access": "role:AI"
         },
         {
@@ -2842,7 +2915,32 @@
         },
         {
           "method": "GET",
+          "path": "/ai/knowledge",
+          "access": "role:AI"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/knowledge",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
           "path": "/ai/margins",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/rules",
+          "access": "role:AI"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/rules",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/rules/stopped",
           "access": "role:AI"
         },
         {
@@ -2881,6 +2979,11 @@
           "access": "role:AI"
         },
         {
+          "method": "POST",
+          "path": "/ai/runs/{id}/retry",
+          "access": "role:AI"
+        },
+        {
           "method": "GET",
           "path": "/ai/search",
           "access": "role:AI"
@@ -2888,6 +2991,26 @@
         {
           "method": "POST",
           "path": "/ai/structured",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/tasks",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/tasks",
+          "access": "role:AI"
+        },
+        {
+          "method": "DELETE",
+          "path": "/ai/tasks/{id}",
+          "access": "role:AI"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/tasks/{id}",
           "access": "role:AI"
         },
         {
@@ -2910,10 +3033,16 @@
         "ai.guardrail_blocked",
         "ai_conversation.shared",
         "ai_instructions.updated",
+        "ai_knowledge.updated",
+        "ai_model.exam_started",
+        "ai_rules.updated",
         "ai_run.canceled",
         "ai_run.closed",
         "ai_run.continued",
-        "ai_run.started"
+        "ai_run.started",
+        "ai_task.created",
+        "ai_task.deleted",
+        "ai_task.updated"
       ],
       "tables": [
         "ai_conversation_shares",
@@ -2921,8 +3050,10 @@
         "ai_feedback",
         "ai_instructions",
         "ai_messages",
+        "ai_model_exams",
         "ai_run_steps",
         "ai_runs",
+        "ai_tasks",
         "ai_usage"
       ],
       "tests": [
@@ -2983,6 +3114,16 @@
         },
         {
           "method": "GET",
+          "path": "/rag/documents/{id}/file",
+          "access": "role:RAG"
+        },
+        {
+          "method": "GET",
+          "path": "/rag/documents/{id}/text",
+          "access": "role:RAG"
+        },
+        {
+          "method": "GET",
           "path": "/rag/documents/{id}/versions",
           "access": "role:RAG"
         },
@@ -3004,6 +3145,7 @@
       ],
       "events": [
         "rag_document.deleted",
+        "rag_document.downloaded",
         "rag_document.ingested",
         "rag_document.sharing_changed"
       ],
@@ -3015,6 +3157,176 @@
       "tests": [
         "test/unit/RagModule.test.ts",
         "test/e2e/Rag.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "reports",
+      "description": "Reports and dashboards over the data the modules open, by hand or asked in words",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/reports",
+      "files": {
+        "module": [
+          "tenshi/builtin/reports/ReportsModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/reports/routers/ReportRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/reports/controllers/ReportController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/reports/services/DashboardService.ts",
+          "tenshi/builtin/reports/services/ReportFiles.ts",
+          "tenshi/builtin/reports/services/ReportService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/reports/catalog",
+          "access": "report.use"
+        },
+        {
+          "method": "GET",
+          "path": "/reports/dashboards",
+          "access": "report.use"
+        },
+        {
+          "method": "POST",
+          "path": "/reports/dashboards",
+          "access": "report.use"
+        },
+        {
+          "method": "DELETE",
+          "path": "/reports/dashboards/{id}",
+          "access": "report.use"
+        },
+        {
+          "method": "GET",
+          "path": "/reports/dashboards/{id}",
+          "access": "report.use"
+        },
+        {
+          "method": "PUT",
+          "path": "/reports/dashboards/{id}",
+          "access": "report.use"
+        },
+        {
+          "method": "POST",
+          "path": "/reports/draft",
+          "access": "report.use"
+        },
+        {
+          "method": "POST",
+          "path": "/reports/export",
+          "access": "report.use"
+        },
+        {
+          "method": "POST",
+          "path": "/reports/query",
+          "access": "report.use"
+        },
+        {
+          "method": "POST",
+          "path": "/reports/results",
+          "access": "report.use"
+        }
+      ],
+      "events": [
+        "report_dashboard.created",
+        "report_dashboard.deleted",
+        "report_dashboard.updated"
+      ],
+      "tables": [
+        "report_dashboards"
+      ],
+      "tests": [
+        "test/unit/Reports.test.ts",
+        "test/e2e/Reports.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "schedules",
+      "description": "Tasks of the AI and dashboards that run by themselves for each person",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [
+        "queue"
+      ],
+      "folder": "tenshi/builtin/schedules",
+      "files": {
+        "module": [
+          "tenshi/builtin/schedules/SchedulesModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/schedules/routers/ScheduleRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/schedules/controllers/ScheduleController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/schedules/services/ScheduleNotices.ts",
+          "tenshi/builtin/schedules/services/ScheduleService.ts",
+          "tenshi/builtin/schedules/services/ScheduleStore.ts",
+          "tenshi/builtin/schedules/services/ScheduleWorker.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/schedules",
+          "access": "schedule.use"
+        },
+        {
+          "method": "POST",
+          "path": "/schedules",
+          "access": "schedule.use"
+        },
+        {
+          "method": "DELETE",
+          "path": "/schedules/{id}",
+          "access": "schedule.use"
+        },
+        {
+          "method": "GET",
+          "path": "/schedules/{id}",
+          "access": "schedule.use"
+        },
+        {
+          "method": "PUT",
+          "path": "/schedules/{id}",
+          "access": "schedule.use"
+        },
+        {
+          "method": "PUT",
+          "path": "/schedules/{id}/active",
+          "access": "schedule.use"
+        },
+        {
+          "method": "POST",
+          "path": "/schedules/{id}/run",
+          "access": "schedule.use"
+        },
+        {
+          "method": "GET",
+          "path": "/schedules/{id}/runs",
+          "access": "schedule.use"
+        }
+      ],
+      "events": [
+        "schedule.created",
+        "schedule.deleted",
+        "schedule.updated"
+      ],
+      "tables": [
+        "schedule_runs",
+        "schedules"
+      ],
+      "tests": [
+        "test/unit/Schedules.test.ts",
+        "test/e2e/Schedules.e2e.test.ts"
       ]
     },
     {

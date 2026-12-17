@@ -43,6 +43,13 @@ describe('the texts of the five languages', () => {
         }
     }
 
+    it('no text names a route of the API: a person does not know what it is (3.1.27)', () => {
+        for (const { name, file } of FILES) {
+            const naming = Object.entries(read(file('en'))).filter(([, text]) => /\b(GET|POST|PUT|PATCH|DELETE) \//.test(String(text))).map(([key]) => `${name}: ${key}`);
+            expect(naming).toEqual([]);
+        }
+    });
+
     it('has no file of a language or an area Tenshi does not have (a typo in the name would never be read)', () => {
         const expected = TEXT_AREAS.flatMap(area => SUPPORTED_LANGUAGES.map(language => `${area}.${language}.json`)).sort();
         expect(fs.readdirSync(I18N_DIRECTORY).sort()).toEqual(expected);

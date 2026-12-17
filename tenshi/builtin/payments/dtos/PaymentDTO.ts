@@ -16,6 +16,8 @@ export function paymentToResponse(payment: Payment, withNextAction: boolean = fa
         id: payment.id,
         reference: payment.reference,
         user_id: payment.user_id,
+        // The company it was paid for (null: a personal one): a person may pay for several
+        organization_id: payment.organization_id ?? null,
         amount: Number(payment.amount),
         amount_display: toDecimalString(Number(payment.amount), payment.currency),
         currency: payment.currency,

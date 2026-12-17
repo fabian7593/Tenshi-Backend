@@ -3,7 +3,7 @@ import { assertMySqlFamily } from "tenshi/persistance/MigrationHelpers";
 
 /**
  * Phase 2.1p.2 (module credits): the price in credits of any action of the application (tenshi/entity/CreditActionPrice.ts).
- *  - credit_action_prices: one row per action declared in the code (declareCreditAction: "export_pdf" costs 5), unique code. The start
+ *  - credit_action_prices: one row per action declared in the code (declareCreditAction: "product_description" costs 5), unique code. The start
  *    adds the actions that are missing and never touches a row that exists (the platform may have changed its price or turned it off).
  *
  * The table is created empty (the start seeds it, see tenshi/credits/CreditActions.ts). It can run again (IF NOT EXISTS).

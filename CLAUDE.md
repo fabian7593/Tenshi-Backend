@@ -1,6 +1,6 @@
 # Tenshi: notes for Claude
 
-The rules and the commands are in **`AGENTS.md`**: read it first, do not copy it here. Then read **`.tenshi/map.md`** (`npm run tenshi map`): every module with its files, routes, events, tables and tests, so you open only what you need. The step-by-step workflows are the skills in **`.claude/skills/`** (`tenshi-init`, `tenshi-saas-shape`, `tenshi-billing-setup`, `tenshi-payments-setup`, `tenshi-languages`, `tenshi-feature`, `tenshi-module`, `tenshi-verify`, `tenshi-upgrade`): use the one that matches the task. Conventions: `docs/en/CONVENTIONS.md`. Map of all the docs: `docs/en/README.md`.
+The rules and the commands are in **`AGENTS.md`**: read it first, do not copy it here. Then read **`.tenshi/map.md`** (`npm run tenshi map`): every module with its files, routes, events, tables and tests, so you open only what you need. The step-by-step workflows are the skills in **`.claude/skills/`** (`tenshi-advisor`, `tenshi-init`, `tenshi-saas-shape`, `tenshi-billing-setup`, `tenshi-payments-setup`, `tenshi-ai-setup`, `tenshi-languages`, `tenshi-feature`, `tenshi-module`, `tenshi-verify`, `tenshi-upgrade`): use the one that matches the task. Conventions: `docs/en/CONVENTIONS.md`. Map of all the docs: `docs/en/README.md`. Which options to choose, or how to sell: `docs/en/BUILD-AND-SELL.md`.
 
 ## Project rules
 

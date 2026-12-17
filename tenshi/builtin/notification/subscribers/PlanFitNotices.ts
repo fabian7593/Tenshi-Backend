@@ -2,7 +2,7 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
 import { billingMembersOf, planNames } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
-import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
+import { companyNoticeLink, emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { defaultLanguage } from "@TenshiJS/i18n/ActiveLanguages";
 import { textsFor } from "@TenshiJS/i18n/Texts";
 import { NoticeName, SystemNotice, inEveryLanguage, nameIn, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
@@ -76,7 +76,7 @@ export function registerPlanFitNotices(bus: Pick<EventBus<TenshiEventMap>, "on">
         const dataSource = await Database.getInstance();
         const names: Array<{ name: string }> = await dataSource.query("SELECT name FROM organizations WHERE id = ? LIMIT 1", [event.organizationId]);
         await noticeUsers(await payersOf(event.organizationId, event.payerUserId), planFitPausedNotice(String(names[0]?.name ?? ""), await planNames(event.planCode),
-            { invitations: event.invitationsCanceled, people: event.suspended.length, workspaces: event.workspacesPaused }, event.organizationId, emailLink("plans")));
+            { invitations: event.invitationsCanceled, people: event.suspended.length, workspaces: event.workspacesPaused }, event.organizationId, companyNoticeLink("plans", event.organizationId)));
         for (const person of event.suspended) {
             await noticeUsers([person.userId], memberPausedNotice(person.organizationName, person.organizationId, emailLink("companies")));
         }

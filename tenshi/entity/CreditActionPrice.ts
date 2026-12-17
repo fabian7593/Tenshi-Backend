@@ -14,11 +14,11 @@ export class CreditActionPrice {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;
 
-  /** The code of the action in the code ("export_pdf"): it never changes */
+  /** The code of the action in the code ("product_description"): it never changes */
   @Column({ type: "varchar", length: 100 })
   code: string;
 
-  /** What the screens show ("Export to PDF") */
+  /** What the screens show ("Write a product description") */
   @Column({ type: "varchar", length: 150 })
   name: string;
 

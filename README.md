@@ -52,6 +52,8 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 | `embeddings`, `rag`, `semantic`, `vector` | Vectors, hybrid search, answers with citations | [Embeddings and RAG](docs/en/modules/embeddings-and-rag.md) |
 | `ai` (guardrails) | OWASP LLM Top 10 protections | [Guardrails](docs/en/modules/guardrails.md) |
 | `mcp` | MCP server and client | [MCP](docs/en/modules/mcp.md) |
+| `reports` | Questions about the data in words, dashboards, Excel, PDF and PowerPoint | [Reports](docs/en/modules/reports.md) |
+| `schedules` | Tasks of the AI and dashboards that run by themselves, as each person | [Schedules](docs/en/modules/schedules.md) |
 | `prompts` | Versioned prompts, A/B, evals | [Prompts and evals](docs/en/modules/prompts-and-evals.md) |
 | `webhooks` | Signed outgoing webhooks | [Webhooks](docs/en/modules/webhooks.md) |
 | `uploads`, `document` | Resumable uploads (tus), downloads, CSV, PDF text | [Uploads](docs/en/modules/uploads.md) |
@@ -63,6 +65,7 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 | Languages | Emails, receipts, notices and permissions in `en`, `es`, `pt-BR`, `zh-CN` and `ja` | [Languages (i18n)](docs/en/modules/i18n.md) |
 
 ## Where do I go next?
+- **Build your SaaS and sell it** (which options to choose, the plans, the first sale): [Build and sell](docs/en/BUILD-AND-SELL.md)
 - **Know what you can sell with it** (no need to program): [What you can build with Tenshi](docs/en/WHAT-YOU-CAN-BUILD.md)
 - **Choose your SaaS model** (per person, team, agency) and how to charge: [SaaS models](docs/en/SAAS-MODELS.md)
 - **Start building:** [Getting started](docs/en/GETTING-STARTED.md)

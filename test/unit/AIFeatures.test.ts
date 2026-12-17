@@ -19,7 +19,7 @@ afterEach(() => {
 describe('The switches of the AI as the configuration reads them', () => {
     it('every piece is on unless it says false; only the known plan pieces; "packs" by default', () => {
         const empty = normalizeAIConfig({});
-        expect(empty.FEATURES).toEqual({ CHAT: true, ATTACHMENTS: true, AGENTS: true, COMPLETE: true, SEARCH: true, SHARE: true, FEEDBACK: true, INSTRUCTIONS: true, WEB: true });
+        expect(empty.FEATURES).toEqual({ CHAT: true, ATTACHMENTS: true, AGENTS: true, COMPLETE: true, SEARCH: true, SHARE: true, FEEDBACK: true, INSTRUCTIONS: true, WEB: true, APP: true, TASKS: true, REPORTS: true });
         expect(empty.PLAN_FEATURES).toEqual([]);
         expect(empty.FREE_PLAN_PAID_MODELS).toBe('packs');
 
@@ -82,7 +82,7 @@ describe('The config check explains the switches', () => {
             expect.stringContaining('AI.PLAN_FEATURES has "voice", which a plan cannot include'),
             expect.stringContaining('AI.FREE_PLAN_PAID_MODELS must be "packs" or "never"'),
             'AI.PLAN_FEATURES has "agents", which is off (AI.FEATURES): no plan will find it',
-            'AI.FEATURES.CHAT is off, so attachments, share, feedback, instructions, web are off too (they live in the chat)',
+            'AI.FEATURES.CHAT is off, so attachments, share, feedback, instructions, web, app, tasks are off too (they live in the chat)',
         ]));
         expect(advice).toHaveLength(7);
         expect(aiSwitchAdvice({}, normalizeConfig({ MODULES: { ai: true } }))).toEqual([]);

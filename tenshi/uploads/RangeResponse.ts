@@ -58,6 +58,13 @@ function headerSafeName(name: string): string {
     return name.replace(/[^A-Za-z0-9._-]+/g, "_") || "file";
 }
 
+/** The header that saves a file as [name]: a plain name for every client, and the real one, with its accents (RFC 6266). */
+export function attachmentHeader(name: string): string {
+    const plain = headerSafeName(name);
+    const real = encodeURIComponent(name.replace(/[\u0000-\u001f\u007f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "")).replace(/['()*]/g, sign => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`);
+    return plain === name ? `attachment; filename="${plain}"` : `attachment; filename="${plain}"; filename*=UTF-8''${real}`;
+}
+
 /**
  * Sends a file of the storage honouring Range (and HEAD). Returns false when the file does not
  * exist (nothing was sent: the caller answers its 404).
@@ -69,7 +76,7 @@ export async function sendStoredFile(req: Request, res: Response, options: SendF
     const decision = decideRange(req.headers.range, info.size);
     res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Content-Type", options.contentType ?? info.contentType);
-    res.setHeader("Content-Disposition", `attachment; filename="${headerSafeName(options.downloadName)}"`);
+    res.setHeader("Content-Disposition", attachmentHeader(options.downloadName));
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "private, no-store");
 

@@ -1,6 +1,6 @@
 import { AIPriceConfig } from "tenshi/config/ConfigManager";
-import { AIError, AIGuardrailError, AILimitError, AIStructuredOutputError } from "tenshi/ai/AIErrors";
-import { addUsage, AIChatRequest, AIChatResult, AIEmbedResult, AIMessage, AIUsage, emptyUsage, usageOf } from "tenshi/ai/AITypes";
+import { AIError, AIGuardrailError, AILimitError, AINotSupportedError, AIStructuredOutputError } from "tenshi/ai/AIErrors";
+import { addUsage, AIChatRequest, AIChatResult, AIEmbedResult, AIMessage, AIUsage, AIWebSearchResult, emptyUsage, usageOf } from "tenshi/ai/AITypes";
 import { JsonSchema } from "tenshi/ai/json/JsonSchema";
 import { parseStructuredAnswer, retryInstructions, structuredInstructions } from "tenshi/ai/json/StructuredOutput";
 import { IAIProvider } from "tenshi/ai/providers/IAIProvider";
@@ -196,7 +196,23 @@ export class AIClient {
 
     /** The bounded tool loop (see tools/ToolLoop.ts); every model call of the loop is accounted. */
     async runTools(request: AIChatRequest, tools: AITool[], context: AICallContext, options: ToolLoopOptions = {}): Promise<ToolLoopResult> {
-        return runToolLoop(next => this.chat(next, context), request, tools, context, options);
+        // 3.1.23: with onDelta each answer of the model is streamed (the chat that uses the app)
+        const onDelta = options.onDelta;
+        return runToolLoop(next => (onDelta ? this.chatStream(next, context, onDelta) : this.chat(next, context)), request, tools, context, options);
+    }
+
+    /**
+     * 3.1.26: the search of the web of the provider itself (Claude). Its row of ai_usage has the tokens of the pages it read and
+     * [usdPerSearch] for each search: the provider charges both.
+     */
+    async searchWeb(query: string, count: number, usdPerSearch: number, context: AICallContext): Promise<AIWebSearchResult> {
+        const search = this.provider.searchWeb?.bind(this.provider);
+        if (search === undefined) throw new AINotSupportedError(this.provider.name, "the search of the web");
+        const estimate = this.chatEstimate({ messages: [{ role: "user", content: query }] });
+        return this.tracked("chat", context, estimate, async () => {
+            const answer = await search(query, count);
+            return { ...answer, extraUsd: answer.searches * usdPerSearch };
+        });
     }
 
     /** One vector per text, in the same order. */
@@ -245,7 +261,7 @@ export class AIClient {
      * credits of [estimate] are held first (AICreditsError when there are not enough: the call is
      * not made); the real usage is charged after it, or everything is freed when it fails.
      */
-    private async tracked<T extends { usage: AIUsage; model: string; provider: string; latencyMs: number; guardrails?: GuardrailFinding[]; credits?: number }>(
+    private async tracked<T extends { usage: AIUsage; model: string; provider: string; latencyMs: number; guardrails?: GuardrailFinding[]; credits?: number; extraUsd?: number }>(
         operation: "chat" | "embed", context: AICallContext, estimate: AICallEstimate, call: () => Promise<T>): Promise<T> {
         const meter = currentCreditMeter();
         const hold = meter === null ? null : await meter.reserve(estimate, context);
@@ -255,7 +271,7 @@ export class AIClient {
             const usageId = await this.record(operation, context, {
                 provider: result.provider, model: result.model, usage: result.usage,
                 latencyMs: result.latencyMs || Date.now() - started, status: "ok", errorCode: null, guardrails: summarizeFindings(result.guardrails),
-            });
+            }, result.extraUsd);
             const credits = await this.closeHold(hold, { provider: result.provider, model: result.model, usage: result.usage, usageId });
             // 3.1.15: what this call was charged, so an answer can say its cost
             return credits > 0 ? { ...result, credits } : result;
@@ -297,7 +313,7 @@ export class AIClient {
 
     /** Records the usage of a call; answers the id of its ai_usage row (null when there is none). */
     private async record(operation: "chat" | "embed", context: AICallContext,
-                         call: Pick<AIUsageEntry, "provider" | "model" | "usage" | "latencyMs" | "status" | "errorCode" | "guardrails">): Promise<number | null> {
+                         call: Pick<AIUsageEntry, "provider" | "model" | "usage" | "latencyMs" | "status" | "errorCode" | "guardrails">, extraUsd: number = 0): Promise<number | null> {
         try {
             const id = await this.recorder.record({
                 userId: context.userId ?? null,
@@ -307,7 +323,8 @@ export class AIClient {
                 operation,
                 profile: this.profile,
                 runId: context.runId ?? null,
-                costUsd: costOf(call.model, call.usage, this.options.prices ?? {}),
+                // 3.1.26: what the provider charges apart from the tokens (a search of the web)
+                costUsd: costOf(call.model, call.usage, this.options.prices ?? {}) + extraUsd,
                 // The version of the registry of prompts the call used
                 promptKey: context.prompt?.key ?? null,
                 promptVersion: context.prompt?.version ?? null,

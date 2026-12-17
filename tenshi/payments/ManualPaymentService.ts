@@ -1,6 +1,7 @@
 import ConfigManager from "tenshi/config/ConfigManager";
 import { Payment } from "tenshi/entity/Payment";
 import { PaymentProof } from "tenshi/entity/PaymentProof";
+import { eventBus } from "tenshi/events/EventBus";
 import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { withTransaction } from "tenshi/persistance/Transaction";
@@ -10,7 +11,7 @@ import { getFileStorage } from "tenshi/services/FileStorage/FileStorageFactory";
 import { FileDownload, safeFileName } from "tenshi/services/FileStorage/IFileStorage";
 import { PaymentError } from "tenshi/payments/PaymentErrors";
 import { PaymentProofRepository } from "tenshi/payments/PaymentRecordsRepository";
-import { PaymentService, PaymentViewer } from "tenshi/payments/PaymentService";
+import { PaymentService, PaymentViewer, paymentEvent } from "tenshi/payments/PaymentService";
 import { PROOF_CONTENT_TYPES } from "tenshi/payments/ProofTypes";
 
 /*
@@ -50,8 +51,9 @@ export class ManualPaymentService {
         return payment;
     }
 
-    /** The customer uploads the receipt of its manual payment. */
-    async uploadProof(viewer: PaymentViewer, paymentId: number, file: UploadedProof | null | undefined): Promise<PaymentProof> {
+    /** The customer uploads the receipt of its manual payment; who may approve it is told (payment.proof_uploaded). */
+    async uploadProof(viewer: PaymentViewer, paymentId: number, file: UploadedProof | null | undefined,
+                      context: EventContext = systemContext()): Promise<PaymentProof> {
         const payment = await this.waitingManual(await this.service.get(viewer, paymentId));
         const maxBytes = ConfigManager.getInstance().getConfig().PAYMENTS.PROOF_MAX_MB * 1024 * 1024;
         if (!file || !Buffer.isBuffer(file.buffer) || file.size <= 0 || file.size > maxBytes || !PROOF_CONTENT_TYPES.includes(file.mimetype)) {
@@ -61,10 +63,13 @@ export class ManualPaymentService {
         const name = safeFileName(file.originalname);
         const key = `payment-proofs/${payment.id}/${randomToken(8)}-${name}`;
         await getFileStorage().save(key, file.buffer, { contentType: file.mimetype, isPublic: false });
-        return this.proofs.saveProof({
+        const first = (await this.proofs.forPayment(payment.id)).length === 0;
+        const proof = await this.proofs.saveProof({
             payment_id: payment.id, user_id: payment.user_id, file_key: key, file_name: name, content_type: file.mimetype,
             size: file.size, status: "submitted", reviewed_by: null, review_note: null, reviewed_at: null, created_date: new Date(),
         });
+        await eventBus.publish("payment.proof_uploaded", { ...paymentEvent(payment, context), proofId: proof.id, first });
+        return proof;
     }
 
     /**

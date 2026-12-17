@@ -1,8 +1,11 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { organizationsModule } from '@TenshiJS/builtin/organization/OrganizationsModule';
 import { readAgentFields, AgentField } from '@TenshiJS/ai/agents/AgentRuns';
 import { crossesRunCap, RunCapPauseError } from '@TenshiJS/ai/agents/RunBudget';
 import { errorTextOf, offeredToAgents } from '@TenshiJS/ai/agents/AppTools';
 import { pauseActions } from '@TenshiJS/ai/agents/RunMessages';
-import { withoutHidden } from '@TenshiJS/mcp/server/McpToolSchemas';
+import { answerForAgent, bindTool, withoutHidden } from '@TenshiJS/mcp/server/McpToolSchemas';
 
 /*
     3.1.22: the pieces of the catalog of agents without a database: the form of an agent read from the input of a run,
@@ -69,5 +72,34 @@ describe('3.1.22: the error of a route for an agent', () => {
         expect(errorTextOf(400, { status: { message: 'Validations Error' }, info: 'Unknown role code' })).toBe('Validations Error: Unknown role code');
         expect(errorTextOf(500, null)).toBe('HTTP 500');
         expect(errorTextOf(404, { status: { message: 'Not Found' } })).toBe('Not Found');
+    });
+
+    it('3.1.23: a tool offers only the arguments it explains, and the model reads only the useful keys', () => {
+        const doc = { paths: { '/people': { get: { parameters: [
+            { name: 'page', in: 'query', schema: { type: 'integer' } }, { name: 'q', in: 'query', schema: { type: 'string', description: 'Text searched in: name' } },
+            { name: 'team', in: 'query', required: true, schema: { type: 'string' } },
+        ] } } } };
+        expect(bindTool(doc, { operation: 'GET /people', arguments: { q: 'Part of a name' } })!.inputSchema).toEqual({
+            type: 'object', additionalProperties: false, required: ['team'],
+            properties: { q: { type: 'string', description: 'Part of a name' }, team: { type: 'string' } },
+        });
+        expect(Object.keys(bindTool(doc, { operation: 'GET /people' })!.inputSchema.properties!)).toEqual(['page', 'q', 'team']);
+
+        const tool = { fields: ['name', 'role'], hidden: ['token'] };
+        const body = { status: { id: 1 }, data: [{ id: 'x-1', name: 'Ana', role: 'admin', token: 'secret', created_date: '2026-01-01' }] };
+        expect(answerForAgent(body, tool, {})).toEqual([{ name: 'Ana', role: 'admin' }]);
+        // A page of a longer list says how many there are; an empty one with filters says that it was filtered
+        expect(answerForAgent({ ...body, pagination: { total: 40 } }, tool, {})).toEqual({ rows: [{ name: 'Ana', role: 'admin' }], total: 40, note: 'These are 1 of 40.' });
+        expect(answerForAgent({ data: [] }, tool, { q: 'team' })).toEqual({ rows: [], note: 'Nothing matches q=team. Call it again without these arguments to see everything.' });
+        expect(answerForAgent({ data: [] }, tool, {})).toEqual([]);
+        expect(answerForAgent({ data: { id: 5, name: 'Ana', token: 'secret' } }, tool, {})).toEqual({ name: 'Ana' });
+    });
+
+    it('3.1.23: every argument and field the tools of Tenshi name exists in its route', () => {
+        const document = JSON.parse(readFileSync(join(__dirname, '../../openapi.json'), 'utf8'));
+        for (const tool of organizationsModule.mcpTools ?? []) {
+            const all = bindTool(document, { operation: tool.operation, fixed: tool.fixed })!;
+            for (const name of Object.keys(tool.arguments ?? {})) expect([tool.name, name, name in (all.inputSchema.properties ?? {})]).toEqual([tool.name, name, true]);
+        }
     });
 });

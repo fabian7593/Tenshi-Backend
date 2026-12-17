@@ -21,9 +21,12 @@ import { AIFormService } from "@TenshiJS/builtin/ai/services/AIFormService";
 import { AISearchService } from "@TenshiJS/builtin/ai/services/AISearchService";
 import { attachmentToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIAttachmentsService } from "@TenshiJS/builtin/ai/services/AIAttachmentsService";
+import { textViewToResponse } from "@TenshiJS/builtin/rag/dtos/RagDTO";
+import { sendFileOf, textViewOf } from "@TenshiJS/ai/rag/RagFiles";
 import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
 import { textQuery } from "@TenshiJS/helpers/RequestParams";
-import { AIChatService } from "@TenshiJS/builtin/ai/services/AIChatService";
+import { aiChatService } from "@TenshiJS/builtin/ai/services/AIChatService";
+import { AIExamService } from "@TenshiJS/builtin/ai/services/AIExamService";
 import { AIBasicService } from "@TenshiJS/builtin/ai/services/AIBasicService";
 import { AIRunService } from "@TenshiJS/builtin/ai/services/AIRunService";
 import { AIRecordsService, UsageReader } from "@TenshiJS/builtin/ai/services/AIRecordsService";
@@ -33,9 +36,11 @@ import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { answerRuleErrorOrGeneral } from "@TenshiJS/errors/answerRuleError";
 import { AI_RULES } from "@TenshiJS/builtin/ai/utils/AIErrorRules";
-import { featuresOf } from "@TenshiJS/ai/AIFeatures";
+import { featuresOf, isAIPieceOn, isAIPieceUsable } from "@TenshiJS/ai/AIFeatures";
 import { AI_WEB_SEARCH_ACTION, aiKnowledgeService, readKnowledgePolicy } from "@TenshiJS/builtin/ai/services/AIKnowledgeService";
 import { aiRulesService } from "@TenshiJS/builtin/ai/services/AIRulesService";
+import { aiTaskService } from "@TenshiJS/builtin/ai/services/AITaskService";
+import { readTaskInput } from "@TenshiJS/builtin/ai/dtos/AITaskDTO";
 import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
 import { answerInsufficientCredits, isCreditRefusal, releaseCreditSpend, startCreditSpend } from "@TenshiJS/credits/SpendCredits";
 
@@ -52,7 +57,7 @@ import { answerInsufficientCredits, isCreditRefusal, releaseCreditSpend, startCr
 
 /** Message keys of the answers (src/data/json/messages.json; the ones of the runs are of Tenshi). */
 const AI_SUCCESS = "AI_SUCCESS";
-const { AI_RUN_STARTED, AI_RUN_CONTINUED, AI_RUN_CLOSED, AI_RUN_CANCELED, AI_RUN_CANCEL_REQUESTED, AI_RUN_RETRIED } = ConstMessagesJson;
+const { AI_RUN_STARTED, AI_RUN_CONTINUED, AI_RUN_CLOSED, AI_RUN_CANCELED, AI_RUN_CANCEL_REQUESTED, AI_RUN_RETRIED, AI_EXAM_STARTED } = ConstMessagesJson;
 
 /** What a route that wrote its answer as a stream returns (nothing more is sent). */
 const STREAMED = Symbol("streamed");
@@ -95,7 +100,8 @@ function attachmentIdOf(reqHandler: RequestHandler): number {
 }
 
 export default class AIController extends GenericController {
-    private readonly chatService = new AIChatService();
+    private readonly chatService = aiChatService();
+    private readonly examService = new AIExamService();
     private readonly basicService = new AIBasicService();
     private readonly runService = new AIRunService();
     private readonly recordsService = new AIRecordsService();
@@ -126,6 +132,11 @@ export default class AIController extends GenericController {
         return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => featuresOf(viewer.userId));
     }
 
+    /** GET /ai/context?tier=: 3.1.27, how full the model is for a chat not started yet */
+    async newContext(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => this.chatService.contextOf(viewer, null, readTier(reqHandler.getRequest().query)));
+    }
+
     /** GET /ai/tiers: 3.1.4, the levels of AI the plan of the owner may use now */
     async tiers(reqHandler: RequestHandler): Promise<any> {
         return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => this.chatService.tiers(viewer));
@@ -146,7 +157,7 @@ export default class AIController extends GenericController {
         return this.getService().insertService(reqHandler, async (jwtData, httpExec) => {
             let input: ChatInput;
             try {
-                input = read(reqHandler.getRequest());
+                input = await this.withTask(viewerOf(jwtData), read(reqHandler.getRequest()));
                 // 3.1.19: what the question uses is decided first, and a search of the web is reserved now (402 without credits)
                 input = await this.withKnowledge(reqHandler, viewerOf(jwtData), input);
             } catch (error) {
@@ -165,36 +176,55 @@ export default class AIController extends GenericController {
     }
 
     /**
+     * 3.1.24: [input] with the question of the task it asks for (POST /ai/chat { task }), what the task uses and what the
+     * conversation keeps of it. A task the person does not see is a 404, and a blank without its value a 400.
+     */
+    private async withTask(viewer: AIViewer, input: ChatInput): Promise<ChatInput> {
+        if (!input.task) return input;
+        if (!isAIPieceOn("tasks")) throw AIRequestError.notFound("Task");
+        if (!(await isAIPieceUsable("tasks", viewer.userId))) {
+            throw AIRequestError.forbidden("The plan does not include the tasks").with({ reason: "not_in_plan", feature: "tasks" });
+        }
+        const { message, use, used, ownText } = await aiTaskService().prepare(viewer, input.task, input.use, await languageOfUser(viewer.userId));
+        return { ...input, message, use, usedTask: used, ownText };
+    }
+
+    /**
      * 3.1.19: [input] with what it uses (the policy of the space and the choice of the person: 403 against a lock, 400 with
      * nothing left) and, when it searches the web, the credits of the action ai.web_search reserved for the owner: charged
      * when the route answers well, released when it fails.
      */
     private async withKnowledge(reqHandler: RequestHandler, viewer: AIViewer, input: ChatInput): Promise<ChatInput> {
-        const knowledge = await aiKnowledgeService().resolve(viewer, input.use);
+        const knowledge = await aiKnowledgeService().resolve(viewer, input.use, input.tier);
         let webCredits = 0;
         if (knowledge.web) {
             const res: Response = reqHandler.getResponse();
             if (await startCreditSpend(res, viewer.userId, AI_WEB_SEARCH_ACTION.code) === "reserved") webCredits = Number(res.locals.creditSpend?.credits ?? 0);
         }
-        return { ...input, knowledge, webCredits };
+        // 3.1.23: who asks, for the audit of a change that waits for an approval
+        return { ...input, knowledge, webCredits, eventContext: eventContextOf(reqHandler.getResponse(), viewer.userId) };
     }
 
     /**
      * The chat answer as Server-Sent Events: "start" with the conversation_id, "delta" events with pieces of
      * text, then one "done" event with the same data as the JSON answer (or one "error" event). The headers are sent with
      * the first piece, so an error before it (a conversation that does not exist) is a normal JSON answer.
-     * 3.1.6, "Stop": the client closes the connection (it aborts its fetch). The model stops, what was
-     * generated is saved (finish_reason "stopped") and only that is charged.
+     * 3.1.6, "Stop" (3.1.27: POST /ai/conversations/:id/stop): the model stops, what was generated is saved (finish_reason
+     * "stopped") and only that is charged. 3.1.27: a client that closes the connection left: the answer goes on and is
+     * saved (AI.CHAT.ON_LEAVE "finish"), or ends there ("stop").
      */
     private async streamChat(reqHandler: RequestHandler, httpExec: HttpAction, jwtData: JWTObject | null, input: ChatInput) {
         const res: Response = reqHandler.getResponse();
         const stop = new AbortController();
-        // "close" also comes after a normal end: only a connection closed before it stops the answer
+        let gone = false;
+        // "close" also comes after a normal end: only a connection closed before it means that the person left
         res.on("close", () => {
-            if (!res.writableEnded) stop.abort();
+            if (res.writableEnded) return;
+            gone = true;
+            if (config.AI.CHAT.ON_LEAVE === "stop") stop.abort();
         });
         const send = (event: string, data: unknown) => {
-            if (stop.signal.aborted || res.writableEnded) return;
+            if (gone || res.writableEnded) return;
             if (!res.headersSent) {
                 res.status(200);
                 res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -206,14 +236,29 @@ export default class AIController extends GenericController {
         try {
             let started = false;
             // "start" (the conversation) goes with the first piece: an error before it is still a normal JSON answer
-            const answer = await this.chatService.sendStream(viewerOf(jwtData), input, (text, conversationId) => {
-                if (!started) {
-                    started = true;
-                    send("start", { conversation_id: conversationId });
-                }
-                send("delta", { text });
-            }, stop.signal);
-            if (stop.signal.aborted) return;
+            const begin = (conversationId: string) => {
+                if (started) return;
+                started = true;
+                send("start", { conversation_id: conversationId });
+            };
+            const answer = await this.chatService.sendStream(viewerOf(jwtData), input, {
+                stop: stop.signal,
+                gone: () => gone,
+                onDelta: (text, conversationId) => {
+                    begin(conversationId);
+                    send("delta", { text });
+                },
+                // 3.1.23: a tool of the app starts or ends; what was streamed before it is not the answer
+                onTool: (name, status, conversationId) => {
+                    begin(conversationId);
+                    send("tool", { name, status });
+                },
+                // 3.1.23: the model said it did what it did not: it writes its answer again
+                onRestart: (conversationId) => {
+                    begin(conversationId);
+                    send("restart", {});
+                },
+            });
             releaseUnusedWeb(res, answer);
             send("done", answer);
             res.end();
@@ -221,9 +266,18 @@ export default class AIController extends GenericController {
             if (!res.headersSent) {
                 return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
             }
+            // The status of a stream is already 200: what it reserved for a search of the web goes back by hand
+            releaseCreditSpend(res);
             send("error", { message: error instanceof AIError || error instanceof AIRequestError ? error.message : "The AI answer failed" });
             res.end();
         }
+    }
+
+    /** POST /ai/conversations/:id/stop: 3.1.27, "Stop" for the answer being written in my conversation */
+    async stopAnswer(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().insertService(reqHandler, async (jwtData, httpExec) =>
+            this.answer(reqHandler, httpExec, jwtData, viewer =>
+                this.chatService.stopAnswer(viewer, String(reqHandler.getRequest().params.id ?? ""))));
     }
 
     /** POST /ai/structured { text } → a task validated against TASK_SCHEMA */
@@ -439,7 +493,7 @@ export default class AIController extends GenericController {
                 await recordAudit({
                     action: "ai_rules.updated", entity: "organization", entityId: currentOrganizationId(),
                     changes: {
-                        business: rules.business !== "", competitors: rules.competitors.length, speak_well: rules.speakWell,
+                        business: rules.business !== "", only_work: rules.onlyWork, competitors: rules.competitors.length, speak_well: rules.speakWell,
                         forbidden_topics: rules.forbiddenTopics.length, blocked_words: rules.blockedWords.length, no_promises: rules.noPromises,
                         harmful: rules.harmful, message: rules.message !== "",
                         ...(input.sharedWithClients !== null ? { shared_with_clients: input.sharedWithClients } : {}),
@@ -449,6 +503,51 @@ export default class AIController extends GenericController {
             }
             return result;
         }, ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** GET /ai/tasks (3.1.24: the tasks I may use here: mine, of the company, of the agency and of the SaaS) */
+    async getTasks(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, async viewer => aiTaskService().view(viewer, await languageOfUser(viewer.userId)));
+    }
+
+    /** POST /ai/tasks { scope, title, text, ... } (3.1.24: a task of mine, or of the company with ai.tasks) */
+    async addTask(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.CREATE, async viewer => {
+            const input = readTaskInput(reqHandler.getRequest().body);
+            const task = await aiTaskService().create(viewer, input, await languageOfUser(viewer.userId));
+            await this.auditTask(reqHandler, "ai_task.created", task.id, input);
+            return task;
+        }, ConstHTTPRequest.INSERT_SUCCESS);
+    }
+
+    /** PUT /ai/tasks/:id (3.1.24: the whole task again) */
+    async putTask(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, async (viewer, id) => {
+            const input = readTaskInput(reqHandler.getRequest().body);
+            const task = await aiTaskService().update(viewer, id, input, await languageOfUser(viewer.userId));
+            await this.auditTask(reqHandler, "ai_task.updated", id, input);
+            return task;
+        }, ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** DELETE /ai/tasks/:id (3.1.24) */
+    async deleteTask(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.DELETE, async (viewer, id) => {
+            const { scope, title } = await aiTaskService().remove(viewer, id);
+            await this.auditTask(reqHandler, "ai_task.deleted", id, { scope, title });
+            return { id, deleted: true };
+        }, ConstHTTPRequest.DELETE_SUCCESS);
+    }
+
+    /** A task of the company is audited: its title, who sees it and whether it is shared (never its text). One of mine is only mine. */
+    private async auditTask(reqHandler: RequestHandler, action: string, id: string,
+                            task: { scope: string; title: string; roles?: string[] | null; sharedWithClients?: boolean | null }): Promise<void> {
+        if (task.scope !== "space") return;
+        await recordAudit({
+            action, entity: "ai_task", entityId: id, context: eventContextOf(reqHandler.getResponse()),
+            changes: { title: task.title, ...(task.roles !== undefined ? { roles: task.roles ?? "all" } : {}),
+                       ...(task.sharedWithClients !== undefined && task.sharedWithClients !== null ? { shared_with_clients: task.sharedWithClients } : {}) },
+        });
     }
 
     /** GET /ai/rules/stopped?days=&limit=&offset= (3.1.21: the questions the rules stopped here, without their text) */
@@ -517,6 +616,23 @@ export default class AIController extends GenericController {
         return this.withRole(reqHandler, ConstFunctions.CREATE,
             (viewer, id) => this.attachmentsService.add(viewer, id, readAttachmentInput(reqHandler.getRequest().body, config.AI)),
             ConstHTTPRequest.INSERT_SUCCESS);
+    }
+
+    /** GET /ai/conversations/:id/attachments/:attachmentId/text (3.1.27: what the AI reads of it; only its owner) */
+    async attachmentText(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_BY_ID, async (viewer, id) => {
+            const document = await this.attachmentsService.one(viewer, id, attachmentIdOf(reqHandler));
+            return textViewToResponse(document, await textViewOf(document), true);
+        });
+    }
+
+    /** GET /ai/conversations/:id/attachments/:attachmentId/file (3.1.27: the file itself; only its owner) */
+    async attachmentFile(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_BY_ID, async (viewer, id) => {
+            const document = await this.attachmentsService.one(viewer, id, attachmentIdOf(reqHandler));
+            await sendFileOf(reqHandler.getRequest(), reqHandler.getResponse(), document);
+            return STREAMED;
+        });
     }
 
     /** DELETE /ai/conversations/:id/attachments/:attachmentId (3.1.9: for good) */
@@ -598,6 +714,25 @@ export default class AIController extends GenericController {
                 return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
             }
         });
+    }
+
+    /** GET /ai/exams (3.1.23): the models of the agents and how they did in their exam (only the platform). */
+    async exams(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, async () =>
+            this.examService.view(await usageReaderOf(reqHandler.getResponse().locals.jwtData ?? null)));
+    }
+
+    /** POST /ai/exams { profile } (3.1.23): gives the exam to a model again (only the platform; a job of the queue). */
+    async startExam(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.CREATE, async viewer => {
+            const body = reqHandler.getRequest().body ?? {};
+            const started = await this.examService.start(await usageReaderOf(reqHandler.getResponse().locals.jwtData ?? null), body.profile);
+            await recordAudit({
+                action: "ai_model.exam_started", entity: "ai_model", entityId: started.profile,
+                changes: { provider: started.provider, model: started.model }, context: eventContextOf(reqHandler.getResponse(), viewer.userId),
+            });
+            return started;
+        }, AI_EXAM_STARTED);
     }
 
     /** GET /ai/margins (3.1.2: the platform; the value of a credit, the margin of each model and plan) */

@@ -40,6 +40,7 @@ curl http://localhost:3000/me/credits \
     "balance": 0,
     "reserved": 0,
     "available": 0,
+    "total": 0,
     "expiring_soon": []
   },
   "info": "Get Entry Successful"
@@ -52,6 +53,7 @@ curl http://localhost:3000/me/credits \
 | `balance` | Todos los créditos que tiene el dueño, incluidos los que están retenidos en este momento. |
 | `reserved` | Créditos retenidos por llamadas de IA que están corriendo. |
 | `available` | `balance - reserved`: lo que todavía se puede gastar. |
+| `total` | 3.1.27: de cuánto son parte los disponibles, para dibujar «quedan 820 de 1.000»: los créditos que se dieron para este periodo, usados o no, más los paquetes a los que todavía les queda algo. Lo que se usó a crédito (el uso extra) no cuenta. |
 | `expiring_soon` | Créditos que vencen dentro de `CREDITS.EXPIRING_SOON_DAYS` (`[{ credits, expires_at }]`). |
 
 **Paso 2. Una llamada de IA sin créditos se rechaza.**
@@ -98,7 +100,7 @@ curl -X POST http://localhost:3000/credits/wallets/user/<user-id>/adjust \
     },
     "credits": {
       "owner": { "type": "user", "id": "1ef469bf-877e-4a9a-b78f-897a81b1afb8" },
-      "balance": 5000, "reserved": 0, "available": 5000, "expiring_soon": []
+      "balance": 5000, "reserved": 0, "available": 5000, "total": 5000, "expiring_soon": []
     }
   },
   "info": "Credits adjusted"
@@ -195,7 +197,7 @@ sequenceDiagram
 
 Paso a paso:
 
-1. **Estimar.** Antes de la llamada: `characters / 3 + max_tokens`, convertido a créditos con la tarifa del modelo. Tres caracteres por token es el lado seguro (en inglés son cerca de cuatro).
+1. **Estimar.** Antes de la llamada, el peor caso: los tokens que como mucho puede tener su entrada (sus bytes UTF-8, más un poco por cada mensaje y por la llamada) y su `max_tokens`, convertidos a créditos con la tarifa del modelo. El costo real nunca es mayor (regla 3 de «Nunca a pérdida», abajo).
 2. **Reservar.** En **una transacción** se bloquea la fila de la billetera (`SELECT ... FOR UPDATE`). Si `amount > balance - reserved`, Tenshi lanza `insufficient_credits`, que se convierte en el 402. Si no, se escribe una fila en `credit_reservations` y una fila `reserve` en el ledger.
 3. **Llamar al modelo.** El proveedor responde con el uso real de tokens (una fila en `ai_usage`).
 4. **Liquidar («settle»).** De nuevo en una transacción: se libera la retención (fila `release`) y se cobra el costo **real** (fila `consume`, con `reference = ai_usage:<id>`). Se redondea **hacia arriba**, así que una llamada con tokens nunca cuesta 0, y se limita a lo que hay disponible, así que el saldo nunca baja de 0.
@@ -232,6 +234,21 @@ Paso a paso:
 | Un cliente grande que quiere pagar a fin de mes | `overage` con un `overage_limit` chico, en los planes que elijas | el costo del tope si la tarjeta falla (se muestra como `max_loss_usd`) |
 | Transferencia o SINPE | paquetes a mano | ninguno: no se pueden cobrar solos |
 
+**Los avisos de los créditos (3.1.27).** Nadie tiene que abrir una pantalla para enterarse. Cada uno va en la app y por correo, en el idioma de la persona:
+
+| Cuándo | Aviso | Quién lo recibe |
+|---|---|---|
+| se acabaron los créditos de una empresa (evento `credits.exhausted`) | `CREDITS_EXHAUSTED`: cuántos quedan, cuántos hacían falta y qué hacer | los dueños y admins activos de la empresa |
+| los créditos **comprados** vencen pronto (evento `credits.expiring`) | `CREDITS_EXPIRING`: cuántos y desde qué día | la misma gente; sin empresas, la persona |
+| alguien llegó a un tope mensual | `CREDITS_CAP_REACHED` (abajo) | esa persona; el tope de toda la cuenta, también quien paga |
+| falló la compra automática | `CREDITS_AUTO_PAY_FAILED` | quien la encendió y quien paga |
+
+- **Se acabaron, una vez.** La primera llamada que no alcanza les avisa, y no se manda nada más hasta que entren créditos otra vez. No se manda mientras una compra automática viene en camino. Cuando hay una encendida pero no puede ayudar, el aviso dice por qué: llegó a su `max_per_month`, o a su `overage_limit`. El miembro que estaba usando la IA no recibe aviso, porque lo lee en la pantalla; el dueño estaba en otra parte. Sin empresas es la misma persona, así que no hay aviso.
+- **Vencen pronto, una vez por paquete.** `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = apagado) dice cuántos días antes. De un paquete que dura 25 días se avisa en el último tercio de su vida, no el día en que se compra. Los paquetes que vencen juntos van en un solo aviso. Los créditos mensuales de un plan nunca se avisan: vuelven cada mes, y un aviso cada mes es ruido.
+- *Ejemplo.* A Acme le quedan 3 créditos y una pregunta necesita 12. Ana, que preguntó, ve «no quedan créditos». Luis, el dueño, recibe «Acme se quedó sin créditos de IA» con un botón que abre los créditos de Acme, aunque estuviera trabajando en otra empresa suya.
+
+Todos los avisos de tu SaaS y cómo escribirlos con tus palabras: [qué avisos manda tu SaaS](notifications-and-email.md#qué-avisos-manda-tu-saas-3127).
+
 **Topes mensuales (3.1.5).** El dueño de una billetera decide cuánto se puede usar en un mes calendario (UTC), para que una persona o un mes nunca se gasten todo. `GET /me/credits/caps` le responde a cada persona su propio tope y lo que usó (`mine`); quien maneja la facturación (multi-tenant: `organization.billing`) también recibe el tope de toda la cuenta (`wallet`), los roles por debajo de su nivel (`roles`) y las excepciones de personas (`people`). `PUT /me/credits/caps { scope, subject, monthly_credits }` pone un tope; `monthly_credits: null` lo quita.
 
 - **Toda la cuenta** (`scope: "wallet"`): todas las personas y todas las acciones juntas. En una billetera personal es el único tope (una persona que se limita a sí misma).
@@ -263,7 +280,7 @@ Topes por rol con una excepción por persona es lo que hacen Microsoft 365 Copil
 | Un plan anual que no se gaste el año en un día | nada: un precio anual da sus créditos cada mes | estándar de la industria |
 | Una prueba con IA de pago | `CREDITS.TRIAL_AI_BUDGET_USD: 2` | dos dólares de IA por cliente nuevo |
 
-**Tarifas.** `ai_credit_rates` dice cuántos créditos cuesta un millón de tokens (entrada, salida y, opcionalmente, entrada en caché). El orden de búsqueda es: el proveedor y modelo exactos, luego el proveedor con modelo `*`, luego `*` con el modelo, y por último la fila por defecto `*`/`*` (sembrada con 1000/4000, no se puede borrar).
+**Tarifas.** `ai_credit_rates` dice cuántos créditos cuesta un millón de tokens (entrada, salida y, opcionalmente, entrada en caché). El orden de búsqueda es: el proveedor y modelo exactos, luego el proveedor con modelo `*`, luego `*` con el modelo, y por último la fila por defecto `*`/`*` (sembrada con 250/1250 desde la 3.1.25, no se puede borrar). Es un punto de partida para un modelo barato: una pregunta cuesta cerca de 1 crédito, y una que usa la app cerca de 2. Un modelo más caro necesita su propia fila, o sus tokens se venden por debajo de lo que cuestan: `GET /ai/margins` la sugiere (`min_rate`), y un modelo sin su margen queda bloqueado.
 
 **Reembolsos.** Un reembolso del pago de un paquete retira la misma proporción de créditos que la proporción de dinero reembolsado, redondeada hacia arriba, pero nunca más de lo que queda sin usar de ese paquete y nunca más de lo que hay disponible ahora.
 
@@ -271,45 +288,58 @@ Topes por rol con una excepción por persona es lo que hacen Microsoft 365 Copil
 
 **Proteger una ruta.** `RequestHandlerBuilder.requireCredits(n)` (o el middleware `requireCredits(n)`) responde 402 antes de hacer trabajo si hay menos de `n` créditos disponibles. Solo comprueba; las llamadas de IA reservan y cobran por su cuenta.
 
-**Cobrar créditos por cualquier acción (2.1p.2).** Los créditos no son solo para la IA: cualquier acción de tu aplicación puede tener un precio, como una exportación en Clay, un contacto revelado en Apollo o una imagen en Midjourney. Tres pasos, de punta a punta:
+**Cobrar créditos por cualquier acción (2.1p.2).** Los créditos no son solo para la IA: cualquier acción de tu aplicación puede tener un precio, como un contacto revelado en Apollo o una imagen en Midjourney. Ponle precio a lo que te cuesta dinero cada vez. Un archivo no: un PDF o un Excel lo escribe el código, ningún modelo trabaja en él, así que cuesta 0 créditos (los [reportes](reports.md) de Tenshi no cobran nada por los suyos); para limitar cuántos, usa una cuota del plan.
+
+El ejemplo es «Escribir la descripción de un producto»: la persona toca un botón en el formulario de un producto, la IA escribe el texto, y siempre cuesta 5 créditos, sin importar qué tan larga sea la respuesta. Tres pasos, de punta a punta:
 
 1. **Declara la acción** en el archivo de rutas de tu módulo, en el nivel superior (así existe antes de que el arranque siembre los precios). El código nunca cambia; el precio es solo el inicial:
 
 ```ts
 import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
 
-export const EXPORT_REPORT = declareCreditAction({
-    code: "export_report", credits: 5, name: "Export a report",
-    description: "One PDF of the monthly report",
-    // Opcional: quien lee en español ve «Exportar un informe (5 créditos)»; los demás, los textos de arriba
-    translations: { es: { name: "Exportar un informe", description: "Un PDF del informe del mes" } },
+export const PRODUCT_DESCRIPTION = declareCreditAction({
+    code: "product_description", credits: 5, name: "Write a product description",
+    description: "The AI writes the text of one product",
+    // Opcional: quien lee en español ve «Escribir la descripción de un producto (5 créditos)»; los demás, los textos de arriba
+    translations: { es: { name: "Escribir la descripción de un producto", description: "La IA escribe el texto de un producto" } },
 });
 ```
 
 2. **Cóbrala en la ruta** con el builder (se revisa después del permiso) o con el middleware (después de `StartMiddleware`):
 
 ```ts
-this.router.post("/reports/export", (req: Request, res: Response) =>
-    controller().export(new RequestHandlerBuilder(res, req).setMethod("exportReport").spendCredits(EXPORT_REPORT.code).build()));
-// or: this.router.post("/reports/export", spendCredits("export_report"), handler);
+this.router.post("/products/describe", (req: Request, res: Response) =>
+    controller().describe(new RequestHandlerBuilder(res, req).setMethod("describeProduct").spendCredits(PRODUCT_DESCRIPTION.code).build()));
+// o: this.router.post("/products/describe", spendCredits("product_description"), handler);
 ```
 
-3. **Eso es todo.** Antes del trabajo se **reserva** el precio (dos pedidos a la vez nunca pasan los dos con créditos para uno). Una respuesta `< 400` lo **cobra**: una fila `consume` del ledger con el nombre de la acción, y `GET /me/credits/history` dice `action: "export_report"` en ella. Una respuesta `>= 400` lo **libera**: un fallo nunca cuesta créditos. Lo que decide es **el trabajo, no la conexión** (2.1v): el cobro se hace cuando tu ruta responde, aunque el cliente ya haya cerrado la página. Sin créditos suficientes la respuesta es `402` y el trabajo nunca corre:
+   El precio ya paga el modelo, así que la llamada a la IA lo dice con `free`: sus tokens se miden (`ai_usage`) y no se cobran encima del precio.
+
+```ts
+import { coveredByAction } from "@TenshiJS/credits/SpendCredits";
+
+// res: reqHandler.getResponse()
+const answer = await getAIClient().chat({ messages }, { purpose: "product_description", userId, free: coveredByAction(res) });
+```
+
+   `coveredByAction(res)` es `true` mientras el precio de la acción está reservado. Si la plataforma apaga la acción, o la pone en `0`, no se reserva nada, dice `false`, y los tokens se cobran como en cualquier llamada de IA. Sin un pedido (un job), `spendCreditsFor(userId, "product_description", credits => ...)` le da al trabajo lo que se reservó: `free: credits > 0`.
+
+3. **Eso es todo.** Antes del trabajo se **reserva** el precio (dos pedidos a la vez nunca pasan los dos con créditos para uno). Una respuesta `< 400` lo **cobra**: una fila `consume` del ledger con el nombre de la acción, y `GET /me/credits/history` dice `action: "product_description"` en ella. Una respuesta `>= 400` lo **libera**: un fallo nunca cuesta créditos. Lo que decide es **el trabajo, no la conexión** (2.1v): el cobro se hace cuando tu ruta responde, aunque el cliente ya haya cerrado la página. Sin créditos suficientes la respuesta es `402` y el trabajo nunca corre:
 
 ```json
-{ "status": 402, "data": { "reason": "insufficient_credits", "action": "export_report", "credits": 5, "available": 3 } }
+{ "status": 402, "data": { "reason": "insufficient_credits", "action": "product_description", "credits": 5, "available": 3 } }
 ```
 
 | Qué pasa | Los créditos (la acción cuesta 5 y la billetera tiene 8) |
 |---|---|
-| El reporte se hace y la respuesta llega | 5 cobrados, quedan 3 |
-| El reporte se hace, y el cliente cerró la página un segundo antes | 5 cobrados, quedan 3: el trabajo se hizo |
+| El texto se escribe y la respuesta llega | 5 cobrados, quedan 3 |
+| El texto se escribe, y el cliente cerró la página un segundo antes | 5 cobrados, quedan 3: el trabajo se hizo |
 | El trabajo falla (`500`), con la página abierta o cerrada | 0 cobrados, quedan 8 |
 | El servidor se detiene a mitad y nadie responde | los 5 esperan reservados, y el job los devuelve después de `CREDITS.RESERVATION_MINUTES` |
 
 `credits` es lo que cuesta y `available` lo que tiene la billetera (2.1r.2), así la pantalla dice «Cuesta 5 créditos y tienes 3» sin otro pedido.
 
-**La plataforma pone el precio.** El arranque escribe cada acción declarada una vez en `credit_action_prices` y nunca la pisa. La plataforma lee y edita precios con `GET /credit_action_price/get_all`, `GET /credit_action_price/get?id=` y `PUT /credit_action_price/edit?id=` `{ credits?, name?, description?, translations?, is_active? }` (permiso `credit_action_price.*`, alcance `platform`, auditado `credit_action_price.updated`); el siguiente pedido ya usa el precio nuevo. Una acción apagada (`is_active: false`) o con precio `0` es **gratis**. No hay agregar ni borrar: el código declara las acciones. Los mismos precios, y los paquetes, se pueden escribir en un archivo con los planes ([Cobros 3.14](billing.md#314-los-planes-en-un-archivo-plans-apply-y-plans-export-21u)). Un código que nunca se declaró responde `500` (falla cerrado, nunca regala la acción). Las pantallas leen cuánto cuesta cada acción con `GET /me/credits/prices` (`[{ code, name, description, credits }]`, solo acciones activas, en el idioma de la persona) para mostrar «Exportar (5 créditos)» antes del clic; el contrato marca una ruta que cobra con `x-credit-action` y su `402`.
+**La plataforma pone el precio.** El arranque escribe cada acción declarada una vez en `credit_action_prices` y nunca la pisa. La plataforma lee y edita precios con `GET /credit_action_price/get_all`, `GET /credit_action_price/get?id=` y `PUT /credit_action_price/edit?id=` `{ credits?, name?, description?, translations?, is_active? }` (permiso `credit_action_price.*`, alcance `platform`, auditado `credit_action_price.updated`); el siguiente pedido ya usa el precio nuevo. Una acción apagada (`is_active: false`) o con precio `0` es **gratis**: no se cobra nada por ella. Si llama a la IA con `free: coveredByAction(res)`, entonces se cobran sus tokens; para regalarla y pagar tú el modelo, escribe `free: true`. No hay agregar ni borrar: el código declara las acciones. Los mismos precios, y los paquetes, se pueden escribir en un archivo con los planes ([Cobros 3.14](billing.md#314-los-planes-en-un-archivo-plans-apply-y-plans-export-21u)). Un código que nunca se declaró responde `500` (falla cerrado, nunca regala la acción). Las pantallas leen cuánto cuesta cada acción con `GET /me/credits/prices` (`[{ code, name, description, credits }]`, solo acciones activas, en el idioma de la persona) para mostrar «Escribirla (5 créditos)» antes del clic; el contrato marca una ruta que cobra con `x-credit-action` y su `402`.
 
 **¿Cuál elijo?**
 
@@ -319,7 +349,14 @@ this.router.post("/reports/export", (req: Request, res: Response) =>
 | Un **precio en créditos por uso**, pagado de la billetera (créditos del plan o paquetes) | `spendCredits(code)` | Clay, Apollo, Midjourney | `402`, `reason: "insufficient_credits"`, con `action`, `credits` y `available` |
 | Solo **comprobar** que hay `n` créditos antes de un trabajo que cobra por su cuenta (una llamada de IA cobra sus tokens) | `requireCredits(n)` | una ruta larga de IA | `402`, `reason: "insufficient_credits"` |
 
-Se combinan: una ruta puede tener una cuota del plan **y** un precio en créditos. Nunca pongas `spendCredits` en una ruta cuyas llamadas de IA ya cobran sus tokens, o el cliente paga dos veces.
+Se combinan: una ruta puede tener una cuota del plan **y** un precio en créditos. Nunca pongas `spendCredits` en una ruta cuyas llamadas de IA ya cobran sus tokens, o el cliente paga dos veces: elige uno, un precio fijo (`spendCredits`, y `free: coveredByAction(res)` en las llamadas) o los tokens (`requireCredits`, y las llamadas como están).
+
+| ¿Cuál elijo para un botón de IA? | Elige | Ejemplo |
+|---|---|---|
+| El trabajo es siempre más o menos del mismo tamaño | Un precio fijo: el cliente lo sabe antes del clic | «Escribir la descripción de un producto»: 5 créditos |
+| Puede ser diez veces más grande para una persona que para otra | Los tokens, con `requireCredits(n)` para frenar a quien casi no tiene | «Resumir este documento»: 2 páginas o 200 |
+
+`GET /ai/margins` revisa los modelos, los planes, los paquetes y la búsqueda en la web, no el precio de tus propias acciones. Revísalo tú: un crédito que vale US$ 0,001 y una acción de 5 traen US$ 0,005, así que su modelo tiene que costarte menos que eso cada vez.
 
 **Configuración** (ver [CONFIGURATION](../CONFIGURATION.md)):
 
@@ -333,6 +370,7 @@ Se combinan: una ruta puede tener una cuota del plan **y** un precio en crédito
 | `CREDITS.OVERAGE` | `{ ENABLED: false }` | 3.1.3: si los clientes de planes con `credits_overage` pueden usar créditos y pagarlos después. |
 | `CREDITS.RESERVATION_MINUTES` | `15` | Cuánto vive una retención sin terminar antes de que el job la libere. |
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | La ventana de `expiring_soon`. |
+| `CREDITS.EXPIRY_NOTICE_DAYS` | `30` | 3.1.27: días antes de que venzan los créditos **comprados** en que se le avisa a su dueño (el aviso `CREDITS_EXPIRING`, evento `credits.expiring`), una vez por paquete. De un paquete que dura poco se avisa en el último tercio de su vida, nunca el día en que se compra. `0` = nunca. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Las ejecuciones de agente se pausan antes de pasar este porcentaje. |
 
 **Nunca a pérdida (3.1.2).** Con el módulo encendido, una llamada de IA nunca le cuesta a la plataforma más de lo que cobra. Cinco reglas que revisa el servidor:
@@ -340,10 +378,21 @@ Se combinan: una ruta puede tener una cuota del plan **y** un precio en crédito
 1. **Un precio por modelo, con su día.** Cada modelo de pago (todo proveedor que no sea local: Ollama, LM Studio, vLLM, un servidor compatible con OpenAI y el falso son locales y cuestan 0) necesita `AI.PRICES.<model>` con `INPUT_PER_MILLION`, `OUTPUT_PER_MILLION`, opcionalmente `CACHED_INPUT_PER_MILLION`, y `SINCE` (el día en que lo revisaste). Sin eso el arranque se detiene (`config check`). Un precio con más de `AI.MARGIN.PRICE_REVIEW_DAYS` días queda marcado para revisar.
 2. **Una tarifa guarda el margen mínimo.** Un crédito vale lo que deja el crédito más barato que se vende: el paquete activo más barato, o el plan pagado que da más créditos por dólar (otras monedas pasan por `AI.MARGIN.USD_RATES`). El margen de un modelo es `1 - costo / cobrado` para su entrada, su salida y su entrada en caché; cuenta el menor. Una tarifa (`/ai_credit_rate/add` o `edit`) que deja un modelo bajo `AI.MARGIN.MIN_PERCENT` responde `400` y dice la tarifa mínima que lo guarda. Borrar una tarifa que dejaría un modelo con otra más barata también responde `400`.
 3. **La reserva es el peor caso.** Antes de una llamada, la entrada se cuenta como sus bytes UTF-8 (un token nunca es menos de un byte) más 16 tokens por mensaje y 64 por llamada, y la salida como `max_tokens`. El cobro después de la llamada nunca se recorta a favor del cliente.
-4. **Un plan nunca regala IA.** Los créditos de un plan, gastados en el modelo más caro que no está bloqueado, cuestan como mucho `AI.MARGIN.PLAN_MAX_PERCENT` del precio de un periodo. Un plan gratis, o uno de pago único (de por vida), solo da créditos cuando todos los modelos cuestan 0. Un plan, un precio o un paquete que lo rompe responde `400`, y también `plans apply` (no escribe nada).
+4. **Un plan nunca regala IA.** Los créditos de un plan, gastados en el modelo más caro que no está bloqueado, cuestan como mucho `AI.MARGIN.PLAN_MAX_PERCENT` del precio de un mes de él. Un año da sus créditos doce veces, así que su precio cuenta dividido entre doce (3.1.27): un año de 190.00 tiene 15.83 para los créditos de cada mes. Un precio de un mes o menos cuenta completo. Un plan gratis, o uno de pago único (de por vida), solo da créditos cuando todos los modelos cuestan 0. Un plan, un precio o un paquete que lo rompe responde `400`, y también `plans apply` (no escribe nada). Para un plan y sus precios la respuesta dice `data.reason: "ai_at_a_loss"`, así el editor lo cuenta con sus propias palabras, y `info` trae las cifras. Ejemplo: un plan cuyos créditos te cuestan como mucho US$ 10 al mes.
+
+| Precio | Queda para cada mes | La IA se lleva | Con el límite del 35 % |
+|---|---|---|---|
+| 29.00 al mes | 29.00 | 34 % | Se guarda |
+| 348.00 al año | 29.00 | 34 % | Se guarda |
+| 290.00 al año («dos meses gratis») | 24.16 | 41 % | Se rechaza: `400`, `ai_at_a_loss` |
+| 174.00 por 6 meses | 29.00 | 34 % | Se guarda |
+
+   Para dar aquí dos meses gratis, baja los créditos del plan, o su modelo avanzado, o sube `PLAN_MAX_PERCENT` sabiendo lo que pierdes.
 5. **Sin deudas.** Un modelo sin precio, sin valor para el crédito o bajo el margen queda **bloqueado**: sus llamadas responden `503` `model_blocked`, no se reserva nada, el error va al log y los super admins reciben un aviso (`AI_MODEL_BLOCKED`, una vez por proceso). Se vuelve a usar en cuanto se arregla su tarifa o su precio.
 
-`GET /ai/margins` (solo el super admin) lo muestra todo: `credit_value_usd` y la `cheapest_source`, cada modelo con su `price`, `price_stale`, `rate`, `margin_percent`, `min_rate` y `status`, y cada plan con `max_ai_cost_usd`, `percent` y `ok`.
+**Un tope para un trabajo (3.1.26).** Un trabajo que nadie mira necesita su propio límite. `withCreditScope({ cap, used: 0, refused: false }, work)` (`tenshi/credits/CreditScope.ts`) cuenta cada cobro que se hace dentro de `work`, llame a lo que llame: el modelo, la revisión de las reglas, una búsqueda en la web. La llamada que pasaría el tope se rechaza antes de enviarse (`RunCapPauseError`). Lo usan los [programados](schedules.md). Fuera de una petición, una acción que cuesta créditos se cobra con `spendCreditsFor(userId, code, work)`.
+
+`GET /ai/margins` (solo el super admin) lo muestra todo: `credit_value_usd` y la `cheapest_source`, cada modelo con su `price`, `price_stale`, `rate`, `margin_percent`, `min_rate` y `status`, y cada plan con su `price_usd` (en un precio más largo que un mes, lo que queda para cada mes), `max_ai_cost_usd`, `percent` y `ok`.
 
 **¿Cuál elijo? (los márgenes)**
 
@@ -352,7 +401,7 @@ Se combinan: una ruta puede tener una cuota del plan **y** un precio en crédito
 | Solo modelos locales (Ollama) | Nada: cuestan 0, toda tarifa es margen | un asistente interno |
 | Modelos de pago, créditos en paquetes | `AI.PRICES` de cada modelo, y luego las tarifas que sugiere `GET /ai/margins` (`min_rate`) | US$ 10 por 10 000 créditos: un crédito vale US$ 0,001 |
 | Modelos de pago, créditos en el plan | Lo mismo, y planes cuyos créditos quedan bajo el 35 % del precio | Pro a US$ 29 con 14 000 créditos cuando un crédito cuesta como mucho US$ 0,0007 |
-| Un plan gratis con IA | Solo modelos locales (3.1.4 permitirá elegir los modelos de cada plan) | 5 000 créditos gratis de Ollama |
+| Un plan gratis con IA | Nada: los créditos que da un plan gratis son solo para los modelos que cuestan 0 ([niveles de IA](ai-and-agents.md)) | 5 000 créditos gratis de Ollama |
 
 Subir `MIN_PERCENT` protege más contra un proveedor que sube el precio; 30 % es el piso usual de los SaaS de IA (estándar de la industria). Los precios en otras monedas necesitan su tipo de cambio en `AI.MARGIN.USD_RATES` (`{ "CRC": 0.002 }`); si no, el valor del crédito es desconocido y los modelos de pago quedan bloqueados.
 
@@ -371,7 +420,7 @@ Subir `MIN_PERCENT` protege más contra un proveedor que sube el precio; 30 % es
 
 **Decisión: los créditos de un paquete se agregan dentro de la transacción del pago** (no en un handler del evento `payment.succeeded`). El pago y sus créditos cambian juntos o no cambian; no hay ventana entre el commit y el evento. El registro `registerPaymentPurpose` es genérico, así que tu propia app puede agregar sus propios propósitos.
 
-**Decisión: la regla de rollover vive en la config, no en cada plan.** Una sola regla para todos los planes mantiene predecibles el ledger, el job y los reembolsos. *Costo aceptado:* si un negocio quiere una regla por plan, habrá que agregar una columna más adelante.
+**Decisión: el rollover viene apagado, y cada plan puede guardar una parte.** `CREDITS.ROLLOVER` es una sola regla para todos los planes, fácil de explicar; un plan que quiere más lo dice con `credits_rollover` (3.1.3), los créditos que como mucho pasan al periodo siguiente. *Descartado:* créditos que nunca vencen para todos, porque lo que la gente guarda durante meses es una deuda de la plataforma.
 
 ## 5. Qué protege
 

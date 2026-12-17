@@ -1,7 +1,9 @@
 # Tenshi: instructions for AI agents
 
-Tenshi is a TypeScript backend framework (Express + TypeORM). `tenshi/` is the framework (the core and the modules that come with it, in `tenshi/builtin`), `src/` is only the application: its own modules, entities, migrations, prompts and seeds, plus `src/appModules.ts` (which built-in modules are on, and yours) and `src/server.ts`. Do not edit `tenshi/` to build a feature: make a module of your own in `src/modules`.
+Tenshi is a TypeScript backend framework (Express + TypeORM). `tenshi/` is the framework (the core, and its modules in `tenshi/builtin`); `src/` is only the application: its modules, entities, migrations, prompts and seeds, `src/appModules.ts` (which modules are on) and `src/server.ts`. Do not edit `tenshi/` to build a feature: make a module in `src/modules`.
 Everything repetitive is done by a script; you decide with the user what to build and write only the business rule.
+
+**Questions about which options to choose or how to sell: start at `docs/en/BUILD-AND-SELL.md`** (skill `tenshi-advisor`).
 
 ## Rules
 
@@ -32,20 +34,20 @@ Everything repetitive is done by a script; you decide with the user what to buil
 | Modules | `npm run tenshi module status`, `module enable <name>`, `module disable <name>` |
 | Migrations | `npm run tenshi migrate status`, `migrate run` |
 | Contract | `npm run contract` (`-- --check` only compares) |
-| Map of the project | `npm run tenshi map` (`.tenshi/map.md`, `-- --check` only compares) |
+| Map of the project | `npm run tenshi map` (`-- --check` only compares) |
 | API keys | `npm run tenshi apikey create -- --name="Web"` (shown once), `apikey list`, `apikey revoke <id>` |
 | Tenancy | `npm run tenancy:status`, `tenancy:to-multi`, `:to-single`, `:repair-roles` |
 | Configuration | `npm run tenshi config set -- KEY=value --dry-run`, `config get`, `config check -- --env=staging` |
 | Plans, prices, coupons | `npm run tenshi plans -- apply --file=plans.json --dry-run`, `plans export` |
-| Verify | `npm run typecheck`, `npm audit`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` (or `npm run test:modules`: only the core and the modules that are on) |
+| Verify | `npm run typecheck`, `npm audit`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` (or `npm run test:modules`: the core and the modules that are on) |
 
 Spec examples and schema: `automation/specs/`.
 
-Configuration: `TENSHI_ENV=staging` reads `tenshi-config.staging.json` (no secrets: they go in `.env` or `TENSHI_*` variables). `npm run tenshi init` asks a shortcut first (Basic, SaaS, SaaS with AI, one by one) and writes a small config: only the core and the chosen modules.
-Commits carry `Signed-off-by` (`git commit -s`, the DCO). The code of conduct is `CODE_OF_CONDUCT.md`.
+Configuration: `TENSHI_ENV=staging` reads `tenshi-config.staging.json` (no secrets: they go in `.env` or `TENSHI_*` variables). `npm run tenshi init` asks a shortcut (Basic, SaaS, SaaS with AI) and writes only the chosen modules.
+Commits carry `Signed-off-by` (`git commit -s`, the DCO). Code of conduct: `CODE_OF_CONDUCT.md`.
 
 ## Workflows
 
-Step by step in `.claude/skills/<name>/SKILL.md` (if your tool lacks skills): `tenshi-init` (new project),
+Step by step in `.claude/skills/<name>/SKILL.md` (if your tool lacks skills): `tenshi-advisor`, `tenshi-init` (new project),
 `tenshi-saas-shape` (model, brand), `tenshi-billing-setup` (plans), `tenshi-payments-setup`, `tenshi-ai-setup`, `tenshi-languages`,
 `tenshi-feature`, `tenshi-module`, `tenshi-verify` and `tenshi-upgrade` (from 1.x).

@@ -181,6 +181,8 @@
     "rag.get_all.description": "ナレッジベースのドキュメントの一覧を確認できます。",
     "rag.get_by_id.name": "ナレッジベースのドキュメント詳細の閲覧",
     "rag.get_by_id.description": "ナレッジベースのドキュメントの詳細とステータスを確認できます。",
+    "rag.download.name": "会社のソースをダウンロード",
+    "rag.download.description": "会社のナレッジベースのファイルをダウンロードします。ソースを読める人は画面で本文を見られます。",
     "rag.manage.name": "会社のソースを管理",
     "rag.manage.description": "会社のナレッジベースのソースを追加、置き換え、削除し、代理店ではクライアントと共有します。",
     "role.assign.name": "ロールの付与",
@@ -272,5 +274,13 @@
     "webhook.get_by_id.name": "Webhook詳細の閲覧",
     "webhook.get_by_id.description": "Webhookの詳細と最近の配信を確認できます。",
     "webhook.update.name": "Webhookの編集",
-    "webhook.update.description": "Webhookのアドレスやイベントの変更、一時停止、メッセージの再送ができます。"
+    "webhook.update.description": "Webhookのアドレスやイベントの変更、一時停止、メッセージの再送ができます。",
+    "ai.tasks.name": "会社のタスクを作る",
+    "ai.tasks.description": "会社の人がチャットでワンクリックで使うAIのタスクを作ります。",
+    "report.use.name": "レポートを使う",
+    "report.use.description": "見る権限のあるデータを質問し、ダッシュボードを見て、自分用を作れます。",
+    "report.manage.name": "会社のダッシュボードを作る",
+    "report.manage.description": "会社のメンバーが見るダッシュボードを作成、変更、削除できます。",
+    "schedule.use.name": "タスクとダッシュボードの予約",
+    "schedule.use.description": "すでに使っている AI タスクやダッシュボードを、自分のために自動実行します。"
 }

@@ -12,10 +12,10 @@ import { unsubscribeToken, unsubscribeUrl } from "tenshi/services/EmailServices/
 */
 
 export type EmailLinkKind = "confirm_account" | "reset_password" | "confirm_email" | "unsubscribe" | "login" | "recover_user" | "accept_invitation" | "forgot_password"
-    | "billing" | "plans" | "companies" | "brand";
+    | "billing" | "plans" | "companies" | "brand" | "review_payment" | "credits";
 
 /** The pages of the front end the notices open: they live there in both modes, and need no token. */
-const NOTICE_PAGES = Object.freeze({ billing: "BILLING", plans: "PLANS", companies: "COMPANIES", brand: "BRAND" } as const);
+const NOTICE_PAGES = Object.freeze({ billing: "BILLING", plans: "PLANS", companies: "COMPANIES", brand: "BRAND", review_payment: "REVIEW_PAYMENT", credits: "CREDITS" } as const);
 
 function join(base: string, path: string): string {
     const cleanBase = String(base ?? "").replace(/\/+$/, "");
@@ -42,6 +42,31 @@ export function companyLink(link: string, domain: string | null): string {
     return path === link && !link.startsWith("/") ? link : join(`https://${domain}`, path);
 }
 
+/** The page [path] of the front end ("/schedules"). */
+export function frontPage(path: string): string {
+    return join(ConfigManager.getInstance().getConfig().COMPANY.FRONT_END_HOST, path);
+}
+
+/**
+ * 3.1.26: the page [path] of the company [organizationId], for who may be working in another one when they press the button: the page
+ * /open of the front end changes the company first. Without companies, the page itself. The slashes stay as they are: a sign-in page
+ * that keeps where the person was going refuses an address with hidden ones.
+ */
+export function companyPage(path: string, organizationId: string | null): string {
+    if (organizationId === null) return frontPage(path);
+    return frontPage(`/open?company=${encodeURIComponent(organizationId)}&to=${encodeURIComponent(path).replace(/%2F/g, "/")}`);
+}
+
+/**
+ * 3.1.27: the page [kind] of the company [organizationId] for the button of a notice: who has several companies opens the one the notice
+ * talks about, not the one they were working in. Without companies, or with a page outside the front end, the page itself.
+ */
+export function companyNoticeLink(kind: "billing" | "plans" | "brand" | "credits", organizationId: string | null | undefined): string {
+    const url = emailLink(kind);
+    const path = inAppUrl(url);
+    return organizationId && path.startsWith("/") ? companyPage(path, organizationId) : url;
+}
+
 /** The link of [kind] for [token] (the token is encoded). Never throws. */
 export function emailLink(kind: EmailLinkKind, token: string = ""): string {
     const config = ConfigManager.getInstance().getConfig();
@@ -51,8 +76,8 @@ export function emailLink(kind: EmailLinkKind, token: string = ""): string {
     // "Recover your password": the page of the front end that asks for the email (without a front end, the login page)
     if (kind === "forgot_password") return links.MODE === "backend" ? (links.LOGIN || config.COMPANY.LOGIN_URL) : join(config.COMPANY.FRONT_END_HOST, links.FORGOT_PASSWORD);
     // The pages of the notices live in the front end in both modes (a project without one sets EMAIL.LINKS.BILLING and the others to a full address)
-    if (kind === "billing" || kind === "plans" || kind === "companies" || kind === "brand") {
-        const page = links[NOTICE_PAGES[kind]];
+    if (kind === "billing" || kind === "plans" || kind === "companies" || kind === "brand" || kind === "review_payment" || kind === "credits") {
+        const page = links[NOTICE_PAGES[kind]].replace("{id}", encoded);
         return /^https?:\/\//i.test(page) ? page : join(config.COMPANY.FRONT_END_HOST, page);
     }
     if (links.MODE === "backend") {

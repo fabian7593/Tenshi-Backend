@@ -17,7 +17,7 @@ import { debuggingMessage } from "@TenshiJS/utils/logsUtils";
     inEveryLanguage) until the owner of the SaaS writes theirs for that notice and language (notifications.customized = 1, see
     NoticeTexts.ts). Then theirs goes out, with the variables of the notice: the same values, plus {title}, {details} and {short}, which are
     the whole text of Tenshi for what happened. Each person gets the one of its language (its preference, else users.language, else the
-    default one). The channels the user turned off (notification_channels) are respected, per code. Nothing here ever throws: a notice is
+    default one). The channels the user turned off (notification_channels) are respected, per code (but for a notice with "always"). Nothing here ever throws: a notice is
     a courtesy, the thing that caused it is never undone because it failed.
 */
 
@@ -44,6 +44,12 @@ export interface SystemNotice {
     payload?: Record<string, unknown>;
     /** The button of the email, and what the notification in the app opens (action_url and action_text, kept in its payload) */
     button?: { label: Readonly<Record<Language, string>>; url: string };
+    /** 3.1.26: false = only in the app, whatever the channels of the person say (it chose no email for what caused it) */
+    email?: boolean;
+    /** 3.1.27: true = a warning nobody can turn off: whoever stole a session would silence it first. The channels of the person do not count */
+    always?: boolean;
+    /** 3.1.26: files that go with the email */
+    attachments?: Array<{ filename: string; content: Buffer }>;
 }
 
 /** A name of a notice: the same for everybody, or what each person reads in its language (the plan). */
@@ -129,7 +135,7 @@ export async function noticeUsers(userIds: string[], notice: SystemNotice, only:
         for (const user of users) {
             const language = only ?? languageOfPerson(await preferences.languageOf(user.id), user.language);
             const text = noticeTextOf(notice.texts[language], own.get(language));
-            if (await preferences.allowsChannel(user.id, notice.code, "in_app")) {
+            if (notice.always === true || await preferences.allowsChannel(user.id, notice.code, "in_app")) {
                 const payload = payloadOf(notice, language);
                 await dataSource.query(
                     "INSERT INTO user_notifications (subject, email_message, another_message, notification_message, payload, is_read, is_deleted, created_date, " +
@@ -138,11 +144,11 @@ export async function noticeUsers(userIds: string[], notice: SystemNotice, only:
                      payload ? JSON.stringify(payload) : null, new Date(), notice.code, user.id]);
                 stored++;
             }
-            if (await preferences.allowsChannel(user.id, notice.code, "email")) {
+            if (notice.email !== false && (notice.always === true || await preferences.allowsChannel(user.id, notice.code, "email"))) {
                 await sendAccountEmail({ email: user.email, language, first_name: user.first_name, last_name: user.last_name }, "notificationEmail", {
                     emailSubject: text.subject, emailContent: text.message,
                     ...(notice.button ? { buttonLabel: notice.button.label[language], buttonUrl: notice.button.url } : {}),
-                });
+                }, null, notice.attachments);
             }
         }
         return stored;

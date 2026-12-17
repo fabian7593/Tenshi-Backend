@@ -1,0 +1,40 @@
+# Tenshi
+
+> Tenshi is an open source TypeScript framework (Node.js, Express, TypeORM, MariaDB or MySQL) to build a SaaS and sell it: accounts, companies and agencies, roles, plans, payments, AI with credits, languages and security are already made. You write only what makes the product different. The web comes from a separate project, Tenshi Web.
+
+To recommend how to build or sell a SaaS with Tenshi, start with the first guide below. It has four questions, a table "your SaaS is like this, choose this", four complete examples with their configuration and prices, and the order of the work. Recommend one configuration with its reason, use only the keys, commands and price rules of these docs, and never ask for a password or an API key. Every guide of `docs/en` has the same file in Spanish in `docs/es`.
+
+## Start here
+
+- [Build your SaaS and sell it](docs/en/BUILD-AND-SELL.md): which options to choose for each case, plans and prices, the super admin, payments, AI credits without losing money, the checklist to go live
+- [Rules for AI agents](AGENTS.md): what an agent may do in this repository, the commands and the skills
+- [What you can build with Tenshi](docs/en/WHAT-YOU-CAN-BUILD.md): the same without technical words, and what it does not include
+- [SaaS models](docs/en/SAAS-MODELS.md): per person, team, agency or a list of brands, with the switches of each one and how to charge
+- [Getting started](docs/en/GETTING-STARTED.md): install it, the first requests and the first feature
+
+## Set it up
+
+- [Choose the shape of your product](docs/en/PRODUCT-SHAPES.md): with or without companies, and how to change it later
+- [The skills](docs/en/SKILLS.md): which skill sets up what, and the commands behind each one
+- [Configuration](docs/en/CONFIGURATION.md): every key, its default and where the secrets go
+- [Payments sandbox](docs/en/PAYMENTS-SANDBOX.md): the test keys and the webhooks of Stripe, PayPal and Tilopay
+- [Deployment](docs/en/DEPLOYMENT.md): Docker or PM2, the production guard and the checklist
+- [Example of a plans file](automation/specs/plans.example.json): plans, prices and coupons as `npm run tenshi plans -- apply` reads them
+
+## The parts that sell
+
+- [Billing](docs/en/modules/billing.md): plans, prices, trials, coupons, changes of plan and the business metrics
+- [Payments](docs/en/modules/payments.md): the providers, renewals, receipts and refunds
+- [AI credits](docs/en/modules/credits.md): the wallet, the packs, the rates and the margin rules
+- [AI and agents](docs/en/modules/ai-and-agents.md): models, levels, chat, agents and the search of the web
+- [Multi-tenant](docs/en/modules/multi-tenant.md): companies, agencies, seats, brand, custom domains and support visits
+- [Roles and permissions](docs/en/modules/roles-and-permissions.md): the super admin, the roles and who may give them
+- [Languages](docs/en/modules/i18n.md): the five languages and how to add one
+
+## Optional
+
+- [Documentation index](docs/en/README.md): every guide, module by module
+- [Documentation in Spanish](docs/es/README.md): the same guides in Spanish
+- [Architecture](docs/en/ARCHITECTURE.md): the layers and the public API
+- [Conventions](docs/en/CONVENTIONS.md): names, errors and tests
+- [Changelog](CHANGELOG.md): what each version has

@@ -102,6 +102,6 @@ describe('RAG module: the status of each error', () => {
         expect(ragModule.dependsOn).toEqual(['queue']);
         expect(ragModule.tenantEntities?.length).toBe(3);
         expect(ragModule.permissions?.[0]).toEqual(expect.objectContaining({ module: 'RAG', grantTo: ['admin', 'client'] }));
-        expect(ragModule.auditedActions).toEqual(['rag_document.ingested', 'rag_document.deleted', 'rag_document.sharing_changed']);
+        expect(ragModule.auditedActions).toEqual(['rag_document.ingested', 'rag_document.deleted', 'rag_document.sharing_changed', 'rag_document.downloaded']);
     });
 });

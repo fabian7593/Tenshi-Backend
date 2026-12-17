@@ -1,4 +1,6 @@
 import { AIClient, AICallContext } from "tenshi/ai/AIClient";
+import ConfigManager from "tenshi/config/ConfigManager";
+import { windowCharsOf } from "tenshi/ai/AIConfig";
 import { AIToolCall, AIUsage } from "tenshi/ai/AITypes";
 import { JsonSchema } from "tenshi/ai/json/JsonSchema";
 import { AITool, ApprovalHook, ToolCallRecord, ToolLoopOptions, ToolLoopState } from "tenshi/ai/tools/ToolLoop";
@@ -25,6 +27,8 @@ export interface AgentDefinition {
      * ai_usage and in the step of the run (a run that goes on uses the same version again).
      */
     prompt?: { key: string; values?: PromptValues };
+    /** 3.1.27: more lines for this run, after its role or its prompt (how to use the tools it got this time) */
+    instructions?: string;
     /** The AI profile ("fast", "smart"...); empty = the default profile */
     profile?: string;
     /** Tools it may call (a bounded tool loop) */
@@ -48,7 +52,7 @@ export interface AgentContext {
      * Where a tool loop goes on from (a checkpoint), the decision of a person, where it reports
      * its progress, and its bound when a person gave it more steps (it replaces the one of the agent)
      */
-    toolLoop?: Pick<ToolLoopOptions, "state" | "decision" | "onProgress" | "maxSteps">;
+    toolLoop?: Pick<ToolLoopOptions, "state" | "decision" | "changes" | "onProgress" | "maxSteps">;
     /** The version of the prompt of the agent to use (a run that goes on keeps the one it started with) */
     promptVersion?: number | null;
     /** 3.1.22: added at the end of the system prompt (the rules of the company of the run) */
@@ -75,6 +79,8 @@ export interface AgentOutput {
     loop: ToolLoopState | null;
     /** The version of the registry of prompts it used (null: a fixed role) */
     prompt?: { key: string; version: number } | null;
+    /** 3.1.27: the answer may say that something was done, and nothing was (ToolLoopResult.unconfirmed) */
+    unconfirmed?: boolean;
 }
 
 /** The version of the prompt of [agent] for a call of [context] (the run keeps one choice of the A/B test). */
@@ -96,7 +102,7 @@ export async function runAgent(agent: AgentDefinition, input: string, context: A
     if (!base) {
         throw new Error(`The agent "${agent.name}" needs a role or a prompt of the registry`);
     }
-    const system = context.systemSuffix ? `${base}\n\n${context.systemSuffix}` : base;
+    const system = [base, agent.instructions, context.systemSuffix].filter(Boolean).join("\n\n");
     const used = prompt ? { key: prompt.key, version: prompt.version } : null;
     const call: AICallContext = { ...context.call, purpose: `agent:${agent.name}`, ...(used ? { prompt: used } : {}) };
     const request = {
@@ -119,14 +125,17 @@ export async function runAgent(agent: AgentDefinition, input: string, context: A
 
     if (agent.tools && agent.tools.length > 0) {
         const resume = context.toolLoop ?? {};
-        const loop = await client.runTools(request, agent.tools, call, {
+        // What its tools answer goes back to the model: those requests are bound by its window, not by what a person may write
+        const bounds = { ...call, maxInputChars: call.maxInputChars ?? windowCharsOf(ConfigManager.getInstance().getConfig().AI, agent.profile) };
+        const loop = await client.runTools(request, agent.tools, bounds, {
             maxSteps: resume.maxSteps ?? agent.maxToolSteps ?? context.maxToolSteps, approve: context.approve,
-            state: resume.state, decision: resume.decision, onProgress: resume.onProgress,
+            state: resume.state, decision: resume.decision, changes: resume.changes, onProgress: resume.onProgress,
         });
         return {
             agent: agent.name, status: loop.status, text: loop.text, value: loop.text, usage: loop.usage,
             model: loop.result.model, provider: loop.result.provider, durationMs: Date.now() - started, pendingCall: loop.pendingCall,
             toolCalls: loop.toolCalls, loop: loop.status === "completed" ? null : loop.state, prompt: used,
+            ...(loop.unconfirmed ? { unconfirmed: true } : {}),
         };
     }
 

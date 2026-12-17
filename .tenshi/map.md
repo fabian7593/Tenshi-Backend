@@ -32,8 +32,10 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
 | prompts | optional | - | 13 | 2 |
-| ai | optional | - | 39 | 8 |
-| rag | optional | queue | 10 | 3 |
+| ai | optional | - | 58 | 10 |
+| rag | optional | queue | 12 | 3 |
+| reports | optional | - | 10 | 1 |
+| schedules | optional | queue | 8 | 2 |
 | uploads | optional, on by default | document, queue | 17 | 3 |
 | openapi | optional, on by default | - | 3 | 0 |
 | mcp | optional | - | 13 | 2 |
@@ -293,7 +295,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: ai.model_blocked, credits.auto_pay_failed, credits.cap_reached, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
+- events: ai.model_blocked, ai.provider_refused, credits.auto_pay_failed, credits.cap_reached, credits.exhausted, credits.expiring, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.failed, payment.needs_attention, payment.proof_uploaded, payment.refunded, payment.succeeded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.expiring, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.renewing_soon, subscription.resumed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]
@@ -605,7 +607,7 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
   - GET /credit_pack/get_all [role:CREDIT_PACK]
   - GET /credits/wallets/{ownerType}/{ownerId} [credits.read]
   - POST /credits/wallets/{ownerType}/{ownerId}/adjust [credits.adjust]
-  - POST /examples/credits/export [login]
+  - POST /examples/credits/product-description [login]
   - GET /me/credits [login]
   - DELETE /me/credits/auto-pay [login]
   - GET /me/credits/auto-pay [login]
@@ -627,7 +629,7 @@ Vector support of MariaDB 11.7+ (the vectors of the module embeddings and of the
 - module: AIModule.ts, VectorModule.ts
 - routers: AIRoutes.ts
 - controllers: AIController.ts
-- services: AIAttachmentsService.ts, AIBasicService.ts, AIChatService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIRecordsService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts
+- services: AIAppService.ts, AIAttachmentsService.ts, AIBasicService.ts, AIChatContext.ts, AIChatService.ts, AIExamService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIKnowledgeService.ts, AIRecordsService.ts, AIRulesService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts, AITaskService.ts, RunRulesHooks.ts
 - tests: test/unit/AIModule.test.ts, test/e2e/AI.e2e.test.ts
 - events: ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started
 - tables: ai_chunks
@@ -699,12 +701,14 @@ Chat, structured output, embeddings, agents and RAG
 - module: AIModule.ts, VectorModule.ts
 - routers: AIRoutes.ts
 - controllers: AIController.ts
-- services: AIAttachmentsService.ts, AIBasicService.ts, AIChatService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIRecordsService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts
+- services: AIAppService.ts, AIAttachmentsService.ts, AIBasicService.ts, AIChatContext.ts, AIChatService.ts, AIExamService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIKnowledgeService.ts, AIRecordsService.ts, AIRulesService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts, AITaskService.ts, RunRulesHooks.ts
 - tests: test/unit/AIModule.test.ts, test/e2e/AI.e2e.test.ts
-- events: ai.guardrail_blocked, ai_conversation.shared, ai_instructions.updated, ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started
-- tables: ai_conversation_shares, ai_conversations, ai_feedback, ai_instructions, ai_messages, ai_run_steps, ai_runs, ai_usage
+- events: ai.guardrail_blocked, ai_conversation.shared, ai_instructions.updated, ai_knowledge.updated, ai_model.exam_started, ai_rules.updated, ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started, ai_task.created, ai_task.deleted, ai_task.updated
+- tables: ai_conversation_shares, ai_conversations, ai_feedback, ai_instructions, ai_messages, ai_model_exams, ai_run_steps, ai_runs, ai_tasks, ai_usage
 - routes (who may call them):
+  - GET /ai/agents [role:AI]
   - POST /ai/chat [role:AI]
+  - GET /ai/context [role:AI]
   - GET /ai/conversations [role:AI]
   - POST /ai/conversations [role:AI]
   - DELETE /ai/conversations/{id} [role:AI]
@@ -713,15 +717,22 @@ Chat, structured output, embeddings, agents and RAG
   - GET /ai/conversations/{id}/attachments [role:AI]
   - POST /ai/conversations/{id}/attachments [role:AI]
   - DELETE /ai/conversations/{id}/attachments/{attachmentId} [role:AI]
+  - GET /ai/conversations/{id}/attachments/{attachmentId}/file [role:AI]
   - POST /ai/conversations/{id}/attachments/{attachmentId}/save [role:AI]
+  - GET /ai/conversations/{id}/attachments/{attachmentId}/text [role:AI]
+  - GET /ai/conversations/{id}/context [role:AI]
   - POST /ai/conversations/{id}/copy [role:AI]
   - DELETE /ai/conversations/{id}/messages/{messageId}/feedback [role:AI]
   - PUT /ai/conversations/{id}/messages/{messageId}/feedback [role:AI]
   - POST /ai/conversations/{id}/regenerate [role:AI]
   - GET /ai/conversations/{id}/share [role:AI]
   - PUT /ai/conversations/{id}/share [role:AI]
+  - POST /ai/conversations/{id}/stop [role:AI]
+  - POST /ai/conversations/{id}/summarize [role:AI]
   - GET /ai/conversations/shared [role:AI]
   - POST /ai/embed [role:AI]
+  - GET /ai/exams [role:AI]
+  - POST /ai/exams [role:AI]
   - GET /ai/features [role:AI]
   - GET /ai/feedback [role:AI]
   - GET /ai/feedback/options [role:AI]
@@ -730,7 +741,12 @@ Chat, structured output, embeddings, agents and RAG
   - POST /ai/forms/{id}/complete [role:AI]
   - GET /ai/instructions [role:AI]
   - PUT /ai/instructions [role:AI]
+  - GET /ai/knowledge [role:AI]
+  - PUT /ai/knowledge [role:AI]
   - GET /ai/margins [role:AI]
+  - GET /ai/rules [role:AI]
+  - PUT /ai/rules [role:AI]
+  - GET /ai/rules/stopped [role:AI]
   - GET /ai/runs [role:AI]
   - POST /ai/runs [role:AI]
   - GET /ai/runs/{id} [role:AI]
@@ -738,8 +754,13 @@ Chat, structured output, embeddings, agents and RAG
   - POST /ai/runs/{id}/close [role:AI]
   - POST /ai/runs/{id}/continue [role:AI]
   - GET /ai/runs/{id}/events [role:AI]
+  - POST /ai/runs/{id}/retry [role:AI]
   - GET /ai/search [role:AI]
   - POST /ai/structured [role:AI]
+  - GET /ai/tasks [role:AI]
+  - POST /ai/tasks [role:AI]
+  - DELETE /ai/tasks/{id} [role:AI]
+  - PUT /ai/tasks/{id} [role:AI]
   - GET /ai/tiers [role:AI]
   - GET /ai/usage [role:AI]
   - GET /ai/usage/summary [role:AI]
@@ -753,7 +774,7 @@ Documents split in chunks by the queue, keyword or hybrid search, and answers wi
 - routers: RagRoutes.ts
 - controllers: RagController.ts
 - tests: test/unit/RagModule.test.ts, test/e2e/Rag.e2e.test.ts
-- events: rag_document.deleted, rag_document.ingested, rag_document.sharing_changed
+- events: rag_document.deleted, rag_document.downloaded, rag_document.ingested, rag_document.sharing_changed
 - tables: rag_chunks, rag_document_versions, rag_documents
 - routes (who may call them):
   - POST /rag/ask [role:RAG]
@@ -762,10 +783,58 @@ Documents split in chunks by the queue, keyword or hybrid search, and answers wi
   - DELETE /rag/documents/{id} [role:RAG]
   - GET /rag/documents/{id} [role:RAG]
   - PATCH /rag/documents/{id} [rag.manage]
+  - GET /rag/documents/{id}/file [role:RAG]
+  - GET /rag/documents/{id}/text [role:RAG]
   - GET /rag/documents/{id}/versions [role:RAG]
   - GET /rag/limits [role:RAG]
   - POST /rag/search [role:RAG]
   - GET /rag/shared [role:RAG]
+
+## reports
+
+Reports and dashboards over the data the modules open, by hand or asked in words
+
+- folder: `tenshi/builtin/reports`
+- module: ReportsModule.ts
+- routers: ReportRoutes.ts
+- controllers: ReportController.ts
+- services: DashboardService.ts, ReportFiles.ts, ReportService.ts
+- tests: test/unit/Reports.test.ts, test/e2e/Reports.e2e.test.ts
+- events: report_dashboard.created, report_dashboard.deleted, report_dashboard.updated
+- tables: report_dashboards
+- routes (who may call them):
+  - GET /reports/catalog [report.use]
+  - GET /reports/dashboards [report.use]
+  - POST /reports/dashboards [report.use]
+  - DELETE /reports/dashboards/{id} [report.use]
+  - GET /reports/dashboards/{id} [report.use]
+  - PUT /reports/dashboards/{id} [report.use]
+  - POST /reports/draft [report.use]
+  - POST /reports/export [report.use]
+  - POST /reports/query [report.use]
+  - POST /reports/results [report.use]
+
+## schedules
+
+Tasks of the AI and dashboards that run by themselves for each person
+
+- folder: `tenshi/builtin/schedules`
+- module: SchedulesModule.ts
+- routers: ScheduleRoutes.ts
+- controllers: ScheduleController.ts
+- services: ScheduleNotices.ts, ScheduleService.ts, ScheduleStore.ts, ScheduleWorker.ts
+- tests: test/unit/Schedules.test.ts, test/e2e/Schedules.e2e.test.ts
+- events: schedule.created, schedule.deleted, schedule.updated
+- tables: schedule_runs, schedules
+- routes (who may call them):
+  - GET /schedules [schedule.use]
+  - POST /schedules [schedule.use]
+  - DELETE /schedules/{id} [schedule.use]
+  - GET /schedules/{id} [schedule.use]
+  - PUT /schedules/{id} [schedule.use]
+  - PUT /schedules/{id}/active [schedule.use]
+  - POST /schedules/{id}/run [schedule.use]
+  - GET /schedules/{id}/runs [schedule.use]
 
 ## uploads
 

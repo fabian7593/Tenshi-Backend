@@ -407,6 +407,8 @@ Listas que un proyecto puede elegir (revisa la licencia y los términos de cada 
 
 `/user/*` administra otras cuentas y pide los permisos `user.*`. Un cliente necesita otra cosa: editar **su propio** perfil y cambiar **su propia** contraseña. Esas rutas piden solo un JWT (ningún permiso) y siempre trabajan sobre el usuario del token: un `id` en el cuerpo o en la URL se ignora.
 
+`PUT /user/edit` es la ruta de quien administra cuentas. Sobre tu **propia** cuenta ignora `email` y `password` (3.1.27), como ya ignoraba el rol y el estado: una sesión que alguien dejó abierta en una computadora compartida no debe bastar para quedarse con la cuenta. Usa `POST /me/email` y `POST /me/password`, que piden la contraseña actual.
+
 | Ruta | Cuerpo | Respuesta (`data`) |
 |---|---|---|
 | `GET /me/profile` | ninguno | `{ id, first_name, last_name, full_name, email, user_name, phone_number, language, profile_picture_url, role, account_status, email_status, news_emails, pending_email }` |
@@ -429,7 +431,7 @@ Listas que un proyecto puede elegir (revisa la licencia y los términos de cada 
 2. La nueva sigue la [política de contraseñas](#la-política-de-contraseñas) con el email y el nombre del usuario (400 con `data: { "field": "password", "rules": [...] }`, igual que el registro), y no puede ser la actual (400).
 3. Se guarda el hash, los contadores de intentos fallidos vuelven a cero y un enlace de «olvidé mi contraseña» enviado antes deja de funcionar.
 4. **Todas las demás sesiones del usuario terminan** (sus tokens de acceso y de refresco se detienen al instante, en todos los procesos); la sesión de esta petición sigue, con los mismos tokens.
-5. Se publica el evento `user.password_changed` (`via: "change"`, evento de seguridad) y un email (plantilla `passwordChanged`, en el idioma del usuario) avisa al dueño. Si usas otro canal, suscríbete a ese evento.
+5. Se publica el evento `user.password_changed` (`via: "change"`, evento de seguridad) y un email (plantilla `passwordChanged`, en el idioma del usuario) avisa al dueño. El mismo correo sale cuando la contraseña se define con el enlace de «olvidé mi contraseña» y cuando un admin la cambia con `PUT /user/edit` (3.1.27). Si usas otro canal, suscríbete a ese evento.
 
 Una cuenta de inicio de sesión social que nunca tuvo contraseña no puede probar una actual: pone su primera contraseña con el flujo de olvidé mi contraseña.
 
@@ -462,6 +464,8 @@ Una cuenta de inicio de sesión social que nunca tuvo contraseña no puede proba
 2. El correo **todavía no cambia**. La dirección espera en `pending_email` (`GET /me/profile` la muestra) con el SHA-256 de un token de un solo uso (nunca el token) que vence a los `AUTH.EMAIL_CHANGE_TTL_MINUTES` (60). La dirección **nueva** recibe el enlace; la **vieja**, un aviso con la dirección nueva. Una segunda solicitud reemplaza la primera.
 3. `GET /me/email/confirm/:token` (el enlace; público, sin JWT ni API key): revisa el hash y el vencimiento, revisa de nuevo que nadie tomó la dirección (409 `email_in_use`, y el cambio se descarta), cambia el correo, borra los enlaces viejos de reinicio y activación, **cierra todas las sesiones** (el enlace no tiene sesión que conservar: vuelve a entrar con el correo nuevo, motivo `email_changed`), avisa a la dirección vieja y escribe el evento de seguridad `user.email_changed` (`user.email_change_requested` en el paso 1). Un enlace equivocado, usado o vencido responde 401 `data: { "reason": "link_invalid" }`. El botón del correo lleva al front (`EMAIL.LINKS.CONFIRM_EMAIL`, por defecto `/confirm-email/{token}`); esa página llama esta ruta, que responde JSON.
 4. `DELETE /me/email` (JWT, sin permiso) cancela el cambio pendiente: borra la dirección, el token y el vencimiento y responde `{ "pending_email": null }` (el mismo 200 cuando no había nada pendiente). El enlace que se envió deja de funcionar.
+
+**Cuando un admin cambia el correo o la contraseña de alguien** (`PUT /user/edit?id=`), esa persona recibe los mismos correos (`emailChangedEmail`, `passwordChangedEmail`) en la dirección que la cuenta tenía **antes** (3.1.27). La vieja es la que seguro es suya: un cambio equivocado o malintencionado apuntaría a la nueva. Nadie puede apagar estos correos; la razón está en [qué avisos manda tu SaaS](notifications-and-email.md#qué-avisos-manda-tu-saas-3127).
 
 ### Qué ofrece el backend: `GET /app/capabilities`
 
@@ -521,7 +525,7 @@ flowchart TD
 
 **Refresco.** `POST /auth/refresh_token` revisa la firma del token de refresco **y** que su sesión siga abierta en la base de datos (nunca desde la caché), escribe la última actividad y devuelve un nuevo token de acceso. El viejo `GET /refresh_token/:token` todavía funciona para clientes antiguos pero responde `Deprecation: true`: un token en una URL termina en los registros de acceso.
 
-**Recuperación de contraseña.** `POST /forgot_password` envía un enlace por correo, `GET /verify_forgot_password/:token` lo revisa y `POST /reset_password/:token` define la nueva contraseña y termina todas las sesiones. `POST /auth/recover_user` desbloquea una cuenta bloqueada por demasiados fallos.
+**Recuperación de contraseña.** `POST /forgot_password` envía un enlace por correo, `GET /verify_forgot_password/:token` lo revisa y `POST /reset_password/:token` define la nueva contraseña, termina todas las sesiones y le avisa a la persona por correo que la contraseña cambió (3.1.27): esto lo puede hacer cualquiera que abra un buzón, así que su dueño se entera. `POST /auth/recover_user` desbloquea una cuenta bloqueada por demasiados fallos. Nunca abre una cuenta que un admin suspendió, ni una cerrada (3.1.27): la respuesta es la misma, para que nadie sepa que la cuenta está suspendida, pero no sale ningún correo y un enlace de antes deja de servir.
 
 **Inicio de sesión social** (`OAuthLoginService` + `tenshi/oauth/`):
 1. `start` crea un **ticket de estado** en `auth_tickets` (una tabla de valores de vida corta y un solo uso) con un `nonce` aleatorio y un verificador PKCE. Solo se guarda el SHA-256 del valor.

@@ -270,6 +270,24 @@ Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many ti
 
 **Tipos de precio** (`tenshi/billing/Periods.ts`): `recurring` tiene `interval` (day, week, month, year) e `interval_count`; `prepaid` paga `period_count` períodos de una vez, el siguiente período empieza solo y la suscripción **expira** al final (un evento de aviso `subscription.expiring` sale `PLANS.EXPIRY_NOTICE_DAYS` días antes); `lifetime` es un solo pago y nunca termina, con períodos mensuales por dentro (para que un sistema de créditos pueda dar créditos cada mes). Los finales de período respetan el calendario: un mes después del 31 de enero es el último día de febrero, y la zona horaria es `PLANS.TIMEZONE`.
 
+**Varios meses de una vez, con descuento (3.1.27).** Un precio es siempre el monto final, y un plan puede tener varios. Así que «15 % menos si pagan 6 meses» no es un cupón ni una regla: es un precio más. Con un mes de 10.00, seis meses con 15 % menos son 10.00 × 6 × 0.85 = 51.00:
+
+```bash
+curl -X POST http://localhost:3000/plan_price/add ... \
+  -d '{ "plan_id": 140, "amount": 5100, "currency": "USD", "interval": "month", "interval_count": 6 }'
+```
+
+- Un año es `"interval": "year"`. Lo que ve el cliente es lo que se cobra, y se renueva a ese mismo precio cada 6 meses, o cada año.
+- La web de Tenshi hace la cuenta: en el editor de un plan escribes el porcentaje de 6 y de 12 meses, y ella hace esos precios a partir del mensual. La página de precios muestra el ahorro sola, contra el precio mensual del mismo plan («Ahorra 20 %, 8.00 al mes»).
+- Para cambiar el descuento, archiva ese precio y haz otro (mira abajo). Quien ya lo paga lo conserva.
+- **Con créditos en el plan, el descuento tiene un límite.** Los créditos se dan cada mes, también cuando el año se paga de una vez, así que cada mes tiene que pagar su propia IA. Un plan o un precio que la vendería a pérdida responde `400` con `data.reason: "ai_at_a_loss"` y no se guarda nada ([Créditos de IA, «Nunca a pérdida»](credits.md)).
+
+| ¿Cuál elijo? | Elige | Ejemplo |
+|---|---|---|
+| Quien paga más meses paga menos, siempre y para todos | Un precio de 6 o de 12 meses | «Ahorra 20 % pagando el año» |
+| Una campaña, con una fecha o un número de usos | Un cupón: un código que el cliente escribe | «BLACK50», hasta el domingo, 100 usos |
+| Un trato especial para un cliente | Un cupón de un solo uso | 30 % menos para el primer cliente de una agencia |
+
 **Un precio usado nunca se edita.** Si una suscripción o un pago apunta a un precio, `PUT /plan_price/edit` responde `409` y te dice que lo **archives** (`POST /plan_price/archive?id=`) y crees uno nuevo al lado. Un plan en uso tampoco se puede borrar. Los clientes antiguos conservan lo que compraron.
 
 **Comprar** (`POST /me/subscription`): el controlador lee el dueño (el usuario, o la organización en multi; con `organization.billing`), elige el precio (`price_id`, o el precio por defecto del plan), aplica el cupón si hay uno y llama a `PaymentService.startPayment` con la Idempotency-Key del dueño. Si el cobro final es **0** (un cupón de 100 %, o crédito que sobra), el plan empieza sin un pago (`SUBSCRIPTION_STARTED_FREE`). Si no, la suscripción empieza **cuando el pago tiene éxito** (incluso más tarde, por «webhook»).
@@ -301,6 +319,7 @@ Un cliente decide qué mostrar por `data.reason`, nunca por el texto de `info`: 
 | Estado | `data.reason` | `data` extra | Qué muestra el cliente |
 |---|---|---|---|
 | 402 | `insufficient_credits` | ninguno (una corrida: también el saldo) | Comprar créditos |
+| 400 | `ai_at_a_loss` | ninguno (`info` trae las cifras) | A quien edita los planes: subir el precio, o dar menos créditos (3.1.27, ver [créditos](credits.md)) |
 | 402 | `credit_cap` | `cap` (`wallet` o `person`), `source`, `limit`, `used`, `resets_at` | Esperar hasta `resets_at`, o pedirle a quien maneja la facturación que suba el tope (3.1.5, ver [créditos](credits.md)) |
 | 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Cambiar de plan (un plan mejor permite más) |
 | 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; encabezado `Retry-After` | Esperar hasta `resets_at` (ningún plan permite más) |
@@ -325,7 +344,7 @@ Las demás respuestas de una llamada de IA que falla (`limit`, `structured_outpu
 | `/plan/*`, `/plan_price/*`, `/coupon/*` | permisos de admin `plan.*`, `plan_price.*`, `coupon.*` |
 | `GET/POST/PUT /subscriptions` | permiso de admin `subscription.*` (asignar un plan a mano) |
 
-**Configuración** (`PLANS`, todo en vivo): `GRACE_DAYS` 3, `CACHE_CHECK_SECONDS` 1, `DOWNGRADE_AT_PERIOD_END` true, `EXPIRY_NOTICE_DAYS` 7, `TIMEZONE` `UTC`. Mira [la referencia de configuración](../CONFIGURATION.md). **Si vienes de una versión 2.0 antigua:** `PLANS.CATALOG` y `PLANS.DEFAULT_PLAN` pasaron a la base de datos; el primer arranque importa el catálogo viejo una vez y avisa hasta que quites las llaves ([UPGRADING](../UPGRADING.md)).
+**Configuración** (`PLANS`, todo en vivo): `GRACE_DAYS` 3, `CACHE_CHECK_SECONDS` 1, `DOWNGRADE_AT_PERIOD_END` true, `EXPIRY_NOTICE_DAYS` 7, `AUTO_RENEWAL_NOTICE_DAYS` 15, `TIMEZONE` `UTC`. Mira [la referencia de configuración](../CONFIGURATION.md). **Si vienes de una versión 2.0 antigua:** `PLANS.CATALOG` y `PLANS.DEFAULT_PLAN` pasaron a la base de datos; el primer arranque importa el catálogo viejo una vez y avisa hasta que quites las llaves ([UPGRADING](../UPGRADING.md)).
 
 
 ### 3.1 Lo que la fase 2.1i agregó a la facturación
@@ -390,7 +409,7 @@ Los recibos de cada pago están en la [guía de pagos](payments.md#32-recibos-y-
 |---|---|---|
 | Quién cobra | el proveedor (una suscripción de Stripe o PayPal) o Tenshi (un método guardado: `stripe`, `tilopay`, `fake`) | el cliente, cada periodo |
 | Proveedores | Stripe, PayPal con `RENEWAL: "automatic"`, Tilopay con su tarjeta guardada | PayPal con `RENEWAL: "manual"` (por defecto), transferencias `manual` |
-| Antes del fin | nada que avisar (el aviso de la prueba sigue aplicando) | un aviso a `PLANS.RENEWAL_NOTICE_DAYS` días (7 por defecto) y un recordatorio el último día |
+| Antes del fin | un período de 6 meses o más: un aviso `PLANS.AUTO_RENEWAL_NOTICE_DAYS` días antes (por defecto 15; 3.1.27). Uno más corto: nada que avisar (el aviso de la prueba sigue aplicando) | un aviso a `PLANS.RENEWAL_NOTICE_DAYS` días (7 por defecto) y un recordatorio el último día |
 | Si no se paga | el cobro se reintenta en `PLANS.RETRY_DAYS`, luego `past_due` | `past_due` de inmediato, el aviso «paga para seguir» |
 | Después | tras `PLANS.GRACE_DAYS` expira | tras `PLANS.GRACE_DAYS` expira |
 
@@ -639,7 +658,24 @@ En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar de
 | `subscription.expired` | `SUBSCRIPTION_ENDED` | «Tu plan {plan} terminó; ahora estás en {plan por defecto}». No se borró nada. |
 | `payment.refunded` | `PAYMENT_REFUNDED` | Cuánto se devolvió, todo o una parte, y de qué pago (su número de recibo; si no, su referencia). |
 
-**Nunca dos correos por lo mismo.** El recibo ya dice lo que se pagó, así que ningún aviso repite un monto pagado. Una prueba gratis que empieza no manda nada (el recordatorio antes de que termine ya existe). Una cancelación que aplica ya solo manda «terminó». Un plan que termina porque otro lo reemplazó, y la cancelación y el fin que hace el cierre de una empresa, no mandan nada. Una baja programada se avisa cuando se programa, no otra vez cuando se aplica (el evento lleva `fromSchedule: true`). El recordatorio de la prueba, el de renovación, el pago fallido y los puestos en pausa siguen con sus propios avisos (`BillingNotices.ts`, `PlanFitNotices.ts`).
+**Nunca dos correos por lo mismo.** El recibo ya dice lo que se pagó, así que ningún aviso repite un monto pagado. Una prueba gratis que empieza no manda nada (el recordatorio antes de que termine ya existe). Una cancelación que aplica ya solo manda «terminó». Un plan que termina porque otro lo reemplazó, y la cancelación y el fin que hace el cierre de una empresa, no mandan nada. Una baja programada se avisa cuando se programa, no otra vez cuando se aplica (el evento lleva `fromSchedule: true`). Los recordatorios antes de una fecha, el pago fallido y los puestos en pausa siguen con sus propios avisos (la tabla que sigue, `PlanFitNotices.ts`).
+
+**Antes de una fecha, y cuando un cobro falla** (`BillingNotices.ts`). `NOTIFICATIONS.BILLING_UPDATES_ENABLED` no los toca: cada uno tiene su propio ajuste, y `0` días lo apaga.
+
+| Evento | Aviso | Qué dice | Ajuste |
+|---|---|---|---|
+| `subscription.trial_ending` | `SUBSCRIPTION_TRIAL_ENDING` | Cuándo termina la prueba, y qué se cobra y a qué tarjeta cuando hay una | `PLANS.TRIAL_NOTICE_DAYS` (3) |
+| `subscription.renewal_due` | `SUBSCRIPTION_RENEWAL_DUE` | El cliente paga a mano: paga el próximo período, con el botón, y una vez más el último día | `PLANS.RENEWAL_NOTICE_DAYS` (7) |
+| `subscription.renewing_soon` (3.1.27) | `SUBSCRIPTION_RENEWS_SOON` | Un período de **6 meses o más** que se cobra solo: el día, el monto, la tarjeta y cómo cancelar antes. Una vez por período; ninguno cuando no hay nada que cobrar | `PLANS.AUTO_RENEWAL_NOTICE_DAYS` (15) |
+| `subscription.expiring` | `SUBSCRIPTION_ENDS_SOON` (3.1.27) | Un plan **pagado por adelantado** (`prepaid`) termina y no se renueva: págalo otra vez, con el botón a los planes. Una vez | `PLANS.EXPIRY_NOTICE_DAYS` (7) |
+| `subscription.renewal_failed` | `SUBSCRIPTION_PAYMENT_FAILED` | El cobro falló (en cada intento), o terminó sin pago un período que se paga a mano: hasta cuándo funciona el plan y qué hacer | `PLANS.RETRY_DAYS`, `PLANS.GRACE_DAYS` |
+| `payment_method.backup_charged` | `PAYMENT_METHOD_BACKUP_CHARGED` | La tarjeta principal falló y pagó la de respaldo | ninguno |
+
+*Ejemplo.* Acme paga Pro por año con una tarjeta guardada, y el año termina el 30 de junio. El 15 de junio su dueño lee «Tu plan Pro se renueva el 30 de junio», cuánto se cobrará y a qué tarjeta. Si ya no lo usa, lo cancela a tiempo. Sin ese aviso, lo primero que ve es un cobro que había olvidado, y le pide al banco que le devuelva el dinero: una disputa te cuesta el dinero y una comisión.
+
+**¿Cuál elijo? (el aviso de un plan largo)** Deja los 15 días. Las redes de tarjetas piden un recordatorio antes de una renovación larga: Mastercard lo pide entre 7 y 30 días antes, para planes de 6 meses o más. Las fuentes no coinciden en la ventana exacta, así que revisa la regla vigente de tu proveedor. Pon `0` solo cuando tu proveedor ya manda ese recordatorio. Un plan mensual no recibe ninguno a propósito: doce recordatorios al año le enseñan a la gente a ignorarlos, y su recibo ya dice lo que se pagó.
+
+La lista completa, con los avisos que no son de un plan: [qué avisos manda tu SaaS](notifications-and-email.md#qué-avisos-manda-tu-saas-3127).
 
 **¿Cuál elijo?** Deja `NOTIFICATIONS.BILLING_UPDATES_ENABLED` en `true` (por defecto) cuando el proveedor de pagos no manda correos propios sobre el plan (Tilopay, una transferencia manual, el proveedor falso). Ponla en `false` cuando el proveedor de pagos ya manda estos correos a tus clientes (Stripe Billing puede, desde su panel), para que nadie reciba dos. Es live: sin reiniciar. `npm run tenshi email preview` muestra cada aviso de cobro en los cinco idiomas, claro y oscuro.
 

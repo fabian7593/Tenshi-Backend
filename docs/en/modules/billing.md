@@ -268,6 +268,24 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 
 **Price types** (`tenshi/billing/Periods.ts`): `recurring` has `interval` (day, week, month, year) and `interval_count`; `prepaid` pays `period_count` periods at once, the next period starts by itself and the subscription **expires** at the end (a notice event `subscription.expiring` goes out `PLANS.EXPIRY_NOTICE_DAYS` before); `lifetime` is one payment and never ends, with monthly periods inside (so a credit system can give credits each month). Period ends respect the calendar: a month after Jan 31 is the last day of February, and the zone is `PLANS.TIMEZONE`.
 
+**Several months at once, with a discount (3.1.27).** A price is always the final amount, and a plan may have several. So "15 % off if they pay 6 months" is not a coupon nor a rule: it is one more price. With a month of 10.00, six months with 15 % off are 10.00 × 6 × 0.85 = 51.00:
+
+```bash
+curl -X POST http://localhost:3000/plan_price/add ... \
+  -d '{ "plan_id": 140, "amount": 5100, "currency": "USD", "interval": "month", "interval_count": 6 }'
+```
+
+- A year is `"interval": "year"`. What the customer sees is what is charged, and it renews at that same price every 6 months, or every year.
+- The web of Tenshi does the sum: in the editor of a plan you type the percent of 6 and of 12 months, and it makes those prices out of the monthly one. The page of prices shows the saving by itself, against the monthly price of the same plan ("Save 20 %, 8.00 a month").
+- To change the discount, archive that price and make another one (see below). Who already pays it keeps it.
+- **With credits in the plan, the discount has a limit.** The credits are given every month, also when the year is paid at once, so each month must pay its own AI. A plan or a price that would sell it at a loss answers `400` with `data.reason: "ai_at_a_loss"` and nothing is saved ([AI credits, "Never at a loss"](credits.md)).
+
+| Which one do I choose? | Choose | Example |
+|---|---|---|
+| Who pays more months pays less, always and for everybody | A price of 6 or 12 months | "Save 20 % by the year" |
+| A campaign, with a date or a number of uses | A coupon: a code the customer writes | "BLACK50", until Sunday, 100 uses |
+| A special deal for one customer | A coupon of one use | 30 % off for the first client of an agency |
+
 **A used price is never edited.** If a subscription or a payment points to a price, `PUT /plan_price/edit` answers `409` and tells you to **archive** it (`POST /plan_price/archive?id=`) and create a new one beside it. A plan in use cannot be deleted either. Old customers keep what they bought.
 
 **Buying** (`POST /me/subscription`): the controller reads the owner (user, or organization in multi; with `organization.billing`), picks the price (`price_id`, or the plan's default price), applies the coupon if there is one, and calls `PaymentService.startPayment` with the owner's Idempotency-Key. If the final charge is **0** (a 100 % coupon, or credit left over), the plan starts without a payment (`SUBSCRIPTION_STARTED_FREE`). Otherwise the subscription starts **when the payment succeeds** (even later, by webhook).
@@ -299,6 +317,7 @@ A client decides what to show by `data.reason`, never by the text of `info`: the
 | Status | `data.reason` | Extra `data` | What the client shows |
 |---|---|---|---|
 | 402 | `insufficient_credits` | none (a run: the balance too) | Buy credits |
+| 400 | `ai_at_a_loss` | none (`info` has the figures) | To who edits the plans: raise the price, or give fewer credits (3.1.27, see [credits](credits.md)) |
 | 402 | `credit_cap` | `cap` (`wallet` or `person`), `source`, `limit`, `used`, `resets_at` | Wait until `resets_at`, or ask who manages the billing to raise the cap (3.1.5, see [credits](credits.md)) |
 | 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Change plan (a better plan allows more) |
 | 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; header `Retry-After` | Wait until `resets_at` (no plan allows more) |
@@ -323,7 +342,7 @@ The other answers of an AI call that fails (`limit`, `structured_output`, `unava
 | `/plan/*`, `/plan_price/*`, `/coupon/*` | admin permissions `plan.*`, `plan_price.*`, `coupon.*` |
 | `GET/POST/PUT /subscriptions` | admin permission `subscription.*` (assign a plan by hand) |
 
-**Config** (`PLANS`, all live): `GRACE_DAYS` 3, `CACHE_CHECK_SECONDS` 1, `DOWNGRADE_AT_PERIOD_END` true, `EXPIRY_NOTICE_DAYS` 7, `TIMEZONE` `UTC`. See [the configuration reference](../CONFIGURATION.md). **Coming from an older 2.0 build:** `PLANS.CATALOG` and `PLANS.DEFAULT_PLAN` moved to the database; the first start imports the old catalog once and warns until you remove the keys ([UPGRADING](../UPGRADING.md)).
+**Config** (`PLANS`, all live): `GRACE_DAYS` 3, `CACHE_CHECK_SECONDS` 1, `DOWNGRADE_AT_PERIOD_END` true, `EXPIRY_NOTICE_DAYS` 7, `AUTO_RENEWAL_NOTICE_DAYS` 15, `TIMEZONE` `UTC`. See [the configuration reference](../CONFIGURATION.md). **Coming from an older 2.0 build:** `PLANS.CATALOG` and `PLANS.DEFAULT_PLAN` moved to the database; the first start imports the old catalog once and warns until you remove the keys ([UPGRADING](../UPGRADING.md)).
 
 
 ### 3.1 What phase 2.1i added to billing
@@ -388,7 +407,7 @@ The receipts of each payment are in the [payments guide](payments.md#32-receipts
 |---|---|---|
 | Who charges | the provider (a Stripe or PayPal subscription) or Tenshi (a saved method: `stripe`, `tilopay`, `fake`) | the customer, each period |
 | Providers | Stripe, PayPal with `RENEWAL: "automatic"`, Tilopay with its card on file | PayPal with `RENEWAL: "manual"` (default), `manual` transfers |
-| Before the end | nothing to say (the trial notice still applies) | a notice at `PLANS.RENEWAL_NOTICE_DAYS` days (default 7) and a reminder on the last day |
+| Before the end | a period of 6 months or more: a notice `PLANS.AUTO_RENEWAL_NOTICE_DAYS` days before (default 15; 3.1.27). A shorter one: nothing to say (the trial notice still applies) | a notice at `PLANS.RENEWAL_NOTICE_DAYS` days (default 7) and a reminder on the last day |
 | If it is not paid | the charge is retried on `PLANS.RETRY_DAYS`, then `past_due` | `past_due` at once, the "pay to keep" notice |
 | Then | after `PLANS.GRACE_DAYS` it expires | after `PLANS.GRACE_DAYS` it expires |
 
@@ -637,7 +656,24 @@ In multi-tenant mode the body names the company (`organization_id`) instead of t
 | `subscription.expired` | `SUBSCRIPTION_ENDED` | "Your plan {plan} ended; you are now on {default plan}". Nothing was deleted. |
 | `payment.refunded` | `PAYMENT_REFUNDED` | How much was refunded, all or part, and of which payment (its receipt number, else its reference). |
 
-**Never two emails for the same thing.** The receipt already says what was paid, so no notice repeats an amount paid. A free trial that starts sends nothing (the reminder before it ends already exists). A cancel that applies now sends only "ended". A plan that ends because another one replaced it, and the cancel and the end that the closing of a company makes, send nothing. A scheduled downgrade is announced when it is scheduled, not again when it applies (the event carries `fromSchedule: true`). The trial reminder, the renewal reminder, the failed payment and the paused seats keep their own notices (`BillingNotices.ts`, `PlanFitNotices.ts`).
+**Never two emails for the same thing.** The receipt already says what was paid, so no notice repeats an amount paid. A free trial that starts sends nothing (the reminder before it ends already exists). A cancel that applies now sends only "ended". A plan that ends because another one replaced it, and the cancel and the end that the closing of a company makes, send nothing. A scheduled downgrade is announced when it is scheduled, not again when it applies (the event carries `fromSchedule: true`). The reminders before a date, the failed payment and the paused seats keep their own notices (the next table, `PlanFitNotices.ts`).
+
+**Before a date, and when a charge fails** (`BillingNotices.ts`). `NOTIFICATIONS.BILLING_UPDATES_ENABLED` does not touch these: each one has its own setting, and `0` days turns it off.
+
+| Event | Notice | What it says | Setting |
+|---|---|---|---|
+| `subscription.trial_ending` | `SUBSCRIPTION_TRIAL_ENDING` | When the trial ends, and what is charged and to which card when there is one | `PLANS.TRIAL_NOTICE_DAYS` (3) |
+| `subscription.renewal_due` | `SUBSCRIPTION_RENEWAL_DUE` | The customer pays by hand: pay the next period, with the button, and once more on the last day | `PLANS.RENEWAL_NOTICE_DAYS` (7) |
+| `subscription.renewing_soon` (3.1.27) | `SUBSCRIPTION_RENEWS_SOON` | A period of **6 months or more** that is charged by itself: the day, the amount, the card and how to cancel before it. Once per period; none when there is nothing to charge | `PLANS.AUTO_RENEWAL_NOTICE_DAYS` (15) |
+| `subscription.expiring` | `SUBSCRIPTION_ENDS_SOON` (3.1.27) | A plan **paid in advance** (`prepaid`) ends and does not renew: pay it again, with the button to the plans. Once | `PLANS.EXPIRY_NOTICE_DAYS` (7) |
+| `subscription.renewal_failed` | `SUBSCRIPTION_PAYMENT_FAILED` | The charge failed (each try), or a period paid by hand ended without its payment: until when the plan works and what to do | `PLANS.RETRY_DAYS`, `PLANS.GRACE_DAYS` |
+| `payment_method.backup_charged` | `PAYMENT_METHOD_BACKUP_CHARGED` | The main card failed and the backup one paid | none |
+
+*Example.* Acme pays Pro by the year with a saved card, and the year ends on June 30. On June 15 its owner reads "Your Pro plan renews on June 30", how much will be charged and to which card. If they no longer use it, they cancel in time. Without that notice the first thing they see is a charge they forgot, and they ask the bank for the money back: a dispute costs you the money and a fee.
+
+**Which one do I choose? (the notice of a long plan)** Keep the 15 days. The card networks ask for a reminder before a long renewal: Mastercard asks for it between 7 and 30 days before, for plans of 6 months or more. The sources differ on the exact window, so check the current rule of your provider. Set `0` only when your provider already sends that reminder. A monthly plan gets none on purpose: twelve reminders a year teach people to ignore them, and its receipt already says what was paid.
+
+The complete list, with the notices that are not about a plan: [which notices does your SaaS send](notifications-and-email.md#which-notices-does-your-saas-send-3127).
 
 **Which one do I choose?** Keep `NOTIFICATIONS.BILLING_UPDATES_ENABLED` `true` (the default) when the payment provider sends no emails of its own about the plan (Tilopay, a manual transfer, the fake provider). Set it to `false` when the payment provider already sends these emails to your customers (Stripe Billing can, from its dashboard), so nobody gets two. It is live: no restart. `npm run tenshi email preview` shows every billing notice in the five languages, light and dark.
 

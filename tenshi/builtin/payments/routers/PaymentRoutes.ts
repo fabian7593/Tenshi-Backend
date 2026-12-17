@@ -20,7 +20,7 @@ import {
 const DATE = "2026-01-15T12:00:00.000Z";
 
 const PAYMENT_EXAMPLE = {
-    id: 41, reference: "PAY-7F3K9Q2M", user_id: "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11", amount: 700, amount_display: "7.00", currency: "USD", status: "succeeded",
+    id: 41, reference: "PAY-7F3K9Q2M", user_id: "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11", organization_id: "0b7c1f7e-6a57-4d0e-8a53-3f4e0f0b9a11", amount: 700, amount_display: "7.00", currency: "USD", status: "succeeded",
     flow: "direct", provider: "stripe", purpose: "subscription", plan_code: "pro", quantity: null, subscription_id: 12, amount_refunded: 0, failure_reason: null,
     created_date: DATE, succeeded_at: DATE,
 };

@@ -7,8 +7,8 @@ import { CREDIT_ACTION_PRICE, CREDIT_ACTION_PRICE_EDIT_BODY, CREDIT_ACTION_PRICE
 export const CREDIT_ACTION_PRICE_MODULE = "CREDIT_ACTION_PRICE";
 
 const PRICE_EXAMPLE = {
-    id: 1, code: "export_pdf", name: "Export to PDF", description: "A report as a PDF file",
-    translations: { es: { name: "Exportar a PDF", description: "Un informe en un archivo PDF" } }, credits: 5, is_active: true, declared: true,
+    id: 1, code: "product_description", name: "Write a product description", description: "The AI writes the text of a product for your store",
+    translations: { es: { name: "Escribir la descripción de un producto", description: "La IA escribe el texto de un producto para tu tienda" } }, credits: 5, is_active: true, declared: true,
     created_date: "2026-01-01T00:00:00.000Z", updated_date: "2026-01-01T00:00:00.000Z",
 };
 
@@ -44,7 +44,7 @@ class CreditActionPriceRoutes extends GenericRoutes {
             summary: "Change the price, the texts or whether an action is active (its code never changes)",
             description: "The next charge of the action uses the new price, in every process. is_active false makes the action free (nothing is reserved nor charged). " +
                 "A charge that is already reserved keeps the price it reserved.",
-            body: CREDIT_ACTION_PRICE_EDIT_BODY, example: { credits: 8, name: "Export to PDF" },
+            body: CREDIT_ACTION_PRICE_EDIT_BODY, example: { credits: 8, name: "Write a product description" },
             response: CREDIT_ACTION_PRICE, responseExample: { ...PRICE_EXAMPLE, credits: 8 },
         });
     }

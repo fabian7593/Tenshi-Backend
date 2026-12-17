@@ -2,7 +2,7 @@ import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
-import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
+import { companyNoticeLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { Subscription } from "@TenshiJS/entity/Subscription";
 import { subscriptionOf } from "@TenshiJS/billing/SubscriptionRepository";
 import { defaultPlanCode, getPrice, planCatalog } from "@TenshiJS/billing/Plans";
@@ -335,7 +335,7 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         const subscription = await subscriptionById(event.subscriptionId);
         if (!subscription) return;
         const complimentary = Boolean(subscription.complimentary);
-        await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null), activatedNotice(await planNames(subscription.plan_code), subscription.id, timeZone(), emailLink("billing"), {
+        await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null), activatedNotice(await planNames(subscription.plan_code), subscription.id, timeZone(), companyNoticeLink("billing", event.organizationId), {
             complimentary,
             next: complimentary ? null : await nextPaymentOf(subscription),
             endsAt: complimentary && subscription.expires_at ? new Date(subscription.expires_at).toISOString() : null,
@@ -363,15 +363,15 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         // 2.1r: the same price with another number of seats: the notice talks of the seats, the plan did not change
         if (event.fromPriceId === event.toPriceId && typeof event.fromQuantity === "number" && typeof event.toQuantity === "number") {
             await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-                seatsChangedNotice({ planName: current, from: event.fromQuantity, to: event.toQuantity }, scheduled ? event.effectiveAt : null, timeZone(), event.subscriptionId, emailLink("billing")));
+                seatsChangedNotice({ planName: current, from: event.fromQuantity, to: event.toQuantity }, scheduled ? event.effectiveAt : null, timeZone(), event.subscriptionId, companyNoticeLink("billing", event.organizationId)));
             return;
         }
         const fromPlan = await planNamesOfPrice(event.fromPriceId, scheduled ? current : "");
         const toPlan = await planNamesOfPrice(event.toPriceId, scheduled ? "" : current);
         if (toPlan === "") return;
         const notice = scheduled
-            ? changeScheduledNotice(fromPlan, toPlan, event.effectiveAt, timeZone(), event.subscriptionId, emailLink("billing"))
-            : changeAppliedNotice(fromPlan, toPlan, event.subscriptionId, emailLink("billing"));
+            ? changeScheduledNotice(fromPlan, toPlan, event.effectiveAt, timeZone(), event.subscriptionId, companyNoticeLink("billing", event.organizationId))
+            : changeAppliedNotice(fromPlan, toPlan, event.subscriptionId, companyNoticeLink("billing", event.organizationId));
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null), notice);
     }, { mode: "async", name: "notification:subscription-changed" });
 
@@ -382,7 +382,7 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         // The closing of the organization says it in its own notice
         if (!subscription || subscription.cancel_reason === "organization_closed") return;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            canceledNotice(await planNames(subscription.plan_code), new Date(subscription.current_period_end).toISOString(), timeZone(), subscription.id, emailLink("billing"),
+            canceledNotice(await planNames(subscription.plan_code), new Date(subscription.current_period_end).toISOString(), timeZone(), subscription.id, companyNoticeLink("billing", event.organizationId),
                 { complimentary: Boolean(subscription.complimentary), defaultPlan: await defaultPlanNames() }));
     }, { mode: "async", name: "notification:subscription-canceled" });
 
@@ -390,7 +390,7 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         // Undoing a closing: the notice of the closing that was canceled says it
         if (!enabled() || event.closingCanceled === true) return;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            resumedNotice(await planNames(event.planCode), event.periodEnd, timeZone(), event.subscriptionId, emailLink("billing"), event.paidByHand === true));
+            resumedNotice(await planNames(event.planCode), event.periodEnd, timeZone(), event.subscriptionId, companyNoticeLink("billing", event.organizationId), event.paidByHand === true));
     }, { mode: "async", name: "notification:subscription-resumed" });
 
     bus.on("subscription.expired", async (event) => {
@@ -400,7 +400,7 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         // Another plan replaced it (a purchase, a gift of the platform): the new plan is the news
         if (await hasCurrent(event.organizationId ?? event.userId)) return;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            endedNotice(await planNames(subscription.plan_code), await defaultPlanNames(), subscription.id, emailLink("billing")));
+            endedNotice(await planNames(subscription.plan_code), await defaultPlanNames(), subscription.id, companyNoticeLink("billing", event.organizationId)));
     }, { mode: "async", name: "notification:subscription-ended" });
 
     bus.on("payment.refunded", async (event) => {

@@ -17,11 +17,14 @@ export class FallbackProvider implements IAIProvider {
     readonly capabilities: AICapabilities;
     readonly defaultModel: string;
     readonly defaultEmbeddingModel: string;
+    /** 3.1.26: the search of the web of the primary, when it has one (the other provider may not) */
+    readonly searchWeb?: IAIProvider["searchWeb"];
 
     constructor(private readonly primary: IAIProvider, private readonly fallback: IAIProvider) {
         this.name = primary.name;
         this.defaultModel = primary.defaultModel;
         this.defaultEmbeddingModel = primary.defaultEmbeddingModel;
+        this.searchWeb = primary.searchWeb?.bind(primary);
         // Streaming only when both can (the fallback must be able to take over)
         this.capabilities = { ...primary.capabilities, streaming: primary.capabilities.streaming && fallback.capabilities.streaming };
     }

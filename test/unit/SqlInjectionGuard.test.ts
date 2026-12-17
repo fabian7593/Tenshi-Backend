@@ -107,6 +107,18 @@ const SAFE = /^(?:[A-Z][A-Z0-9_]*|quoteIdentifier\([^)]*\)|vectorColumnDefinitio
 
 /** Reviewed: code, never data from a request or the database. */
 const REVIEWED: Record<string, Record<string, string>> = {
+    'tenshi/builtin/organization/utils/CompanyItems.ts': {
+        'columns': '3.1.24: the fixed list of columns of the service that asks (a constant of its file)',
+        'table': '3.1.24: one of two names of the code ("ai_tasks" or "report_dashboards", by its type); the space and the person go as parameters',
+        '`SELECT ${columns} FROM ${table} WHERE (space = ? AND (scope = \'space\' OR (scope = \'person\' AND user_id = ?))) `': '3.1.24: the same statement, joined to its second line of fixed text',
+    },
+    'tenshi/reports/files/SlidesFile.ts': {
+        'index + 1': '3.1.25: not SQL: the path of a slide in the Map of files of a presentation',
+        'logo.type': '3.1.25: not SQL: the path of the logo in that Map ("png" or "jpeg", by its type)',
+    },
+    'tenshi/reports/files/SpreadsheetFile.ts': {
+        'index + 1': '3.1.25: not SQL: the path of a sheet in the Map of files of a workbook',
+    },
     'tenshi/builtin/organization/repositories/OrganizationRepositories.ts': {
         "assignments": "column names from the fixed list BRANDING_COLUMNS through quoteIdentifier (never the keys of the request); the values go as parameters",
     },

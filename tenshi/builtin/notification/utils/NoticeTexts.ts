@@ -30,6 +30,9 @@ const ONE_TEXT: Readonly<Record<string, string>> = Object.freeze({
     PLAN_FIT_PAUSED: "planFit", PLAN_FIT_MEMBER_PAUSED: "memberPaused", CUSTOM_DOMAIN_FAILED: "domainFailed",
     CUSTOM_DOMAIN_RECOVERED: "domainRecovered", ORGANIZATION_CLOSING_SCHEDULED: "closingScheduled", ORGANIZATION_CLOSING_CANCELED: "closingCanceled",
     ORGANIZATION_CLOSED: "closed", ORGANIZATION_SUSPENDED: "suspended", ORGANIZATION_REACTIVATED: "reactivated",
+    ORGANIZATION_OWNER_NOW: "ownerNow", ORGANIZATION_OWNER_BEFORE: "ownerBefore", ORGANIZATION_ACCESS_ADDED: "accessAdded",
+    ORGANIZATION_ACCESS_PAUSED: "accessPaused", ORGANIZATION_ACCESS_BACK: "accessBack", ORGANIZATION_ACCESS_REMOVED: "accessRemoved",
+    SUBSCRIPTION_ENDS_SOON: "endsSoon", SUBSCRIPTION_RENEWS_SOON: "renewsSoon", CREDITS_EXPIRING: "creditsExpiring",
 });
 
 /** The longest text of each field (the columns of notifications). */
@@ -67,7 +70,8 @@ export function sampleNotice(code: string): SystemNotice | null {
     const own = declared.get(code);
     if (own) return own();
     if (!frameworkCodes().has(code)) return null;
-    const links = { billing: emailLink("billing"), plans: emailLink("plans"), companies: emailLink("companies"), brand: emailLink("brand") };
+    const links = { billing: emailLink("billing"), plans: emailLink("plans"), companies: emailLink("companies"), brand: emailLink("brand"),
+                    reviewPayment: emailLink("review_payment", "1"), credits: emailLink("credits") };
     return noticePreviews(links).find(preview => preview.notice.code === code)?.notice ?? null;
 }
 

@@ -1,4 +1,4 @@
-import { EntityManager } from "typeorm";
+import { EntityManager, In } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { withTransaction } from "tenshi/persistance/Transaction";
 import { quoteIdentifier } from "tenshi/persistance/MigrationHelpers";
@@ -33,7 +33,7 @@ export interface StoredRun {
 
 /** The columns a change of state may write (code of Tenshi, never of the request). */
 type RunChanges = Partial<Pick<AiRun, "status" | "job_id" | "resumes" | "lease_token" | "pause_reason" | "pause_detail" | "resume_decision" |
-    "budget_override" | "max_credits" | "cancel_requested" | "close_reason" | "is_partial" | "output" | "output_preview" | "error_message" | "finished_date">>;
+    "budget_override" | "max_credits" | "cancel_requested" | "close_reason" | "is_partial" | "output" | "output_preview" | "error_code" | "error_message" | "finished_date">>;
 
 function parseJson(text: string | null | undefined, fallback: unknown): any {
     if (text === null || text === undefined || text === "") return fallback;
@@ -95,9 +95,21 @@ export class RunRepository extends GenericRepository {
     }
 
     /** The run [id] for its worker (no filter: the caller runs inside withoutTenant). */
-    async findForWorker(id: string): Promise<AiRun | null> {
-        const manager = await this.getEntityManager();
+    async findForWorker(id: string, transaction?: EntityManager): Promise<AiRun | null> {
+        const manager = transaction ?? await this.getEntityManager();
         return manager.findOne(AiRun, { where: { id } });
+    }
+
+    /** 3.1.23: the runs of [ids] that belong to [userId] (the ones of the messages of a conversation). */
+    async ofUser(userId: string, ids: string[]): Promise<AiRun[]> {
+        if (ids.length === 0) return [];
+        return this.findByOptions(false, true, { where: { id: In(ids), user_id: userId }, order: { created_date: "ASC" } });
+    }
+
+    /** 3.1.27: the run of [userId] here that does now the same work as [input] (queued or running), or null. */
+    async sameOpen(userId: string, name: string, input: string, knowledge: string | null = null): Promise<string | null> {
+        const rows: AiRun[] = await this.findByOptions(false, true, { where: { user_id: userId, name, status: In(["queued", "running"]) }, order: { created_date: "DESC" }, take: 20 });
+        return rows.find(row => row.input === input && (row.knowledge ?? null) === knowledge)?.id ?? null;
     }
 
     /** The checkpoints of a run, in order. */
@@ -154,7 +166,7 @@ export class RunRepository extends GenericRepository {
      * The checkpoint of one step and the totals of the run, in one transaction, only while the worker
      * holds [leaseToken] (RunLeaseLostError otherwise). Answers whether the run was asked to stop.
      */
-    async saveCheckpoint(runId: string, leaseToken: string, step: RunStep, totals: RunTotals): Promise<{ cancelRequested: boolean }> {
+    async saveCheckpoint(runId: string, leaseToken: string | null, step: RunStep, totals: RunTotals): Promise<{ cancelRequested: boolean }> {
         return withTransaction(async (manager) => {
             const [run] = await manager.query("SELECT lease_token, cancel_requested FROM ai_runs WHERE id = ? FOR UPDATE", [runId]);
             if (!run || run.lease_token !== leaseToken) throw new RunLeaseLostError(runId);

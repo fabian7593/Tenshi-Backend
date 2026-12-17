@@ -43,7 +43,7 @@ export async function superviseAgentRuns(now: Date = new Date(), lifecycle: RunL
             const why = orphan.job_status === null
                 ? "the job of the run does not exist"
                 : `the job of the run ended (${orphan.job_status}) without ending the run${orphan.last_error ? `: ${orphan.last_error}` : ""}`;
-            if (await lifecycle.fail(run, OPEN_RUN_STATES, null, why)) result.failed++;
+            if (await lifecycle.fail(run, OPEN_RUN_STATES, null, why, "interrupted")) result.failed++;
         }
 
         const minutes = ConfigManager.getInstance().getConfig().AI.AGENTS.STUCK_MINUTES;

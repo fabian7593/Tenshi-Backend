@@ -84,7 +84,7 @@ describeWithDb('e2e: plans apply and plans export', () => {
 
     beforeAll(async () => {
         app = await createApp();
-        originalAction = await (await ds()).getRepository(CreditActionPrice).findOneByOrFail({ code: 'export_pdf' });
+        originalAction = await (await ds()).getRepository(CreditActionPrice).findOneByOrFail({ code: 'product_description' });
         otherPacks = (await exportPlanFile(parts)).credit_packs as any[];
     });
 
@@ -126,7 +126,7 @@ describeWithDb('e2e: plans apply and plans export', () => {
     });
 
     it('creates everything, the API sells it in the language of each person, and the audit has it', async () => {
-        const file = { ...planFile(), credit_packs: [...otherPacks, { name: PACK, credits: 777, price: 1234, currency: 'USD', translations: { es: { name: 'Paquete' } } }], credit_actions: [{ code: 'export_pdf', credits: 8 }] };
+        const file = { ...planFile(), credit_packs: [...otherPacks, { name: PACK, credits: 777, price: 1234, currency: 'USD', translations: { es: { name: 'Paquete' } } }], credit_actions: [{ code: 'product_description', credits: 8 }] };
         const result = await apply(file);
         expect(result.written).toBe(true);
         expect(result.lines.join('\n')).toContain(`+ pack "${PACK}": 777 credits for 12.34 USD`);
@@ -134,7 +134,7 @@ describeWithDb('e2e: plans apply and plans export', () => {
             .then(answer => answer.body.data.plans.find((item: any) => item.code === STARTER));
         expect(await shown('es')).toMatchObject({ name: 'Inicial', description: 'For one person', price: 900, trial_days: 14, features: ['branding'], credits: [{ type: 'ai', credits: 100 }] });
         expect(await shown('en')).toMatchObject({ name: 'Starter', limits: [expect.objectContaining({ metric: 'exports_per_month', limit: 20 })] });
-        expect((await (await ds()).getRepository(CreditActionPrice).findOneByOrFail({ code: 'export_pdf' })).credits).toBe(8);
+        expect((await (await ds()).getRepository(CreditActionPrice).findOneByOrFail({ code: 'product_description' })).credits).toBe(8);
         const audited = await (await ds()).getRepository(AuditLog).find({ where: { action: 'plan.created', created_date: MoreThanOrEqual(startedAt) } });
         expect(audited.filter(row => JSON.stringify(row).includes(STARTER))).toHaveLength(1);
     });

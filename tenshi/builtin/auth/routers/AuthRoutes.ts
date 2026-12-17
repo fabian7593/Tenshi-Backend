@@ -14,6 +14,7 @@ import { ConstRegex } from "@TenshiJS/consts/Const";
 import { regexFieldSchema } from "@TenshiJS/openapi/RegexSchema";
 import { passwordMaxLength } from "@TenshiJS/helpers/CredentialRules";
 import { config } from "@TenshiJS/index";
+import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 
 class AuthRoutes extends GenericRoutes {
 
@@ -30,9 +31,11 @@ constructor() {
 }
 
 protected initializeRoutes() {
+   // One password tried on many accounts never locks any of them: these routes have their own limit per client IP (3.1.27)
+   const limit = routeRateLimit("sign-in", () => config.SERVER.SIGN_IN_RATE_LIMIT);
   
 
-   this.router.post(`${this.getRouterName()}/register`, async (req: Request, res: Response) => {
+   this.router.post(`${this.getRouterName()}/register`, limit, async (req: Request, res: Response) => {
        const requestHandler: RequestHandler = 
        new RequestHandlerBuilder(res, req)
            .setAdapter(new UserDTO(req))
@@ -44,7 +47,7 @@ protected initializeRoutes() {
          (this.getController() as AuthController).register(requestHandler);
    });
 
-   this.router.post(`${this.getRouterName()}/login`, async (req: Request, res: Response) => {
+   this.router.post(`${this.getRouterName()}/login`, limit, async (req: Request, res: Response) => {
        const requestHandler: RequestHandler = 
            new RequestHandlerBuilder(res, req)
                .setAdapter(new UserDTO(req))
@@ -89,7 +92,7 @@ protected initializeRoutes() {
 
    /* RECOVER USER */
     // Send email to recover the user in case of inactive account
-    this.router.post(`${this.getRouterName()}/recover_user`, async (req: Request, res: Response) => {
+    this.router.post(`${this.getRouterName()}/recover_user`, limit, async (req: Request, res: Response) => {
        const requestHandler: RequestHandler = 
        new RequestHandlerBuilder(res, req)
            .setAdapter(new UserDTO(req))
@@ -103,7 +106,7 @@ protected initializeRoutes() {
 
 
    // A new confirmation email for an account that is still pending: always the same answer
-   this.router.post(`${this.getRouterName()}/resend_confirmation`, async (req: Request, res: Response) => {
+   this.router.post(`${this.getRouterName()}/resend_confirmation`, limit, async (req: Request, res: Response) => {
        const requestHandler: RequestHandler =
        new RequestHandlerBuilder(res, req)
            .setMethod("resendConfirmation")
@@ -163,7 +166,7 @@ protected initializeRoutes() {
    /*
        Forgot Password Logic
    */
-   this.router.post(`/forgot_password`, async (req: Request, res: Response) => {
+   this.router.post(`/forgot_password`, limit, async (req: Request, res: Response) => {
        const requestHandler: RequestHandler = 
        new RequestHandlerBuilder(res, req)
            .setAdapter(new UserDTO(req))
@@ -187,7 +190,7 @@ protected initializeRoutes() {
    });
 
    // Reset the password with the pass on the body
-   this.router.post(`/reset_password/:forgotPassToken`, async (req: Request, res: Response) => {
+   this.router.post(`/reset_password/:forgotPassToken`, limit, async (req: Request, res: Response) => {
        const requestHandler: RequestHandler = 
        new RequestHandlerBuilder(res, req)
            .setAdapter(new UserDTO(req))

@@ -282,4 +282,4 @@ npx jest test/e2e/Webhooks.e2e.test.ts --runInBand
 Read `a ping is signed with the secret of the endpoint; the receiver verifies it`: the test starts a small HTTP receiver, creates an endpoint, pings it, runs the queue and verifies the header with `verifyWebhookSignature`.
 
 ---
-**Previous:** [Prompts and evals](prompts-and-evals.md) · **Next:** [Uploads (tus), files and imports](uploads.md) · **Index:** [Documentation index](../README.md)
+**Previous:** [Schedules](schedules.md) · **Next:** [Uploads (tus), files and imports](uploads.md) · **Index:** [Documentation index](../README.md)

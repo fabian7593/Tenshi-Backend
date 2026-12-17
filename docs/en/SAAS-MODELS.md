@@ -343,8 +343,8 @@ Per seat only exists in `multi` with `SEATS` on, and the sample plans do not use
 
 | | Limit of the plan (quota) | Credits |
 |---|---|---|
-| The customer reads | "100 exports a month" | "This costs 5 credits and you have 40" |
-| How you write it | `requireQuota("exports_per_month", 1)` in the route | `declareCreditAction` once, and `spendCredits("export_report")` in the route |
+| The customer reads | "100 exports a month" | "Write a product description: it costs 5 credits and you have 40" |
+| How you write it | `requireQuota("exports_per_month", 1)` in the route | `declareCreditAction` once, and `spendCredits("product_description")` in the route |
 | When it ends | It starts again next month, or the customer moves up a plan | The customer buys a pack, or waits for the credits of the next period |
 | Module | `billing` | `credits` (**off by default**) |
 | Good for | Actions that cost you little or nothing | Actions that cost you money each time: AI, SMS, a data search |
@@ -392,9 +392,13 @@ A trial is given **once per owner** (`PLANS.TRIAL_PER_OWNER_ACCOUNT`, `true`): o
 
 | Type of price | What it is | Choose it when |
 |---|---|---|
-| `recurring` | It renews each day, week, month or year | Almost always. A yearly price with a discount gives you the money before |
+| `recurring` | It renews each day, week, month or year, or every several months | Almost always. A price of 6 or 12 months with a discount gives you the money before |
 | `prepaid` | It is paid for some periods and does not renew by itself | The customer pays by transfer, or wants no automatic charges |
 | `lifetime` | One payment, forever | A launch offer. Be careful: the customer costs you money every year. It cannot be per seat |
+
+**A discount for who pays more months, or a coupon? (3.1.27)** For who pays 6 months or a year at once, make another price of the same plan with the total already lowered: everybody sees it, and it renews the same. In the web you type the percent and the price is made for you. A coupon is a code, for a campaign or for one customer ([Billing](modules/billing.md#3-how-it-works-inside)).
+
+*An example.* Pro costs 10.00 a month. A year with 20 % off is a price of 96.00 a year, and the page of prices says "Save 20 %, 8.00 a month".
 
 **How they pay you.** Stripe, PayPal, Tilopay, or by hand: a bank transfer or SINPE Móvil, where the customer uploads the receipt and a person of your team approves it. The module `payments` is off until you turn it on, and the provider `fake` is only to develop ([Payments](modules/payments.md)).
 
@@ -406,7 +410,8 @@ The AI is the one thing that costs you money each time somebody uses it. Tenshi 
 - **What the plan brings.** The credits of the month, the level, and the pieces you choose to keep for the paid plans (agents, Complete with AI, sharing). A free plan chats; Pro also automates.
 - **When the credits run out.** A pack (always), a pack bought by itself when they are low, or "use now, pay at the end of the month" with a cap. Without any of them, the AI waits until next month.
 - **A free customer who buys a pack.** By default the credits they bought may use the paid models, and only those credits pay them: the free credits of the plan keep using only the free model. So a free customer never costs you money, and one who wants more can pay for it without changing plan. You can turn it off: then a free plan stays on the free model.
-- **Never at a loss.** Tenshi pauses a model whose price no longer leaves you a margin, and does not let you save a plan whose AI could cost more than what it charges.
+- **Never at a loss.** Tenshi pauses a model whose price no longer leaves you a margin, and does not let you save a plan whose AI could cost more than what it charges. It looks at **one month**: a year of 290.00 that gives its credits every month has 24.16 for each one, so a discount that is too big is refused (3.1.27).
+- **Put credits on what a model does, not on files.** "Write a product description" costs credits because a model works each time. An export to PDF or Excel is written by code and costs you nothing: limit it with a quota of the plan (4.3), if you want to limit it.
 
 | Which one do I choose? | Choose | Example |
 |---|---|---|
@@ -432,13 +437,14 @@ The skill `tenshi-ai-setup` asks all of this one question at a time, and the det
 | The system notices in your own words, per language, and go back to the original | [Notifications](modules/notifications-and-email.md#the-system-notices-with-your-own-text-21r2) |
 | Prices in several currencies | A price for each currency. A change of plan is only between prices of the same one |
 | Look at what a customer sees, to help them | "Enter as support": only to read by default, with a reason, and the company sees who entered |
+| Use the AI now and pay at the end of the month | `CREDITS.OVERAGE.ENABLED: true` (off by default) and the feature `credits_overage` in the plan. Each customer turns it on and chooses a limit ([AI credits](modules/credits.md)). You take the risk of that limit: if the card fails, the AI of that customer stops until they pay |
 | Give plans, refund, suspend a company | The platform screens, with a record of who did it |
 
 ### You cannot, and why
 
 | You want | Why not | What to do |
 |---|---|---|
-| **Charge at the end of the month for what was used** | The customer uses first and pays later: if the card fails, you lose that money | Prepaid credits, as OpenAI and Anthropic do in their APIs |
+| **Charge at the end of the month for something that is not the AI** (messages sent, storage, hours) | Tenshi only does it with the AI credits, where it knows what each use cost and stops at a limit | A quota of the plan (4.3), or an action that spends prepaid credits |
 | **A marketplace** where others sell and you pay them their part | It needs the identity of each seller, splitting the money and its taxes. It is another product | A specialized service, such as Stripe Connect, in your own code |
 | **A store**: a catalog of products, stock and a cart | Each app sells different things | Tenshi charges plans, seats and packs of credits. A one-time charge of something else is code of yours on top of the module `payments` |
 | **One super admin for several SaaS products** | Each SaaS is an installation with its own database: simpler and safer | One installation for each product. If you want to resell the same one with other brands, use the agency with white label |

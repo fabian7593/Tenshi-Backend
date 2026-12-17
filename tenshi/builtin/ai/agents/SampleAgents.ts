@@ -3,6 +3,7 @@ import { appToolsFor } from "@TenshiJS/ai/agents/AppTools";
 import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
 import { LANGUAGE_NAMES } from "@TenshiJS/i18n/Languages";
+import { knowledgeFor } from "@TenshiJS/builtin/ai/agents/RunSearch";
 
 /*
     3.1.22: the sample agents of the catalog (GET /ai/agents), on with AI.AGENTS.SAMPLES. A SaaS turns
@@ -10,7 +11,8 @@ import { LANGUAGE_NAMES } from "@TenshiJS/i18n/Languages";
 
       app-task          "Do a task in the app": the person says what to do in words; one agent with the
                         tools of the app the person may use (appToolsFor). Reading runs alone; what
-                        changes something (invite a member...) pauses the run until the person approves.
+                        changes something (invite a member...) pauses the run until the person approves. 3.1.27: it also
+                        looks in the files of the company and in the web, when the person lets it (RunSearch).
       meeting-summary   "Summarize a meeting": the agreements, the tasks (who and by when) and the open
                         questions of the notes of a meeting. No tools.
 
@@ -34,12 +36,19 @@ export const appTaskRun: AgentRunDefinition<{ task: string }> = {
         estimateCredits: 10,
         usesApp: true,
         asksApproval: true,
+        knowledge: ["sources", "general", "web"],
     },
     readInput: (body) => readAgentFields(APP_TASK_FIELDS, body) as { task: string },
     describeInput: (input) => input.task,
     run: async (orchestrator, input) => {
-        const tools = await appToolsFor(orchestrator.userId, currentOrganizationId());
-        const output = await orchestrator.runAgent({ name: "worker", prompt: { key: "ai.agents.app_task" }, tools, maxTokens: 800 }, input.task);
+        const tools = await appToolsFor(orchestrator.userId, currentOrganizationId(), {
+            // The files are a choice of the person: only the search of RunSearch reads them
+            request: input.task, accepts: tool => !/^\/rag(\/|$)/.test(tool.binding.path),
+        });
+        const look = await knowledgeFor(orchestrator);
+        const output = await orchestrator.runAgent({
+            name: "worker", prompt: { key: "ai.agents.app_task" }, instructions: look.instructions, tools: [...tools, ...look.tools], maxTokens: 800,
+        }, input.task);
         return output.text;
     },
 };

@@ -157,8 +157,11 @@ describeWithDb('e2e: the margins of the AI (never at a loss)', () => {
     });
 
     it('a plan never gives more AI than it pays', async () => {
-        const worst = (await margins()).worst_usd_per_credit;
+        const { worst_usd_per_credit: worst, worst_usd_per_credit_standard: standard } = await margins();
         expect(worst).toBeGreaterThan(0);
+        // A plan without the advanced level never counts the models that only that level reaches
+        expect(standard).toBeGreaterThan(0);
+        expect(standard).toBeLessThanOrEqual(worst);
         // 3.1.4: a free plan with AI credits is safe: its customers only use the models that cost nothing
         const free = await post('/plan/add', { code: `free-${run}`.slice(0, 50), name: 'Free AI', credits: { ai: 100 } });
         expect(free.status).toBe(200);
@@ -174,12 +177,22 @@ describeWithDb('e2e: the margins of the AI (never at a loss)', () => {
         const tooMany = Math.ceil((0.40 * 29) / worst);
         const edit = (credits: number) => api().put(`/plan/edit?id=${plan.body.data.id}`).set(as('admin')).send({ credits: { ai: credits } });
         const refused = await edit(tooMany);
-        expect(refused.status).toBe(400);
+        expect([refused.status, refused.body.data?.reason]).toEqual([400, 'ai_at_a_loss']);
         expect(JSON.stringify(refused.body)).toContain('AI.MARGIN.PLAN_MAX_PERCENT');
         expect((await edit(fits)).status).toBe(200);
         const checked = (await margins()).plans.find((entry: any) => entry.plan_id === plan.body.data.id);
         expect(checked).toEqual(expect.objectContaining({ ok: true, credits: fits, currency: 'USD', lifetime: false, price_usd: 29 }));
         expect(checked.percent).toBeLessThanOrEqual(35);
+
+        // 3.1.27: a year gives those credits every month, so what counts is a month of it, not the whole year
+        const year = (amount: number) => post('/plan_price/add', { plan_id: plan.body.data.id, currency: 'USD', amount, interval: 'year' });
+        const loss = await year(2900);
+        expect([loss.status, loss.body.data?.reason]).toEqual([400, 'ai_at_a_loss']);
+        const months = await post('/plan_price/add', { plan_id: plan.body.data.id, currency: 'USD', amount: 16_800, interval: 'month', interval_count: 6 });
+        expect(months.status).toBe(200);
+        expect((await year(32_400)).status).toBe(200);
+        const prices = (await margins()).plans.filter((entry: any) => entry.plan_id === plan.body.data.id).map((entry: any) => entry.price_usd);
+        expect(prices).toEqual([29, 28, 27]);
     });
 
     it('deleting a rate cannot leave a model on a cheaper one', async () => {

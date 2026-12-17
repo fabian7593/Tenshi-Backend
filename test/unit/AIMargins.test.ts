@@ -1,7 +1,7 @@
 import ConfigManager, { normalizeAIConfig } from '@TenshiJS/config/ConfigManager';
 import { aiConfigProblems, paidModelProblems } from '@TenshiJS/ai/AIConfig';
 import { checkPlanAi, creditValueOf, isStale, marginOf, minRateFor, ModelPrice, worstUsdPerCredit } from '@TenshiJS/ai/margin/MarginMath';
-import { buildMarginReport, resolveRate } from '@TenshiJS/ai/margin/MarginService';
+import { buildMarginReport, creditMonthsOf, resolveRate } from '@TenshiJS/ai/margin/MarginService';
 
 /*
     3.1.2 "never at a loss", without a database: the value of a credit, the margin of a model, the
@@ -146,6 +146,34 @@ describe('The report of the margins', () => {
         // 3.1.4: the free plan p3 only uses the local model (its customers never reach claude-sonnet): safe
         expect(ok).toEqual({ p1: true, p2: false, p3: true, p4: true, p5: false });
         expect(report.plans.find(p => p.code === 'p5')?.lifetime).toBe(true);
+    });
+
+    it('3.1.27: a period longer than a month pays its credits every month, so a cheap year is not safe because it is a big number', () => {
+        useAI({
+            PROFILES: { smart: { PROVIDER: 'anthropic', MODEL: 'claude-sonnet' } },
+            PRICES: { 'claude-sonnet': { INPUT_PER_MILLION: 3, OUTPUT_PER_MILLION: 15, SINCE: '2026-12-01' } },
+        });
+        const rates = [{ provider: '*', model: '*', input_per_million: 6000, output_per_million: 30_000, cached_input_per_million: null }];
+        // 20 000 credits cost at most US$10: 34 % of a month of 29.00
+        const price = (id: number, amount: number, interval: string, count: number, periods: number | null = null) =>
+            ({ plan_id: id, code: `p${id}`, name: `P${id}`, credits: 20_000, price_id: id, amount, currency: 'USD', type: periods === null ? 'recurring' : 'prepaid',
+               period_count: periods, interval, interval_count: count });
+        const report = buildMarginReport(rates, [pack(1, 10_000, 1000)], [
+            price(1, 2900, 'month', 1),
+            price(2, 29_000, 'year', 1),
+            price(3, 34_800, 'year', 1),
+            price(4, 17_400, 'month', 6),
+            price(5, 14_000, 'month', 6),
+            price(6, 34_800, 'month', 6, 2),
+        ]);
+        expect(report.plans.map(p => [p.code, p.priceUsd, p.ok])).toEqual([
+            ['p1', 29, true], ['p2', 24.16, false], ['p3', 29, true], ['p4', 29, true], ['p5', 23.33, false], ['p6', 29, true],
+        ]);
+        // The value of a credit is also the one of a month: the year of p2 sells them cheaper than the month of p1
+        const value = buildMarginReport(rates, [], [price(1, 2900, 'month', 1), price(2, 29_000, 'year', 1)]).creditValue;
+        expect(value.usdPerCredit).toBeCloseTo(24.16 / 20_000, 8);
+        expect([creditMonthsOf('day', 30), creditMonthsOf('week', 4), creditMonthsOf('week', 9), creditMonthsOf('month', 6), creditMonthsOf('year', 1), creditMonthsOf(null, null)])
+            .toEqual([1, 1, 3, 6, 12, 1]);
     });
 
     it('a free plan with only local models gives its credits safely', () => {

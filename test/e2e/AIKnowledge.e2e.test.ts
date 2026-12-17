@@ -57,7 +57,8 @@ describeWithDb('e2e 3.1.19 multi-tenant: what the AI may use (the sources, the g
         expect(res.status).toBe(200);
         return res.body.data;
     };
-    const write = (who: string, body: Record<string, unknown>) => api().put('/ai/knowledge').set(as(who)).send(body);
+    // The app (3.1.23) is off here: it has its own test (AIChatApp)
+    const write = (who: string, body: Record<string, unknown>) => api().put('/ai/knowledge').set(as(who)).send({ app: { mode: 'off' }, ...body });
     const chat = (who: string, body: Record<string, unknown>) => api().post('/ai/chat').set(as(who)).send({ message: 'How long do the croissants last?', ...body });
     const lastUserMessage = () => String(last?.messages[last.messages.length - 1]?.content ?? '');
 

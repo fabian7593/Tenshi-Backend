@@ -49,6 +49,10 @@ export class AiRun {
   @Column({ type: "mediumtext", nullable: true })
   input: string | null;
 
+  /** 3.1.27: what it may look in ("sources,general,web", the ones that are on); null: the agent has no choice (RunKnowledge) */
+  @Column({ type: "varchar", length: 40, nullable: true, default: null })
+  knowledge: string | null;
+
   /** The job of the queue that runs it now (jobs.id): a job of an older turn does nothing */
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   job_id: number | null;
@@ -85,7 +89,10 @@ export class AiRun {
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   cancel_requested: boolean;
 
-  /** closed (POST /close) or canceled (POST /cancel): the run ended before its last step */
+  /**
+   * closed (POST /close) or canceled (POST /cancel): the run ended before its last step. 3.1.25: out_of_bounds, what was asked broke the
+   * rules. 3.1.27: unconfirmed, its answer may say that something was done and nothing was
+   */
   @Column({ type: "varchar", length: 20, nullable: true, default: null })
   close_reason: string | null;
 
@@ -118,7 +125,11 @@ export class AiRun {
   @Column({ type: "text", nullable: true })
   output_preview: string | null;
 
-  /** Why it failed (a message of Tenshi, never a stack trace) */
+  /** 3.1.27: why it failed, for the person (RUN_ERROR_CODES): the screens write it in their words */
+  @Column({ type: "varchar", length: 40, nullable: true, default: null })
+  error_code: string | null;
+
+  /** What the error said (never a stack trace), for who runs the application: the answers of the API do not carry it */
   @Column({ type: "varchar", length: 500, nullable: true, default: null })
   error_message: string | null;
 

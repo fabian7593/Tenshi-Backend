@@ -59,6 +59,8 @@
         "doctor:prod": "node build/tenshi/cli/doctor.js",
         "evals": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/evals.ts",
         "evals:prod": "node build/tenshi/cli/evals.js",
+        "ai:exam": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/aiExam.ts",
+        "ai:exam:prod": "node build/tenshi/cli/aiExam.js",
         "mcp:stdio": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/mcp.ts",
         "mcp:stdio:prod": "node build/tenshi/cli/mcp.js",
         "clean": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\"",

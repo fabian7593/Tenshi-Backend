@@ -6,7 +6,26 @@
         RunStoppedError      completed with the partial result (the user canceled it)
         RunLeaseLostError    nothing: another worker owns the run now (this one lost its lease)
         RunReplayError       failed: the code of the orchestration no longer matches its checkpoints
+
+    3.1.27: a run that failed says why with a code (ai_runs.error_code). The screens write it in the words of the person; what
+    the error said (a job, a route, a provider) is for who runs the application: the column error_message and the server log.
 */
+
+/** Why a run failed, for a person. */
+export const RUN_ERROR_CODES = ["ai_unavailable", "model_not_available", "too_long", "guardrail", "interrupted", "changed", "unexpected"] as const;
+export type RunErrorCode = typeof RUN_ERROR_CODES[number];
+
+const CODE_OF_AI_ERROR: Readonly<Record<string, RunErrorCode>> = Object.freeze({
+    unavailable: "ai_unavailable", timeout: "ai_unavailable", rate_limited: "ai_unavailable", server_error: "ai_unavailable", invalid_response: "ai_unavailable",
+    unauthorized: "model_not_available", config: "model_not_available", model_blocked: "model_not_available", model_not_in_plan: "model_not_available",
+    bad_request: "ai_unavailable", limit: "too_long", guardrail: "guardrail",
+});
+
+/** The code of what stopped a run. */
+export function runErrorCode(error: unknown): RunErrorCode {
+    if (error instanceof RunReplayError) return "changed";
+    return CODE_OF_AI_ERROR[String((error as { code?: unknown } | null)?.code ?? "")] ?? "unexpected";
+}
 
 /** Why a run waits for a person. */
 export type PauseReason = "budget" | "approval" | "user" | "limit" | "stalled";

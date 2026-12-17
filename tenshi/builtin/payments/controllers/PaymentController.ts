@@ -95,7 +95,8 @@ export default class PaymentController extends ActionController {
     /** POST /me/payments/:id/proof (multipart, field "file"): the receipt of a manual payment. */
     async uploadProof(reqHandler: RequestHandler): Promise<any> {
         return this.withPayment(reqHandler, null, false, async (id, { viewer, httpExec }) => {
-            const proof = await this.services.manual.uploadProof(viewer, id, (reqHandler.getRequest() as any).file);
+            const proof = await this.services.manual.uploadProof(viewer, id, (reqHandler.getRequest() as any).file,
+                eventContextOf(reqHandler.getResponse()));
             return httpExec.successAction(proofToResponse(proof), "PAYMENT_PROOF_UPLOADED");
         });
     }

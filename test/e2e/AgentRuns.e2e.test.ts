@@ -250,7 +250,8 @@ describeWithDb('e2e: the runs of agents (queue, events, pauses, credits, approva
         fake.reply({ error: new AIError('bad_request', 'The model refused the request') });
         const failing = (await api().post('/ai/runs').set(as('bob')).send({ agent: nameOf('pair'), input: {} })).body.data.id;
         const { events } = await follow('bob', failing);
-        expect(events[events.length - 1]).toEqual(expect.objectContaining({ event: 'error', data: expect.objectContaining({ message: 'The model refused the request' }) }));
+        // 3.1.27: the person reads a normal sentence, never what the provider said (the row keeps it for the developer)
+        expect(events[events.length - 1]).toEqual(expect.objectContaining({ event: 'error', data: expect.objectContaining({ message: 'The AI did not answer. Try again in a moment.' }) }));
     });
 
     it('start answers 400 without an agent or with an unknown one, 503 without the queue; a role without the AI module gets 403; every action is audited', async () => {

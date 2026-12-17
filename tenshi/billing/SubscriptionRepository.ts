@@ -11,6 +11,9 @@ import { BillingOwner } from "tenshi/billing/BillingOwner";
 import { PaidPeriod, PaidRow, paidPeriodsOf } from "tenshi/billing/PaidPeriods";
 import type { DecidedSince } from "tenshi/billing/PaymentEffect";
 
+/** The days a period of 6 months or more has at least (the shortest six months have 181). */
+const LONG_PERIOD_DAYS = 175;
+
 /** Filters of the admin listing (GET /subscriptions). */
 export interface SubscriptionFilters {
     userId?: string | null;
@@ -179,6 +182,27 @@ export class SubscriptionRepository extends GenericRepository {
                 "WHERE id = ? AND status = 'active' AND (renewal_reminded_for IS NULL OR renewal_reminded_for <> current_period_end)", [id])
             : await target.query("UPDATE subscriptions SET renewal_notified_for = current_period_end " +
                 "WHERE id = ? AND status = 'active' AND (renewal_notified_for IS NULL OR renewal_notified_for <> current_period_end)", [id]);
+        return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
+    }
+
+    /**
+     * 3.1.27: the active subscriptions with a long period (LONG_PERIOD_DAYS or more) that ends on or before [before] (and after [now]), do not
+     * end there, and whose notice for this period end was not sent yet. The caller keeps the ones that are charged by themselves.
+     */
+    async longRenewalsBefore(before: Date, now: Date, limit: number = 500): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT * FROM subscriptions WHERE status = 'active' AND current_owner IS NOT NULL AND cancel_at_period_end = 0 AND complimentary = 0 AND paused_at IS NULL " +
+            "AND current_period_end <= ? AND current_period_end > ? AND DATEDIFF(current_period_end, current_period_start) >= ? " +
+            "AND (auto_renewal_notified_for IS NULL OR auto_renewal_notified_for <> current_period_end) ORDER BY id LIMIT ?", [before, now, LONG_PERIOD_DAYS, limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    /** Takes that notice for the period end of [id] (true for exactly one caller). */
+    async claimAutoRenewalNotice(id: number): Promise<boolean> {
+        const target = await this.target();
+        const result: any = await target.query("UPDATE subscriptions SET auto_renewal_notified_for = current_period_end " +
+            "WHERE id = ? AND status = 'active' AND (auto_renewal_notified_for IS NULL OR auto_renewal_notified_for <> current_period_end)", [id]);
         return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
     }
 

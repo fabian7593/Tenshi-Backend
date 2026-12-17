@@ -11,10 +11,12 @@ import { TranslatedField, Translations, parseTranslations, storedTranslations } 
 
       1. Declare the action in the code, at the top level of a file your module imports (its routes file), so it exists before
          the start seeds the table:
-             declareCreditAction({ code: "export_pdf", credits: 5, name: "Export to PDF", description: "A report as a PDF file",
-                                   translations: { es: { name: "Exportar a PDF", description: "Un informe en un archivo PDF" } } });
-      2. Charge it on a route: the middleware spendCredits("export_pdf") (tenshi/credits/SpendCredits.ts), or
-         .spendCredits("export_pdf") of RequestHandlerBuilder.
+             declareCreditAction({ code: "product_description", credits: 5, name: "Write a product description",
+                                   description: "The AI writes the text of one product",
+                                   translations: { es: { name: "Escribir la descripción de un producto", description: "La IA escribe el texto de un producto" } } });
+      2. Charge it on a route: the middleware spendCredits("product_description") (tenshi/credits/SpendCredits.ts), or
+         .spendCredits("product_description") of RequestHandlerBuilder. An action that calls the AI also says
+         free: coveredByAction(res) in the call, so the customer does not pay its tokens on top of the price.
       3. The platform edits the price, the texts and whether it is active (PUT /credit_action_price/edit); GET /me/credits/prices
          shows the active ones to the person ("This action costs 5 credits"), in its language when there is a translation.
 
@@ -26,11 +28,11 @@ import { TranslatedField, Translations, parseTranslations, storedTranslations } 
 
 /** What the code declares for an action. */
 export interface CreditActionDeclaration {
-    /** The code of the action ("export_pdf"): lower case letters, digits, "_", "." or "-"; it never changes */
+    /** The code of the action ("product_description"): lower case letters, digits, "_", "." or "-"; it never changes */
     code: string;
     /** What one run costs by default (the platform may change it) */
     credits: number;
-    /** What the screens show ("Export to PDF") */
+    /** What the screens show ("Write a product description") */
     name: string;
     description?: string | null;
     /** The name and the description in other languages (tenshi/i18n/Translations.ts) */

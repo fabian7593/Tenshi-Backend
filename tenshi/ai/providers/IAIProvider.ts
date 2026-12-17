@@ -1,4 +1,4 @@
-import { AICapabilities, AIChatRequest, AIChatResult, AIEmbedRequest, AIEmbedResult } from "tenshi/ai/AITypes";
+import { AICapabilities, AIChatRequest, AIChatResult, AIEmbedRequest, AIEmbedResult, AIWebSearchResult } from "tenshi/ai/AITypes";
 import { FetchLike } from "tenshi/ai/http/AIHttpClient";
 
 /*
@@ -27,6 +27,8 @@ export interface IAIProvider {
     embed(request: AIEmbedRequest): Promise<AIEmbedResult>;
     /** Optional: the answer piece by piece in [onDelta], and the whole result at the end. */
     chatStream?(request: AIChatRequest, onDelta: (text: string) => void): Promise<AIChatResult>;
+    /** Optional (3.1.26): the search of the web of the provider itself: at most [count] pages about [query]. */
+    searchWeb?(query: string, count: number): Promise<AIWebSearchResult>;
 }
 
 /** What every HTTP adapter receives from the factory (one resolved profile). */

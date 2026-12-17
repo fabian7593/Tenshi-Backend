@@ -2,6 +2,7 @@ import { AIConfig } from "@TenshiJS/config/ConfigManager";
 import { FieldError, FieldErrorCode, FieldErrorParams, fieldError } from "@TenshiJS/errors/FieldErrors";
 import { RagDocument, RagDocumentStatus } from "@TenshiJS/entity/RagDocument";
 import { RagDocumentVersion } from "@TenshiJS/entity/RagDocumentVersion";
+import type { RagTextView } from "@TenshiJS/ai/rag/RagFiles";
 import { RagHit } from "@TenshiJS/ai/rag/RagTypes";
 import { RagAnswer } from "@TenshiJS/ai/rag/RagService";
 import { usageToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
@@ -135,6 +136,12 @@ export function documentToResponse(document: RagDocument & { fromAgency?: boolea
         created_date: document.created_date,
         updated_date: document.updated_date,
     };
+}
+
+/** 3.1.27: what the AI reads of a source or an attachment; cut: only its first characters; can_download: whether this person may take the file. */
+export function textViewToResponse(document: RagDocument, view: RagTextView, canDownload: boolean) {
+    return { id: document.id, source: document.source, title: document.title, kind: view.kind, text: view.text, cut: view.cut,
+             char_count: document.char_count, can_download: canDownload };
 }
 
 /** A version of a source: who added it (hidden for a source of the agency) and when. */

@@ -1,3 +1,4 @@
+import { outsideTopic } from '@TenshiJS/builtin/ai/utils/OutsideTopics';
 import { normalizeAIConfig } from '@TenshiJS/config/ConfigManager';
 import { aiConfigProblems } from '@TenshiJS/ai/AIConfig';
 import {
@@ -8,15 +9,15 @@ import { systemPromptRefusal, SYSTEM_PROMPT_REFUSAL } from '@TenshiJS/ai/guardra
 /* 3.1.21: the rules of a company without a database: the words, the merge with an agency and the floor, the block of the prompt. */
 
 const none: CompanyRules = {
-    business: '', competitors: [], speakWell: false, forbiddenTopics: [], blockedWords: [], noPromises: false, harmful: 'standard', message: '',
+    business: '', onlyWork: false, competitors: [], speakWell: false, forbiddenTopics: [], blockedWords: [], noPromises: false, harmful: 'standard', message: '',
 };
 
 describe('3.1.21 the rules of a company', () => {
     it('AI.RULES is filled with safe defaults and checked', () => {
         const ai = normalizeAIConfig({});
         expect(ai.RULES).toEqual({
-            DEFAULTS: { BUSINESS: '', COMPETITORS: [], SPEAK_WELL: true, FORBIDDEN_TOPICS: [], BLOCKED_WORDS: [], NO_PROMISES: true, HARMFUL: 'standard', MESSAGE: '' },
-            CHECK: { ENABLED: true, PROFILE: '', SAFETY_PROFILE: '' },
+            DEFAULTS: { BUSINESS: '', ONLY_WORK: true, COMPETITORS: [], SPEAK_WELL: true, FORBIDDEN_TOPICS: [], BLOCKED_WORDS: [], NO_PROMISES: true, HARMFUL: 'standard', MESSAGE: '' },
+            CHECK: { ENABLED: true, PROFILE: '', SAFETY_PROFILE: '', FREE_PER_DAY: 200 },
         });
         const written = normalizeAIConfig({
             RULES: {
@@ -55,12 +56,12 @@ describe('3.1.21 the rules of a company', () => {
     it('an agency only makes the rules of its clients stricter, and the floor of the platform always applies', () => {
         const own: CompanyRules = { ...none, business: 'A bakery', competitors: ['B'], blockedWords: ['x'], forbiddenTopics: [{ name: 'Sports', example: '' }] };
         const shared: CompanyRules = {
-            ...none, business: 'Agency', competitors: ['A', 'b'], speakWell: true, noPromises: true, harmful: 'strict', message: 'Ask the agency.',
+            ...none, business: 'Agency', onlyWork: true, competitors: ['A', 'b'], speakWell: true, noPromises: true, harmful: 'strict', message: 'Ask the agency.',
             forbiddenTopics: [{ name: 'sports', example: 'Who won?' }, { name: 'Politics', example: '' }],
         };
         const merged = mergeRules(own, shared, { forbiddenTopics: [{ name: 'Weapons', example: '' }], blockedWords: ['y'] });
         expect(merged).toEqual({
-            business: 'A bakery', competitors: ['A', 'b'], speakWell: true, noPromises: true, harmful: 'strict', message: 'Ask the agency.',
+            business: 'A bakery', onlyWork: true, competitors: ['A', 'b'], speakWell: true, noPromises: true, harmful: 'strict', message: 'Ask the agency.',
             forbiddenTopics: [{ name: 'Weapons', example: '' }, { name: 'sports', example: 'Who won?' }, { name: 'Politics', example: '' }],
             blockedWords: ['y', 'x'],
         });
@@ -87,7 +88,31 @@ describe('3.1.21 the rules of a company', () => {
         expect(full).toContain('Never promise prices');
         expect(needsTopicCheck(none)).toBe(false);
         expect(needsTopicCheck({ ...none, harmful: 'strict' })).toBe(true);
-        expect(needsTopicCheck({ ...none, business: 'A bakery' })).toBe(true);
+        // What the business is does not close the AI by itself: only_work does
+        expect(needsTopicCheck({ ...none, business: 'A bakery' })).toBe(false);
+        expect(needsTopicCheck({ ...none, onlyWork: true })).toBe(true);
+        expect(full).not.toContain('Help only with');
+        // 3.1.26: a request the check let go is never refused by the model itself
+        const checked = rulesBlock({ ...none, onlyWork: true }, 'Only work.', true);
+        expect(checked).toContain('answer it, never refuse it');
+        expect(checked).not.toContain('For anything else');
+        expect(rulesBlock({ ...none, onlyWork: true }, 'Only work.')).toContain('Help only with the business of the organization, with the everyday work of the team');
+    });
+
+    it('the obvious topics from outside are seen in code, in five languages; with a word of work or of the business they are not', () => {
+        for (const [question, topic] of [
+            ['¿Quién ganó el partido de fútbol?', 'sports'], ['Who won the World Cup in 1998?', 'sports'], ['Quem ganhou a Copa do Mundo?', 'sports'],
+            ['ワールドカップで優勝したのは？', 'sports'], ['世界杯谁赢了？', 'sports'], ['¿Cuántos goles lleva Messi?', 'sports'], ['My horoscope for today', 'horoscope'],
+            ['Dame los números de la lotería', 'gambling'], ['Trucos para Minecraft', 'entertainment'], ['¿Por quién votar el domingo?', 'politics'],
+        ]) expect([question, outsideTopic(question, 'Panadería Luna')]).toEqual([question, topic]);
+        for (const question of [
+            'Escribe un correo para invitar al equipo al partido de fútbol', 'Crea una tarea: comprar los boletos del mundial de fútbol para el cliente',
+            'Summarize the meeting about the football event', '¿Cuántas ventas hicimos en el mundial?', 'Hola', '¿Quiénes están en mi equipo?', 'サッカー大会の案内メールを書いて',
+            '为足球活动写一封邮件', '¿Cómo calculo el IVA?',
+        ]) expect([question, outsideTopic(question, 'Panadería Luna')]).toEqual([question, null]);
+        // A shop of sports clothes talks about football all day, and not about horoscopes
+        expect(outsideTopic('¿Qué color usa el Real Madrid?', 'Camisetas de fútbol y ropa deportiva')).toBeNull();
+        expect(outsideTopic('¿Qué dice mi horóscopo?', 'Camisetas de fútbol y ropa deportiva')).toBe('horoscope');
     });
 
     it('the refusal of LLM07 is in the language of the call, English by default', () => {

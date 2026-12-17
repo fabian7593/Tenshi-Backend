@@ -10,7 +10,7 @@ import { removeOwnerVectors } from "@TenshiJS/ai/search/ConversationIndex";
        "stopped") and who they are shared with (3.1.11), their votes (useful or not, reason, comment), the runs
        and the totals of the usage. A conversation the user deleted (3.1.7) is gone: it is not exported; the
        conversations of others shared with them are of their owners. Their own instructions of the chat (3.1.17); the
-       ones of a company are of the company, even when they wrote them;
+       ones of a company are of the company, even when they wrote them. Their own tasks (3.1.24) too;
      - erase: chats (and their vectors, 3.1.13), votes, sharing (theirs, and with them), runs and their own instructions
        are deleted; the instructions of a company they wrote stay, without who wrote them. The usage rows are kept for
        the accounting of the costs but without the user (user_id NULL): they hold only numbers, never prompts.
@@ -34,6 +34,9 @@ export const aiPrivacyHandler: PrivacyHandler = {
             "SELECT COUNT(*) AS calls, COALESCE(SUM(total_tokens), 0) AS total_tokens, COALESCE(SUM(cost_usd), 0) AS cost_usd FROM ai_usage WHERE user_id = ?", [userId]);
         const [instructions] = await manager.query(
             "SELECT text, created_date, updated_date FROM ai_instructions WHERE scope = 'person' AND subject = ?", [userId]);
+        // 3.1.24: the tasks they wrote for themselves
+        const tasks = await manager.query(
+            "SELECT title, description, text, created_date, updated_date FROM ai_tasks WHERE scope = 'person' AND user_id = ? ORDER BY id", [userId]);
         // 3.1.21: the questions of theirs the rules stopped (the rule and the date: the text was never kept)
         const stopped = await manager.query(
             "SELECT rule, detail, stage, created_date FROM ai_stopped_questions WHERE user_id = ? ORDER BY id", [userId]);
@@ -42,6 +45,7 @@ export const aiPrivacyHandler: PrivacyHandler = {
             feedback,
             runs,
             instructions: instructions ?? null,
+            tasks,
             stopped_questions: stopped,
             usage: { calls: Number(usage?.calls ?? 0), total_tokens: Number(usage?.total_tokens ?? 0), cost_usd: Number(usage?.cost_usd ?? 0) },
         };
@@ -60,6 +64,9 @@ export const aiPrivacyHandler: PrivacyHandler = {
         // 3.1.17: their own instructions go; those of a company stay, without who wrote them
         await manager.query("DELETE FROM ai_instructions WHERE scope = 'person' AND subject = ?", [userId]);
         await manager.query("UPDATE ai_instructions SET updated_by = NULL WHERE updated_by = ?", [userId]);
+        // 3.1.24: and their own tasks; those of a company stay
+        await manager.query("DELETE FROM ai_tasks WHERE scope = 'person' AND user_id = ?", [userId]);
+        await manager.query("UPDATE ai_tasks SET updated_by = NULL WHERE updated_by = ?", [userId]);
         // 3.1.19 and 3.1.21: the policy and the rules of a company stay, without who changed them; the questions stopped stay
         // for the counts of the owner, without the person
         await manager.query("UPDATE ai_knowledge_policies SET updated_by = NULL WHERE updated_by = ?", [userId]);

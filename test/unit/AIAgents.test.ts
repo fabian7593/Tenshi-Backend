@@ -7,6 +7,7 @@ import { AgentDefinition, runAgent } from '@TenshiJS/ai/agents/Agent';
 import { Orchestrator, OrchestratorOptions, defaultReviseInput } from '@TenshiJS/ai/agents/Orchestrator';
 import { MemoryRunStore, RunStep, lastAgentText, summarize } from '@TenshiJS/ai/agents/RunStore';
 import { RunLeaseLostError, RunPausedError, RunReplayError, RunStoppedError } from '@TenshiJS/ai/agents/RunErrors';
+import { answerOf } from '@TenshiJS/ai/agents/AgentRunExecutor';
 import { CRITIC_SCHEMA, Verifiers, codeVerifier, countWords, llmCritic } from '@TenshiJS/ai/agents/Verifiers';
 import { AITool } from '@TenshiJS/ai/tools/ToolLoop';
 import { DRAFTER, REFINER, draftTask, draftVerifiers } from '@TenshiJS/builtin/ai/agents/DraftVerifyRefine';
@@ -261,6 +262,78 @@ describe('agents and orchestration', () => {
         expect((await rejected.orchestrator.runAgent(agent, 'x')).toolCalls[0].status).toBe('rejected');
         expect(refusing.requests[1].messages[refusing.requests[1].messages.length - 1].content).toContain('did not approve');
         expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('a person asks to change the action that waits: nothing runs, the agent proposes it again with the change and waits again', async () => {
+        const execute = jest.fn(() => ({ ok: true }));
+        const invite: AITool = { definition: { name: 'invite', description: 'd', parameters: { type: 'object' } }, sideEffects: true, execute };
+        const agent: AgentDefinition = { name: 'agent', role: 'r', tools: [invite] };
+        const fake = new FakeProvider({ replies: [
+            { toolCalls: [{ name: 'invite', arguments: { email: 'ana@example.com', role: 'member' } }] },
+            { toolCalls: [{ name: 'invite', arguments: { email: 'ana@example.com', role: 'admin' } }] }, 'Ana is invited as admin.',
+        ] });
+        const first = orchestratorWith(fake);
+        await first.orchestrator.runAgent(agent, 'invite ana').catch(() => null);
+        const changed = goOn(fake, first.store, { resume: { step: 0, decision: 'changes', answer: 'as admin' } });
+        const again = await changed.orchestrator.runAgent(agent, 'invite ana').catch(e => e);
+        expect(again).toEqual(expect.objectContaining({ reason: 'approval', detail: expect.objectContaining({ arguments: { email: 'ana@example.com', role: 'admin' } }) }));
+        expect(execute).not.toHaveBeenCalled();
+        const told = fake.requests[1].messages[fake.requests[1].messages.length - 1].content;
+        expect(told).toContain('"as admin"');
+        expect(told).toContain('Call invite again');
+
+        const approved = await goOn(fake, changed.store, { resume: { step: 0, decision: 'approved' } }).orchestrator.runAgent(agent, 'invite ana');
+        expect(approved.text).toBe('Ana is invited as admin.');
+        expect(approved.toolCalls.map(call => call.status)).toEqual(['changes', 'ok']);
+        expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('a person asks for a change and the model answers as if it was done: it is asked for the values only, and without them the answer is marked', async () => {
+        const execute = jest.fn(() => ({ ok: true }));
+        const parameters = { type: 'object' as const, properties: { email: { type: 'string' as const }, role: { type: 'string' as const } }, required: ['email'], additionalProperties: false };
+        const invite: AITool = { definition: { name: 'invite', description: 'd', parameters }, sideEffects: true, execute };
+        const agent: AgentDefinition = { name: 'agent', role: 'r', tools: [invite] };
+        const asks = { toolCalls: [{ name: 'invite', arguments: { email: 'ana@example.com' } }] };
+        const says = 'Invito a otra@example.com como miembro.';
+        const change = { resume: { step: 0, decision: 'changes' as const, answer: 'otra@example.com' } };
+
+        // The values come with the change: the action waits again, and the answer nobody can trust is not shown
+        const listens = new FakeProvider({ replies: [asks, says, JSON.stringify({ possible: true, arguments: { email: 'otra@example.com', role: null } }), 'Done.'] });
+        const first = orchestratorWith(listens);
+        await first.orchestrator.runAgent(agent, 'invite ana').catch(() => null);
+        const changed = goOn(listens, first.store, change);
+        const again = await changed.orchestrator.runAgent(agent, 'invite ana').catch(e => e);
+        expect(again).toEqual(expect.objectContaining({ reason: 'approval', detail: expect.objectContaining({ arguments: { email: 'otra@example.com' } }) }));
+        expect(listens.requests[2]).toEqual(expect.objectContaining({ responseFormat: expect.objectContaining({ type: 'json' }) }));
+        expect(listens.requests[2].messages).toHaveLength(1);
+        expect(listens.requests[2].messages[0].content).toContain('The change they want: otra@example.com');
+        expect(execute).not.toHaveBeenCalled();
+        const approved = await goOn(listens, changed.store, { resume: { step: 0, decision: 'approved' } }).orchestrator.runAgent(agent, 'invite ana');
+        expect(approved).toEqual(expect.objectContaining({ text: 'Done.' }));
+        expect(approved.unconfirmed).toBeUndefined();
+        expect(execute).toHaveBeenCalledWith({ email: 'otra@example.com' }, expect.anything());
+
+        // A call the tool cannot read is not a proposal: the values are asked for too
+        const unread = { toolCalls: [{ name: 'invite', arguments: { email: 'otra@example.com', q: 'otra' } }] };
+        const strays = new FakeProvider({ replies: [asks, unread, says, JSON.stringify({ possible: true, arguments: { email: 'otra@example.com' } })] });
+        const third = orchestratorWith(strays);
+        await third.orchestrator.runAgent(agent, 'invite ana').catch(() => null);
+        expect(await goOn(strays, third.store, change).orchestrator.runAgent(agent, 'invite ana').catch(e => e))
+            .toEqual(expect.objectContaining({ reason: 'approval', detail: expect.objectContaining({ arguments: { email: 'otra@example.com' } }) }));
+
+        // No values, the same ones or values that do not fit: the answer stays, marked, and it is asked only once
+        execute.mockClear();
+        for (const values of ['I invite her.', { possible: false, arguments: { email: 'otra@example.com' } }, { possible: true, arguments: { email: 'ana@example.com' } },
+            { possible: true, arguments: { role: 'admin' } }]) {
+            const insists = new FakeProvider({ replies: [asks, says, typeof values === 'string' ? values : JSON.stringify(values), 'never asked'] });
+            const other = orchestratorWith(insists);
+            await other.orchestrator.runAgent(agent, 'invite ana').catch(() => null);
+            const end = goOn(insists, other.store, change);
+            expect(await end.orchestrator.runAgent(agent, 'invite ana')).toEqual(expect.objectContaining({ text: says, unconfirmed: true }));
+            expect(insists.requests).toHaveLength(3);
+            expect(answerOf(end.orchestrator.steps())).toEqual(expect.objectContaining({ unconfirmed: true }));
+        }
+        expect(execute).not.toHaveBeenCalled();
     });
 
     it('a tool loop at its limit of model calls pauses (limit) and goes on with as many calls again', async () => {

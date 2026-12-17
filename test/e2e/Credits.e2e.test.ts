@@ -182,7 +182,7 @@ describeWithDb('e2e: AI credits (packs, rates, 402, adjustments, purchases once,
     });
 
     it('without credits the AI answers 402 and the model is never called; with credits a call is charged what it used', async () => {
-        expect(await myCredits('poor')).toEqual({ owner: { type: 'user', id: ids.poor }, balance: 0, reserved: 0, available: 0, expiring_soon: [] });
+        expect(await myCredits('poor')).toEqual({ owner: { type: 'user', id: ids.poor }, balance: 0, reserved: 0, available: 0, total: 0, expiring_soon: [] });
         const calls = fake.requests.length;
         const refused = await post('/ai/chat', 'poor', { message: 'Hello' });
         expect(refused.status).toBe(402);

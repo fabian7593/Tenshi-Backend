@@ -20,7 +20,7 @@ This guide takes you from nothing to a running API, and then to your first featu
 
 | Tool | Version | Check with |
 |------|---------|------------|
-| Node.js | 20 or newer (CI runs 20 and 22) | `node --version` |
+| Node.js | 22.13 or newer (CI runs 22, 24 and 26) | `node --version` |
 | npm | the one that comes with Node | `npm --version` |
 | Git | any recent one | `git --version` |
 | MariaDB | 11.7 or newer (the tests run on 11.8). Vectors need 11.7+ | `mariadb --version` |

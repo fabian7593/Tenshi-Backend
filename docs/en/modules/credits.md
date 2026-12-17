@@ -39,6 +39,7 @@ curl http://localhost:3000/me/credits \
     "balance": 0,
     "reserved": 0,
     "available": 0,
+    "total": 0,
     "expiring_soon": []
   },
   "info": "Get Entry Successful"
@@ -51,6 +52,7 @@ curl http://localhost:3000/me/credits \
 | `balance` | All credits the owner has, including the ones held right now. |
 | `reserved` | Credits held by AI calls that are running. |
 | `available` | `balance - reserved`: what can still be spent. |
+| `total` | 3.1.27: what the available ones are part of, to draw "820 of 1,000 left": the credits given for this period, used or not, plus the packs that still have something left. What was used on credit (the overage) is not in it. |
 | `expiring_soon` | Credits that expire within `CREDITS.EXPIRING_SOON_DAYS` (`[{ credits, expires_at }]`). |
 
 **Step 2. An AI call without credits is refused.**
@@ -97,7 +99,7 @@ curl -X POST http://localhost:3000/credits/wallets/user/<user-id>/adjust \
     },
     "credits": {
       "owner": { "type": "user", "id": "1ef469bf-877e-4a9a-b78f-897a81b1afb8" },
-      "balance": 5000, "reserved": 0, "available": 5000, "expiring_soon": []
+      "balance": 5000, "reserved": 0, "available": 5000, "total": 5000, "expiring_soon": []
     }
   },
   "info": "Credits adjusted"
@@ -194,7 +196,7 @@ sequenceDiagram
 
 Step by step:
 
-1. **Estimate.** Before the call: `characters / 3 + max_tokens`, converted to credits with the rate of the model. Three characters per token is on the safe side (English is about four).
+1. **Estimate.** Before the call, the worst case: the most tokens its input can be (its UTF-8 bytes, plus a little for each message and for the call) and its `max_tokens`, converted to credits with the rate of the model. The real cost is never higher (rule 3 of "Never at a loss", below).
 2. **Reserve.** In **one transaction** the wallet row is locked (`SELECT ... FOR UPDATE`). If `amount > balance - reserved` Tenshi throws `insufficient_credits`, which becomes the 402. Otherwise a `credit_reservations` row and a `reserve` ledger row are written.
 3. **Call the model.** The provider answers with the real token usage (`ai_usage` row).
 4. **Settle.** Again in one transaction: the hold is freed (`release` row) and the **real** cost is charged (`consume` row, with `reference = ai_usage:<id>`). It is rounded **up**, so a call with tokens never costs 0, and it is capped at what is available, so the balance never goes below 0.
@@ -231,6 +233,21 @@ Step by step:
 | A big customer that wants to pay at the end of the month | `overage` with a small `overage_limit`, on the plans you choose | the cost of the limit if the card fails (shown as `max_loss_usd`) |
 | Transfer or SINPE | packs by hand | none: these cannot charge by themselves |
 
+**The notices about credits (3.1.27).** Nobody has to open a screen to find out. Each one goes in the app and by email, in the language of the person:
+
+| When | Notice | Who gets it |
+|---|---|---|
+| the credits of a company ran out (event `credits.exhausted`) | `CREDITS_EXHAUSTED`: how many are left, how many were needed, and what to do | the active owners and admins of the company |
+| credits that were **bought** expire soon (event `credits.expiring`) | `CREDITS_EXPIRING`: how many and from which day | the same people; without companies, the person |
+| somebody reached a monthly cap | `CREDITS_CAP_REACHED` (below) | that person; the cap of the whole account, also who pays |
+| the automatic purchase failed | `CREDITS_AUTO_PAY_FAILED` | who turned it on, and who pays |
+
+- **Ran out, once.** The first call that does not fit tells them, and nothing else is sent until credits come in again. It is not sent while an automatic purchase is on its way. When one is on but cannot help, the notice says why: it reached its `max_per_month`, or its `overage_limit`. The member who was using the AI gets no notice, because they read it on the screen; the owner was somewhere else. Without companies it is the same person, so there is no notice.
+- **Expire soon, once for each pack.** `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = off) says how many days before. A pack that lasts 25 days is told in the last third of its life, not the day it is bought. Packs that expire together go in one notice. The monthly credits of a plan are never announced: they come back every month, and a notice every month is noise.
+- *Example.* Acme has 3 credits left and a question needs 12. Ana, who asked, sees "there are no credits left". Luis, the owner, gets "Acme ran out of AI credits" with a button that opens the credits of Acme, even if he was working in another company of his.
+
+All the notices of your SaaS and how to write them in your own words: [which notices does your SaaS send](notifications-and-email.md#which-notices-does-your-saas-send-3127).
+
 **Monthly caps (3.1.5).** The owner of a wallet decides how much may be used in a calendar month (UTC), so one person or one month never spends everything. `GET /me/credits/caps` answers every person its own cap and what it used (`mine`); who manages the billing (multi-tenant: `organization.billing`) also gets the cap of the whole account (`wallet`), the roles below its own level (`roles`) and the exceptions of people (`people`). `PUT /me/credits/caps { scope, subject, monthly_credits }` sets one cap; `monthly_credits: null` removes it.
 
 - **The whole account** (`scope: "wallet"`): every person and every action together. In a personal wallet it is the only cap (a person who limits itself).
@@ -262,7 +279,7 @@ Caps by role with an exception per person is what Microsoft 365 Copilot and GitH
 | An annual plan that cannot spend the year in a day | nothing: an annual price gives its credits every month | industry standard |
 | A trial with paid AI | `CREDITS.TRIAL_AI_BUDGET_USD: 2` | two dollars of AI per new customer |
 
-**Rates.** `ai_credit_rates` say how many credits one million tokens cost (input, output, optionally cached input). The lookup order is: the exact provider and model, then the provider with model `*`, then `*` with the model, then the default row `*`/`*` (seeded with 1000/4000, cannot be deleted).
+**Rates.** `ai_credit_rates` say how many credits one million tokens cost (input, output, optionally cached input). The lookup order is: the exact provider and model, then the provider with model `*`, then `*` with the model, then the default row `*`/`*` (seeded with 250/1250 since 3.1.25, cannot be deleted). It is a starting point for a cheap model: a question costs about 1 credit, and one that uses the app about 2. A more expensive model needs a row of its own, or its tokens are sold below what they cost: `GET /ai/margins` suggests it (`min_rate`), and a model without its margin is blocked.
 
 **Refunds.** A refund of a pack payment takes back the same share of the credits as the share of money refunded, rounded up, but never more than what is left unused of that pack and never more than what is available now.
 
@@ -270,45 +287,58 @@ Caps by role with an exception per person is what Microsoft 365 Copilot and GitH
 
 **Guard a route.** `RequestHandlerBuilder.requireCredits(n)` (or the middleware `requireCredits(n)`) answers 402 before doing work if fewer than `n` credits are available. It only checks; the AI calls reserve and charge their own.
 
-**Charge credits for any action (2.1p.2).** Credits are not only for AI: any action of your application can have a price, like an export in Clay, a contact revealed in Apollo or an image in Midjourney. Three steps, end to end:
+**Charge credits for any action (2.1p.2).** Credits are not only for AI: any action of your application can have a price, like a contact revealed in Apollo or an image in Midjourney. Give a price to what costs you money each time. A file does not: a PDF or an Excel is written by code, no model works on it, so it costs 0 credits (the [reports](reports.md) of Tenshi charge nothing for theirs); to limit how many, use a quota of the plan.
+
+The example is "Write a product description": the person presses a button in the form of a product, the AI writes the text, and it always costs 5 credits, however long the answer is. Three steps, end to end:
 
 1. **Declare the action** in the routes file of your module, at the top level (so it exists before the start seeds the prices). The code never changes; the price is only the starting one:
 
 ```ts
 import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
 
-export const EXPORT_REPORT = declareCreditAction({
-    code: "export_report", credits: 5, name: "Export a report",
-    description: "One PDF of the monthly report",
-    // Optional: who reads Spanish sees "Exportar un informe (5 créditos)"; everybody else, the texts above
-    translations: { es: { name: "Exportar un informe", description: "Un PDF del informe del mes" } },
+export const PRODUCT_DESCRIPTION = declareCreditAction({
+    code: "product_description", credits: 5, name: "Write a product description",
+    description: "The AI writes the text of one product",
+    // Optional: who reads Spanish sees "Escribir la descripción de un producto (5 créditos)"; everybody else, the texts above
+    translations: { es: { name: "Escribir la descripción de un producto", description: "La IA escribe el texto de un producto" } },
 });
 ```
 
 2. **Charge it on the route** with the builder (checked after the permission) or with the middleware (after `StartMiddleware`):
 
 ```ts
-this.router.post("/reports/export", (req: Request, res: Response) =>
-    controller().export(new RequestHandlerBuilder(res, req).setMethod("exportReport").spendCredits(EXPORT_REPORT.code).build()));
-// or: this.router.post("/reports/export", spendCredits("export_report"), handler);
+this.router.post("/products/describe", (req: Request, res: Response) =>
+    controller().describe(new RequestHandlerBuilder(res, req).setMethod("describeProduct").spendCredits(PRODUCT_DESCRIPTION.code).build()));
+// or: this.router.post("/products/describe", spendCredits("product_description"), handler);
 ```
 
-3. **That is all.** Before the work the price is **reserved** (two requests at once never both pass with credits for one). An answer `< 400` **charges** it: a `consume` row of the ledger with the name of the action, and `GET /me/credits/history` says `action: "export_report"` on it. An answer `>= 400` **releases** it: a failure never costs credits. What decides is **the work, not the connection** (2.1v): the charge is made when your route answers, also when the customer already closed the page. Without enough credits the answer is `402` and the work never runs:
+   The price already pays the model, so the call to the AI says it with `free`: its tokens are measured (`ai_usage`) and not charged on top of the price.
+
+```ts
+import { coveredByAction } from "@TenshiJS/credits/SpendCredits";
+
+// res: reqHandler.getResponse()
+const answer = await getAIClient().chat({ messages }, { purpose: "product_description", userId, free: coveredByAction(res) });
+```
+
+   `coveredByAction(res)` is `true` while the price of the action is reserved. If the platform turns the action off, or sets it at `0`, nothing is reserved, it says `false`, and the tokens are charged like in any call of the AI. Without a request (a job), `spendCreditsFor(userId, "product_description", credits => ...)` gives the work what was reserved: `free: credits > 0`.
+
+3. **That is all.** Before the work the price is **reserved** (two requests at once never both pass with credits for one). An answer `< 400` **charges** it: a `consume` row of the ledger with the name of the action, and `GET /me/credits/history` says `action: "product_description"` on it. An answer `>= 400` **releases** it: a failure never costs credits. What decides is **the work, not the connection** (2.1v): the charge is made when your route answers, also when the customer already closed the page. Without enough credits the answer is `402` and the work never runs:
 
 ```json
-{ "status": 402, "data": { "reason": "insufficient_credits", "action": "export_report", "credits": 5, "available": 3 } }
+{ "status": 402, "data": { "reason": "insufficient_credits", "action": "product_description", "credits": 5, "available": 3 } }
 ```
 
 | What happens | The credits (the action costs 5 and the wallet has 8) |
 |---|---|
-| The report is made and the answer arrives | 5 charged, 3 left |
-| The report is made, and the customer closed the page a second before | 5 charged, 3 left: the work was done |
+| The text is written and the answer arrives | 5 charged, 3 left |
+| The text is written, and the customer closed the page a second before | 5 charged, 3 left: the work was done |
 | The work fails (`500`), with the page open or closed | 0 charged, 8 left |
 | The server stops in the middle and nobody answers | the 5 wait reserved, and the job gives them back after `CREDITS.RESERVATION_MINUTES` |
 
 `credits` is what it costs and `available` what the wallet has (2.1r.2), so the screen says "It costs 5 credits and you have 3" without another request.
 
-**The platform sets the price.** The start writes each declared action once in `credit_action_prices` and never overwrites it. The platform reads and edits prices with `GET /credit_action_price/get_all`, `GET /credit_action_price/get?id=` and `PUT /credit_action_price/edit?id=` `{ credits?, name?, description?, translations?, is_active? }` (permission `credit_action_price.*`, scope `platform`, audited `credit_action_price.updated`); the next request already uses the new price. An action turned off (`is_active: false`) or with price `0` is **free**. There is no add or delete: the code declares the actions. The same prices, and the packs, can be written in a file with the plans ([Billing 3.14](billing.md#314-the-plans-in-a-file-plans-apply-and-plans-export-21u)). A code that was never declared answers `500` (it fails closed, it never gives the action away). The screens read what each action costs with `GET /me/credits/prices` (`[{ code, name, description, credits }]`, only active actions, in the language of the person) to show "Export (5 credits)" before the click; the contract marks a charged route with `x-credit-action` and its `402`.
+**The platform sets the price.** The start writes each declared action once in `credit_action_prices` and never overwrites it. The platform reads and edits prices with `GET /credit_action_price/get_all`, `GET /credit_action_price/get?id=` and `PUT /credit_action_price/edit?id=` `{ credits?, name?, description?, translations?, is_active? }` (permission `credit_action_price.*`, scope `platform`, audited `credit_action_price.updated`); the next request already uses the new price. An action turned off (`is_active: false`) or with price `0` is **free**: nothing is charged for it. If it calls the AI with `free: coveredByAction(res)`, its tokens are charged then; to give it away and pay the model yourself, write `free: true`. There is no add or delete: the code declares the actions. The same prices, and the packs, can be written in a file with the plans ([Billing 3.14](billing.md#314-the-plans-in-a-file-plans-apply-and-plans-export-21u)). A code that was never declared answers `500` (it fails closed, it never gives the action away). The screens read what each action costs with `GET /me/credits/prices` (`[{ code, name, description, credits }]`, only active actions, in the language of the person) to show "Write it (5 credits)" before the click; the contract marks a charged route with `x-credit-action` and its `402`.
 
 **Which one do I choose?**
 
@@ -318,7 +348,14 @@ this.router.post("/reports/export", (req: Request, res: Response) =>
 | A **price in credits per run**, paid from the wallet (plan credits or packs) | `spendCredits(code)` | Clay, Apollo, Midjourney | `402`, `reason: "insufficient_credits"`, with `action`, `credits` and `available` |
 | Only to **check** there are `n` credits before work that charges by itself (an AI call charges its tokens) | `requireCredits(n)` | a long AI route | `402`, `reason: "insufficient_credits"` |
 
-They combine: a route may have a quota of the plan **and** a price in credits. Never put `spendCredits` on a route whose AI calls already charge their tokens, or the customer pays twice.
+They combine: a route may have a quota of the plan **and** a price in credits. Never put `spendCredits` on a route whose AI calls already charge their tokens, or the customer pays twice: choose one, a fixed price (`spendCredits`, and `free: coveredByAction(res)` in the calls) or the tokens (`requireCredits`, and the calls as they are).
+
+| Which one do I choose for an AI button? | Choose | Example |
+|---|---|---|
+| The work is always about the same size | A fixed price: the customer knows it before the click | "Write a product description": 5 credits |
+| It may be ten times bigger for one person than for another | The tokens, with `requireCredits(n)` to stop who has almost none | "Summarize this document": 2 pages or 200 |
+
+`GET /ai/margins` checks the models, the plans, the packs and the search of the web, not the price of your own actions. Check it yourself: a credit worth US$ 0.001 and an action of 5 bring US$ 0.005, so its model must cost you less than that each time.
 
 **Configuration** (see [CONFIGURATION](../CONFIGURATION.md)):
 
@@ -332,6 +369,7 @@ They combine: a route may have a quota of the plan **and** a price in credits. N
 | `CREDITS.OVERAGE` | `{ ENABLED: false }` | 3.1.3: whether customers of plans with `credits_overage` may use credits and pay them later. |
 | `CREDITS.RESERVATION_MINUTES` | `15` | How long an unfinished hold lives before the job frees it. |
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | The window of `expiring_soon`. |
+| `CREDITS.EXPIRY_NOTICE_DAYS` | `30` | 3.1.27: days before credits that were **bought** expire when their owner is told (the notice `CREDITS_EXPIRING`, event `credits.expiring`), once per pack. A pack that lasts little is told in the last third of its life, never the day it is bought. `0` = never. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Agent runs pause before passing this percent. |
 
 **Never at a loss (3.1.2).** With the module on, an AI call can never cost the platform more than it charges. Five rules, checked by the server:
@@ -339,10 +377,21 @@ They combine: a route may have a quota of the plan **and** a price in credits. N
 1. **A price per model, with its day.** Every paid model (any provider that is not local: Ollama, LM Studio, vLLM, an OpenAI-compatible server and the fake one are local and cost 0) needs `AI.PRICES.<model>` with `INPUT_PER_MILLION`, `OUTPUT_PER_MILLION`, optionally `CACHED_INPUT_PER_MILLION`, and `SINCE` (the day you checked it). Without it the start stops (`config check`). A price older than `AI.MARGIN.PRICE_REVIEW_DAYS` is marked to review.
 2. **A rate keeps the minimum margin.** A credit is worth what the cheapest credit sold brings: the cheapest active pack, or the paid plan that gives the most credits per dollar (other currencies through `AI.MARGIN.USD_RATES`). The margin of a model is `1 - cost / charged` for its input, output and cached input; the smallest counts. A rate (`/ai_credit_rate/add` or `edit`) that leaves a model below `AI.MARGIN.MIN_PERCENT` answers `400` and says the smallest rate that keeps it. Deleting a rate that would leave a model on a cheaper one answers `400` too.
 3. **The hold is the worst case.** Before a call, the input is counted as its UTF-8 bytes (a token is never less than one byte) plus 16 tokens per message and 64 per call, and the output as `max_tokens`. The charge after the call is never cut in favor of the customer.
-4. **A plan never gives AI away.** The credits of a plan, spent in the most expensive model that is not blocked, cost at most `AI.MARGIN.PLAN_MAX_PERCENT` of the price of one period. A free plan, or one paid once (lifetime), only gives credits when every model costs 0. A plan, a price or a pack that breaks it answers `400`, and so does `plans apply` (nothing is written).
+4. **A plan never gives AI away.** The credits of a plan, spent in the most expensive model that is not blocked, cost at most `AI.MARGIN.PLAN_MAX_PERCENT` of the price of one month of it. A year gives its credits twelve times, so its price counts divided by twelve (3.1.27): a year of 190.00 has 15.83 for the credits of each month. A price of a month or less counts whole. A free plan, or one paid once (lifetime), only gives credits when every model costs 0. A plan, a price or a pack that breaks it answers `400`, and so does `plans apply` (nothing is written). For a plan and its prices the answer says `data.reason: "ai_at_a_loss"`, so the editor tells it in its own words, and `info` has the figures. Example: a plan whose credits cost you at most US$ 10 a month.
+
+| Price | Is for each month | The AI takes | With the limit of 35 % |
+|---|---|---|---|
+| 29.00 a month | 29.00 | 34 % | Saved |
+| 348.00 a year | 29.00 | 34 % | Saved |
+| 290.00 a year ("two months free") | 24.16 | 41 % | Refused: `400`, `ai_at_a_loss` |
+| 174.00 for 6 months | 29.00 | 34 % | Saved |
+
+   To give two months free here, lower the credits of the plan, or its advanced model, or raise `PLAN_MAX_PERCENT` knowing what you lose.
 5. **No debt.** A model with no price, with no value for a credit, or below the margin is **blocked**: its calls answer `503` `model_blocked`, nothing is held, the error goes to the log and the super admins get a notice (`AI_MODEL_BLOCKED`, once per process). It is used again as soon as its rate or price is fixed.
 
-`GET /ai/margins` (only the super admin) shows all of it: `credit_value_usd` and the `cheapest_source`, each model with its `price`, `price_stale`, `rate`, `margin_percent`, `min_rate` and `status`, and each plan with `max_ai_cost_usd`, `percent` and `ok`.
+**A cap for a piece of work (3.1.26).** Work that nobody watches needs its own limit. `withCreditScope({ cap, used: 0, refused: false }, work)` (`tenshi/credits/CreditScope.ts`) counts every charge made inside `work`, whatever it calls: the model, the check of the rules, a search of the web. The call that would pass the cap is refused before it is sent (`RunCapPauseError`). The [schedules](schedules.md) use it. Outside a request, an action that costs credits is charged with `spendCreditsFor(userId, code, work)`.
+
+`GET /ai/margins` (only the super admin) shows all of it: `credit_value_usd` and the `cheapest_source`, each model with its `price`, `price_stale`, `rate`, `margin_percent`, `min_rate` and `status`, and each plan with its `price_usd` (for a price longer than a month, what is for each month), `max_ai_cost_usd`, `percent` and `ok`.
 
 **Which one do I choose? (the margins)**
 
@@ -351,7 +400,7 @@ They combine: a route may have a quota of the plan **and** a price in credits. N
 | Only local models (Ollama) | Nothing: they cost 0, every rate is pure margin | an internal assistant |
 | Paid models, credits in packs | `AI.PRICES` of each model, then the rates `GET /ai/margins` suggests (`min_rate`) | US$ 10 for 10 000 credits: a credit is worth US$ 0.001 |
 | Paid models, credits in the plan | The same, and plans whose credits stay under 35 % of the price | Pro at US$ 29 with 14 000 credits when a credit costs at most US$ 0.0007 |
-| A free plan with AI | Only local models in it (3.1.4 will let each plan choose its models) | 5 000 free credits of Ollama |
+| A free plan with AI | Nothing: the credits a free plan gives are only for the models that cost 0 ([levels of AI](ai-and-agents.md)) | 5 000 free credits of Ollama |
 
 Raising `MIN_PERCENT` protects more against a provider that raises its price; 30 % is the usual floor of AI SaaS. Prices in other currencies need their rate in `AI.MARGIN.USD_RATES` (`{ "CRC": 0.002 }`), or the value of a credit is unknown and paid models are blocked.
 
@@ -370,7 +419,7 @@ Raising `MIN_PERCENT` protects more against a provider that raises its price; 30
 
 **Decision: the pack credits are added inside the payment transaction** (not in a handler of the event `payment.succeeded`). The payment and its credits change together or not at all; there is no window between commit and event. The registry `registerPaymentPurpose` is generic, so your own app can add its own purposes.
 
-**Decision: the rollover rule lives in config, not per plan.** One rule for every plan keeps the ledger, the job and refunds predictable. *Accepted cost:* if a business wants a rule per plan, a column must be added later.
+**Decision: the rollover is off, and each plan may keep a part.** `CREDITS.ROLLOVER` is one rule for every plan, easy to explain; a plan that wants more says it with `credits_rollover` (3.1.3), the most credits that pass to the next period. *Discarded:* credits that never end for everybody, because what people save for months is a debt of the platform.
 
 ## 5. What it protects
 

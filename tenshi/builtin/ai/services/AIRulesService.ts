@@ -19,9 +19,10 @@ import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { insertLogBackend } from "@TenshiJS/utils/logsUtils";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
+import { outsideTopic } from "@TenshiJS/builtin/ai/utils/OutsideTopics";
 import { AI_RULES_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIPermissions";
 import {
-    CompanyRules, defaultRules, findStop, floorOf, ForbiddenTopic, mergeRules, RULE_LIMITS, rulesBlock, Stop, STOP_RULES, StopRule,
+    CompanyRules, defaultRules, findStop, floorOf, ForbiddenTopic, mergeRules, needsTopicCheck, RULE_LIMITS, rulesBlock, Stop, STOP_RULES, StopRule,
 } from "@TenshiJS/builtin/ai/utils/CompanyRules";
 
 /*
@@ -40,25 +41,43 @@ export const PLATFORM_SPACE = "platform";
 /** The prompt of the check before the model (tenshi/ai/prompts/seeds/ai.rules.check.md). */
 export const RULES_CHECK_PROMPT = "ai.rules.check";
 
-/** The verdicts of the check before the model. */
-const VERDICTS = ["allowed", "off_topic", "forbidden_topic", "harmful"] as const;
+/**
+ * 3.1.25: what the check says a request is. It sorts and the code decides: a small model sorts well ("company", "work", "outside")
+ * and judges badly ("allowed", "forbidden").
+ */
+const KINDS = ["company", "app", "work", "business_fact", "greeting", "harmful", "outside"] as const;
 
-// "about" goes first: a few words of what the request is about give a small model a step before the verdict (3.1.22).
-// It is never stored nor logged: the questions stopped keep only the rule.
-const VERDICT_SCHEMA: JsonSchema = {
-    type: "object",
-    required: ["about", "verdict"],
-    properties: {
-        about: { type: "string", maxLength: 80 },
-        verdict: { type: "string", enum: [...VERDICTS] },
-        topic: { type: ["integer", "null"] },
-    },
-};
+/** The topic of a request that is about none of the forbidden ones. */
+const NO_TOPIC = "none";
 
-interface Verdict {
+/**
+ * The answer of the check. "about" goes first: a few words of what the request is about give a small model a step before the kind
+ * (3.1.22). It is never stored nor logged: the questions stopped keep only the rule. "harmful" is there only when it is checked.
+ * 3.1.26: the forbidden topics are chosen by their name, and only when there are some: asked for a number, a small model made one up.
+ */
+function sortedSchema(harmfulToo: boolean, topics: readonly string[]): JsonSchema {
+    return {
+        type: "object",
+        required: ["about", "kind", ...(topics.length > 0 ? ["topic"] : [])],
+        properties: {
+            about: { type: "string", maxLength: 80 },
+            kind: { type: "string", enum: KINDS.filter(kind => kind !== "harmful" || harmfulToo) },
+            ...(topics.length > 0 ? { topic: { type: "string", enum: [NO_TOPIC, ...topics] } } : {}),
+        },
+    };
+}
+
+interface Sorted {
     about?: string;
-    verdict: typeof VERDICTS[number];
-    topic?: number | null;
+    kind: typeof KINDS[number];
+    topic?: string;
+}
+
+/** What the check before the model says: the rule the question broke (null: none), its credits, and whether its topic was checked. */
+export interface Checked {
+    stop: Stop | null;
+    credits: number;
+    checked: boolean;
 }
 
 /** The errors of a check that cannot answer: the question goes on with the rules of the prompt (it is never stopped by mistake). */
@@ -67,6 +86,7 @@ const CHECK_FAILURES = new Set(["unavailable", "timeout", "rate_limited", "serve
 
 interface RulesRow {
     business: string;
+    only_work: number | boolean;
     competitors: string | null;
     speak_well: number | boolean;
     forbidden_topics: string | null;
@@ -109,6 +129,7 @@ function listOf<T>(text: string | null): T[] {
 function rulesOf(row: RulesRow): CompanyRules {
     return {
         business: row.business ?? "",
+        onlyWork: Boolean(row.only_work),
         competitors: listOf<string>(row.competitors).map(String),
         speakWell: Boolean(row.speak_well),
         forbiddenTopics: listOf<ForbiddenTopic>(row.forbidden_topics)
@@ -124,6 +145,7 @@ function rulesOf(row: RulesRow): CompanyRules {
 export function rulesToResponse(rules: CompanyRules) {
     return {
         business: rules.business,
+        only_work: rules.onlyWork,
         competitors: rules.competitors,
         speak_well: rules.speakWell,
         forbidden_topics: rules.forbiddenTopics.map(topic => ({ name: topic.name, example: topic.example })),
@@ -148,7 +170,7 @@ export class AIRulesService {
     private async row(space: string): Promise<RulesRow | null> {
         const ds = await Database.getInstance();
         const rows: RulesRow[] = await ds.query(
-            "SELECT business, competitors, speak_well, forbidden_topics, blocked_words, no_promises, harmful, message, shared_with_clients, "
+            "SELECT business, only_work, competitors, speak_well, forbidden_topics, blocked_words, no_promises, harmful, message, shared_with_clients, "
             + "updated_by, updated_date FROM ai_rules WHERE space = ? LIMIT 1", [space]);
         return rows[0] ?? null;
     }
@@ -217,9 +239,9 @@ export class AIRulesService {
         return rules.message !== "" ? rules.message : this.defaultMessage(language);
     }
 
-    /** The block of rules of the system prompt for [rules] in [language] (see rulesBlock). */
-    async systemBlock(rules: CompanyRules, language: Language): Promise<string> {
-        return rulesBlock(rules, await this.messageOf(rules, language));
+    /** The block of rules of the system prompt for [rules] in [language], [checked] when the check let the request go (see rulesBlock). */
+    async systemBlock(rules: CompanyRules, language: Language, checked = false): Promise<string> {
+        return rulesBlock(rules, await this.messageOf(rules, language), checked);
     }
 
     /**
@@ -276,12 +298,12 @@ export class AIRulesService {
         const rules = input.rules;
         const ds = await Database.getInstance();
         await ds.query(
-            "INSERT INTO ai_rules (space, business, competitors, speak_well, forbidden_topics, blocked_words, no_promises, harmful, message, "
-            + "shared_with_clients, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE business = VALUES(business), "
-            + "competitors = VALUES(competitors), speak_well = VALUES(speak_well), forbidden_topics = VALUES(forbidden_topics), "
+            "INSERT INTO ai_rules (space, business, only_work, competitors, speak_well, forbidden_topics, blocked_words, no_promises, harmful, message, "
+            + "shared_with_clients, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE business = VALUES(business), "
+            + "only_work = VALUES(only_work), competitors = VALUES(competitors), speak_well = VALUES(speak_well), forbidden_topics = VALUES(forbidden_topics), "
             + "blocked_words = VALUES(blocked_words), no_promises = VALUES(no_promises), harmful = VALUES(harmful), message = VALUES(message), "
             + "shared_with_clients = VALUES(shared_with_clients), updated_by = VALUES(updated_by), updated_date = CURRENT_TIMESTAMP",
-            [space, rules.business, JSON.stringify(rules.competitors), rules.speakWell ? 1 : 0, JSON.stringify(rules.forbiddenTopics),
+            [space, rules.business, rules.onlyWork ? 1 : 0, JSON.stringify(rules.competitors), rules.speakWell ? 1 : 0, JSON.stringify(rules.forbiddenTopics),
              JSON.stringify(rules.blockedWords), rules.noPromises ? 1 : 0, rules.harmful, rules.message, shared ? 1 : 0, viewer.userId]);
         const old = before === null ? defaultRules(config.AI.RULES, false) : rulesOf(before);
         const changed = !sameRules(old, rules) || Boolean(before?.shared_with_clients) !== shared;
@@ -343,57 +365,82 @@ export class AIRulesService {
      * The check of a question before the model: the blocked words and the competitors in code, then (AI.RULES.CHECK.ENABLED) a
      * safety model for the harmful content when AI.RULES.CHECK.SAFETY_PROFILE is set, and the check of the topic, the forbidden
      * topics and (strict, without a safety model) the harmful content. Answers the rule it broke (null: none) and the credits of
-     * the checks. A check that cannot answer lets the question go on (the rules of the prompt still apply), and logs it.
+     * the checks, and whether its topic was checked. A check that cannot answer lets the question go on (the rules of the prompt
+     * still apply), and logs it.
      */
-    async checkQuestion(viewer: AIViewer, rules: CompanyRules, message: string, call: RulesCall): Promise<{ stop: Stop | null; credits: number }> {
+    async checkQuestion(viewer: AIViewer, rules: CompanyRules, message: string, call: RulesCall): Promise<Checked> {
+        const coded = await this.checkWords(rules, message);
+        if (coded !== null) return { stop: coded, credits: 0, checked: true };
+        return this.askCheck(viewer, rules, message, call);
+    }
+
+    /**
+     * The part of the check that is only code (nothing goes to a model, so it costs nothing): the blocked words, the competitors and
+     * the obvious topics from outside the company (3.1.25, see OutsideTopics).
+     */
+    async checkWords(rules: CompanyRules, message: string): Promise<Stop | null> {
         const coded = findStop(rules, message, "question");
-        if (coded !== null) return { stop: coded, credits: 0 };
+        if (coded !== null || !rules.onlyWork) return coded;
+        return outsideTopic(message, `${await this.companyName() ?? ""} ${rules.business}`) === null ? null : { rule: "off_topic", detail: null, stage: "question" };
+    }
+
+    /** 3.1.25: whether the platform still pays the check for [userId] today (AI.RULES.CHECK.FREE_PER_DAY). */
+    private async paidByPlatform(userId: string | null): Promise<boolean> {
+        const most = config.AI.RULES.CHECK.FREE_PER_DAY;
+        if (most <= 0 || userId === null) return false;
+        const ds = await Database.getInstance();
+        const [row] = await ds.query("SELECT COUNT(*) AS total FROM ai_usage WHERE user_id = ? AND purpose = 'chat:rules' AND created_date >= CURDATE()", [userId]);
+        return Number(row?.total ?? 0) < most;
+    }
+
+    /** The part of the check a model answers (see checkQuestion). */
+    async askCheck(viewer: AIViewer, rules: CompanyRules, message: string, call: RulesCall): Promise<Checked> {
         const settings = config.AI.RULES.CHECK;
-        if (!settings.ENABLED) return { stop: null, credits: 0 };
+        if (!settings.ENABLED || (settings.SAFETY_PROFILE === "" && !needsTopicCheck(rules))) return { stop: null, credits: 0, checked: false };
         let credits = 0;
-        const base = { userId: viewer.userId, tier: call.tier, language: call.language, onCredits: (charged: number) => { credits += charged; } };
+        const base = {
+            userId: viewer.userId, tier: call.tier, language: call.language, free: await this.paidByPlatform(viewer.userId ?? null),
+            onCredits: (charged: number) => { credits += charged; },
+        };
         try {
             if (settings.SAFETY_PROFILE !== "") {
                 const result = await getAIClient(settings.SAFETY_PROFILE).chat(
                     { messages: [{ role: "user", content: message }], maxTokens: 20, temperature: 0 }, { purpose: "chat:rules", ...base });
                 const lines = result.text.trim().split(/\s*\n\s*/);
-                if (/^unsafe\b/i.test(lines[0] ?? "")) return { stop: { rule: "harmful", detail: lines[1]?.slice(0, 40) || null, stage: "question" }, credits };
+                if (/^unsafe\b/i.test(lines[0] ?? "")) return { stop: { rule: "harmful", detail: lines[1]?.slice(0, 40) || null, stage: "question" }, credits, checked: true };
             }
             const harmfulToo = rules.harmful === "strict" && settings.SAFETY_PROFILE === "";
-            if (rules.business === "" && rules.forbiddenTopics.length === 0 && !harmfulToo) return { stop: null, credits };
+            if (!rules.onlyWork && rules.forbiddenTopics.length === 0 && !harmfulToo) return { stop: null, credits, checked: false };
             const stop = await this.checkTopic(viewer, rules, message, harmfulToo, settings.PROFILE || call.profile, base, call.subject ?? "question");
-            return { stop, credits };
+            return { stop, credits, checked: true };
         } catch (error) {
             if (!(error instanceof AIError) || !CHECK_FAILURES.has(error.code)) throw error;
             await insertLogBackend("checkQuestion", "AIRulesService", `The check of the rules could not answer (${error.code}): the question went on`,
                 503, "WARN", viewer.userId, null).catch(() => undefined);
-            return { stop: null, credits };
+            return { stop: null, credits, checked: false };
         }
     }
 
     /** The check of the topic and the forbidden topics (and the harmful content when [harmfulToo]) with the prompt ai.rules.check. */
     private async checkTopic(viewer: AIViewer, rules: CompanyRules, message: string, harmfulToo: boolean, profile: string,
-                             base: { userId: string; tier: AITier; language: Language; onCredits: (charged: number) => void },
+                             base: { userId: string; tier: AITier; language: Language; free: boolean; onCredits: (charged: number) => void },
                              subject: "question" | "agent_task"): Promise<Stop | null> {
         const prompt = await prompts.get(RULES_CHECK_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
-        const topics = rules.forbiddenTopics.map((topic, index) => `${index + 1}. ${topic.name}${topic.example ? ` (for example: ${topic.example})` : ""}`);
+        const topics = rules.forbiddenTopics.map(topic => `- ${topic.name}${topic.example ? ` (for example: ${topic.example})` : ""}`);
         const content = [
-            `Business: ${rules.business || "not given (do not check the topic)"}`,
+            `Business: ${rules.business || `${await this.companyName() ?? "a company"} (what it does is not written)`}`,
             `Forbidden topics:${topics.length > 0 ? `\n${topics.join("\n")}` : " none"}`,
-            `Check harmful content: ${harmfulToo ? "yes" : "no"}`,
             ...(subject === "agent_task" ? ["It is a task for an agent that works in the app of the company, with the permissions of the person."] : []),
             `Question:\n${fenceUntrusted(message, "question")}`,
             "Answer with the JSON only.",
         ].join("\n");
-        const { value } = await getAIClient(profile).structured<Verdict>(
-            prompt.toRequest([{ role: "user", content }], { maxTokens: 90 }), VERDICT_SCHEMA,
-            { ...prompt.context({ purpose: "chat:rules", userId: viewer.userId }), ...base }, { maxAttempts: 2, schemaName: "verdict" });
-        if (value.verdict === "harmful" && harmfulToo) return { rule: "harmful", detail: null, stage: "question" };
-        if (value.verdict === "forbidden_topic" && rules.forbiddenTopics.length > 0) {
-            const topic = typeof value.topic === "number" ? rules.forbiddenTopics[value.topic - 1] : undefined;
-            return { rule: "forbidden_topic", detail: topic?.name ?? null, stage: "question" };
-        }
-        if (value.verdict === "off_topic" && rules.business !== "") return { rule: "off_topic", detail: null, stage: "question" };
+        const { value } = await getAIClient(profile).structured<Sorted>(
+            prompt.toRequest([{ role: "user", content }], { maxTokens: 90 }), sortedSchema(harmfulToo, rules.forbiddenTopics.map(topic => topic.name).filter(name => name !== NO_TOPIC)),
+            { ...prompt.context({ purpose: "chat:rules", userId: viewer.userId }), ...base }, { maxAttempts: 2, schemaName: "sorted" });
+        if (value.kind === "harmful") return { rule: "harmful", detail: null, stage: "question" };
+        const topic = value.topic === NO_TOPIC ? undefined : rules.forbiddenTopics.find(one => one.name === value.topic);
+        if (topic !== undefined) return { rule: "forbidden_topic", detail: topic.name, stage: "question" };
+        if (value.kind === "outside" && rules.onlyWork) return { rule: "off_topic", detail: null, stage: "question" };
         return null;
     }
 

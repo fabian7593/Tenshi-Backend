@@ -19,6 +19,7 @@ A **skill** is a recipe that an AI agent follows (Claude Code, or any tool that 
 
 | You want | Skill | What writes it |
 |---|---|---|
+| Know which options fit your case, which plans to offer and how to sell | `tenshi-advisor` | nothing: it recommends and calls the others |
 | Start a project | `tenshi-init` | `npm run tenshi init` |
 | Decide the model of your SaaS: one person, teams, agencies; the brand of each company | `tenshi-saas-shape` | `npm run tenshi config set` |
 | Plans, prices, trial, coupons, credits, in each language | `tenshi-billing-setup` | `npm run tenshi plans apply` |
@@ -36,7 +37,9 @@ You do not have to remember the names. Say "I want to charge per person" or "I w
 
 ## 2. The order in a new project
 
-`tenshi-init` is the only one you call. It calls the others, in this order:
+If you are not sure what you need, start with `tenshi-advisor`: it asks at most four questions, recommends one configuration with its reason, and calls the others in order. It follows the guide [Build your SaaS and sell it](BUILD-AND-SELL.md).
+
+If you already know, `tenshi-init` is the only one you call. It calls the others, in this order:
 
 1. The shortcut (Basic, SaaS, SaaS with AI) and the database.
 2. `tenshi-saas-shape`: who signs in and who pays. Its answer goes to the installer.
@@ -112,6 +115,7 @@ Everything about the first two is in [Configuration](CONFIGURATION.md#change-a-k
 
 ## 7. Where to read more
 
+- Which options to choose and how to sell: [Build your SaaS and sell it](BUILD-AND-SELL.md).
 - The models with real examples: [SaaS models](SAAS-MODELS.md).
 - How to work with an agent, and a whole session: [Working with Claude](WORKING-WITH-CLAUDE.md).
 - The languages: [Languages](modules/i18n.md).

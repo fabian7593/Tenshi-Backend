@@ -2,6 +2,7 @@ import { config } from "@TenshiJS/index";
 import { DEFAULT_PROFILE } from "@TenshiJS/ai/AIConfig";
 import { AIViewer, ConversationStore } from "@TenshiJS/ai/memory/ConversationStore";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
+import { RagDocument } from "@TenshiJS/entity/RagDocument";
 import { IngestResult, ragService } from "@TenshiJS/ai/rag/RagService";
 import { assertManagesSources, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess";
 import { assertSourceRoom } from "@TenshiJS/ai/rag/RagLimits";
@@ -10,7 +11,7 @@ import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { AttachmentInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { attachmentToResponse, conversationRowToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
-import { CHAT_COLLECTION } from "@TenshiJS/builtin/ai/services/AIChatService";
+import { CHAT_COLLECTION } from "@TenshiJS/builtin/ai/utils/CompanyFiles";
 
 /*
     3.1.9, the attachments of a conversation (module rag): a file for one moment. It is a document of the RAG
@@ -74,6 +75,13 @@ export class AIAttachmentsService {
         if (!isModuleActive("rag")) return [];
         const page = await ragService().list(conversationSpaceOf(conversation.id), { collection: null, status: null }, 1, Math.max(1, config.AI.CHAT.MAX_ATTACHMENTS));
         return page.rows.map(attachmentToResponse);
+    }
+
+    /** 3.1.27: one attachment of one of my conversations, to read it or to download it (404 for another person, the super admin too). */
+    async one(viewer: AIViewer, conversationId: string, attachmentId: number): Promise<RagDocument> {
+        this.assertRag();
+        const conversation = await this.ownConversation(viewer, conversationId);
+        return ragService().get(conversationSpaceOf(conversation.id), attachmentId);
     }
 
     /** DELETE /ai/conversations/:id/attachments/:attachmentId: removes it for good ("Remove"). */

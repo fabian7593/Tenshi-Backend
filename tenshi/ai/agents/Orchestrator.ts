@@ -1,12 +1,15 @@
 import { randomUUID } from "crypto";
 import ConfigManager from "tenshi/config/ConfigManager";
 import { getAIClient } from "tenshi/ai/AI";
+import { agentProfileOf } from "tenshi/ai/AIConfig";
 import { AIClient } from "tenshi/ai/AIClient";
 import { addUsage, AIUsage, emptyUsage } from "tenshi/ai/AITypes";
 import { AgentContext, AgentDefinition, AgentOutput, agentPromptUse, runAgent } from "tenshi/ai/agents/Agent";
 import { Verifier, VerifierResult } from "tenshi/ai/agents/Verifiers";
 import { IRunStore, MemoryRunStore, RunStep, RunTotals, StepKind, StepStatus, summarize } from "tenshi/ai/agents/RunStore";
+import { callTextsOf } from "tenshi/ai/agents/CallTexts";
 import { RunPausedError, RunReplayError, RunStoppedError } from "tenshi/ai/agents/RunErrors";
+import { RunKnowledge } from "tenshi/ai/agents/RunKnowledge";
 import { ApprovalHook, ToolDecision, ToolLoopState } from "tenshi/ai/tools/ToolLoop";
 import { fenceUntrusted } from "tenshi/ai/guardrails/UntrustedContent";
 
@@ -88,7 +91,7 @@ export interface RunResume {
     /** The step that waited for it (null: the pause was not of a step, as a budget pause) */
     step: number | null;
     decision: ToolDecision | "continue" | "answer";
-    /** The answer of a question (askUser) */
+    /** The answer of a question (askUser); 3.1.27: what to change in the action (decision "changes") */
     answer?: string;
 }
 
@@ -118,6 +121,8 @@ export interface OrchestratorOptions {
     can?: (permission: string) => boolean | Promise<boolean>;
     /** 3.1.22: added at the end of the system prompt of every agent (the rules of the company of the run) */
     systemSuffix?: string;
+    /** 3.1.27: what the person let the run look in (null: the agent has no choice) */
+    knowledge?: RunKnowledge | null;
 }
 
 /** The default input of a reviser: the task, the draft (fenced as data, it is text of a model) and what to fix. */
@@ -149,6 +154,11 @@ export class Orchestrator {
         return this.options.userId ?? null;
     }
 
+    /** 3.1.27: what the person let this run look in: its files, the web, what the model knows (null: the agent has no choice) */
+    get knowledge(): RunKnowledge | null {
+        return this.options.knowledge ?? null;
+    }
+
     constructor(private readonly options: OrchestratorOptions) {
         const agents = ConfigManager.getInstance().getConfig().AI.AGENTS;
         this.id = options.runId ?? randomUUID();
@@ -159,7 +169,8 @@ export class Orchestrator {
         }
         this.resume = options.resume ?? null;
         this.context = {
-            clientFor: options.clientFor ?? ((profile?: string) => getAIClient(profile)),
+            // 3.1.23: an agent without a profile of its own uses the one of the agents (AI.AGENTS.PROFILE)
+            clientFor: options.clientFor ?? ((profile?: string) => getAIClient(profile ?? agentProfileOf(ConfigManager.getInstance().getConfig().AI))),
             call: { purpose: `run:${options.name}`, userId: options.userId ?? null, runId: this.id, ...(options.can ? { can: options.can } : {}) },
             approve: options.approve,
             maxToolSteps: options.maxToolSteps ?? agents.MAX_TOOL_STEPS,
@@ -209,7 +220,8 @@ export class Orchestrator {
             call: { ...this.context.call, stepKey: `${this.id}:${index}`, onCredits: (charged: number) => { credits += charged; } },
             toolLoop: agent.tools && agent.tools.length > 0 ? {
                 state: loopSaved?.loop ?? null,
-                decision: resume?.decision === "approved" || resume?.decision === "rejected" ? resume.decision : null,
+                decision: resume?.decision === "approved" || resume?.decision === "rejected" || resume?.decision === "changes" ? resume.decision : null,
+                changes: resume?.answer,
                 maxSteps: baseSteps + extraSteps,
                 onProgress: async (state: ToolLoopState) => {
                     lastLoop = { loop: state, extraSteps };
@@ -236,7 +248,8 @@ export class Orchestrator {
         if (output.status !== "completed") {
             const waitingFor = output.status === "awaiting_approval";
             const detail = waitingFor
-                ? { step: index, agent: agent.name, tool: output.pendingCall?.name ?? null, arguments: output.pendingCall?.arguments ?? {} }
+                ? { step: index, agent: agent.name, tool: output.pendingCall?.name ?? null, arguments: output.pendingCall?.arguments ?? {},
+                    ...await callTextsOf(output.pendingCall?.name ?? null, output.pendingCall?.arguments ?? {}, this.userId) }
                 : { step: index, agent: agent.name, limit: "tool_steps", max: baseSteps + extraSteps };
             await this.save(stepOf(waitingFor ? "awaiting_approval" : "paused", { loop: output.loop, extraSteps, pause: detail },
                 waitingFor ? `waiting for approval of the tool ${output.pendingCall?.name ?? ""}` : `stopped at ${baseSteps + extraSteps} model calls`,

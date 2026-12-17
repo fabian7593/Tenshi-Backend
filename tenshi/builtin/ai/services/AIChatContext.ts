@@ -1,7 +1,7 @@
 import { config } from "@TenshiJS/index";
 import { getAIClient } from "@TenshiJS/ai/AI";
 import { estimateTextTokens } from "@TenshiJS/ai/AIClient";
-import { resolveAIProfile } from "@TenshiJS/ai/AIConfig";
+import { resolveAIProfile, windowCharsOf } from "@TenshiJS/ai/AIConfig";
 import { AIMessage } from "@TenshiJS/ai/AITypes";
 import type { AITier } from "@TenshiJS/ai/AITiers";
 import { prompts } from "@TenshiJS/ai/prompts/PromptRegistry";
@@ -47,6 +47,8 @@ export interface ContextMeasure {
     percent: number;
     /** The messages the model reads */
     messages: number;
+    /** 3.1.23: the messages of the request: those and the tool calls of their answers (AI.LIMITS.MAX_MESSAGES counts them) */
+    sent: number;
     /** The messages a summary would take in now (0: nothing to summarize yet) */
     summarizable: number;
 }
@@ -66,7 +68,8 @@ export function summaryBlock(summary: string | null): string {
 
 /** The tokens of [messages] as the model reads them. */
 export function messageTokens(messages: AIMessage[]): number {
-    return messages.reduce((sum, message) => sum + estimateTextTokens(message.content) + MESSAGE_OVERHEAD, 0);
+    return messages.reduce((sum, message) => sum + estimateTextTokens(message.content) + MESSAGE_OVERHEAD
+        + (message.toolCalls ? estimateTextTokens(JSON.stringify(message.toolCalls)) : 0), 0);
 }
 
 export class AIChatContext {
@@ -81,31 +84,32 @@ export class AIChatContext {
     }
 
     /**
-     * The most characters a request of this conversation may have: the window at about 4 characters a token (the
-     * estimate never counts fewer tokens than that), so a request that fits the room always fits. It replaces
+     * The most characters a request of this conversation may have: a request that fits the room always fits. It replaces
      * AI.LIMITS.MAX_INPUT_CHARS, which bounds what a person writes, for the chat and its summary.
      */
     windowChars(profile: string): number {
-        return this.roomOf(profile).window * 4;
+        return windowCharsOf(config.AI, profile);
     }
 
     /**
      * How full [conversation] is for [profile]: [system] and [instructions] are the texts of the system prompt the
      * next question would carry.
      */
-    async measure(conversation: AiConversation, profile: string, system: string, instructions: string | null): Promise<ContextMeasure> {
-        const rows = await this.store.historyRows(conversation.id, conversation.summary_until_id ?? null);
+    async measure(conversation: AiConversation | null, profile: string, system: string, instructions: string | null): Promise<ContextMeasure> {
+        // 3.1.27: a new chat (null) has only the fixed part
+        const rows = conversation === null ? [] : await this.store.historyRows(conversation.id, conversation.summary_until_id ?? null);
         const { window, reserved, room } = this.roomOf(profile);
         const parts = {
             system: estimateTextTokens(system),
             instructions: instructions ? estimateTextTokens(instructions) : 0,
-            summary: estimateTextTokens(summaryBlock(conversation.summary)),
-            messages: messageTokens(rows.map(row => row.message)),
+            summary: estimateTextTokens(summaryBlock(conversation?.summary ?? null)),
+            messages: messageTokens(rows.flatMap(row => [...row.calls, row.message])),
         };
         const used = parts.system + parts.instructions + parts.summary + parts.messages;
         const keep = config.AI.CHAT.CONTEXT.KEEP_MESSAGES;
         const summarizable = rows.length - keep >= 2 ? rows.length - keep : 0;
-        return { window, reserved, room, parts, used, percent: room > 0 ? Math.round((used / room) * 100) : 100, messages: rows.length, summarizable };
+        return { window, reserved, room, parts, used, percent: room > 0 ? Math.round((used / room) * 100) : 100, messages: rows.length,
+                 sent: rows.reduce((sum, row) => sum + row.calls.length + 1, 0), summarizable };
     }
 
     /** The first question of a new conversation: refused (409) when the prompt, the instructions and it do not fit. */
@@ -125,7 +129,7 @@ export class AIChatContext {
         const measure = await this.measure(conversation, profile, system, instructions);
         // A question that would not fit even alone is refused before anything is summarized (or charged)
         if (measure.parts.system + measure.parts.instructions + extra > measure.room) throw contextFull();
-        const tooMany = measure.messages + 2 > config.AI.LIMITS.MAX_MESSAGES;
+        const tooMany = measure.sent + 2 > config.AI.LIMITS.MAX_MESSAGES;
         const near = measure.used + extra > (measure.room * settings.SUMMARY_AT) / 100;
         if (!near && !tooMany) return null;
         if (!settings.AUTO_SUMMARY || measure.summarizable === 0) {

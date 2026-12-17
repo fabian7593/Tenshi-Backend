@@ -15,6 +15,7 @@ import { TranslationsChange, translationsChange, translationsMessage } from "@Te
 
 export type BillingRuleCode =
     | "invalid"        // 400: the request has to change
+    | "ai_at_a_loss"   // 400 with data.reason: the AI the plan gives could cost more than what its price leaves (3.1.27)
     | "not_found"      // 404
     | "code_taken"     // 409: another plan (or coupon) has that code
     | "in_use";        // 409: a used plan or price is never edited nor deleted (archive it)

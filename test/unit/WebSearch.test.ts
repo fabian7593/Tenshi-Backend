@@ -87,18 +87,22 @@ describe('the numbered sources of a question (3.1.19)', () => {
 
 describe('the policy of what the AI may use (3.1.19)', () => {
     it('reads each kind; the default counts only while each person chooses', () => {
-        expect(readKnowledgePolicy({ sources: { mode: 'choice', default: true }, general: { mode: 'on', default: false }, web: { mode: 'off', default: true } }))
-            .toEqual({ sources: { mode: 'choice', default: true }, general: { mode: 'on', default: true }, web: { mode: 'off', default: false } });
+        expect(readKnowledgePolicy({ sources: { mode: 'choice', default: true }, general: { mode: 'on', default: false }, web: { mode: 'off', default: true }, app: { mode: 'choice', default: true, level: 'read' } }))
+            .toEqual({ sources: { mode: 'choice', default: true, level: 'approve' }, general: { mode: 'on', default: true, level: 'approve' }, web: { mode: 'off', default: false, level: 'approve' },
+                       app: { mode: 'choice', default: true, level: 'read' } });
         expect(() => readKnowledgePolicy({ sources: { mode: 'choice' }, general: { mode: 'on' } })).toThrow('"web" is required');
+        // 3.1.23: the app is a kind more, with how far the AI goes in it
+        expect(() => readKnowledgePolicy({ sources: { mode: 'choice' }, general: { mode: 'on' }, web: { mode: 'off' } })).toThrow('"app" is required');
+        expect(() => readKnowledgePolicy({ sources: { mode: 'choice' }, general: { mode: 'on' }, web: { mode: 'off' }, app: { mode: 'on', level: 'alone' } })).toThrow('"app.level" must be one of');
         expect(() => readKnowledgePolicy({ sources: { mode: 'maybe' }, general: { mode: 'on' }, web: { mode: 'off' } })).toThrow('must be one of');
         expect(() => readKnowledgePolicy({ sources: { mode: 'choice', default: 'yes' }, general: { mode: 'on' }, web: { mode: 'off' } })).toThrow('true or false');
     });
 
     it('the configuration check refuses an unknown provider, SearXNG without an address and a policy with nothing on', () => {
         const problems = (raw: Record<string, unknown>) => aiConfigProblems(normalizeAIConfig(raw));
-        expect(problems({ WEB: { PROVIDER: 'bing' } })).toEqual(expect.arrayContaining([expect.stringContaining('AI.WEB.PROVIDER must be one of none, searxng, fake')]));
+        expect(problems({ WEB: { PROVIDER: 'bing' } })).toEqual(expect.arrayContaining([expect.stringContaining('AI.WEB.PROVIDER must be one of none, claude, tavily, wikipedia, searxng, fake')]));
         expect(problems({ WEB: { PROVIDER: 'searxng' } })).toEqual(expect.arrayContaining([expect.stringContaining('AI.WEB.BASE_URL must be the http(s) address')]));
-        expect(problems({ KNOWLEDGE: { DEFAULTS: { SOURCES: { MODE: 'off' }, GENERAL: { MODE: 'off' }, WEB: { MODE: 'off' } } } }))
+        expect(problems({ KNOWLEDGE: { DEFAULTS: { SOURCES: { MODE: 'off' }, GENERAL: { MODE: 'off' }, WEB: { MODE: 'off' }, APP: { MODE: 'off' } } } }))
             .toEqual(expect.arrayContaining(['AI.KNOWLEDGE.DEFAULTS turns every kind off: the chat would have nothing to answer with']));
         expect(problems({ KNOWLEDGE: { DEFAULTS: { GENERAL: { MODE: 'always' } } } }))
             .toEqual(expect.arrayContaining([expect.stringContaining('AI.KNOWLEDGE.DEFAULTS.GENERAL.MODE must be one of off, on, choice')]));

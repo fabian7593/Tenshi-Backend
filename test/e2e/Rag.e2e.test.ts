@@ -18,6 +18,7 @@ import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
 import { resetAI } from '@TenshiJS/ai/AI';
 import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
 import { RAG_INGEST_JOB } from '@TenshiJS/ai/rag/RagService';
+import { getFileStorage } from '@TenshiJS/services/FileStorage/FileStorageFactory';
 import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { ragPrivacyHandler } from '@TenshiJS/builtin/rag/privacy/RagPrivacy';
@@ -167,6 +168,20 @@ describeWithDb('e2e: the RAG (documents by the queue, keyword search, answers wi
         expect(queued.body.data).toEqual(expect.objectContaining({ source: 'invoice.pdf', title: 'Invoice', extraction_id: done.id, collection: 'default' }));
         await worker.runUntilIdle();
         expect((await api().post('/rag/search').set(as('ana')).send({ query: 'invoice total' })).body.data.hits[0].source).toBe('invoice.pdf');
+
+        // 3.1.27: the text to read on the screen, and the original file while the storage has it (else its text)
+        const path = `/rag/documents/${queued.body.data.id}`;
+        expect((await api().get(`${path}/text`).set(as('ana'))).body.data).toEqual(expect.objectContaining({ kind: 'pdf', text: done.text, cut: false, can_download: true }));
+        const asText = await api().get(`${path}/file`).set(as('ana'));
+        expect(asText.headers['content-disposition']).toBe('attachment; filename="invoice.pdf.txt"');
+        expect(asText.text).toBe(done.text);
+        await getFileStorage().save(`uploads/${run}`, Buffer.from('%PDF-original'));
+        const original = await api().get(`${path}/file`).set(as('ana'));
+        expect(original.headers['content-disposition']).toBe('attachment; filename="invoice.pdf"');
+        expect(String(original.body)).toBe('%PDF-original');
+        // Another person: neither the text nor the file
+        expect((await api().get(`${path}/text`).set(as('bob'))).status).toBe(404);
+        expect((await api().get(`${path}/file`).set(as('bob'))).status).toBe(404);
 
         const ofBob = await extraction(ids.bob, {});
         expect((await ingest('ana', { extraction_id: ofBob.id })).status).toBe(404);

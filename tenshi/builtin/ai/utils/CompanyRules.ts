@@ -21,8 +21,10 @@ export interface ForbiddenTopic {
 
 /** The rules of a company as the code uses them. */
 export interface CompanyRules {
-    /** One line on what the business does; empty: the AI helps with anything (the topic is not checked) */
+    /** One line on what the business does (empty: not written) */
     business: string;
+    /** 3.1.25: only the business, the everyday work of the team and the app; false: the AI helps with any topic */
+    onlyWork: boolean;
     /** Names the AI never recommends, compares nor criticizes */
     competitors: string[];
     /** Never criticize the business nor its products */
@@ -70,6 +72,7 @@ export function defaultRules(settings: AIRulesConfig, withFloor: boolean): Compa
     const defaults = settings.DEFAULTS;
     return {
         business: defaults.BUSINESS,
+        onlyWork: defaults.ONLY_WORK,
         competitors: [...defaults.COMPETITORS],
         speakWell: defaults.SPEAK_WELL,
         forbiddenTopics: withFloor ? floorOf(settings).forbiddenTopics : [],
@@ -116,6 +119,7 @@ export function mergeRules(own: CompanyRules, shared: CompanyRules | null,
     }
     return {
         business: own.business || base.business,
+        onlyWork: own.onlyWork || base.onlyWork,
         competitors: union(shared?.competitors ?? [], own.competitors),
         speakWell: own.speakWell || base.speakWell,
         forbiddenTopics: topics,
@@ -155,7 +159,7 @@ export function findStop(rules: CompanyRules, text: string, stage: StopStage): S
 
 /** Whether the check before the model has something to look at: the topic, a forbidden topic, or the harmful content when strict. */
 export function needsTopicCheck(rules: CompanyRules): boolean {
-    return rules.business !== "" || rules.forbiddenTopics.length > 0 || rules.harmful === "strict";
+    return rules.onlyWork || rules.forbiddenTopics.length > 0 || rules.harmful === "strict";
 }
 
 /** A text of the rules as it goes in the prompt: one line, without the quotes that would close it. */
@@ -165,14 +169,19 @@ function inline(text: string): string {
 
 /**
  * The block of rules at the end of the system prompt, with [message] (the text for out of bounds in the language of the person).
- * The rules of harmful content are always there; the rest only when the company has them.
+ * The rules of harmful content are always there; the rest only when the company has them. [checked] (3.1.26): the check before the
+ * model said the request is one of the allowed ones, and the block says so: a small model refused good questions by itself.
  */
-export function rulesBlock(rules: CompanyRules, message: string): string {
+export function rulesBlock(rules: CompanyRules, message: string, checked = false): string {
     const say = `answer only: "${inline(message)}"`;
     const lines: string[] = [];
-    if (rules.business !== "") {
-        lines.push(`- The business is: ${inline(rules.business)}. Help with it and with the everyday work of the team (emails, messages, `
-            + `summaries, translations, documents, numbers, plans). For anything else ${say}`);
+    if (rules.business !== "") lines.push(`- The business is: ${inline(rules.business).replace(/\.+$/, "")}.`);
+    if (rules.onlyWork) {
+        lines.push(`- Help only with the business of the organization, with the everyday work of the team (emails, messages, `
+            + "summaries, translations, documents, numbers, plans), with what a business needs to know (holidays, wages, laws, taxes, "
+            + `terms of accounting, sales or computing) and with this application (its people, its data). `
+            + (checked ? "The last request was already checked and it is one of these: answer it, never refuse it as another topic."
+                : `For anything else ${say} Never add that sentence to another answer.`));
     }
     if (rules.forbiddenTopics.length > 0) {
         const topics = rules.forbiddenTopics.map(topic => topic.example ? `${inline(topic.name)} (such as "${inline(topic.example)}")` : inline(topic.name));

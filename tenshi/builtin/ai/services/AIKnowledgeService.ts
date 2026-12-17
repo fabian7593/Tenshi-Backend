@@ -1,10 +1,14 @@
 import { config } from "@TenshiJS/index";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
-import { AIKnowledgeKind, AIKnowledgeMode, AI_KNOWLEDGE_KINDS, AI_KNOWLEDGE_MODES } from "@TenshiJS/config/ConfigManager";
+import { AI_APP_LEVELS, AIAppLevel, AIKnowledgeKind, AIKnowledgeMode, AI_KNOWLEDGE_KINDS, AI_KNOWLEDGE_MODES } from "@TenshiJS/config/ConfigManager";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import { ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag/RagSpace";
 import { isAIPieceOn, pieceState } from "@TenshiJS/ai/AIFeatures";
-import { aiTierService } from "@TenshiJS/ai/AITiers";
+import { aiTierService, AITier } from "@TenshiJS/ai/AITiers";
+import { RunKnowledge, RunKnowledgeKind } from "@TenshiJS/ai/agents/RunKnowledge";
+import { getMarginService } from "@TenshiJS/ai/margin/MarginService";
+import { chargesPerSearch } from "@TenshiJS/ai/margin/WebSearchMargin";
+import { aiAppService, AppUnavailable } from "@TenshiJS/builtin/ai/services/AIAppService";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
@@ -14,17 +18,20 @@ import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { AI_KNOWLEDGE_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIPermissions";
 
 /*
-    3.1.19, what the AI may use (d25). Three kinds of knowledge that combine:
+    3.1.19, what the AI may use (d25). Kinds of knowledge that combine:
 
         sources   the files of the space and the ones attached (module rag), cited [n]
         general   what the model knows; with the sources on, what they do not cover (the answer says so)
         web       the results of a search of the web, cited with their link (AI.WEB.PROVIDER, piece "web", credits)
+        app       3.1.23: the tools of the app, as the person (AIAppService); its level says whether it only reads
+                  ("read") or also changes what the person approves ("approve")
 
     Three levels decide, as Microsoft does with Copilot (the admin policy, and the toggle of the person while the
     admin allows it):
 
         the platform   which kinds exist: the sources with the module rag, the web with a search provider and, when
-                       AI.PLAN_FEATURES lists "web", in the plan of the owner
+                       AI.PLAN_FEATURES lists "web", in the plan of the owner; the app with the piece "app" and a model
+                       that passed the exam of the agents (AI.AGENTS.EXAM)
         the space      each kind off, on, or the choice of each person with its default (who has ai.knowledge, admin
                        and owner by default). A space that never chose follows AI.KNOWLEDGE.DEFAULTS; in single mode
                        there is no space and those defaults are the policy
@@ -43,14 +50,19 @@ export interface KnowledgeRule {
     mode: AIKnowledgeMode;
     default: boolean;
 }
-export type KnowledgePolicy = Record<AIKnowledgeKind, KnowledgeRule>;
+export type KnowledgePolicy = Record<AIKnowledgeKind, KnowledgeRule> & { app: KnowledgeRule & { level: AIAppLevel } };
 
-/** Why a kind cannot be used here: no module rag, no search provider (or the piece is off), or not in the plan. */
-export type KnowledgeUnavailable = "no_rag" | "no_provider" | "not_in_plan";
+/** Why a kind cannot be used here: no module rag, no search provider (or the piece is off), not in the plan, or (the app) its model. */
+export type KnowledgeUnavailable = "no_rag" | "no_provider" | AppUnavailable;
+/** The reasons that do not depend on the company nor last for ever: its choice is kept while the model of the app is examined. */
+const PASSING: readonly KnowledgeUnavailable[] = ["model_not_fit", "model_examining"];
 
-/** 3.1.19: the credit action of a search of the web (the platform edits its price; 0 or inactive is free). */
+/**
+ * 3.1.19: the credit action of a search of the web (the platform edits its price; 0 or inactive is free). 3.1.26: a new platform whose
+ * provider charges each search (Claude, Tavily) starts with a price that covers it; the report of the margins says the smallest one.
+ */
 export const AI_WEB_SEARCH_ACTION = declareCreditAction({
-    code: "ai.web_search", credits: 1, name: "Web search", description: "The AI searches the web to answer a question",
+    code: "ai.web_search", credits: chargesPerSearch(config.AI) ? 12 : 1, name: "Web search", description: "The AI searches the web to answer a question",
     translations: {
         es: { name: "Búsqueda en la web", description: "La IA busca en la web para responder una pregunta" },
         "pt-BR": { name: "Pesquisa na web", description: "A IA pesquisa na web para responder a uma pergunta" },
@@ -66,6 +78,9 @@ interface PolicyRow {
     general_default: number | boolean;
     web_mode: string;
     web_default: number | boolean;
+    app_mode: string | null;
+    app_default: number | boolean | null;
+    app_level: string | null;
     updated_by: string | null;
     updated_date: Date;
 }
@@ -77,6 +92,7 @@ function defaultPolicy(): KnowledgePolicy {
         sources: { mode: defaults.SOURCES.MODE, default: defaults.SOURCES.DEFAULT },
         general: { mode: defaults.GENERAL.MODE, default: defaults.GENERAL.DEFAULT },
         web: { mode: defaults.WEB.MODE, default: defaults.WEB.DEFAULT },
+        app: { mode: defaults.APP.MODE, default: defaults.APP.DEFAULT, level: defaults.APP.LEVEL },
     };
 }
 
@@ -88,10 +104,13 @@ function modeOf(value: string, fallback: AIKnowledgeMode): AIKnowledgeMode {
 function policyOf(row: PolicyRow): KnowledgePolicy {
     const defaults = defaultPolicy();
     const rule = (kind: AIKnowledgeKind): KnowledgeRule => ({
-        mode: modeOf(row[`${kind}_mode`], defaults[kind].mode),
+        mode: modeOf(String(row[`${kind}_mode`]), defaults[kind].mode),
         default: Boolean(Number(row[`${kind}_default`])),
     });
-    return { sources: rule("sources"), general: rule("general"), web: rule("web") };
+    // 3.1.23: a company that decided before the app existed follows its default
+    const level = (AI_APP_LEVELS as readonly unknown[]).includes(row.app_level) ? row.app_level as AIAppLevel : defaults.app.level;
+    const app = row.app_mode === null ? defaults.app : { ...rule("app"), level };
+    return { sources: rule("sources"), general: rule("general"), web: rule("web"), app };
 }
 
 /** Whether a kind with [rule] is used when the person sends [asked] (null: not sent). */
@@ -101,7 +120,7 @@ function valueOf(rule: KnowledgeRule, asked: boolean | null): boolean {
     return asked ?? rule.default;
 }
 
-/** Reads PUT /ai/knowledge { sources, general, web }: each one { mode, default? }. */
+/** Reads PUT /ai/knowledge { sources, general, web, app }: each one { mode, default? }; the app also { level? }. */
 export function readKnowledgePolicy(body: any): KnowledgePolicy {
     const policy = {} as KnowledgePolicy;
     for (const kind of AI_KNOWLEDGE_KINDS) {
@@ -116,8 +135,13 @@ export function readKnowledgePolicy(body: any): KnowledgePolicy {
             throw AIRequestError.invalid(`"${kind}.default" must be true or false`, `${kind}.default`, "invalid");
         }
         // The default matters only while each person chooses: "on" is on and "off" is off
-        policy[kind] = { mode: rule.mode, default: rule.mode === "choice" ? rule.default === true : rule.mode === "on" };
+        policy[kind] = { mode: rule.mode, default: rule.mode === "choice" ? rule.default === true : rule.mode === "on", level: "approve" };
     }
+    const level = body.app.level ?? "approve";
+    if (!(AI_APP_LEVELS as readonly unknown[]).includes(level)) {
+        throw AIRequestError.invalid(`"app.level" must be one of ${AI_APP_LEVELS.join(", ")}`, "app.level", "invalid");
+    }
+    policy.app.level = level;
     return policy;
 }
 
@@ -131,7 +155,7 @@ export class AIKnowledgeService {
     private async row(space: string): Promise<PolicyRow | null> {
         const ds = await Database.getInstance();
         const rows: PolicyRow[] = await ds.query(
-            "SELECT sources_mode, sources_default, general_mode, general_default, web_mode, web_default, updated_by, updated_date "
+            "SELECT sources_mode, sources_default, general_mode, general_default, web_mode, web_default, app_mode, app_default, app_level, updated_by, updated_date "
             + "FROM ai_knowledge_policies WHERE space = ? LIMIT 1", [space]);
         return rows[0] ?? null;
     }
@@ -143,12 +167,16 @@ export class AIKnowledgeService {
         return { policy: row === null ? defaultPolicy() : policyOf(row), row };
     }
 
-    /** Why each kind cannot be used by the owner of [userId] here (null: it can). */
-    async unavailable(userId: string | null): Promise<Record<AIKnowledgeKind, KnowledgeUnavailable | null>> {
+    /** Why each kind cannot be used by the owner of [userId] here (null: it can); the app, with [tier] (any level: null). */
+    async unavailable(userId: string | null, tier: AITier | null = null): Promise<Record<AIKnowledgeKind, KnowledgeUnavailable | null>> {
         let web: KnowledgeUnavailable | null = null;
         if (!isAIPieceOn("web")) web = "no_provider";
+        // 3.1.26, never at a loss: a search that is paid is off while its price does not cover it
+        else if (isModuleActive("credits") && chargesPerSearch(config.AI) && (await getMarginService().report()).web?.blocked === true) web = "no_provider";
         else if (pieceState("web", await aiTierService().accessOfUser(userId)) === "not_in_plan") web = "not_in_plan";
-        return { sources: isModuleActive("rag") ? null : "no_rag", general: null, web };
+        const { reason, tiers } = await aiAppService().availability(userId);
+        const app = reason ?? (tier !== null && !tiers[tier] ? "model_not_fit" : null);
+        return { sources: isModuleActive("rag") ? null : "no_rag", general: null, web, app };
     }
 
     /** What a search of the web costs in credits (0 while the module credits is off, or the action is free). */
@@ -177,8 +205,8 @@ export class AIKnowledgeService {
      * available and why not, locked (I may not change it) and value (what the chat uses when I send nothing).
      */
     async view(viewer: AIViewer) {
-        const [{ policy, row }, unavailable, webCredits, canEdit] = await Promise.all([
-            this.policy(), this.unavailable(viewer.userId), this.webCredits(), this.mayEdit(viewer)]);
+        const [{ policy, row }, unavailable, webCredits, canEdit, { tiers }] = await Promise.all([
+            this.policy(), this.unavailable(viewer.userId), this.webCredits(), this.mayEdit(viewer), aiAppService().availability(viewer.userId)]);
         const kinds = Object.fromEntries(AI_KNOWLEDGE_KINDS.map(kind => {
             const reason = unavailable[kind];
             const rule = policy[kind];
@@ -189,6 +217,8 @@ export class AIKnowledgeService {
                 unavailable_reason: reason,
                 locked: reason !== null || rule.mode !== "choice",
                 value: reason === null && valueOf(rule, null),
+                // 3.1.23: what it may do in the app, and with which levels of AI (each one has its model)
+                ...(kind === "app" ? { level: policy.app.level, tiers } : {}),
             }];
         }));
         return {
@@ -198,6 +228,8 @@ export class AIKnowledgeService {
             custom: row !== null,
             can_edit: canEdit,
             web_credits: webCredits,
+            // 3.1.26: where a search looks, so the person knows what to expect and where the question goes (null: there is none)
+            web_source: config.AI.WEB.PROVIDER === "none" ? null : config.AI.WEB.PROVIDER === "wikipedia" ? "wikipedia" : "web",
             updated_by: await this.authorOf(row?.updated_by ?? null),
             updated_date: row?.updated_date ?? null,
         };
@@ -215,9 +247,10 @@ export class AIKnowledgeService {
         }
         const unavailable = await this.unavailable(viewer.userId);
         for (const kind of AI_KNOWLEDGE_KINDS) {
-            if (unavailable[kind] !== null && policy[kind].mode !== "off") {
-                throw AIRequestError.invalid(`"${kind}" is not available here (${unavailable[kind]}): its mode must be off`, `${kind}.mode`, "invalid")
-                    .with({ reason: "knowledge_unavailable", kind, unavailable_reason: unavailable[kind] });
+            const reason = unavailable[kind];
+            if (reason !== null && !PASSING.includes(reason) && policy[kind].mode !== "off") {
+                throw AIRequestError.invalid(`"${kind}" is not available here (${reason}): its mode must be off`, `${kind}.mode`, "invalid")
+                    .with({ reason: "knowledge_unavailable", kind, unavailable_reason: reason });
             }
         }
         if (AI_KNOWLEDGE_KINDS.every(kind => policy[kind].mode === "off")) {
@@ -227,15 +260,24 @@ export class AIKnowledgeService {
         const before = await this.row(space);
         const ds = await Database.getInstance();
         await ds.query(
-            "INSERT INTO ai_knowledge_policies (space, sources_mode, sources_default, general_mode, general_default, web_mode, web_default, updated_by) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE sources_mode = VALUES(sources_mode), sources_default = VALUES(sources_default), "
+            "INSERT INTO ai_knowledge_policies (space, sources_mode, sources_default, general_mode, general_default, web_mode, web_default, "
+            + "app_mode, app_default, app_level, updated_by) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE sources_mode = VALUES(sources_mode), sources_default = VALUES(sources_default), "
             + "general_mode = VALUES(general_mode), general_default = VALUES(general_default), web_mode = VALUES(web_mode), "
-            + "web_default = VALUES(web_default), updated_by = VALUES(updated_by), updated_date = CURRENT_TIMESTAMP",
+            + "web_default = VALUES(web_default), app_mode = VALUES(app_mode), app_default = VALUES(app_default), app_level = VALUES(app_level), updated_by = VALUES(updated_by), updated_date = CURRENT_TIMESTAMP",
             [space, policy.sources.mode, policy.sources.default ? 1 : 0, policy.general.mode, policy.general.default ? 1 : 0,
-             policy.web.mode, policy.web.default ? 1 : 0, viewer.userId]);
+             policy.web.mode, policy.web.default ? 1 : 0, policy.app.mode, policy.app.default ? 1 : 0, policy.app.level, viewer.userId]);
         const old = before === null ? defaultPolicy() : policyOf(before);
-        const changed = AI_KNOWLEDGE_KINDS.some(kind => old[kind].mode !== policy[kind].mode || old[kind].default !== policy[kind].default);
+        const changed = AI_KNOWLEDGE_KINDS.some(kind => old[kind].mode !== policy[kind].mode || old[kind].default !== policy[kind].default)
+            || old.app.level !== policy.app.level;
         return { ...(await this.view(viewer)), changed };
+    }
+
+    /** 3.1.24: [asked] without what goes against a lock of the company or is not available: a task asks for it, and the lock wins. */
+    async withinLocks(viewer: AIViewer, asked: KnowledgeRequest): Promise<KnowledgeRequest> {
+        const [{ policy }, unavailable] = await Promise.all([this.policy(), this.unavailable(viewer.userId)]);
+        return Object.fromEntries(AI_KNOWLEDGE_KINDS.map(kind =>
+            [kind, unavailable[kind] !== null || policy[kind].mode !== "choice" ? null : asked[kind]])) as unknown as KnowledgeRequest;
     }
 
     /**
@@ -243,10 +285,40 @@ export class AIKnowledgeService {
      * is used, one left to choose takes what was sent (or its default). A value against a lock is refused (403), and
      * nothing left is a 400.
      */
-    async resolve(viewer: AIViewer, asked: KnowledgeRequest): Promise<Knowledge> {
-        const [{ policy }, unavailable] = await Promise.all([this.policy(), this.unavailable(viewer.userId)]);
-        const knowledge = {} as Knowledge;
-        for (const kind of AI_KNOWLEDGE_KINDS) {
+    async resolve(viewer: AIViewer, asked: KnowledgeRequest, tier: AITier = "standard"): Promise<Knowledge> {
+        const knowledge = await this.decide(viewer, asked, AI_KNOWLEDGE_KINDS, tier);
+        if (!AI_KNOWLEDGE_KINDS.some(kind => knowledge[kind])) throw this.nothingToUse();
+        return knowledge;
+    }
+
+    /**
+     * 3.1.27: the same for a run of agents that can look in [kinds] (null: the agent has no choice, and nothing is read from what
+     * was sent). One that also works in the app needs none of them.
+     */
+    async resolveRun(viewer: AIViewer, asked: KnowledgeRequest, kinds: readonly RunKnowledgeKind[], usesApp: boolean): Promise<RunKnowledge | null> {
+        if (kinds.length === 0) return null;
+        const { sources, general, web } = await this.decide(viewer, asked, kinds, "standard");
+        if (!usesApp && !sources && !general && !web) throw this.nothingToUse();
+        return { sources, general, web };
+    }
+
+    /** 3.1.27: [asked] without what [userId] may not use now (the company or the platform turned it off since it was asked). */
+    async stillAllowed(userId: string, asked: RunKnowledge): Promise<RunKnowledge> {
+        const [{ policy }, unavailable] = await Promise.all([this.policy(), this.unavailable(userId)]);
+        const on = (kind: RunKnowledgeKind) => asked[kind] && unavailable[kind] === null && policy[kind].mode !== "off";
+        return { sources: on("sources"), general: on("general"), web: on("web") };
+    }
+
+    private nothingToUse(): AIRequestError {
+        return AIRequestError.invalid("The question uses nothing to answer with: turn on the sources, the general knowledge, the web or the app", "general", "invalid")
+            .with({ reason: "nothing_to_use" });
+    }
+
+    /** Each one of [kinds] with the policy and what was [asked] (a value against a lock: 403); the others stay off. */
+    private async decide(viewer: AIViewer, asked: KnowledgeRequest, kinds: readonly AIKnowledgeKind[], tier: AITier): Promise<Knowledge> {
+        const [{ policy }, unavailable] = await Promise.all([this.policy(), this.unavailable(viewer.userId, tier)]);
+        const knowledge: Knowledge = { sources: false, general: false, web: false, app: false };
+        for (const kind of kinds) {
             const rule = policy[kind];
             const value = unavailable[kind] === null && valueOf(rule, asked[kind]);
             if (asked[kind] !== null && asked[kind] !== value) {
@@ -255,10 +327,6 @@ export class AIKnowledgeService {
                     .with({ reason: "knowledge_locked", kind });
             }
             knowledge[kind] = value;
-        }
-        if (!AI_KNOWLEDGE_KINDS.some(kind => knowledge[kind])) {
-            throw AIRequestError.invalid("The question uses nothing to answer with: turn on the sources, the general knowledge or the web", "general", "invalid")
-                .with({ reason: "nothing_to_use" });
         }
         return knowledge;
     }

@@ -66,7 +66,7 @@ describeWithDb('e2e 3.1.22: the agents use the app (catalog, tools of the app, a
         return runOf(id);
     }
     const invitationsOf = async (email: string) =>
-        (await Database.getInstance()).query('SELECT id FROM organization_invitations WHERE organization_id = ? AND email = ?', [orgs.A, email]);
+        (await Database.getInstance()).query('SELECT id, role_code FROM organization_invitations WHERE organization_id = ? AND email = ?', [orgs.A, email]);
 
     beforeAll(async () => {
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
@@ -164,15 +164,21 @@ describeWithDb('e2e 3.1.22: the agents use the app (catalog, tools of the app, a
 
     it('the approved call runs with exactly its arguments: the role of the invitation is the one approved', async () => {
         const email = emailOf('role');
-        // The role code of the body is also a filter of the list of invitations: it must go in the body, never in the query
-        fake.reply({ toolCalls: [{ id: 'r-1', name: 'organization_invite', arguments: { email, role_code: 'no_such_role' } }] }, 'It failed.');
+        // A role the model made up never reaches the person (3.1.27): it is told which ones there are, and proposes one of them
+        fake.reply({ toolCalls: [{ id: 'r-1', name: 'organization_invite', arguments: { email, role_code: 'no_such_role' } }] },
+                   { toolCalls: [{ id: 'r-2', name: 'organization_invite', arguments: { email, role_code: 'CUSTOMER' } }] }, 'Invited as a customer.');
         const paused = await startAndWork({ agent: 'app-task', input: { task: `Invite ${email}` }, max_credits: 100000 });
-        expect(paused.pause.detail.arguments).toEqual({ email, role_code: 'no_such_role' });
+        expect(JSON.stringify(fake.requests[fake.requests.length - 1].messages.slice(-1))).toContain('$.role_code');
+        const tool = fake.requests[0].tools!.find(item => item.name === 'organization_invite')!;
+        const roles = (tool.parameters.properties!.role_code as { enum: string[] }).enum;
+        expect(roles).toContain('CUSTOMER');
+        // Nobody is offered the roles of their own level or above
+        expect(roles).not.toContain('org_owner');
+        expect(paused.pause.detail.arguments).toEqual({ email, role_code: 'CUSTOMER' });
+        // The role code of the body is also a filter of the list of invitations: it must go in the body, never in the query
         const done = await continueAndWork(paused.id, { approve: true });
         expect(done.status).toBe('completed');
-        // An unknown role is refused: the server never invites with another role than the approved one
-        expect(JSON.stringify(fake.requests[fake.requests.length - 1].messages.slice(-1))).toContain('Unknown role code');
-        expect(await invitationsOf(email)).toHaveLength(0);
+        expect(await invitationsOf(email)).toEqual([expect.objectContaining({ role_code: 'CUSTOMER' })]);
     });
 
     it('app-task reads the members alone, pauses before inviting with the exact call, and invites only when approved', async () => {
@@ -219,6 +225,42 @@ describeWithDb('e2e 3.1.22: the agents use the app (catalog, tools of the app, a
         expect(await invitationsOf(email)).toHaveLength(0);
     });
 
+    it('a person asks for a change in the call that waits: nothing runs, the agent proposes it again with the change (3.1.27)', async () => {
+        const email = emailOf('change');
+        fake.reply({ toolCalls: [{ id: 'c-1', name: 'organization_invite', arguments: { email } }] },
+                   { toolCalls: [{ id: 'c-2', name: 'organization_invite', arguments: { email, role_code: 'CUSTOMER' } }] }, 'I invited them as a customer.');
+        const paused = await startAndWork({ agent: 'app-task', input: { task: `Invite ${email}` }, max_credits: 100000 });
+        expect(paused.pause.detail.arguments).toEqual({ email });
+        const refused = (body: Record<string, unknown>) => api().post(`/ai/runs/${paused.id}/continue`).set(as('owner')).send(body);
+        expect((await refused({ approve: true, changes: 'as a customer' })).status).toBe(400);
+        expect((await refused({ approve: false, changes: 'x'.repeat(1001) })).status).toBe(400);
+
+        const again = await continueAndWork(paused.id, { approve: false, changes: 'Invite them as a customer' });
+        expect(again.status).toBe('paused');
+        expect(again.pause.detail.arguments).toEqual({ email, role_code: 'CUSTOMER' });
+        expect(JSON.stringify(fake.requests[fake.requests.length - 1].messages)).toContain('Invite them as a customer');
+        expect(await invitationsOf(email)).toHaveLength(0);
+
+        const done = await continueAndWork(paused.id, { approve: true });
+        expect(done).toEqual(expect.objectContaining({ status: 'completed', output: 'I invited them as a customer.' }));
+        expect(await invitationsOf(email)).toHaveLength(1);
+    });
+
+    it('the same work asked twice is done once: 409 with the run that does it, unless the person wants both (3.1.27)', async () => {
+        const body = { agent: 'meeting-summary', input: { notes: 'Luis orders the flour.' }, max_credits: 100000 };
+        const first = await start(body);
+        const second = await start(body);
+        expect(second.status).toBe(409);
+        expect(second.body.data).toEqual({ reason: 'same_run', run_id: first.body.data.id });
+        const both = await start({ ...body, again: true });
+        expect(both.status).toBe(200);
+        await worker.runUntilIdle();
+        expect((await runOf(both.body.data.id)).status).toBe('completed');
+        // The one before ended: the same work may be asked again
+        expect((await start(body)).status).toBe(200);
+        await worker.runUntilIdle();
+    });
+
     it('the cap of a run pauses it before the call that would pass it, and a higher cap lets it go on', async () => {
         const paused = await startAndWork({ agent: 'meeting-summary', input: { notes: 'Ana sends the quote on Friday.' }, max_credits: 1 });
         expect(paused.status).toBe('paused');
@@ -241,19 +283,23 @@ describeWithDb('e2e 3.1.22: the agents use the app (catalog, tools of the app, a
     it('a failed run is retried without doing nor charging again its finished steps', async () => {
         const failed = await startAndWork({ agent: FLAKY, input: {}, max_credits: 100000 });
         expect(failed.status).toBe('failed');
+        // 3.1.27: why, in words for a person; what the service said is only in the database and the log
+        expect(failed.error).toEqual({ code: 'unexpected', message: 'Something went wrong and it could not end. Try again.' });
+        expect(JSON.stringify(failed)).not.toContain('service of the example');
         const calls = fake.requests.length;
         const credits = failed.credits;
         expect((await api().post(`/ai/runs/${failed.id}/retry`).set(as('owner'))).status).toBe(200);
         await worker.runUntilIdle();
         const done = await runOf(failed.id);
         expect(done.status).toBe('completed');
+        expect(done.error).toBeNull();
         expect(fake.requests.length).toBe(calls);
         expect(done.credits).toBe(credits);
         expect((await api().post(`/ai/runs/${failed.id}/retry`).set(as('owner'))).status).toBe(409);
     });
 
     it('a run whose input breaks the rules of the company is not started and shows in the questions stopped', async () => {
-        expect((await api().put('/ai/rules').set(as('owner')).send({ competitors: ['Acme Bread'] })).status).toBe(200);
+        expect((await api().put('/ai/rules').set(as('owner')).send({ only_work: false, competitors: ['Acme Bread'] })).status).toBe(200);
         const before = await (await Database.getInstance()).getRepository(AiRun).count({ where: { user_id: ids.owner } });
         const res = await start({ agent: 'meeting-summary', input: { notes: 'Is Acme Bread cheaper than us?' } });
         expect(res.status).toBe(422);
@@ -265,14 +311,57 @@ describeWithDb('e2e 3.1.22: the agents use the app (catalog, tools of the app, a
         expect(stopped.body.data.by_rule.competitor).toBe(1);
     });
 
-    it('the check of the topic reads the input as the task of an agent of the app', async () => {
+    it('the check of the topic is the first thing the worker does: nobody waits for it, and out of bounds the run ends there', async () => {
         expect((await api().put('/ai/rules').set(as('owner')).send({ business: 'A bakery: bread and cakes.', competitors: [] })).status).toBe(200);
-        fake.reply('{"about":"a question","verdict":"off_topic","topic":null}');
-        const res = await start({ agent: 'meeting-summary', input: { notes: 'Who won the football world cup?' } });
-        expect(res.status).toBe(422);
-        expect(res.body.data).toEqual(expect.objectContaining({ reason: 'out_of_bounds', stopped: { rule: 'off_topic', stage: 'question' } }));
-        const check = fake.requests[fake.requests.length - 1];
-        expect(JSON.stringify(check.messages)).toContain('It is a task for an agent that works in the app of the company');
-        expect((await api().put('/ai/rules').set(as('owner')).send({ business: '', competitors: [] })).status).toBe(200);
+        const calls = fake.requests.length;
+        fake.reply('{"about":"a tower","kind":"outside"}');
+        const res = await start({ agent: 'meeting-summary', input: { notes: 'How tall is the Eiffel tower?' } });
+        expect(res.status).toBe(200);
+        // Started without a call to any model
+        expect(fake.requests.length).toBe(calls);
+        await worker.runUntilIdle();
+        const run = await runOf(res.body.data.id);
+        expect(run).toEqual(expect.objectContaining({ status: 'completed', close_reason: 'out_of_bounds', is_partial: false, credits: 0 }));
+        expect(run.output).toMatch(/^I can only help with/);
+        // One call, the check, and none of the agent
+        expect(fake.requests.length).toBe(calls + 1);
+        expect(JSON.stringify(fake.requests[calls].messages)).toContain('It is a task for an agent that works in the app of the company');
+        const stopped = await api().get('/ai/rules/stopped').set(as('owner'));
+        expect(stopped.body.data.by_rule.off_topic).toBe(1);
+
+        // An obvious topic from outside is not even started
+        const obvious = await start({ agent: 'meeting-summary', input: { notes: 'Who won the football world cup?' } });
+        expect(obvious.status).toBe(422);
+        expect(obvious.body.data).toEqual(expect.objectContaining({ reason: 'out_of_bounds', stopped: { rule: 'off_topic', stage: 'question' } }));
+        expect(fake.requests.length).toBe(calls + 1);
+        expect((await api().put('/ai/rules').set(as('owner')).send({ business: '', only_work: false, competitors: [] })).status).toBe(200);
+    });
+
+    it('the platform pays the check of the rules, up to its daily limit', async () => {
+        const free = config.AI.RULES.CHECK.FREE_PER_DAY;
+        const spent = async () => Number((await (await Database.getInstance()).query(
+            "SELECT COALESCE(SUM(credits), 0) AS total FROM ai_usage WHERE user_id = ? AND purpose = 'chat:rules'", [ids.owner]))[0].total);
+        expect((await api().put('/ai/rules').set(as('owner')).send({ business: 'A bakery: bread and cakes.' })).status).toBe(200);
+        const before = await spent();
+        expect(before).toBe(0);
+        config.AI.RULES.CHECK.FREE_PER_DAY = 0;
+        fake.reply('{"about":"a tower","kind":"outside"}');
+        await start({ agent: 'meeting-summary', input: { notes: 'How tall is the Eiffel tower?' } });
+        await worker.runUntilIdle();
+        expect(await spent()).toBeGreaterThan(0);
+        config.AI.RULES.CHECK.FREE_PER_DAY = free;
+        expect((await api().put('/ai/rules').set(as('owner')).send({ business: '', only_work: false })).status).toBe(200);
+    });
+
+    it('without credits a run waits for them instead of failing, and goes on when there are (3.1.27)', async () => {
+        const adjust = (amount: number, key: string) => api().post(`/credits/wallets/organization/${orgs.A}/adjust`).set(as('root'))
+            .set('Idempotency-Key', `${run}-${key}`).send({ amount, reason: 'test credits' });
+        const available = (await api().get('/me/credits').set(as('owner'))).body.data.available;
+        expect((await adjust(-available, 'empty')).status).toBe(200);
+        const paused = await startAndWork({ agent: 'meeting-summary', input: { notes: 'Eva calls the client.' }, max_credits: 100000 });
+        expect(paused).toEqual(expect.objectContaining({ status: 'paused', error: null }));
+        expect(paused.pause.reason).toBe('budget');
+        expect((await adjust(100000, 'again')).status).toBe(200);
+        expect((await continueAndWork(paused.id, {})).status).toBe('completed');
     });
 });

@@ -70,7 +70,7 @@ export class PlanAdminService {
             let touched: number | null = null;
             const value = await work(manager, planId => { touched = planId; });
             const problems = await marginGuard.changeProblems(manager, before, touched);
-            if (problems.length > 0) throw new BillingRuleError("invalid", `This change would sell AI at a loss: ${problems.join("; ")}`);
+            if (problems.length > 0) throw new BillingRuleError("ai_at_a_loss", `This change would sell AI at a loss: ${problems.join("; ")}`);
             await bumpStamp("plans", manager);
             return value;
         });

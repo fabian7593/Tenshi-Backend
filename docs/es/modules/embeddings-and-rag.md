@@ -258,6 +258,8 @@ Un fragmento que es el primero en las dos listas obtiene `1/61 + 1/61 = 0.0328`,
 |---|---|---|
 | `POST /rag/documents`, `GET /rag/documents`, `GET /rag/documents/:id`, `DELETE /rag/documents/:id` | `rag.create`, `rag.get_all`, `rag.get_by_id`, `rag.delete` (admin, client) | Las fuentes del espacio (ver abajo): en modo simple, cada usuario las suyas y un admin todas; en multiempresa, las de la empresa, y agregar o borrar pide además `rag.manage`. Auditado: `rag_document.ingested`, `rag_document.deleted`. |
 | `GET /rag/documents/:id/versions`, `PATCH /rag/documents/:id`, `GET /rag/shared` | `rag.get_by_id`, `rag.manage` (admin, dueño), `rag.get_all` | Las versiones de una fuente; una agencia comparte una fuente con sus espacios de cliente; lo que la agencia comparte (3.1.8). |
+| `GET /rag/documents/:id/text` (3.1.27) | `rag.get_by_id` | Lo que la IA lee de una fuente, para mostrarlo en la pantalla. Sin créditos. |
+| `GET /rag/documents/:id/file` (3.1.27) | `rag.get_by_id`; en multiempresa también `rag.download` (admin, dueño) | El archivo mismo. Auditado: `rag_document.downloaded`. |
 | `POST /rag/search` (`rag.get_all`), `POST /rag/ask` (`rag.create`, llama a un modelo) | `rag.get_all`, `rag.create` | Siempre sobre el espacio de la petición (la persona, o la empresa), más lo que comparte su agencia. `/rag/ask` responde 503 si el módulo `ai` está apagado. Comparte `AI.RATE_LIMIT`. |
 | `GET /embeddings/status`, `POST /embeddings/reindex` | `embeddings.read`, `embeddings.reindex` (admin) | El reindex se audita como `embeddings.reindex_started`. |
 
@@ -281,6 +283,20 @@ curl -X PATCH https://api.example.com/rag/documents/42 \
   -H "Content-Type: application/json" -d '{"shared_with_clients": true}'
 ```
 
+**Ver una fuente, y descargarla (3.1.27).** Una respuesta cita `policy.pdf`, y la persona quiere comprobarlo:
+
+```bash
+curl https://api.example.com/rag/documents/42/text -H "Authorization: Bearer $TOKEN" -H "x-api-key: $API_KEY"
+# → { "data": { "source": "policy.pdf", "kind": "pdf", "text": "Refunds take 30 days...", "cut": false, "can_download": true } }
+curl -OJ https://api.example.com/rag/documents/42/file -H "Authorization: Bearer $TOKEN" -H "x-api-key: $API_KEY"
+```
+
+- **Leer** es para todos los que pueden leer la fuente. `text` es lo que la IA lee de ella, como máximo 100.000 caracteres (`cut: true`: el archivo tiene más); `kind` es `pdf`, `docx` o `text`.
+- **Descargar** da el PDF o el Word original mientras el almacenamiento lo tenga, o su texto como `.txt`. En una empresa pide además `rag.download`, que tienen el admin y el dueño: leer una página en la pantalla no es lo mismo que llevarse el contrato entero. Dáselo a otro rol en la pantalla de roles. Sin él, `403`, y `can_download: false` le dice a la pantalla que esconda el botón.
+- Una fuente que comparte una agencia la leen sus espacios de cliente, y solo la agencia la descarga.
+- Cada descarga de una fuente queda en la auditoría, con quién y cuándo (`rag_document.downloaded`).
+- Los adjuntos de una conversación tienen las mismas dos rutas, solo para el dueño de la conversación ([IA y agentes](ai-and-agents.md)).
+
 **¿Cuál elijo?**
 
 | Quieres | Haz esto |
@@ -288,6 +304,8 @@ curl -X PATCH https://api.example.com/rag/documents/42 \
 | Que cada persona guarde notas privadas | Sin empresas (modo simple): las fuentes de cada persona son suyas. |
 | Que un equipo comparta una base de conocimiento y unos pocos la cuiden | Por empresa: da `rag.manage` solo a quienes la cuidan. |
 | Que una agencia les dé a todos sus clientes los mismos documentos base (una guía de estilo, los términos) | Agencia: comparte esas fuentes; cada cliente agrega las suyas encima. |
+| Que el equipo lea los documentos, pero nadie se lleve los archivos | Deja `rag.download` solo en el dueño y el admin (lo de fábrica). |
+| Que todos en la empresa puedan llevarse los archivos | Dale `rag.download` a su rol. |
 | Que un cliente no vea un borrador de la agencia | No lo compartas, o deja de compartirlo: termina al instante. |
 
 **Límites de las fuentes (3.1.9).** Un plan dice cuánto guarda un espacio, con dos límites de plan que edita quien administra los planes:
@@ -342,7 +360,8 @@ curl -X PATCH https://api.example.com/rag/documents/42 \
 | `test/unit/SemanticMatcher.test.ts` | `answers covers, partial or missing with the score of the best evidence`; `describe: calibrateThresholds`. |
 | `test/integration/Rag.test.ts` | `hybrid: the vectors and the keywords merged with Reciprocal Rank Fusion...`; `a new model re-indexes by the queue...`; `rag rebuild-fulltext: rebuilds the FULLTEXT index, loses no row...`; `multi-tenant: the organization A never reaches the chunks nor the vectors of B...`. |
 | `test/integration/Vector.test.ts` | `detects the vector support of the server`. |
-| `test/e2e/Rag.e2e.test.ts` | `a document is queued, a job indexes it, the same text again does nothing...`; `searches and questions keep to the documents of the user, and the answer cites its sources`. |
+| `test/e2e/Rag.e2e.test.ts` | `a document is queued, a job indexes it, the same text again does nothing...`; `searches and questions keep to the documents of the user, and the answer cites its sources`; el texto y el archivo original de una fuente, y 404 para otra persona (3.1.27). |
+| `test/e2e/RagSpaces.e2e.test.ts` | Quién lee, cambia y descarga una fuente en una empresa y en una agencia, y qué queda en la auditoría. |
 | `test/e2e/Embeddings.e2e.test.ts` | La advertencia al arrancar, `the admin sees the model, that the texts leave the server, and the progress`, y `a hot change of the provider re-indexes by the queue`. |
 | `test/unit/LocalEmbeddingsSmoke.test.ts` | Prueba opcional con el modelo real (`TENSHI_EMBEDDINGS_REAL_TESTS=1`): frases con el mismo significado en dos idiomas quedan más cerca que las de otros temas. Apagada por defecto. |
 

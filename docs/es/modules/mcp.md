@@ -97,7 +97,7 @@ curl -X POST http://localhost:3000/mcp \
 }
 ```
 
-**A3. Pregunta qué herramientas puede usar** (`tools/list`). Un token con `tools: ["ai_chat"]` ve solo esa. Un token sin alcance, de un usuario normal, ve estas cuatro: `ai_chat`, `ai_get_conversation`, `rag_ask`, `rag_search`. Esta es la entrada de `ai_chat`; el esquema de entrada se construye desde tu `openapi.json`:
+**A3. Pregunta qué herramientas puede usar** (`tools/list`). Un token con `tools: ["ai_chat"]` ve solo esa. Un token sin alcance, de un usuario normal, ve estas seis: `ai_chat`, `ai_get_conversation`, `rag_ask`, `rag_documents`, `rag_search`, `report_query`. Esta es la entrada de `ai_chat`, con dos de sus argumentos; el esquema de entrada se construye desde tu `openapi.json`:
 
 ```json
 {
@@ -109,8 +109,7 @@ curl -X POST http://localhost:3000/mcp \
       "message": { "type": "string", "minLength": 1, "description": "What the user says" },
       "conversation_id": { "type": "string", "description": "A conversation of the user to go on with" }
     },
-    "additionalProperties": false,
-    "required": ["message"]
+    "additionalProperties": false
   },
   "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false }
 }
@@ -323,6 +322,9 @@ mcpTools: [ { name: "ai_chat", operation: "POST /ai/chat", permission: "ai.creat
 
 - `operation` es una ruta de tu app; `permission` es el mismo permiso que esa ruta revisa; `fixed` son valores que siempre se envían y que el modelo no ve; `readOnly` marca las herramientas de solo lectura.
 - 3.1.22: los agentes de la app reciben estas mismas herramientas como la persona que empieza la ejecución ([IA y agentes](ai-and-agents.md)): una herramienta `readOnly` corre sola, cualquier otra espera la aprobación de la persona. `forAgents: false` deja una herramienta solo para los clientes MCP (las herramientas de `/ai` nunca se ofrecen a los agentes), y `hidden: ["token", "accept_url"]` saca claves de la respuesta de todo modelo y de los pasos de una ejecución (`organization_invite`: el enlace va solo por correo). Los módulos de Tenshi agregan `organization_members`, `organization_roles`, `organization_invite` (modo multi-tenant) y `rag_documents`.
+- 3.1.23: escribe la herramienta para el modelo, no para la ruta. `arguments: { q: "Part of a name. Leave it out for everybody" }` ofrece solo esos argumentos opcionales, con esas palabras (las páginas, los órdenes y las fechas quedan fuera: un modelo pequeño llena todo filtro que ve; un argumento obligatorio siempre se ofrece). `fields: ["first_name", "email", "role_code"]` deja solo esos datos de cada fila: menos tokens, y sin identificadores en la respuesta. Los agentes además reciben una nota cuando un filtro dejó la lista vacía, o cuando las filas son una página de una lista más larga.
+- 3.1.24: `texts: async (args, person) => ({ role_code: "Colaborador" })` dice cómo lee los valores que son códigos la persona que aprueba una llamada, en su idioma. Van en el detalle de la pausa junto a los argumentos exactos, nunca en su lugar, y pueden nombrar uno que el modelo no escribió (su valor por defecto).
+- 3.1.25: `prepare: async person => ({ description, inputSchema })` escribe la herramienta para cada persona, o la deja fuera con `null` (`report_query` nombra los datos que esa persona puede preguntar, y nada más). 3.1.27: aquí `person` también trae su `role` e `isAdmin`, y `organization_invite` nombra los roles que esa persona puede dar, así que un modelo no puede inventar uno. `card: async (args, person) => ({ kind: "report", data: { query } })` dice qué dibuja el chat debajo de la respuesta. El mensaje la guarda, así que `data` debe decir qué preguntar de nuevo, nunca la respuesta.
 - No se expone nada más: no existe un "todas las rutas" automático. Dos módulos activos no pueden declarar el mismo nombre de herramienta (la app no arranca). Una herramienta cuya ruta no está en `openapi.json` no se ofrece (ejecuta `npm run contract`).
 - En `tools/call`, Tenshi construye una petición a su propia ruta **dentro del proceso** (sin red), con la identidad del token. Un campo del cuerpo que también es un parámetro de la consulta va en el cuerpo. Pasa por las mismas capas que REST: rol/permiso, tenant, validación del DTO, créditos de IA, límites de peticiones («rate limit»), auditoría. La respuesta es el `data` de la ruta como texto; un 4xx/5xx se convierte en `isError` con el estado y el mensaje.
 - `GET /mcp/tools` le muestra al usuario lo que verá su cliente MCP. `prompts/list` y `prompts/get` sirven solo los prompts del registro que un módulo declara en `mcpPrompts` (no todos los prompts: eso filtraría prompts de sistema).

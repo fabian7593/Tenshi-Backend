@@ -41,3 +41,31 @@ export function extractCitations(answer: string, sourceCount: number): number[] 
     }
     return cited;
 }
+
+/** The words of [text] that can tell a source from another (4 letters or more, or a number), without accents nor case. */
+function wordsOf(text: string): Set<string> {
+    return new Set(text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/\p{L}{4,}|\d{2,}/gu) ?? []);
+}
+
+/**
+ * 3.1.23: [answer] without the citations of what the tools of the app said. With numbered sources and tools in the same
+ * question, a model puts "[1]" after a fact it read in the app. A citation goes when no word before it is in the source it
+ * cites ([sources], in the order of their numbers), when the tools answered more of them ([fromTools]), or when that source
+ * does not exist.
+ */
+export function withoutMisplacedCitations(answer: string, sources: string[], fromTools: string[]): string {
+    if (fromTools.length === 0 || sources.length === 0) return answer;
+    const inTools = wordsOf(fromTools.join("\n"));
+    const inSource = sources.map(wordsOf);
+    let from = 0;
+    return answer.replace(/[ \t]?\[(\d{1,3})\]/g, (marker, number: string, at: number) => {
+        // The sentence the citation closes: from the last end of a sentence, or the last citation
+        const before = answer.slice(from, at);
+        const sentence = wordsOf(before.split(/(?<=[.!?。！？])\s+|\n/).filter(part => part.trim() !== "").pop() ?? "");
+        from = at + marker.length;
+        const source = inSource[Number(number) - 1];
+        if (source === undefined) return "";
+        const hits = (words: Set<string>) => [...sentence].filter(word => words.has(word)).length;
+        return hits(source) === 0 || hits(inTools) > hits(source) ? "" : marker;
+    });
+}

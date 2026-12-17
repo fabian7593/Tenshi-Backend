@@ -140,7 +140,7 @@ describe('the tools and prompts a module declares', () => {
     it('every tool the modules of the application declare has its route in openapi.json (npm run contract)', () => {
         const declared = APP_MODULES.flatMap(module => module.mcpTools ?? []);
         // 3.1.22: the members, the roles and the invitation of the organization, and the documents of the sources
-        expect(declared.map(item => item.name).sort()).toEqual(['ai_chat', 'ai_get_conversation', 'organization_invite', 'organization_members', 'organization_roles', 'rag_ask', 'rag_documents', 'rag_search']);
+        expect(declared.map(item => item.name).sort()).toEqual(['ai_chat', 'ai_get_conversation', 'organization_invite', 'organization_members', 'organization_roles', 'rag_ask', 'rag_documents', 'rag_search', 'report_query']);
         for (const item of declared) {
             expect([item.name, bindTool(document, item) !== null]).toEqual([item.name, true]);
         }
@@ -253,7 +253,7 @@ describe('the catalog: only the declared tools of the modules that are on, for a
         const names = catalogTools().map(item => item.name).sort();
         // The tools of the organizations only while that module is active (TENANCY.MODE = multi)
         const organizationTools = moduleRegistry.isActive('organizations') ? ['organization_invite', 'organization_members', 'organization_roles'] : [];
-        expect(names).toEqual(['ai_chat', 'ai_get_conversation', ...organizationTools, 'rag_ask', 'rag_documents', 'rag_search']);
+        expect(names).toEqual(['ai_chat', 'ai_get_conversation', ...organizationTools, 'rag_ask', 'rag_documents', 'rag_search', 'report_query']);
         const chat = catalogTools().find(item => item.name === 'ai_chat')!;
         expect(chat.binding.inputSchema.properties).toEqual(expect.objectContaining({ message: expect.objectContaining({ type: 'string' }) }));
         expect(chat.binding.inputSchema.properties!.stream).toBeUndefined();
@@ -281,7 +281,8 @@ describe('the catalog: only the declared tools of the modules that are on, for a
     });
 
     it('filters by the permissions of the role and the scope of the token', async () => {
-        jest.spyOn(getPermissionService(), 'check').mockImplementation(async (_role, key) => ({ allowed: key !== 'rag.create', scope: 'all' } as any));
+        // report_query writes its words for each person from the database (3.1.25): test/e2e/Reports.e2e.test.ts
+        jest.spyOn(getPermissionService(), 'check').mockImplementation(async (_role, key) => ({ allowed: key !== 'rag.create' && key !== 'report.use', scope: 'all' } as any));
         // The tools of the organization need an active organization (this identity has none)
         expect((await toolsFor(identity, null)).map(item => item.name)).toEqual(['ai_chat', 'ai_get_conversation', 'rag_documents', 'rag_search']);
         expect((await toolsFor(identity, ['rag_search', 'rag_ask'])).map(item => item.name)).toEqual(['rag_search']);

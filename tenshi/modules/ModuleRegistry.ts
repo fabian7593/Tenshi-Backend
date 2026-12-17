@@ -6,6 +6,7 @@ import type { PrivacyRegistry } from "tenshi/privacy/PrivacyRegistry";
 import {
     ModuleEntity, ModuleEventBus, ModuleJobQueue, ModuleMcpPrompt, ModuleMcpTool, ModulePermission, TenantRowOwner, TenshiModuleDefinition, tenantEntityOf,
 } from "tenshi/modules/defineModule";
+import type { DatasetDefinition } from "tenshi/reports/DatasetDefinition";
 import { tenancyProblems } from "tenshi/tenancy/Tenancy";
 import { uploadsProblems } from "tenshi/uploads/UploadSettings";
 import { embeddingsProblems } from "tenshi/embeddings/EmbeddingsSettings";
@@ -184,14 +185,20 @@ export class ModuleRegistry {
         if ((config as any)?.EMAIL?.USE_QUEUE === true && this.modules.has("queue") && !this.enabledIn(config, "queue")) {
             problems.push("EMAIL.USE_QUEUE needs the module \"queue\": set MODULES.queue to true, or EMAIL.USE_QUEUE to false");
         }
-        // Two modules that are on cannot offer two MCP tools with the same name
+        // Two modules that are on cannot offer two MCP tools, or two datasets of the reports, with the same name
         const toolOwners = new Map<string, string>();
+        const datasetOwners = new Map<string, string>();
         for (const definition of this.modules.values()) {
             if (!this.enabledIn(config, definition.name)) continue;
             for (const tool of definition.mcpTools ?? []) {
                 const owner = toolOwners.get(tool.name);
                 if (owner !== undefined) problems.push(`the modules "${owner}" and "${definition.name}" both offer the MCP tool "${tool.name}"`);
                 toolOwners.set(tool.name, definition.name);
+            }
+            for (const dataset of definition.datasets ?? []) {
+                const owner = datasetOwners.get(dataset.name);
+                if (owner !== undefined) problems.push(`the modules "${owner}" and "${definition.name}" both open the dataset "${dataset.name}" to the reports`);
+                datasetOwners.set(dataset.name, definition.name);
             }
         }
         // Single or multi-tenant (a typo never runs as single)
@@ -337,6 +344,11 @@ export class ModuleRegistry {
     mcpPrompts(): Array<ModuleMcpPrompt & { declaredBy: string }> {
         return this.list().filter(definition => this.isActive(definition.name))
             .flatMap(definition => (definition.mcpPrompts ?? []).map(prompt => ({ ...prompt, declaredBy: definition.name })));
+    }
+
+    /** 3.1.25: the data the modules that are active now open to the reports (see tenshi/reports). */
+    datasets(): DatasetDefinition[] {
+        return this.list().filter(definition => this.isActive(definition.name)).flatMap(definition => definition.datasets ?? []);
     }
 
     /** The UDC types of the modules that are active now (sorted, without repeats). */

@@ -80,6 +80,10 @@ export class Subscription {
   @Column({ type: "datetime", nullable: true, default: null })
   renewal_reminded_for: Date | null;
 
+  /** 3.1.27: the period end the notice of a long period charged by itself was sent for; once per period (PLANS.AUTO_RENEWAL_NOTICE_DAYS) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  auto_renewal_notified_for: Date | null;
+
   /** A change to a cheaper price that waits for the end of the period */
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   scheduled_price_id: number | null;

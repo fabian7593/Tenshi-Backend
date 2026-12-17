@@ -5,6 +5,10 @@ import { FEEDBACK_GROUPS, FeedbackGroup } from "@TenshiJS/ai/feedback/FeedbackRe
 import { AI_TIERS, AITier, tierOf } from "@TenshiJS/ai/AITiers";
 import type { Knowledge, KnowledgeRequest } from "@TenshiJS/builtin/ai/services/AIKnowledgeService";
 import type { RulesInput } from "@TenshiJS/builtin/ai/services/AIRulesService";
+import type { EventContext } from "@TenshiJS/events/TenshiEvents";
+import type { ContinueInput } from "@TenshiJS/ai/agents/AgentRunService";
+import type { TaskUsed } from "@TenshiJS/builtin/ai/services/AITaskService";
+import { TaskRequest, readTaskRequest } from "@TenshiJS/builtin/ai/dtos/AITaskDTO";
 import { ForbiddenTopic, RULE_LIMITS } from "@TenshiJS/builtin/ai/utils/CompanyRules";
 
 /*
@@ -16,12 +20,16 @@ import { ForbiddenTopic, RULE_LIMITS } from "@TenshiJS/builtin/ai/utils/CompanyR
 export interface ChatInput {
     message: string;
     conversationId: string | null;
+    /** 3.1.27: the id a client chose for the new conversation (it can show it before the answer) */
+    newId?: string | null;
+    /** 3.1.27: refuse the question while the same one is being answered in another new conversation (a person who asked it twice) */
+    once?: boolean;
     stream: boolean;
     /** 3.1.4: the level of AI ("standard" when the body does not say) */
     tier: AITier;
     /**
      * 3.1.19: what the person asks to use: the sources of my space (the attachments of the conversation are always
-     * read), the general knowledge of the model and the web; null when not sent (the default of the company)
+     * read), the general knowledge of the model, the web and (3.1.23) the app; null when not sent (the default of the company)
      */
     use: KnowledgeRequest;
     /** 3.1.19: what the question uses, once the controller resolved it against the policy (null: the service resolves it) */
@@ -30,6 +38,16 @@ export interface ChatInput {
     webCredits: number;
     /** 3.1.15: "Another answer" (POST /ai/conversations/:id/regenerate): the last question of the conversation again, no message */
     regenerate: boolean;
+    /** 3.1.23: who asks, for the audit of a change that waits for an approval (set by the controller) */
+    eventContext?: EventContext | null;
+    /** 3.1.24: the task the body asks for instead of a message ({ id, values }); the controller writes its question */
+    task?: TaskRequest | null;
+    /** 3.1.24: what the conversation keeps of that task (set by the controller) */
+    usedTask?: TaskUsed | null;
+    /** 3.1.25: the message is the text of a task of the app or of the company, nothing of the person (set by the controller) */
+    ownText?: boolean;
+    /** 3.1.26: the cap of credits of the run that waits for an approval, when this question has one (a scheduled task) */
+    maxCredits?: number | null;
 }
 
 /** 3.1.9: POST /ai/conversations/:id/attachments { source, text } | { extraction_id }, title? */
@@ -88,10 +106,20 @@ export function optionalInteger(body: any, field: string, min: number, max: numb
     return number;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 export function readChatInput(body: any, ai: AIConfig): ChatInput {
     const conversationId = optionalText(body, "conversation_id", 36, "");
+    const newId = optionalText(body, "new_conversation_id", 36, "").toLowerCase();
+    if (newId !== "" && (conversationId !== "" || !UUID.test(newId))) {
+        throw AIRequestError.invalid(`"new_conversation_id" is a UUID of your own for a new conversation (without "conversation_id")`, "new_conversation_id", "invalid");
+    }
+    const task = readTaskRequest(body);
     return {
-        message: requiredText(body, "message", ai.LIMITS.MAX_INPUT_CHARS),
+        newId: newId === "" ? null : newId,
+        once: true,
+        message: task === null ? requiredText(body, "message", ai.LIMITS.MAX_INPUT_CHARS) : "",
+        task,
         conversationId: conversationId === "" ? null : conversationId,
         stream: body?.stream === true,
         tier: readTier(body),
@@ -119,10 +147,10 @@ export function readRegenerateInput(body: any, conversationId: string): ChatInpu
     };
 }
 
-/** 3.1.19: sources, general and web of the body: true, false, or null when missing (the default of the company). */
+/** 3.1.19: sources, general, web and (3.1.23) app of the body: true, false, or null when missing (the default of the company). */
 function readKnowledgeRequest(body: any): KnowledgeRequest {
     const read = (field: string): boolean | null => body?.[field] === undefined || body?.[field] === null ? null : optionalBoolean(body, field, false);
-    return { sources: read("sources"), general: read("general"), web: read("web") };
+    return { sources: read("sources"), general: read("general"), web: read("web"), app: read("app") };
 }
 
 /** An optional boolean (default when missing); anything else than true or false is refused. */
@@ -175,6 +203,10 @@ export interface RunStartInput {
     conversationId: string | null;
     /** 3.1.22: the cap of credits of the run (null: none) */
     maxCredits: number | null;
+    /** 3.1.27: start it although the same work is being done now */
+    again: boolean;
+    /** 3.1.27: what it may look in: sources, general and web as in the chat (a missing one takes the default of the company) */
+    use: KnowledgeRequest;
 }
 
 /** 3.1.22: "max_credits" of [body]: a whole number from 1 to [max] (absent: [fallback], where 0 means none). */
@@ -198,17 +230,23 @@ export function readRunStartInput(body: any, agents: { DEFAULT_MAX_CREDITS: numb
     }
     const conversationId = optionalText(body, "conversation_id", 36, "");
     return { agent, input, conversationId: conversationId === "" ? null : conversationId,
-             maxCredits: readMaxCredits(body, agents.DEFAULT_MAX_CREDITS, agents.MAX_CREDITS, false) };
+             maxCredits: readMaxCredits(body, agents.DEFAULT_MAX_CREDITS, agents.MAX_CREDITS, false), again: body?.again === true,
+             // The app is not a choice here: an agent that works in it always does
+             use: { ...readKnowledgeRequest(body), app: null } };
 }
 
-/** POST /ai/runs/:id/continue { approve?, answer? } (the service says which one the pause needs). */
-export function readContinueInput(body: any, maxCredits: number = 100000): { approve?: boolean; answer?: string; maxCredits?: number } {
-    const input: { approve?: boolean; answer?: string; maxCredits?: number } = {};
+/** POST /ai/runs/:id/continue { approve?, changes?, answer? } (the service says which one the pause needs). */
+export function readContinueInput(body: any, maxCredits: number = 100000): ContinueInput {
+    const input: ContinueInput = {};
     // 3.1.22: a pause at the cap of the run goes on with a higher one
     if (body?.max_credits !== undefined) input.maxCredits = readMaxCredits(body, 0, maxCredits, true) as number;
     if (body?.approve !== undefined) {
         if (typeof body.approve !== "boolean") throw AIRequestError.invalid(`"approve" must be true or false`, "approve", "invalid");
         input.approve = body.approve;
+    }
+    if (body?.changes !== undefined) {
+        if (typeof body.changes !== "string") throw AIRequestError.invalid(`"changes" must be a text`, "changes", "invalid");
+        input.changes = body.changes;
     }
     if (body?.answer !== undefined) {
         if (typeof body.answer !== "string") throw AIRequestError.invalid(`"answer" must be a text`, "answer", "invalid");
@@ -536,6 +574,8 @@ export function readRulesInput(body: any): RulesInput {
     return {
         rules: {
             business: lineOf(body, "business", RULE_LIMITS.BUSINESS_CHARS),
+            // Left out, it is on: the AI of a company never opens to any topic by mistake
+            onlyWork: optionalBoolean(body, "only_work", true),
             competitors: textListOf(body, "competitors", RULE_LIMITS.COMPETITORS, RULE_LIMITS.COMPETITOR_CHARS),
             speakWell: optionalBoolean(body, "speak_well", false),
             forbiddenTopics: topics,

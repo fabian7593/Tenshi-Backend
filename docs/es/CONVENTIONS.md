@@ -34,11 +34,11 @@ async cancel(reqHandler: RequestHandler) {
 ## 2. Carpeta del módulo
 
 ```
-<module>/{routers,controllers,services,repositories,dtos,validations,privacy,utils}
+<module>/{routers,controllers,services,repositories,dtos,validations,privacy,reports,schedules,utils}
 <module>/<Name>Module.ts          defineModule(...)
 ```
 
-Una carpeta que quedaría vacía no se crea. `utils` es solo para ayudantes pequeños, como la tabla de estados de error del módulo.
+Una carpeta que quedaría vacía no se crea. `reports` tiene las tablas que el módulo abre a los reportes, y `schedules` lo que una persona puede programar de él. `utils` es solo para ayudantes pequeños, como la tabla de estados de error del módulo.
 
 ```ts
 export const ordersModule = defineModule({

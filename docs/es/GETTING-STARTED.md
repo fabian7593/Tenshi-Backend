@@ -20,7 +20,7 @@ Esta guía te lleva desde cero hasta una API en marcha, y después a tu primera 
 
 | Herramienta | Versión | Compruébala con |
 |------|---------|------------|
-| Node.js | 20 o más nueva (el CI corre 20 y 22) | `node --version` |
+| Node.js | 22.13 o más nueva (el CI corre 22, 24 y 26) | `node --version` |
 | npm | el que viene con Node | `npm --version` |
 | Git | cualquiera reciente | `git --version` |
 | MariaDB | 11.7 o más nueva (las pruebas corren en 11.8). Los vectores necesitan 11.7+ | `mariadb --version` |

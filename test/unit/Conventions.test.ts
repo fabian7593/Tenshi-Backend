@@ -37,11 +37,12 @@ const rel = (file: string) => path.relative(ROOT, file).split(path.sep).join('/'
 const read = (file: string) => fs.readFileSync(file, 'utf8');
 
 /** The folders a module may have (the standard); utils only for small helpers such as its error table. */
-const MODULE_FOLDERS = ['routers', 'controllers', 'services', 'repositories', 'dtos', 'validations', 'privacy', 'utils'];
+const MODULE_FOLDERS = ['routers', 'controllers', 'services', 'repositories', 'dtos', 'validations', 'privacy', 'reports', 'schedules', 'utils'];
 /** Folders of the modules that are not in the standard list, with the reason (each one has files). */
 const EXTRA_FOLDERS: Record<string, string[]> = {
-    ai: ['agents'],              // the sample agents of the AI module
+    ai: ['agents', 'tasks'],     // the sample agents and the sample tasks of the AI module
     billing: ['subscribers'],    // the event subscriber that clears the plan a person chose once a subscription is born
+    organization: ['ai'],        // the sample tasks of the AI about the team
     notification: ['subscribers'], // the event subscribers that send the notifications
     payments: ['subscribers'],   // the event subscriber that emails the receipt
     privacy: ['handlers'],       // the privacy handlers of the core modules

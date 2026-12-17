@@ -145,8 +145,15 @@ describeWithDb('e2e 3.1.8 multi-tenant: the sources of each space, their version
         const versions = await api().get(`/rag/documents/${policyId}/versions`).set(as('member'));
         expect(versions.status).toBe(200);
         expect(versions.body.data.map((version: any) => [version.revision, version.uploaded_by])).toEqual([[2, ids.agOwner], [1, ids.agOwner]]);
-        // Another company sees nothing of it
-        expect((await api().get(`/rag/documents/${policyId}`).set(as('bOwner'))).status).toBe(404);
+        // 3.1.27: every member reads its text; only a role with rag.download takes the file, and it is in the audit log
+        const text = await api().get(`/rag/documents/${policyId}/text`).set(as('member'));
+        expect(text.body.data).toEqual(expect.objectContaining({ source: 'policy.md', kind: 'text', cut: false, can_download: false }));
+        expect((await api().get(`/rag/documents/${policyId}/file`).set(as('member'))).status).toBe(403);
+        const file = await api().get(`/rag/documents/${policyId}/file`).set(as('agOwner'));
+        expect({ status: file.status, name: file.headers['content-disposition'], text: file.text }).toEqual({ status: 200, name: 'attachment; filename="policy.md"', text: text.body.data.text });
+        expect(await (await Database.getInstance()).getRepository(AuditLog).count({ where: { action: 'rag_document.downloaded', entity_id: String(policyId) } })).toBe(1);
+        // Another company sees nothing of it, neither its text nor its file
+        for (const path of ['', '/text', '/file', '/versions']) expect((await api().get(`/rag/documents/${policyId}${path}`).set(as('bOwner'))).status).toBe(404);
         expect(await search('bOwner', 'quasar refunds')).toEqual([]);
     });
 
@@ -168,6 +175,9 @@ describeWithDb('e2e 3.1.8 multi-tenant: the sources of each space, their version
         expect(opened.body.data).toEqual(expect.objectContaining({ id: policyId, from_agency: true, uploaded_by: null }));
         const versions = await api().get(`/rag/documents/${policyId}/versions`).set(as('wsOwner'));
         expect(versions.body.data.map((version: any) => version.uploaded_by)).toEqual([null, null]);
+        // 3.1.27: it reads the text, but the file of its agency is never downloaded
+        expect((await api().get(`/rag/documents/${policyId}/text`).set(as('wsOwner'))).body.data.can_download).toBe(false);
+        expect((await api().get(`/rag/documents/${policyId}/file`).set(as('wsOwner'))).status).toBe(403);
         // Read only: not deleted, not shared again from the workspace; its own source cannot be shared (it is not an agency)
         expect((await api().delete(`/rag/documents/${policyId}`).set(as('wsOwner'))).status).toBe(404);
         const own = await ingest('wsOwner', { source: 'own.md', text: 'The own quasar delivery rule of the workspace.', collection: 'policies' });
@@ -197,8 +207,8 @@ describeWithDb('e2e 3.1.8 multi-tenant: the sources of each space, their version
         const asked = await api().post('/ai/chat').set(as('wsOwner')).send({ message: 'What does the zircon style guide say?', sources: true });
         expect(asked.status).toBe(200);
         expect(asked.body.data.citations.map((citation: any) => [citation.source, citation.from_agency])).toEqual([['guide.md', true]]);
-        // Another company is no client of the agency: nothing found, no model
-        expect((await api().post('/ai/chat').set(as('bOwner')).send({ message: 'What does the zircon style guide say?', sources: true, general: false })).body.data.finish_reason)
+        // Another company is no client of the agency: nothing found, no model (3.1.23: without the app, where it could look too)
+        expect((await api().post('/ai/chat').set(as('bOwner')).send({ message: 'What does the zircon style guide say?', sources: true, general: false, app: false })).body.data.finish_reason)
             .toBe('no_sources');
     });
 });

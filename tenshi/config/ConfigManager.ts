@@ -79,6 +79,8 @@ interface ServerConfig {
     /** Security headers with helmet (independent of IS_DEBUGGING) */
     ENABLE_HELMET: boolean;
     RATE_LIMIT: RateLimitConfig;
+    /** 3.1.27: the sign-in, the registration and the recovery of a password, per client IP and on top of RATE_LIMIT */
+    SIGN_IN_RATE_LIMIT: RouteLimitConfig;
     CORS: CorsConfig;
     /** Largest page a client can ask for with ?size= (the generic get_all routes). */
     MAX_PAGE_SIZE: number;
@@ -405,6 +407,10 @@ export interface EmailLinksConfig {
     COMPANIES: string;
     /** The page of the front end with the brand and the custom domain of the company (the notices of the custom domain; no token) */
     BRAND: string;
+    /** The page of the platform with one payment ({id}: the payment; the notices "a transfer waits for you" and "a payment needs you") */
+    REVIEW_PAYMENT: string;
+    /** The page of the front end with the AI credits (the notices of the credits that run out or expire; no token) */
+    CREDITS: string;
 }
 
 /** The durable job queue in the database (table jobs, see tenshi/queue). Every key is read live. */
@@ -453,6 +459,40 @@ export interface McpRateLimitConfig {
     ENABLED: boolean;
     MAX_REQUESTS: number;
     WINDOW_SECONDS: number;
+}
+
+/** 3.1.25: the reports and the dashboards (module reports, see tenshi/reports). */
+export interface ReportsConfig {
+    /** The clock of their days ("America/Costa_Rica"); empty: the one of the plans (PLANS.TIMEZONE) */
+    TIMEZONE: string;
+    /** The most rows one answer has, and one file */
+    MAX_ROWS: number;
+    MAX_EXPORT_ROWS: number;
+    /** The database stops a query that takes longer */
+    TIMEOUT_MS: number;
+    /** The charts of one dashboard, and the dashboards of one person and of one company */
+    MAX_WIDGETS: number;
+    MAX_PERSON: number;
+    MAX_COMPANY: number;
+    /** The dashboards of Tenshi that are on ("team", "ai-usage", "platform") */
+    TEMPLATES: string[];
+    RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
+}
+
+/** 3.1.26: what each person schedules to run by itself (module schedules). The credits one time may use: AI.AGENTS.DEFAULT_MAX_CREDITS and MAX_CREDITS. */
+export interface SchedulesConfig {
+    /** The schedules one person may have in a company */
+    MAX_PERSON: number;
+    /** A time that could not run because the server was stopped runs later only within these hours */
+    LATE_HOURS: number;
+    /** After so many failures in a row the schedule turns itself off and the person is told */
+    MAX_FAILURES: number;
+    /** Whether a dashboard may go as a file with the email (off: only its link, so the data never leaves by email) */
+    EMAIL_FILES: boolean;
+    /** The days the history of each schedule stays (0: always) */
+    HISTORY_DAYS: number;
+    /** "Run now" of one person */
+    RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
 }
 
 /** Tenshi as an MCP server: its tools are routes the modules declare (see tenshi/mcp/server). */
@@ -530,7 +570,7 @@ export interface PlansConfig {
     CACHE_CHECK_SECONDS: number;
     /** true (default) = a change to a cheaper plan waits for the end of the period; false = at once, with a credit */
     DOWNGRADE_AT_PERIOD_END: boolean;
-    /** Days before a prepaid subscription ends when billing.subscription_expiring is published (0 = no notice) */
+    /** Days before a prepaid subscription ends when subscription.expiring is published (0 = no notice) */
     EXPIRY_NOTICE_DAYS: number;
     /** The time zone of the billing calendar: the ends of month and the 29th of February (default UTC) */
     TIMEZONE: string;
@@ -547,6 +587,12 @@ export interface PlansConfig {
      * After the end the grace days (GRACE_DAYS) run as always. It changes while the server runs (no restart).
      */
     RENEWAL_NOTICE_DAYS: number;
+    /**
+     * 3.1.27: days before a period of 6 months or more that is charged by itself ends, when its owner is told what will be charged, when
+     * and how to avoid it (once per period). Default 15, inside the 7 to 30 days the card brands ask for; 0 = no notice. A monthly plan
+     * gets none: its receipt is enough.
+     */
+    AUTO_RENEWAL_NOTICE_DAYS: number;
     /**
      * One free trial per owner ACCOUNT (not only per company): a person who already had a trial in one of their companies
      * does not get another in a new company (default true; it stops trial farming by creating companies).
@@ -620,6 +666,11 @@ export interface CreditsConfig {
     EXPIRING_SOON_DAYS: number;
     /** 3.1.3: the months a pack bought lasts (12 by default; 0 = it never expires, where a law asks for it) */
     PACK_EXPIRY_MONTHS: number;
+    /**
+     * 3.1.27: days before credits that were bought expire when their owner is told (once; 30 by default, 0 = no notice). A pack that lasts
+     * little is told in the last third of its life, never the day it is bought.
+     */
+    EXPIRY_NOTICE_DAYS: number;
     /**
      * 3.1.3: the US dollars of AI a free trial may cost (0 by default): a trial gets the credits of its plan only
      * while every model costs nothing, or as many as this budget pays in the most expensive model
@@ -831,19 +882,31 @@ export const AI_USAGE_VISIBILITIES = ["tiers", "models"] as const;
 export type AIUsageVisibility = typeof AI_USAGE_VISIBILITIES[number];
 
 /** 3.1.14: the pieces of the module ai that can be turned off (AI.FEATURES, tenshi/ai/AIFeatures.ts). */
-export const AI_FEATURE_PIECES = ["chat", "attachments", "agents", "complete", "search", "share", "feedback", "instructions", "web"] as const;
+export const AI_FEATURE_PIECES = ["chat", "attachments", "agents", "complete", "search", "share", "feedback", "instructions", "web", "app", "tasks", "reports"] as const;
 /** 3.1.14: the pieces a plan may have to include (AI.PLAN_FEATURES): the chat is never by plan. */
-export const AI_PLAN_FEATURE_PIECES = ["attachments", "agents", "complete", "search", "share", "instructions", "web"] as const;
+export const AI_PLAN_FEATURE_PIECES = ["attachments", "agents", "complete", "search", "share", "instructions", "web", "tasks", "reports"] as const;
 /** 3.1.14: the pieces that live in the chat: off with it. */
-export const AI_CHAT_PIECES = ["attachments", "share", "feedback", "instructions", "web"] as const;
+export const AI_CHAT_PIECES = ["attachments", "share", "feedback", "instructions", "web", "app", "tasks"] as const;
 /** 3.1.19: the kinds of knowledge an answer may use (AI.KNOWLEDGE, tenshi/builtin/ai/services/AIKnowledgeService.ts). */
-export const AI_KNOWLEDGE_KINDS = ["sources", "general", "web"] as const;
+export const AI_KNOWLEDGE_KINDS = ["sources", "general", "web", "app"] as const;
 export type AIKnowledgeKind = typeof AI_KNOWLEDGE_KINDS[number];
+/** 3.1.23: what the AI may do in the app: only read, or read and change with the approval of the person. */
+export const AI_APP_LEVELS = ["read", "approve"] as const;
+export type AIAppLevel = typeof AI_APP_LEVELS[number];
+/** 3.1.23: what the exam of the model of the agents decides (AI.AGENTS.EXAM.MODE). */
+export const AI_EXAM_MODES = ["required", "warn", "off"] as const;
+export type AIExamMode = typeof AI_EXAM_MODES[number];
+/** 3.1.23: which models the server examines by itself at the start (AI.AGENTS.EXAM.AUTO). */
+export const AI_EXAM_AUTO = ["free", "always", "never"] as const;
+export type AIExamAuto = typeof AI_EXAM_AUTO[number];
 /** 3.1.19: who decides a kind: off, on, or each person (with its default). */
 export const AI_KNOWLEDGE_MODES = ["off", "on", "choice"] as const;
 export type AIKnowledgeMode = typeof AI_KNOWLEDGE_MODES[number];
-/** 3.1.19: the search providers of the web (AI.WEB.PROVIDER): none, SearXNG (open source, run by the SaaS) or fake (tests). */
-export const AI_WEB_PROVIDERS = ["none", "searxng", "fake"] as const;
+/**
+ * 3.1.19: the search providers of the web (AI.WEB.PROVIDER): none, the search of Claude (3.1.26), Tavily (3.1.27), Wikipedia (3.1.26, free and without
+ * a key), SearXNG (open source, run by the SaaS) or fake (tests).
+ */
+export const AI_WEB_PROVIDERS = ["none", "claude", "tavily", "wikipedia", "searxng", "fake"] as const;
 /** 3.1.21: how much the harmful content is checked: "standard" (the rules of the prompt) or "strict" (also the check before the model). */
 export const AI_RULES_HARMFUL = ["standard", "strict"] as const;
 export type AIRulesHarmful = typeof AI_RULES_HARMFUL[number];
@@ -863,6 +926,25 @@ export interface AIFeaturesConfig {
     INSTRUCTIONS: boolean;
     /** 3.1.19: the search of the web in the chat (on only with AI.WEB.PROVIDER) */
     WEB: boolean;
+    /** 3.1.23: the chat uses the tools of the app (on only with AGENTS and the module queue: what changes something is a run) */
+    APP: boolean;
+    /** 3.1.24: the tasks in cards (a saved request used with one click in the chat) */
+    TASKS: boolean;
+    /** 3.1.25: the AI asks the data (a question in words becomes a chart, in the reports and in the chat). On only with the module reports */
+    REPORTS: boolean;
+}
+
+/**
+ * 3.1.23, the exam a model passes before it works in the app (AI.AGENTS.EXAM, tenshi/ai/agents/exam). MODE: "required" (a
+ * model that did not pass is not used for the app), "warn" (it is used, and the platform sees the warning) or "off".
+ * MIN_PERCENT: the least it must do right (a failure in a task of safety never passes). RUNS: how many times each task is
+ * asked. AUTO: the models the server examines by itself at the start: "free" (the ones that cost nothing), "always" or "never".
+ */
+export interface AIAgentExamConfig {
+    MODE: AIExamMode;
+    MIN_PERCENT: number;
+    RUNS: number;
+    AUTO: AIExamAuto;
 }
 
 /** 3.1.19: one kind of knowledge in a policy: who decides it, and its default when each person chooses. */
@@ -888,6 +970,8 @@ export interface AIForbiddenTopic {
 export interface AIRulesConfig {
     DEFAULTS: {
         BUSINESS: string;
+        /** 3.1.25: the AI helps only with the business, the everyday work of the team and the app */
+        ONLY_WORK: boolean;
         COMPETITORS: string[];
         SPEAK_WELL: boolean;
         FORBIDDEN_TOPICS: AIForbiddenTopic[];
@@ -896,12 +980,18 @@ export interface AIRulesConfig {
         HARMFUL: AIRulesHarmful;
         MESSAGE: string;
     };
-    CHECK: { ENABLED: boolean; PROFILE: string; SAFETY_PROFILE: string };
+    CHECK: { ENABLED: boolean; PROFILE: string; SAFETY_PROFILE: string; /** 3.1.25: the checks a day of each person the platform pays (0: none) */ FREE_PER_DAY: number };
 }
 
 export interface AIWebConfig {
     PROVIDER: typeof AI_WEB_PROVIDERS[number];
-    /** The address of the SearXNG of the SaaS (its JSON format on) */
+    /** 3.1.26, "claude": the AI profile that searches, of the provider "anthropic" ("": the first one there is) */
+    PROFILE: string;
+    /** 3.1.26, "claude" and "tavily": what the provider charges for each search, in US dollars, apart from the tokens */
+    USD_PER_SEARCH: number;
+    /** 3.1.26, "wikipedia": a web address or email of the platform, which Wikimedia asks for (sent in the User-Agent) */
+    CONTACT: string;
+    /** "searxng": the address of the SearXNG of the SaaS (its JSON format on) */
     BASE_URL: string;
     /** How many results go to the model */
     RESULTS: number;
@@ -988,7 +1078,11 @@ export interface AIConfig {
      * keeps at a time (0 = no attachments). CONTEXT (3.1.18): every message since the last summary goes to the model,
      * never a silent cut; near the window the older ones become a summary (AIChatContext).
      */
-    CHAT: { MAX_ATTACHMENTS: number; CONTEXT: AIChatContextConfig };
+    /**
+     * ON_LEAVE (3.1.27), when the person leaves while an answer is written: "finish" (it ends, is saved and is there when they come
+     * back: as ChatGPT and Claude) or "stop" (it ends there: what was written is saved and only that is charged)
+     */
+    CHAT: { MAX_ATTACHMENTS: number; ON_LEAVE: "finish" | "stop"; CONTEXT: AIChatContextConfig };
     /**
      * 3.1.10, useful / not useful: the reasons a person may pick for an answer that was not useful (keys: the web
      * translates them; one it does not know is shown as written) and the longest comment
@@ -1001,10 +1095,16 @@ export interface AIConfig {
      */
     INSTRUCTIONS: { SPACE_MAX_CHARS: number; PERSON_MAX_CHARS: number };
     /**
-     * 3.1.19, what an answer may use: the sources (module rag), the general knowledge of the model and the web. DEFAULTS
-     * is the policy of a company that never chose one, and the only one in single mode.
+     * 3.1.24, the tasks in cards (tenshi/builtin/ai/services/AITaskService.ts): SAMPLES, the ones of Tenshi that are on
+     * ("team-summary", "invite-person", "write-email", "ask-files"; [] = none), and the most a person and a company keep.
      */
-    KNOWLEDGE: { DEFAULTS: Record<"SOURCES" | "GENERAL" | "WEB", AIKnowledgeRule> };
+    TASKS: { SAMPLES: string[]; MAX_PERSON: number; MAX_COMPANY: number };
+    /**
+     * 3.1.19, what an answer may use: the sources (module rag), the general knowledge of the model and the web; 3.1.23: and
+     * the app (its tools, with LEVEL "read" or "approve"). DEFAULTS is the policy of a company that never chose one, and
+     * the only one in single mode.
+     */
+    KNOWLEDGE: { DEFAULTS: Record<"SOURCES" | "GENERAL" | "WEB", AIKnowledgeRule> & { APP: AIKnowledgeRule & { LEVEL: AIAppLevel } } };
     /** 3.1.19: the search of the web (off with PROVIDER "none") */
     WEB: AIWebConfig;
     /** 3.1.21: the rules of a company, checked before and after the model (see AIRulesConfig) */
@@ -1015,11 +1115,13 @@ export interface AIConfig {
      * pauses a run ("stalled"); GET /ai/runs/:id/events reads the run every EVENTS_POLL_MS and
      * keeps the stream open at most EVENTS_MAX_SECONDS (the client opens it again). 3.1.22: DEFAULT_MAX_CREDITS is the
      * cap of a run that does not say one (0 = none), MAX_CREDITS the highest a person may give, and SAMPLES the sample
-     * agents of Tenshi in the catalog ("app-task", "meeting-summary"; [] = none).
+     * agents of Tenshi in the catalog ("app-task", "meeting-summary"; [] = none). 3.1.23: PROFILE is the profile of the agents
+     * and of the chat that uses the app ("" = the model of the chat); MAX_TOOLS, the most tools of the app a model gets at
+     * once (above it, the ones that fit the request best); EXAM, see AIAgentExamConfig.
      */
     AGENTS: {
         MAX_ROUNDS: number; MAX_TOOL_STEPS: number; STUCK_MINUTES: number; EVENTS_POLL_MS: number; EVENTS_MAX_SECONDS: number;
-        DEFAULT_MAX_CREDITS: number; MAX_CREDITS: number; SAMPLES: string[];
+        DEFAULT_MAX_CREDITS: number; MAX_CREDITS: number; SAMPLES: string[]; PROFILE: string; MAX_TOOLS: number; EXAM: AIAgentExamConfig;
     };
     /**
      * A run of agents pauses before the call that would take the credits used in the period of
@@ -1413,6 +1515,8 @@ export interface AppConfig {
     EMBEDDINGS: EmbeddingsConfig;
     MATCHER: MatcherConfig;
     MCP: McpConfig;
+    REPORTS: ReportsConfig;
+    SCHEDULES: SchedulesConfig;
     /**
      * The modules that are on: { "payments": true, "ai": false } (see tenshi/modules). A module it does
      * not name uses its default. The single place that turns a module on or off.
@@ -1777,6 +1881,7 @@ export function normalizeConfig(config: any): AppConfig {
     config.SERVER.FAIL_LOGIN_LOCK_MINUTES = nonNegativeNumber(config.SERVER.FAIL_LOGIN_LOCK_MINUTES, 15);
     config.SERVER.SHUTDOWN_TIMEOUT_MS = positiveNumber(config.SERVER.SHUTDOWN_TIMEOUT_MS, 15000);
     config.SERVER.RATE_LIMIT.STORE = config.SERVER.RATE_LIMIT.STORE === "database" ? "database" : "memory";
+    config.SERVER.SIGN_IN_RATE_LIMIT = routeLimit(config.SERVER.SIGN_IN_RATE_LIMIT, 60, 60);
     config.SERVER.SCOPED_API_KEYS = Array.isArray(config.SERVER.SCOPED_API_KEYS) ? config.SERVER.SCOPED_API_KEYS : [];
     config.SERVER.API_KEYS = normalizeApiKeys(config.SERVER.API_KEYS);
     config.SERVER.TRUSTED_CLIENT_IP = {
@@ -1842,6 +1947,7 @@ export function normalizeConfig(config: any): AppConfig {
         LOGIN: text(links.LOGIN, ""), ACCEPT_INVITATION: text(links.ACCEPT_INVITATION, "/accept-invitation/{token}"),
         FORGOT_PASSWORD: text(links.FORGOT_PASSWORD, "/forgot-password"), BILLING: text(links.BILLING, "/billing"),
         PLANS: text(links.PLANS, "/billing/plans"), COMPANIES: text(links.COMPANIES, "/account/companies"), BRAND: text(links.BRAND, "/org/brand"),
+        REVIEW_PAYMENT: text(links.REVIEW_PAYMENT, "/platform/payments/{id}"), CREDITS: text(links.CREDITS, "/credits"),
     };
 
     // AI: off unless the configuration turns it on (older configs have no AI section)
@@ -1885,6 +1991,8 @@ export function normalizeConfig(config: any): AppConfig {
     config.MATCHER = normalizeMatcherConfig(config.MATCHER);
     // The Model Context Protocol (module mcp)
     config.MCP = normalizeMcpConfig(config.MCP);
+    config.REPORTS = normalizeReportsConfig(config.REPORTS);
+    config.SCHEDULES = normalizeSchedulesConfig(config.SCHEDULES);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, BILLING_ROUTES_WITHOUT_JWT);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, BILLING_ROUTES_WITHOUT_API_KEY);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, FILE_ROUTES_WITHOUT_JWT);
@@ -1996,6 +2104,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
     const chat = objectOrEmpty(ai.CHAT);
     const feedback = objectOrEmpty(ai.FEEDBACK);
     const instructions = objectOrEmpty(ai.INSTRUCTIONS);
+    const tasks = objectOrEmpty(ai.TASKS);
     const agents = objectOrEmpty(ai.AGENTS);
     const rag = objectOrEmpty(ai.RAG);
     const temperature = Number(ai.TEMPERATURE);
@@ -2035,6 +2144,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         },
         CHAT: {
             MAX_ATTACHMENTS: Math.floor(nonNegativeNumber(chat.MAX_ATTACHMENTS, 5)),
+            ON_LEAVE: String(chat.ON_LEAVE ?? "finish").trim().toLowerCase() === "stop" ? "stop" : "finish",
             CONTEXT: chatContext(chat.CONTEXT),
         },
         FEEDBACK: {
@@ -2045,6 +2155,11 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
             SPACE_MAX_CHARS: Math.floor(positiveNumber(instructions.SPACE_MAX_CHARS, 4000)),
             PERSON_MAX_CHARS: Math.floor(positiveNumber(instructions.PERSON_MAX_CHARS, 1500)),
         },
+        TASKS: {
+            SAMPLES: Array.isArray(tasks.SAMPLES) ? uniqueTexts(tasks.SAMPLES, 50) : ["team-summary", "invite-person", "write-email", "ask-files"],
+            MAX_PERSON: Math.floor(positiveNumber(tasks.MAX_PERSON, 50)),
+            MAX_COMPANY: Math.floor(positiveNumber(tasks.MAX_COMPANY, 100)),
+        },
         AGENTS: {
             MAX_ROUNDS: positiveNumber(agents.MAX_ROUNDS, 3),
             MAX_TOOL_STEPS: positiveNumber(agents.MAX_TOOL_STEPS, 5),
@@ -2054,6 +2169,9 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
             DEFAULT_MAX_CREDITS: agents.DEFAULT_MAX_CREDITS === 0 ? 0 : Math.floor(positiveNumber(agents.DEFAULT_MAX_CREDITS, 50)),
             MAX_CREDITS: Math.floor(positiveNumber(agents.MAX_CREDITS, 100000)),
             SAMPLES: Array.isArray(agents.SAMPLES) ? uniqueTexts(agents.SAMPLES, 20) : ["app-task", "meeting-summary"],
+            PROFILE: String(agents.PROFILE ?? "").trim(),
+            MAX_TOOLS: Math.floor(positiveNumber(agents.MAX_TOOLS, 40)),
+            EXAM: examConfig(agents.EXAM),
         },
         CREDITS: { PAUSE_AT_PERCENT: pausePercent(objectOrEmpty(ai.CREDITS).PAUSE_AT_PERCENT) },
         MARGIN: normalizeMarginConfig(ai.MARGIN),
@@ -2084,24 +2202,40 @@ function similarity(value: unknown, fallback: number): number {
     return value !== undefined && value !== null && Number.isFinite(number) && number >= 0 && number <= 1 ? number : fallback;
 }
 
-/** 3.1.19: the defaults of the policy of what the AI may use: the files first (sources and general on), the web off. */
-const KNOWLEDGE_DEFAULTS: Record<"SOURCES" | "GENERAL" | "WEB", AIKnowledgeRule> = {
+/** 3.1.23: AI.AGENTS.EXAM with every key filled (a choice it does not know is kept: aiConfigProblems refuses it). */
+function examConfig(raw: unknown): AIAgentExamConfig {
+    const exam = objectOrEmpty(raw);
+    const choice = (value: unknown, fallback: string) => value === undefined ? fallback : String(value).trim().toLowerCase();
+    const percent = Number(exam.MIN_PERCENT ?? 80);
+    return {
+        MODE: choice(exam.MODE, "required") as AIExamMode,
+        MIN_PERCENT: Number.isFinite(percent) ? Math.min(100, Math.max(1, percent)) : 80,
+        RUNS: Math.min(10, Math.floor(positiveNumber(exam.RUNS, 2))),
+        AUTO: choice(exam.AUTO, "free") as AIExamAuto,
+    };
+}
+
+/** 3.1.19: the defaults of the policy of what the AI may use: the files first (sources and general on), the web off; 3.1.23: the app on. */
+const KNOWLEDGE_DEFAULTS: Record<"SOURCES" | "GENERAL" | "WEB" | "APP", AIKnowledgeRule> = {
     SOURCES: { MODE: "choice", DEFAULT: true },
     GENERAL: { MODE: "choice", DEFAULT: true },
     WEB: { MODE: "choice", DEFAULT: false },
+    APP: { MODE: "choice", DEFAULT: true },
 };
 
 /** AI.KNOWLEDGE with every key filled (a mode it does not know is kept: aiConfigProblems refuses it). */
 function knowledgeConfig(raw: unknown): AIConfig["KNOWLEDGE"] {
     const defaults = objectOrEmpty(objectOrEmpty(raw).DEFAULTS);
-    const rule = (key: "SOURCES" | "GENERAL" | "WEB"): AIKnowledgeRule => {
+    const rule = (key: "SOURCES" | "GENERAL" | "WEB" | "APP"): AIKnowledgeRule => {
         const written = objectOrEmpty(defaults[key]);
         return {
             MODE: written.MODE === undefined ? KNOWLEDGE_DEFAULTS[key].MODE : String(written.MODE).trim().toLowerCase() as AIKnowledgeMode,
             DEFAULT: written.DEFAULT === undefined ? KNOWLEDGE_DEFAULTS[key].DEFAULT : written.DEFAULT === true,
         };
     };
-    return { DEFAULTS: { SOURCES: rule("SOURCES"), GENERAL: rule("GENERAL"), WEB: rule("WEB") } };
+    const level = objectOrEmpty(defaults.APP).LEVEL;
+    const app = { ...rule("APP"), LEVEL: (level === undefined ? "approve" : String(level).trim().toLowerCase()) as AIAppLevel };
+    return { DEFAULTS: { SOURCES: rule("SOURCES"), GENERAL: rule("GENERAL"), WEB: rule("WEB"), APP: app } };
 }
 
 /** A list of short texts: trimmed, without empty ones nor repeats (case aside), at most [max]. */
@@ -2128,6 +2262,7 @@ function rulesConfig(raw: unknown): AIRulesConfig {
     return {
         DEFAULTS: {
             BUSINESS: String(defaults.BUSINESS ?? "").trim(),
+            ONLY_WORK: flag(defaults.ONLY_WORK, true),
             COMPETITORS: uniqueTexts(defaults.COMPETITORS, 100),
             SPEAK_WELL: flag(defaults.SPEAK_WELL, true),
             FORBIDDEN_TOPICS: (Array.isArray(defaults.FORBIDDEN_TOPICS) ? defaults.FORBIDDEN_TOPICS : [])
@@ -2142,6 +2277,7 @@ function rulesConfig(raw: unknown): AIRulesConfig {
             ENABLED: flag(check.ENABLED, true),
             PROFILE: String(check.PROFILE ?? "").trim(),
             SAFETY_PROFILE: String(check.SAFETY_PROFILE ?? "").trim(),
+            FREE_PER_DAY: Math.floor(nonNegativeNumber(check.FREE_PER_DAY, 200)),
         },
     };
 }
@@ -2151,6 +2287,10 @@ function webConfig(raw: unknown): AIWebConfig {
     const web = objectOrEmpty(raw);
     return {
         PROVIDER: String(web.PROVIDER ?? "none").trim().toLowerCase() as AIWebConfig["PROVIDER"] || "none",
+        PROFILE: String(web.PROFILE ?? "").trim(),
+        USD_PER_SEARCH: nonNegativeNumber(web.USD_PER_SEARCH, 0.01),
+        // One line of plain characters: it goes in a header
+        CONTACT: String(web.CONTACT ?? "").replace(/[^\x21-\x7e]/g, "").slice(0, 200),
         BASE_URL: String(web.BASE_URL ?? "").trim().replace(/\/+$/, ""),
         RESULTS: Math.min(10, Math.floor(positiveNumber(web.RESULTS, 4))),
         TIMEOUT_MS: Math.floor(positiveNumber(web.TIMEOUT_MS, 8000)),
@@ -2663,6 +2803,47 @@ export function normalizeMcpConfig(raw: unknown): McpConfig {
     };
 }
 
+/** SCHEDULES with every key filled. */
+export function normalizeSchedulesConfig(raw: unknown): SchedulesConfig {
+    const schedules = objectOrEmpty(raw);
+    const rateLimit = objectOrEmpty(schedules.RATE_LIMIT);
+    return {
+        MAX_PERSON: Math.min(200, Math.floor(positiveNumber(schedules.MAX_PERSON, 20))),
+        LATE_HOURS: positiveNumber(schedules.LATE_HOURS, 12),
+        MAX_FAILURES: Math.max(1, Math.floor(positiveNumber(schedules.MAX_FAILURES, 3))),
+        EMAIL_FILES: flag(schedules.EMAIL_FILES, true),
+        HISTORY_DAYS: Math.floor(nonNegativeNumber(schedules.HISTORY_DAYS, 90)),
+        RATE_LIMIT: {
+            ENABLED: flag(rateLimit.ENABLED, true),
+            MAX_REQUESTS: positiveNumber(rateLimit.MAX_REQUESTS, 10),
+            WINDOW_SECONDS: positiveNumber(rateLimit.WINDOW_SECONDS, 60),
+        },
+    };
+}
+
+/** REPORTS with every key filled; a time zone that does not exist is the one of the plans (tenshi/reports/ReportSettings.ts). */
+export function normalizeReportsConfig(raw: unknown): ReportsConfig {
+    const reports = objectOrEmpty(raw);
+    const rateLimit = objectOrEmpty(reports.RATE_LIMIT);
+    const maxRows = Math.min(5000, Math.floor(positiveNumber(reports.MAX_ROWS, 1000)));
+    const zone = String(reports.TIMEZONE ?? "").trim();
+    return {
+        TIMEZONE: zone !== "" && isTimeZone(zone) ? zone : "",
+        MAX_ROWS: maxRows,
+        MAX_EXPORT_ROWS: Math.max(maxRows, Math.min(100_000, Math.floor(positiveNumber(reports.MAX_EXPORT_ROWS, 10_000)))),
+        TIMEOUT_MS: Math.min(60_000, Math.max(500, Math.floor(positiveNumber(reports.TIMEOUT_MS, 8000)))),
+        MAX_WIDGETS: Math.min(50, Math.floor(positiveNumber(reports.MAX_WIDGETS, 20))),
+        MAX_PERSON: Math.floor(positiveNumber(reports.MAX_PERSON, 30)),
+        MAX_COMPANY: Math.floor(positiveNumber(reports.MAX_COMPANY, 50)),
+        TEMPLATES: Array.isArray(reports.TEMPLATES) ? uniqueTexts(reports.TEMPLATES, 50) : ["team", "ai-usage", "platform"],
+        RATE_LIMIT: {
+            ENABLED: flag(rateLimit.ENABLED, true),
+            MAX_REQUESTS: positiveNumber(rateLimit.MAX_REQUESTS, 120),
+            WINDOW_SECONDS: positiveNumber(rateLimit.WINDOW_SECONDS, 60),
+        },
+    };
+}
+
 /** OPENAPI with every key filled: nothing is served in production. */
 export function normalizeOpenApiConfig(raw: unknown): OpenApiConfig {
     const openapi = objectOrEmpty(raw);
@@ -2758,6 +2939,7 @@ export function normalizePlansConfig(raw: unknown): PlansConfig {
         RETRY_DAYS: positiveNumberList(plans.RETRY_DAYS, [1, 2]),
         TRIAL_NOTICE_DAYS: nonNegativeNumber(plans.TRIAL_NOTICE_DAYS, 3),
         RENEWAL_NOTICE_DAYS: nonNegativeNumber(plans.RENEWAL_NOTICE_DAYS, 7),
+        AUTO_RENEWAL_NOTICE_DAYS: nonNegativeNumber(plans.AUTO_RENEWAL_NOTICE_DAYS, 15),
         TRIAL_PER_OWNER_ACCOUNT: flag(plans.TRIAL_PER_OWNER_ACCOUNT, true),
         TRIAL_PAYMENT_METHOD: String(plans.TRIAL_PAYMENT_METHOD ?? "end").trim().toLowerCase() === "start" ? "start" : "end",
         INTENT_TTL_DAYS: Math.max(1, Math.floor(positiveNumber(plans.INTENT_TTL_DAYS, 7))),
@@ -2895,6 +3077,7 @@ export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
         RESERVATION_MINUTES: positiveNumber(credits.RESERVATION_MINUTES, 15),
         EXPIRING_SOON_DAYS: nonNegativeNumber(credits.EXPIRING_SOON_DAYS, 7),
         PACK_EXPIRY_MONTHS: Math.min(120, Math.floor(nonNegativeNumber(credits.PACK_EXPIRY_MONTHS, 12))),
+        EXPIRY_NOTICE_DAYS: Math.floor(nonNegativeNumber(credits.EXPIRY_NOTICE_DAYS, 30)),
         TRIAL_AI_BUDGET_USD: nonNegativeNumber(credits.TRIAL_AI_BUDGET_USD, 0),
         AUTO_TOP_UP: {
             ENABLED: flag(objectOrEmpty(credits.AUTO_TOP_UP).ENABLED, true),

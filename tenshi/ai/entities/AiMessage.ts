@@ -4,7 +4,8 @@ import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
  * The kinds of messages of a conversation. Only "message" and "run_partial" are sent to a
  * model as the history of a chat; the others are the record of a run of agents that the user sees.
  */
-export type AiMessageKind = "message" | "stopped" | "replaced" | "run_partial" | "run_pause" | "run_decision" | "run_error";
+/** 3.1.27: "asking" is a question that has no answer yet, and "note" something the chat says by itself (it could not answer). */
+export type AiMessageKind = "message" | "asking" | "note" | "stopped" | "replaced" | "run_partial" | "run_pause" | "run_decision" | "run_error";
 
 /** One message of a conversation (table ai_messages): what the user wrote, what the model answered, or a moment of a run. */
 @Entity("ai_messages")
@@ -74,6 +75,22 @@ export class AiMessage {
   /** 3.1.19: what an answer used ("sources,general,web": the files, the knowledge of the model, the web); null before 3.1.19 */
   @Column({ type: "varchar", length: 40, nullable: true, default: null })
   knowledge: string | null;
+
+  /** 3.1.23: the tools of the app an answer used, [{ name, status, args }] (JSON; args only for the history of the model); null when it used none */
+  @Column({ type: "text", nullable: true, default: null })
+  tools: string | null;
+
+  /** 3.1.23: the answer says that something was done in the app, and no tool changed anything */
+  @Column({ type: "boolean", default: false })
+  unconfirmed: boolean;
+
+  /** 3.1.24: the task a question came from ({ id, title, values: [{ label, value }] }, JSON); null when the person wrote it */
+  @Column({ type: "text", nullable: true, default: null })
+  task: string | null;
+
+  /** 3.1.25: what the chat draws under the answer ([{ kind, data }], JSON): a report keeps its query, never its data */
+  @Column({ type: "text", nullable: true, default: null })
+  cards: string | null;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;

@@ -1,4 +1,5 @@
 import { Orchestrator } from "tenshi/ai/agents/Orchestrator";
+import { RunKnowledgeKind } from "tenshi/ai/agents/RunKnowledge";
 import { RunStep } from "tenshi/ai/agents/RunStore";
 
 /*
@@ -50,6 +51,8 @@ export interface AgentCatalogEntry {
     usesApp?: boolean;
     /** It may pause for an approval (true when it uses the app) */
     asksApproval?: boolean;
+    /** 3.1.27: what the person may let it look in: the files of the company, the web, what the model knows (default: none of them) */
+    knowledge?: readonly RunKnowledgeKind[];
     /** The permission the person needs to see and start it (besides the agents being on) */
     permission?: string;
 }

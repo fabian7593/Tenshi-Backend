@@ -8,6 +8,8 @@ import { nextDay, parseDay, UsageScope, UsageSummaryQuery } from "@TenshiJS/buil
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { getMarginService } from "@TenshiJS/ai/margin/MarginService";
 import { isModuleActive, isModuleLoaded } from "@TenshiJS/modules/ModuleRegistry";
+import { openQuestions } from "@TenshiJS/ai/memory/OpenQuestions";
+import { RunRepository } from "@TenshiJS/ai/agents/RunRepository";
 import { ragService } from "@TenshiJS/ai/rag/RagService";
 import { conversationSpaceOf } from "@TenshiJS/ai/rag/RagSpace";
 
@@ -55,7 +57,9 @@ export class AIRecordsService {
         const messages = await store.messagesOf(conversation.id);
         // 3.1.10: what the reader said of each answer
         const answers = messages.filter(message => message.role === "assistant").map(message => Number(message.id));
-        return conversationToResponse(conversation, messages, await this.feedback().ofMessages(viewer.userId, answers), shared?.owner ?? null);
+        // 3.1.23: its runs as they are now, so the screen draws the change that waits for an approval (only for who asked for them)
+        const runs = await new RunRepository().ofUser(viewer.userId, [...new Set(messages.flatMap(message => message.run_id ?? []))]);
+        return conversationToResponse(conversation, messages, await this.feedback().ofMessages(viewer.userId, answers), shared?.owner ?? null, runs);
     }
 
     /** 3.1.7: a page of my conversations, the last used first ([q]: a text in the title). Always mine, also for the super admin. */
@@ -77,6 +81,8 @@ export class AIRecordsService {
     async deleteConversation(viewer: AIViewer, id: string) {
         const store = this.store();
         const conversation = await this.ownConversation(viewer, id);
+        // 3.1.27: an answer that is being written stops (and is not saved)
+        await openQuestions().stop(conversation.id);
         if (await store.activeRuns(conversation.id) > 0) {
             throw AIRequestError.conflict("A run of agents still works in this conversation: close or cancel it first");
         }

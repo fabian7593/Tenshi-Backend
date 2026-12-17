@@ -1,4 +1,4 @@
-import { AIConfig, AIProviderConnectionConfig, AI_KNOWLEDGE_MODES, AI_RULES_HARMFUL, AI_USAGE_VISIBILITIES, AI_WEB_PROVIDERS } from "tenshi/config/ConfigManager";
+import { AIConfig, AIProviderConnectionConfig, AI_APP_LEVELS, AI_EXAM_AUTO, AI_EXAM_MODES, AI_KNOWLEDGE_MODES, AI_RULES_HARMFUL, AI_USAGE_VISIBILITIES, AI_WEB_PROVIDERS } from "tenshi/config/ConfigManager";
 
 /*
     How a profile of the configuration becomes the settings of one provider.
@@ -65,6 +65,15 @@ export function providerConnection(ai: AIConfig, provider: string): AIProviderCo
     return key ? (ai.PROVIDERS[key] ?? {}) : {};
 }
 
+/**
+ * The most characters a request to [profileName] may have: its window at about 4 characters a token (an estimate never counts fewer
+ * tokens than that). For the calls whose text the application writes (a history, the answers of the tools, the names of the data),
+ * instead of AI.LIMITS.MAX_INPUT_CHARS, which bounds what a person writes.
+ */
+export function windowCharsOf(ai: AIConfig, profileName: string = DEFAULT_PROFILE): number {
+    return resolveAIProfile(ai, profileName).contextTokens * 4;
+}
+
 /** The usual address of a provider ("" when it has none: openai_compatible, fake). */
 export function defaultBaseUrl(provider: string): string {
     return OPENAI_COMPATIBLE_PROVIDERS[provider] ?? NATIVE_PROVIDERS[provider] ?? "";
@@ -94,6 +103,15 @@ export function resolveAIProfile(ai: AIConfig, profileName: string = DEFAULT_PRO
         baseUrl: String(connection.BASE_URL ?? "").trim() || defaultBaseUrl(provider),
         apiKey: String(connection.API_KEY ?? ""),
     };
+}
+
+/** 3.1.26: the profile that searches the web with Claude: AI.WEB.PROFILE, or the first one of the provider "anthropic" (null: none). */
+export function searchProfileOf(ai: AIConfig): string | null {
+    const names = ai.WEB.PROFILE !== "" ? [ai.WEB.PROFILE] : [DEFAULT_PROFILE, ...Object.keys(ai.PROFILES ?? {})];
+    return names.find(name => {
+        const profile = resolveAIProfile(ai, name);
+        return profile.configured && profile.provider === "anthropic" && profile.model !== "";
+    }) ?? null;
 }
 
 /**
@@ -128,17 +146,20 @@ export function aiConfigProblems(ai: AIConfig): string[] {
     if (!(AI_USAGE_VISIBILITIES as readonly string[]).includes(ai.USAGE.CUSTOMERS_SEE)) {
         problems.push(`AI.USAGE.CUSTOMERS_SEE must be one of ${AI_USAGE_VISIBILITIES.join(", ")} (it is "${ai.USAGE.CUSTOMERS_SEE}")`);
     }
-    return [...problems, ...tierConfigProblems(ai), ...marginConfigProblems(ai), ...knowledgeConfigProblems(ai), ...rulesConfigProblems(ai)];
+    return [...problems, ...tierConfigProblems(ai), ...marginConfigProblems(ai), ...knowledgeConfigProblems(ai), ...rulesConfigProblems(ai), ...agentConfigProblems(ai)];
 }
 
 /** 3.1.19: the policy defaults and the search of the web must be ones Tenshi knows, and leave something to answer with. */
 function knowledgeConfigProblems(ai: AIConfig): string[] {
     const problems: string[] = [];
     const defaults = ai.KNOWLEDGE.DEFAULTS;
-    for (const key of ["SOURCES", "GENERAL", "WEB"] as const) {
+    for (const key of ["SOURCES", "GENERAL", "WEB", "APP"] as const) {
         if (!(AI_KNOWLEDGE_MODES as readonly string[]).includes(defaults[key].MODE)) {
             problems.push(`AI.KNOWLEDGE.DEFAULTS.${key}.MODE must be one of ${AI_KNOWLEDGE_MODES.join(", ")} (it is "${defaults[key].MODE}")`);
         }
+    }
+    if (!(AI_APP_LEVELS as readonly string[]).includes(defaults.APP.LEVEL)) {
+        problems.push(`AI.KNOWLEDGE.DEFAULTS.APP.LEVEL must be one of ${AI_APP_LEVELS.join(", ")} (it is "${defaults.APP.LEVEL}")`);
     }
     if (Object.values(defaults).every(rule => rule.MODE === "off")) {
         problems.push("AI.KNOWLEDGE.DEFAULTS turns every kind off: the chat would have nothing to answer with");
@@ -148,6 +169,31 @@ function knowledgeConfigProblems(ai: AIConfig): string[] {
         problems.push(`AI.WEB.PROVIDER must be one of ${AI_WEB_PROVIDERS.join(", ")} (it is "${web.PROVIDER}")`);
     } else if (web.PROVIDER === "searxng" && !/^https?:\/\/[^\s]+$/i.test(web.BASE_URL)) {
         problems.push(`AI.WEB.BASE_URL must be the http(s) address of the SearXNG of the platform when AI.WEB.PROVIDER is "searxng"`);
+    } else if (web.PROVIDER === "tavily" && !providerConnection(ai, "tavily").API_KEY) {
+        problems.push("AI.WEB.PROVIDER \"tavily\" needs its key: set the environment variable TENSHI_AI_TAVILY_API_KEY");
+    } else if (web.PROVIDER === "claude" && searchProfileOf(ai) === null) {
+        problems.push(`AI.WEB.PROVIDER "claude" needs ${web.PROFILE === "" ? "an AI profile" : `the AI profile "${web.PROFILE}" to be one`} of the provider "anthropic" with its MODEL`);
+    }
+    return problems;
+}
+
+/** 3.1.23: the profile an agent uses when it names none, and the chat of [chatProfile] when it uses the app (AI.AGENTS.PROFILE). */
+export function agentProfileOf(ai: AIConfig, chatProfile: string = DEFAULT_PROFILE): string {
+    return ai.AGENTS.PROFILE !== "" ? ai.AGENTS.PROFILE : chatProfile;
+}
+
+/** 3.1.23: the profile of the agents must exist, and the choices of their exam be ones Tenshi knows. */
+function agentConfigProblems(ai: AIConfig): string[] {
+    const problems: string[] = [];
+    const { PROFILE: name, EXAM: exam } = ai.AGENTS;
+    if (name !== "" && name !== DEFAULT_PROFILE && ai.PROFILES?.[name] === undefined) {
+        problems.push(`AI.AGENTS.PROFILE names the profile "${name}", which AI.PROFILES does not have`);
+    }
+    if (!(AI_EXAM_MODES as readonly string[]).includes(exam.MODE)) {
+        problems.push(`AI.AGENTS.EXAM.MODE must be one of ${AI_EXAM_MODES.join(", ")} (it is "${exam.MODE}")`);
+    }
+    if (!(AI_EXAM_AUTO as readonly string[]).includes(exam.AUTO)) {
+        problems.push(`AI.AGENTS.EXAM.AUTO must be one of ${AI_EXAM_AUTO.join(", ")} (it is "${exam.AUTO}")`);
     }
     return problems;
 }

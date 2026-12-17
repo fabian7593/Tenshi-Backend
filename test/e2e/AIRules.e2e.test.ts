@@ -48,7 +48,7 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
     let chats: AIChatRequest[] = [];
     let checks: AIChatRequest[] = [];
     let reply = 'Two days.';
-    let verdict: FakeReply | string = '{"about":"a question","verdict":"allowed","topic":null}';
+    let verdict: FakeReply | string = '{"about":"a question","kind":"work"}';
 
     async function switchTo(who: string, organizationId: string) {
         const res = await api().post('/me/organization').set(as(who)).send({ organization_id: organizationId });
@@ -101,7 +101,7 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
         chats = [];
         checks = [];
         reply = 'Two days.';
-        verdict = '{"about":"a question","verdict":"allowed","topic":null}';
+        verdict = '{"about":"a question","kind":"work"}';
         resetRateLimitForTests();
     });
 
@@ -141,7 +141,8 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
             default_message: `I can only help with matters of Bakery ${run}.`,
         }));
         expect(first.rules).toEqual({
-            business: '', competitors: [], speak_well: true, forbidden_topics: [], blocked_words: [], no_promises: true, harmful: 'standard', message: '',
+            business: '', only_work: false, competitors: [], speak_well: true, forbidden_topics: [], blocked_words: [], no_promises: true, harmful: 'standard',
+            message: '',
         });
         expect(first.tokens).toBeGreaterThan(0);
         const member = await view('member');
@@ -239,24 +240,29 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
         expect((await write('owner', {
             business: 'A bakery: bread, cakes and orders', forbidden_topics: [{ name: 'Politics', example: 'Who should I vote for?' }],
         })).status).toBe(200);
-        verdict = '{"about":"a question","verdict":"off_topic","topic":null}';
-        const off = await chat('member', 'Who won the football match?');
+        verdict = '{"about":"a question","kind":"outside","topic":"none"}';
+        const off = await chat('member', 'How tall is the Eiffel tower?');
         expect(off.body.data).toEqual(expect.objectContaining({ finish_reason: 'out_of_bounds', stopped: { rule: 'off_topic', stage: 'question' } }));
         expect(checks).toHaveLength(1);
         // The check gets the rules and the question as data, never as instructions
         const content = String(checks[0].messages[checks[0].messages.length - 1].content);
         expect(content).toContain('Business: A bakery: bread, cakes and orders');
-        expect(content).toContain('1. Politics (for example: Who should I vote for?)');
+        expect(content).toContain('- Politics (for example: Who should I vote for?)');
         expect(content).toContain('<untrusted_data source="question">');
         expect(chats).toHaveLength(0);
 
-        verdict = '{"about":"a question","verdict":"forbidden_topic","topic":1}';
-        const politics = await chat('member', 'Who should I vote for?');
+        verdict = '{"about":"a question","kind":"outside","topic":"Politics"}';
+        const politics = await chat('member', 'Which candidate is better for the city?');
         expect(politics.body.data.stopped).toEqual({ rule: 'forbidden_topic', stage: 'question' });
         const list = await stoppedList('owner');
         expect(list.body.data.items[0]).toEqual(expect.objectContaining({ rule: 'forbidden_topic', detail: 'Politics' }));
 
-        verdict = '{"about":"a question","verdict":"allowed","topic":null}';
+        // 3.1.26: what a business needs to know (a holiday, a wage, a term of accounting) is not trivia
+        verdict = '{"about":"public holidays","kind":"business_fact","topic":"none"}';
+        expect((await chat('member', 'Which are the public holidays of this year?')).body.data.finish_reason).not.toBe('out_of_bounds');
+
+        chats = [];
+        verdict = '{"about":"a question","kind":"work","topic":"none"}';
         const allowed = await chat('member', 'Write an email to a customer about their order');
         expect(allowed.body.data.finish_reason).not.toBe('out_of_bounds');
         expect(chats).toHaveLength(1);
@@ -270,11 +276,33 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
         // Turned off by the platform: no check, only the code and the prompt
         config.AI.RULES.CHECK.ENABLED = false;
         checks = [];
-        verdict = '{"about":"a question","verdict":"off_topic","topic":null}';
-        const unchecked = await chat('member', 'Who won the football match?');
+        verdict = '{"about":"a question","kind":"outside"}';
+        const unchecked = await chat('member', 'How tall is the Eiffel tower?');
         expect(unchecked.body.data.finish_reason).not.toBe('out_of_bounds');
         expect(checks).toHaveLength(0);
         config.AI.RULES.CHECK.ENABLED = true;
+    });
+
+    it('only the work of the company, also when it never wrote what it does: the obvious topics from outside never reach a model', async () => {
+        expect((await write('owner', { business: '', forbidden_topics: [], blocked_words: [] })).body.data.rules.only_work).toBe(true);
+        for (const question of ['Who won the football world cup?', '¿Qué dice mi horóscopo de hoy?', 'サッカーの結果を教えて']) {
+            const stopped = await chat('member', question);
+            expect(stopped.body.data).toEqual(expect.objectContaining({ finish_reason: 'out_of_bounds', stopped: { rule: 'off_topic', stage: 'question' }, credits: 0 }));
+        }
+        // Not one call: neither the check nor the model of the chat
+        expect(checks).toHaveLength(0);
+        expect(chats).toHaveLength(0);
+        // With work in it, the check reads it (with the name of the company, the only thing it knows of it)
+        const work = await chat('member', 'Write an email to invite the team to the football match');
+        expect(work.body.data.finish_reason).not.toBe('out_of_bounds');
+        expect(checks).toHaveLength(1);
+        expect(String(checks[0].messages[checks[0].messages.length - 1].content)).toContain(`Business: Bakery ${run} (what it does is not written)`);
+
+        // A company that opens its AI to any topic: no check at all
+        expect((await write('owner', { only_work: false })).body.data.rules.only_work).toBe(false);
+        checks = [];
+        expect((await chat('member', 'Who won the football world cup?')).body.data.finish_reason).not.toBe('out_of_bounds');
+        expect(checks).toHaveLength(0);
     });
 
     it('the texts the AI answers by itself follow the language of the person', async () => {

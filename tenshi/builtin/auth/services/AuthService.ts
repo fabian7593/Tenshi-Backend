@@ -27,6 +27,7 @@ import { agencyEnabled, effectiveMembershipIn } from "@TenshiJS/tenancy/AgencyAc
 import { isSuperAdminRole } from "@TenshiJS/rbac/SuperAdmin";
 import { supportOfToken } from "@TenshiJS/tenancy/PlatformGuard";
 import { supportAccessService } from "@TenshiJS/builtin/organization/services/SupportAccessService";
+import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { AccountLock } from "@TenshiJS/builtin/auth/services/AccountLock";
 import { LoginOutcome, SessionService, claimsOf } from "@TenshiJS/builtin/auth/services/SessionService";
@@ -104,6 +105,10 @@ export interface LoginCredentials {
     user_name?: unknown;
     password?: unknown;
 }
+
+/** Only the platform opens these again: no link of an email does. */
+const isShut = (user: Pick<User, "account_status">): boolean =>
+    user.account_status === AccountStatusEnum.Suspended || user.account_status === AccountStatusEnum.Closed;
 
 export class AuthService {
 
@@ -480,6 +485,10 @@ export class AuthService {
         if (user == undefined || user == null || !safeEqual(user.active_register_token, registerToken)) {
             throw new AuthRuleError("invalid_token", "The activation link is not valid any more");
         }
+        // 3.1.27: an account an admin suspended, or a closed one, is never opened with a link, not even one from before
+        if (isShut(user)) {
+            throw new AuthRuleError("invalid_token", "The activation link cannot open a suspended or closed account");
+        }
         await this.users.update(user.id, {
             is_active_from_email: true,
             account_status: AccountStatusEnum.Active,
@@ -503,13 +512,13 @@ export class AuthService {
         });
     }
 
-    /** Sends a new activation link to the account of [email], when there is one (the caller answers the same either way). */
+    /** Sends a new activation link to the account of [email], when there is one that is not suspended nor closed (the caller answers the same either way). */
     async recoverAccount(reqHandler: RequestHandler, email: unknown): Promise<void> {
         if (typeof email !== 'string') {
             throw new AuthRuleError("required_fields", "The email is required").withFields(fieldError("email", "required"));
         }
         const user = await this.users.getUserByEmailParam(normalizeEmail(email));
-        if (user == undefined || user == null) return;
+        if (user == undefined || user == null || isShut(user)) return;
 
         const recoverEmailToken = JWTService.generateRegisterToken(claimsOf(user, 0));
         // The new link replaces the old ones (single use, see activate)
@@ -614,6 +623,8 @@ export class AuthService {
         await eventBus.publish("user.password_changed", {
             userId: String(user.id), via: "reset", context: eventContextOf(reqHandler.getResponse(), user.id),
         });
+        // Who can open the mailbox can do this: its owner is told (the email says what to do if it was somebody else)
+        await sendAccountEmail(user, ConstTemplate.PASSWORD_CHANGED_EMAIL);
     }
 
     //*************************************** */

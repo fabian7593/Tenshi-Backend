@@ -54,7 +54,7 @@ describeWithDb('e2e: the chat with sources and attachments, and the limits of th
         resetAI();
         // A question with numbered sources answers citing the first one; any other, a plain text
         AIProviderFactory.useProvider(new FakeProvider({
-            handler: (req) => (req.system?.includes('numbered sources') ? 'It says so in the first source [1].' : null),
+            handler: (req) => (req.system?.includes('comes with numbered sources') ? 'It says so in the first source [1].' : null),
         }));
         app = await createApp();
         const ds = await Database.getInstance();
@@ -126,14 +126,14 @@ describeWithDb('e2e: the chat with sources and attachments, and the limits of th
         expect(plain.body.data).toEqual(expect.objectContaining({ citations: [], grounded: null }));
         expect(plain.body.data.answer).not.toContain('[1]');
 
-        // Nothing found with only the sources (3.1.19: general false): no model, nothing stored, nothing charged
+        // Nothing found with only the sources (3.1.19: general false; 3.1.23: without the app, where the model could look too): no model, nothing stored, nothing charged
         const before = await conversationsOf('ana');
-        const nothing = await api().post('/ai/chat').set(as('ana')).send({ message: 'zebra quantum telescope', sources: true, general: false });
+        const nothing = await api().post('/ai/chat').set(as('ana')).send({ message: 'zebra quantum telescope', sources: true, general: false, app: false });
         expect(nothing.status).toBe(200);
         expect(nothing.body.data).toEqual(expect.objectContaining({ finish_reason: 'no_sources', conversation_id: null, citations: [], grounded: false, model: null }));
         expect(await conversationsOf('ana')).toBe(before);
         // The sources of ana are not bob's
-        expect((await api().post('/ai/chat').set(as('bob')).send({ message: 'How many days for a refund?', sources: true, general: false })).body.data.finish_reason).toBe('no_sources');
+        expect((await api().post('/ai/chat').set(as('bob')).send({ message: 'How many days for a refund?', sources: true, general: false, app: false })).body.data.finish_reason).toBe('no_sources');
         // sources must be true or false
         expect((await api().post('/ai/chat').set(as('ana')).send({ message: 'Hi', sources: 'yes' })).status).toBe(400);
     });
@@ -153,6 +153,14 @@ describeWithDb('e2e: the chat with sources and attachments, and the limits of th
         await worker.runUntilIdle();
         expect((await api().get(`/ai/conversations/${id}/attachments`).set(as('ana'))).body.data)
             .toEqual([expect.objectContaining({ source: 'contract.pdf', status: 'indexed', chunk_count: 1 })]);
+
+        // 3.1.27: its owner reads it and downloads it; nobody else
+        const one = `/ai/conversations/${id}/attachments/${added.body.data.id}`;
+        const text = await api().get(`${one}/text`).set(as('ana'));
+        expect(text.body.data).toEqual(expect.objectContaining({ source: 'contract.pdf', cut: false, can_download: true }));
+        const file = await api().get(`${one}/file`).set(as('ana'));
+        expect({ status: file.status, text: file.text }).toEqual({ status: 200, text: text.body.data.text });
+        for (const path of ['text', 'file']) expect((await api().get(`${one}/${path}`).set(as('bob'))).status).toBe(404);
 
         // Its questions read it, without sources; the sources of ana do not have it
         const asked = await api().post('/ai/chat').set(as('ana')).send({ conversation_id: id, message: 'What penalty for late deliveries?' });

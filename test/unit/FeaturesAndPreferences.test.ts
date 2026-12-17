@@ -157,7 +157,7 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(old.FEATURE_FLAGS).toEqual({});
         expect(old.PREFERENCES).toEqual({ LANGUAGES: ['en', 'es', 'pt-BR', 'zh-CN', 'ja'], THEMES: ['system', 'light', 'dark'] });
         // The plans live in the database; PLANS keeps only the policies of billing
-        expect(old.PLANS).toEqual({ GRACE_DAYS: 3, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: true, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7,
+        expect(old.PLANS).toEqual({ GRACE_DAYS: 3, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: true, EXPIRY_NOTICE_DAYS: 7, AUTO_RENEWAL_NOTICE_DAYS: 15, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7,
             MIN_PRORATED_CHARGE: DEFAULT_MIN_PRORATED_CHARGE });
         // The minimum of Stripe where it is more than 50 minor units; every other currency takes DEFAULT
         expect(DEFAULT_MIN_PRORATED_CHARGE).toEqual(expect.objectContaining({ DEFAULT: 50, MXN: 1000, AED: 200 }));
@@ -190,7 +190,7 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(config2.FEATURE_FLAGS.list.ENABLED).toBe(false);
         expect(config2.PREFERENCES).toEqual({ LANGUAGES: ['en'], THEMES: ['system'] });
         // An old CATALOG is not part of the configuration any more (the start imports it once); an unknown time zone is UTC
-        expect(config2.PLANS).toEqual({ GRACE_DAYS: 5, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: false, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7,
+        expect(config2.PLANS).toEqual({ GRACE_DAYS: 5, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: false, EXPIRY_NOTICE_DAYS: 7, AUTO_RENEWAL_NOTICE_DAYS: 15, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7,
             // What the project says goes over the built-in minimums; what is not a currency or an amount is left out
             MIN_PRORATED_CHARGE: { ...DEFAULT_MIN_PRORATED_CHARGE, DEFAULT: 0, CRC: 45000, GBP: 30 } });
         expect(config2.PAYMENTS).toEqual(expect.objectContaining({ DEFAULT_PROVIDER: 'fake', DEFAULT_CURRENCY: 'CRC' }));

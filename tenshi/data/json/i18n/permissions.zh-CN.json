@@ -181,6 +181,8 @@
     "rag.get_all.description": "查看知识库的文档列表。",
     "rag.get_by_id.name": "查看知识库文档详情",
     "rag.get_by_id.description": "查看知识库中某个文档的详细信息和状态。",
+    "rag.download.name": "下载公司的资料来源",
+    "rag.download.description": "下载公司知识库的文件。能阅读资料来源的人可以在屏幕上看到其文本。",
     "rag.manage.name": "管理公司的资料来源",
     "rag.manage.description": "添加、替换和删除公司知识库的资料来源，代理机构还可以与其客户共享。",
     "role.assign.name": "分配角色",
@@ -272,5 +274,13 @@
     "webhook.get_by_id.name": "查看 Webhook 详情",
     "webhook.get_by_id.description": "查看某个 Webhook 的详细信息和最近的推送记录。",
     "webhook.update.name": "编辑 Webhook",
-    "webhook.update.description": "更改 Webhook 的地址或事件、暂停 Webhook，以及重新发送消息。"
+    "webhook.update.description": "更改 Webhook 的地址或事件、暂停 Webhook，以及重新发送消息。",
+    "ai.tasks.name": "编写公司的任务",
+    "ai.tasks.description": "编写公司成员在聊天中一键使用的 AI 任务。",
+    "report.use.name": "使用报表",
+    "report.use.description": "查询其已有权限查看的数据、查看仪表板并创建自己的仪表板。",
+    "report.manage.name": "编写公司的仪表板",
+    "report.manage.description": "创建、修改和删除公司成员可以看到的仪表板。",
+    "schedule.use.name": "安排任务和仪表板",
+    "schedule.use.description": "让自己已在使用的 AI 任务或仪表板自动为自己运行。"
 }

@@ -52,6 +52,8 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 | `embeddings`, `rag`, `semantic`, `vector` | Vectores, búsqueda híbrida, respuestas con citas | [Embeddings y RAG](docs/es/modules/embeddings-and-rag.md) |
 | `ai` (guardrails) | Protecciones del OWASP LLM Top 10 | [Guardrails](docs/es/modules/guardrails.md) |
 | `mcp` | Servidor y cliente MCP | [MCP](docs/es/modules/mcp.md) |
+| `reports` | Preguntas a los datos en palabras, tableros, Excel, PDF y PowerPoint | [Reportes](docs/es/modules/reports.md) |
+| `schedules` | Tareas de la IA y tableros que corren solos, como cada persona | [Programados](docs/es/modules/schedules.md) |
 | `prompts` | Prompts con versiones, A/B, evaluaciones | [Prompts y evaluaciones](docs/es/modules/prompts-and-evals.md) |
 | `webhooks` | Webhooks salientes firmados | [Webhooks](docs/es/modules/webhooks.md) |
 | `uploads`, `document` | Subidas reanudables (tus), descargas, CSV, texto de PDF | [Subida de archivos](docs/es/modules/uploads.md) |
@@ -63,6 +65,7 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 | Idiomas | Correos, recibos, avisos y permisos en `en`, `es`, `pt-BR`, `zh-CN` y `ja` | [Idiomas (i18n)](docs/es/modules/i18n.md) |
 
 ## ¿A dónde voy ahora?
+- **Armar tu SaaS y venderlo** (qué opciones elegir, los planes, la primera venta): [Arma tu SaaS y véndelo](docs/es/BUILD-AND-SELL.md)
 - **Saber qué puedes vender con esto** (no hace falta programar): [Qué puedes construir con Tenshi](docs/es/WHAT-YOU-CAN-BUILD.md)
 - **Elegir tu modelo de SaaS** (por persona, equipo, agencia) y cómo cobrar: [Modelos de SaaS](docs/es/SAAS-MODELS.md)
 - **Empezar a construir:** [Primeros pasos](docs/es/GETTING-STARTED.md)

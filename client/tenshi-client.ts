@@ -316,6 +316,7 @@ export interface CreditWallet {
     balance: number;
     reserved: number;
     available: number;
+    total: number;
     expiring_soon: Array<{ credits: number; expires_at: string }>;
     history: { rows: Array<CreditLedgerEntry>; pagination: Pagination };
 }
@@ -410,6 +411,7 @@ export interface CreditBalance {
     balance: number;
     reserved: number;
     available: number;
+    total: number;
     expiring_soon: Array<{ credits: number; expires_at: string }>;
 }
 
@@ -556,6 +558,7 @@ export interface BillingPayment {
     id: number;
     reference: string;
     user_id: string;
+    organization_id: string | null;
     amount: number;
     amount_display: string;
     currency: string;
@@ -1454,8 +1457,13 @@ export class TenshiClient {
     }
 
     /** Chat with the assistant, with the memory of a conversation */
-    postAiChat(options: { body: { message: string; conversation_id: string; stream: boolean; tier: string; sources: boolean; general: boolean; web: boolean } }): Promise<ApiEnvelope<unknown>> {
+    postAiChat(options: { body: { message: string; task: { id: string; values: Record<string, unknown> }; conversation_id: string; new_conversation_id: string; stream: boolean; tier: string; sources: boolean; general: boolean; web: boolean; app: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/chat", options);
+    }
+
+    /** How full the context of the model is for a chat not started yet */
+    getAiContext(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/context");
     }
 
     /** My conversations, the last used first */
@@ -1498,9 +1506,19 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/conversations/{id}/attachments/{attachmentId}", options);
     }
 
+    /** The file of an attachment of one of my conversations: the original one, or the text */
+    getAiConversationsByIdAttachmentsByAttachmentIdFile(options: { params: { id: string; attachmentId: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/{id}/attachments/{attachmentId}/file", options);
+    }
+
     /** Move an attachment to the sources of my space */
     postAiConversationsByIdAttachmentsByAttachmentIdSave(options: { params: { id: string; attachmentId: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/attachments/{attachmentId}/save", options);
+    }
+
+    /** What the AI reads of an attachment of one of my conversations */
+    getAiConversationsByIdAttachmentsByAttachmentIdText(options: { params: { id: string; attachmentId: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/{id}/attachments/{attachmentId}/text", options);
     }
 
     /** How full the context of the model is for one of my conversations */
@@ -1524,7 +1542,7 @@ export class TenshiClient {
     }
 
     /** Another answer to the last question of one of my conversations */
-    postAiConversationsByIdRegenerate(options: { params: { id: string }; body: { stream: boolean; tier: string; sources: boolean; general: boolean; web: boolean } }): Promise<ApiEnvelope<unknown>> {
+    postAiConversationsByIdRegenerate(options: { params: { id: string }; body: { stream: boolean; tier: string; sources: boolean; general: boolean; web: boolean; app: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/regenerate", options);
     }
 
@@ -1536,6 +1554,11 @@ export class TenshiClient {
     /** Share one of my conversations inside the organization, read only, or stop sharing it */
     putAiConversationsByIdShare(options: { params: { id: string }; body: { audience: string; user_ids: Array<string> } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/ai/conversations/{id}/share", options);
+    }
+
+    /** Stops the answer being written in my conversation */
+    postAiConversationsByIdStop(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/stop", options);
     }
 
     /** Summarize the older messages of one of my conversations and go on */
@@ -1551,6 +1574,16 @@ export class TenshiClient {
     /** The embeddings of a list of texts */
     postAiEmbed(options: { body: { texts: Array<string> } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/embed", options);
+    }
+
+    /** The models of the agents and how they did in their exam (the platform) */
+    getAiExams(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/exams");
+    }
+
+    /** Give the exam to a model of the agents again (the platform) */
+    postAiExams(options: { body: { profile: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/exams", options);
     }
 
     /** The pieces of the AI I find, so the screens show only those */
@@ -1593,13 +1626,13 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("PUT", "/ai/instructions", options);
     }
 
-    /** What the AI may use here: the sources, the general knowledge of the model and the web */
+    /** What the AI may use here: the sources, the general knowledge of the model, the web and the app */
     getAiKnowledge(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/knowledge");
     }
 
     /** Decide what the AI may use in the company */
-    putAiKnowledge(options: { body: { sources: { mode: string; default: boolean }; general: { mode: string; default: boolean }; web: { mode: string; default: boolean } } }): Promise<ApiEnvelope<unknown>> {
+    putAiKnowledge(options: { body: { sources: { mode: string; default: boolean }; general: { mode: string; default: boolean }; web: { mode: string; default: boolean }; app: { mode: string; default: boolean; level: string } } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/ai/knowledge", options);
     }
 
@@ -1614,7 +1647,7 @@ export class TenshiClient {
     }
 
     /** Set the rules of the AI of the company */
-    putAiRules(options: { body: { business: string; competitors: Array<string>; speak_well: boolean; forbidden_topics: Array<{ name: string; example: string }>; blocked_words: Array<string>; no_promises: boolean; harmful: string; message: string; shared_with_clients: boolean } }): Promise<ApiEnvelope<unknown>> {
+    putAiRules(options: { body: { business: string; only_work: boolean; competitors: Array<string>; speak_well: boolean; forbidden_topics: Array<{ name: string; example: string }>; blocked_words: Array<string>; no_promises: boolean; harmful: string; message: string; shared_with_clients: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/ai/rules", options);
     }
 
@@ -1629,7 +1662,7 @@ export class TenshiClient {
     }
 
     /** Start a run of a registered agent run (a job of the durable queue) */
-    postAiRuns(options: { body: { agent: string; input: Record<string, unknown>; conversation_id: string; max_credits: number } }): Promise<ApiEnvelope<unknown>> {
+    postAiRuns(options: { body: { agent: string; input: Record<string, unknown>; conversation_id: string; sources: boolean; general: boolean; web: boolean; again: boolean; max_credits: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/runs", options);
     }
 
@@ -1649,7 +1682,7 @@ export class TenshiClient {
     }
 
     /** A paused run goes on from its last step */
-    postAiRunsByIdContinue(options: { params: { id: string }; body: { approve: boolean; answer: string; max_credits: number } }): Promise<ApiEnvelope<unknown>> {
+    postAiRunsByIdContinue(options: { params: { id: string }; body: { approve: boolean; changes: string; answer: string; max_credits: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/runs/{id}/continue", options);
     }
 
@@ -1671,6 +1704,26 @@ export class TenshiClient {
     /** A task as validated JSON */
     postAiStructured(options: { body: { text: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/structured", options);
+    }
+
+    /** The tasks I may use in the chat with one click */
+    getAiTasks(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/tasks");
+    }
+
+    /** Save a task: mine, or of the company */
+    postAiTasks(options: { body: { scope: string; title: string; description: string; text: string; uses: { sources: boolean; general: boolean; web: boolean; app: boolean }; roles: Array<string>; shared_with_clients: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/tasks", options);
+    }
+
+    /** Change a task of mine or of the company */
+    putAiTasksById(options: { params: { id: string }; body: { scope: string; title: string; description: string; text: string; uses: { sources: boolean; general: boolean; web: boolean; app: boolean }; roles: Array<string>; shared_with_clients: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/tasks/{id}", options);
+    }
+
+    /** Delete a task of mine or of the company */
+    deleteAiTasksById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/tasks/{id}", options);
     }
 
     /** The levels of AI my plan may use now */
@@ -2003,9 +2056,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/embeddings/status");
     }
 
-    /** A sample route that charges the action export_pdf (402 without enough credits) */
-    postExamplesCreditsExport(): Promise<ApiEnvelope<CreditActionExampleResult>> {
-        return this.request<ApiEnvelope<CreditActionExampleResult>>("POST", "/examples/credits/export");
+    /** A sample route that charges the action product_description (402 without enough credits) */
+    postExamplesCreditsProductDescription(): Promise<ApiEnvelope<CreditActionExampleResult>> {
+        return this.request<ApiEnvelope<CreditActionExampleResult>>("POST", "/examples/credits/product-description");
     }
 
     /** A sample route that spends 1 of the quota exports_per_month (402 when the plan has no more) */
@@ -3078,6 +3131,16 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/rag/documents/{id}", options);
     }
 
+    /** The file of a source: the original PDF or Word file, or the text */
+    getRagDocumentsByIdFile(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/rag/documents/{id}/file", options);
+    }
+
+    /** What the AI reads of a source, to read it on the screen */
+    getRagDocumentsByIdText(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/rag/documents/{id}/text", options);
+    }
+
     /** Who added each version of a source and when, the newest first */
     getRagDocumentsByIdVersions(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/rag/documents/{id}/versions", options);
@@ -3108,9 +3171,59 @@ export class TenshiClient {
         return this.request<ApiEnvelope<{ access_token: string; refresh_token: string }>>("GET", "/refresh_token/{refreshToken}", options);
     }
 
+    /** What I may ask the data */
+    getReportsCatalog(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/reports/catalog");
+    }
+
+    /** The dashboards I see */
+    getReportsDashboards(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/reports/dashboards");
+    }
+
+    /** Make a dashboard: mine, or of the company */
+    postReportsDashboards(options: { body: { scope: string; title: string; description: string; widgets: Array<{ id: string; title: string; size: string; query: { dataset: string; title: string; measures: Array<string>; groups: Array<string>; columns: Array<string>; only: Array<string>; filters: Array<{ field: string; op: string; value: string | number | boolean | Array<string | number> | null }>; period: string; from: string | null; to: string | null; order: { by: string; dir: string } | null; limit: number | null; chart: string } }>; roles: Array<string> | null; shared_with_clients: boolean | null } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/reports/dashboards", options);
+    }
+
+    /** One dashboard with its charts */
+    getReportsDashboardsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/reports/dashboards/{id}", options);
+    }
+
+    /** Change a dashboard of mine or of the company */
+    putReportsDashboardsById(options: { params: { id: string }; body: { scope: string; title: string; description: string; widgets: Array<{ id: string; title: string; size: string; query: { dataset: string; title: string; measures: Array<string>; groups: Array<string>; columns: Array<string>; only: Array<string>; filters: Array<{ field: string; op: string; value: string | number | boolean | Array<string | number> | null }>; period: string; from: string | null; to: string | null; order: { by: string; dir: string } | null; limit: number | null; chart: string } }>; roles: Array<string> | null; shared_with_clients: boolean | null } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/reports/dashboards/{id}", options);
+    }
+
+    /** Delete a dashboard of mine or of the company */
+    deleteReportsDashboardsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/reports/dashboards/{id}", options);
+    }
+
+    /** A question in words as a chart */
+    postReportsDraft(options: { body: { question: string; current: { dataset: string; title: string; measures: Array<string>; groups: Array<string>; columns: Array<string>; only: Array<string>; filters: Array<{ field: string; op: string; value: string | number | boolean | Array<string | number> | null }>; period: string; from: string | null; to: string | null; order: { by: string; dir: string } | null; limit: number | null; chart: string } | null; tier: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/reports/draft", options);
+    }
+
+    /** Download charts as a file */
+    postReportsExport(options: { body: { format: string; title: string; items: Array<{ id: string; title: string; query: { dataset: string; title: string; measures: Array<string>; groups: Array<string>; columns: Array<string>; only: Array<string>; filters: Array<{ field: string; op: string; value: string | number | boolean | Array<string | number> | null }>; period: string; from: string | null; to: string | null; order: { by: string; dir: string } | null; limit: number | null; chart: string } }>; period: string; from: string | null; to: string | null } }): Promise<unknown> {
+        return this.request<unknown>("POST", "/reports/export", options);
+    }
+
     /** The logins by user and day: first, last, how many and the time connected (session.report) */
     getReportsLogins(options?: { query?: { from?: string; to?: string; user_id?: string; organization_id?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/reports/logins", options);
+    }
+
+    /** Ask the data */
+    postReportsQuery(options: { body: { dataset: string; title: string; measures: Array<string>; groups: Array<string>; columns: Array<string>; only: Array<string>; filters: Array<{ field: string; op: string; value: string | number | boolean | Array<string | number> | null }>; period: string; from: string | null; to: string | null; order: { by: string; dir: string } | null; limit: number | null; chart: string; for_model: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/reports/query", options);
+    }
+
+    /** The answers of the charts of a dashboard */
+    postReportsResults(options: { body: { items: Array<{ id: string; query: { dataset: string; title: string; measures: Array<string>; groups: Array<string>; columns: Array<string>; only: Array<string>; filters: Array<{ field: string; op: string; value: string | number | boolean | Array<string | number> | null }>; period: string; from: string | null; to: string | null; order: { by: string; dir: string } | null; limit: number | null; chart: string } }>; period: string; from: string | null; to: string | null } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/reports/results", options);
     }
 
     /** Set a new password with the token of the forgot password email */
@@ -3151,6 +3264,46 @@ export class TenshiClient {
     /** Replace the permissions of a role with this list */
     putRolesByCodePermissions(options: { params: { code: string }; body: { permissions: Array<unknown> } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/roles/{code}/permissions", options);
+    }
+
+    /** What I scheduled */
+    getSchedules(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/schedules");
+    }
+
+    /** Schedule a task of the AI or a dashboard */
+    postSchedules(options: { body: { kind: string; target_id: string; options: Record<string, unknown>; frequency: string; days: Array<number>; time: string; time_zone: string; max_credits: number | null; email: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/schedules", options);
+    }
+
+    /** One of my schedules */
+    getSchedulesById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/schedules/{id}", options);
+    }
+
+    /** Change one of my schedules */
+    putSchedulesById(options: { params: { id: string }; body: { kind: string; target_id: string; options: Record<string, unknown>; frequency: string; days: Array<number>; time: string; time_zone: string; max_credits: number | null; email: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/schedules/{id}", options);
+    }
+
+    /** Delete one of my schedules */
+    deleteSchedulesById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/schedules/{id}", options);
+    }
+
+    /** Turn one of my schedules on or off */
+    putSchedulesByIdActive(options: { params: { id: string }; body: { active: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/schedules/{id}/active", options);
+    }
+
+    /** Run one of my schedules now */
+    postSchedulesByIdRun(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/schedules/{id}/run", options);
+    }
+
+    /** The last times of one of my schedules */
+    getSchedulesByIdRuns(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/schedules/{id}/runs", options);
     }
 
     /** Create a new semantic note */

@@ -3,10 +3,11 @@ import { AIUsage } from "@TenshiJS/ai/AITypes";
 import { StoredRun } from "@TenshiJS/ai/agents/RunRepository";
 import { RunStep } from "@TenshiJS/ai/agents/RunStore";
 import { PauseReason } from "@TenshiJS/ai/agents/RunErrors";
-import { pauseActions, pauseMessage } from "@TenshiJS/ai/agents/RunMessages";
+import { failMessage, pauseActions, pauseMessage } from "@TenshiJS/ai/agents/RunMessages";
 import { parseDetail } from "@TenshiJS/ai/agents/AgentRunService";
 import { operationOfTool } from "@TenshiJS/ai/agents/AppTools";
 import { AiRun } from "@TenshiJS/ai/entities/AiRun";
+import { isAnswering } from "@TenshiJS/ai/memory/OpenQuestions";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AiMessage } from "@TenshiJS/ai/entities/AiMessage";
 import type { AiFeedback } from "@TenshiJS/ai/entities/AiFeedback";
@@ -18,6 +19,8 @@ import { UsageSummaryRow, UsageTotals } from "@TenshiJS/ai/usage/UsageRepository
 import { MarginReport } from "@TenshiJS/ai/margin/MarginService";
 import { CreditRate } from "@TenshiJS/credits/CreditMath";
 import { hostOf, WebResult } from "@TenshiJS/ai/web/WebSearch";
+import type { ToolCard } from "@TenshiJS/modules/defineModule";
+import type { TaskUsed } from "@TenshiJS/builtin/ai/services/AITaskService";
 
 /*
     What the AI routes answer (snake_case, like the rest of the API). Only these fields leave the
@@ -75,10 +78,13 @@ export function runRowToResponse(run: AiRun) {
         cancel_requested: Boolean(run.cancel_requested),
         output: run.output,
         output_preview: run.output_preview,
-        error_message: run.error_message,
+        // 3.1.27: why it failed, for the person; what the error said stays in the server
+        error: run.status === "failed" ? { code: run.error_code ?? "unexpected", message: failMessage(run.error_code) } : null,
         steps_count: run.steps,
         // 3.1.22: the cap of credits of the run (null: none of its own)
         max_credits: run.max_credits ?? null,
+        // 3.1.27: what it may look in, the kinds that are on (null: the agent has no choice)
+        knowledge: run.knowledge === null || run.knowledge === undefined ? null : run.knowledge.split(",").filter(kind => kind !== ""),
         usage: { input_tokens: run.input_tokens, output_tokens: run.output_tokens, total_tokens: run.input_tokens + run.output_tokens },
         credits: run.credits,
         duration_ms: run.duration_ms,
@@ -100,6 +106,8 @@ export function conversationRowToResponse(conversation: AiConversation) {
         title: conversation.title,
         // 3.1.11: who else reads it ("none", "organization" or "people")
         shared_with: conversation.shared_with ?? "none",
+        // 3.1.27: an answer is being written in it now
+        answering: isAnswering(conversation),
         created_date: conversation.created_date,
         updated_date: conversation.updated_date,
     };
@@ -116,10 +124,41 @@ function citationsOf(stored: string | null | undefined): unknown[] {
     }
 }
 
+/** 3.1.23: a tool of the app an answer used, and how it ended ("ok", "failed"...). */
+export interface ToolUse {
+    name: string;
+    status: string;
+}
+
+/** 3.1.23: the tools of the app an answer used, as stored (JSON); [] when it used none. */
+function toolsOf(stored: string | null | undefined): ToolUse[] {
+    try {
+        const tools = JSON.parse(stored ?? "[]");
+        return Array.isArray(tools) ? toolsToResponse(tools) : [];
+    } catch {
+        return [];
+    }
+}
+
+/** 3.1.25: the cards stored with an answer; [] when it has none. */
+function cardsOf(stored: string | null | undefined): ToolCard[] {
+    try {
+        const cards = JSON.parse(stored ?? "[]");
+        return Array.isArray(cards) ? cards : [];
+    } catch {
+        return [];
+    }
+}
+
+/** 3.1.23: the tools of an answer without the values of their calls (those are only for the history of the model). */
+export function toolsToResponse(tools: ToolUse[]): ToolUse[] {
+    return tools.map(tool => ({ name: tool.name, status: tool.status }));
+}
+
 /** 3.1.19: the kinds of knowledge an answer used, as stored ("sources,general"), or null. */
 function knowledgeOf(stored: string | null | undefined): string[] | null {
     if (!stored) return null;
-    return stored.split(",").filter(kind => kind === "sources" || kind === "general" || kind === "web");
+    return stored.split(",").filter(kind => ["sources", "general", "web", "app"].includes(kind));
 }
 
 /** 3.1.9: an attachment of a conversation (a document of the RAG in the space of the conversation). */
@@ -171,12 +210,23 @@ export function webCitationToResponse(n: number, result: WebResult) {
     };
 }
 
+/** 3.1.24: the task stored with a question, or null. */
+function taskOf(value: string | null): TaskUsed | null {
+    if (!value) return null;
+    try {
+        return JSON.parse(value) as TaskUsed;
+    } catch {
+        return null;
+    }
+}
+
 /**
  * A conversation and its messages. 3.1.10: each message says its id and, for an answer, what the reader said of it
- * ([feedback], by message id; null when nothing). 3.1.11: [sharedBy] is the owner when another person reads it.
+ * ([feedback], by message id; null when nothing). 3.1.11: [sharedBy] is the owner when another person reads it. 3.1.23:
+ * [runs], the runs of its messages as they are now (a change that waits for an approval), only for its owner.
  */
 export function conversationToResponse(conversation: AiConversation, messages: AiMessage[], feedback: Map<number, AiFeedback> = new Map(),
-                                       sharedBy: { id: string; name: string } | null = null) {
+                                       sharedBy: { id: string; name: string } | null = null, runs: AiRun[] = []) {
     return {
         id: conversation.id,
         title: conversation.title,
@@ -185,6 +235,8 @@ export function conversationToResponse(conversation: AiConversation, messages: A
         shared_with: conversation.shared_with ?? "none",
         read_only: sharedBy !== null,
         owner: sharedBy,
+        // 3.1.27: an answer is being written now (the question is there with the kind "asking"): read it again in a moment
+        answering: isAnswering(conversation),
         created_date: conversation.created_date,
         updated_date: conversation.updated_date,
         // 3.1.18: the summary of the older messages: the model reads it instead of the messages up to until_message_id
@@ -208,9 +260,18 @@ export function conversationToResponse(conversation: AiConversation, messages: A
             citations: citationsOf(message.citations),
             // 3.1.19: what the answer used ("sources", "general", "web"); null for a question, or an answer before 3.1.19
             knowledge: knowledgeOf(message.knowledge),
+            // 3.1.23: the tools of the app it used
+            tools: toolsOf(message.tools),
+            unconfirmed: Boolean(Number(message.unconfirmed ?? 0)),
+            // 3.1.25: what the screen draws under it (the query of a report); for another person, nothing: it would be answered with
+            // the permissions of who looks, next to words written with the ones of the owner
+            cards: sharedBy === null ? cardsOf(message.cards) : [],
+            // 3.1.24: the task a question came from ({ id, title, values: [{ label, value }] }); null when the person wrote it
+            task: taskOf(message.task),
             feedback: feedback.has(Number(message.id)) ? feedbackToResponse(feedback.get(Number(message.id))!) : null,
             created_date: message.created_date,
         })),
+        runs: runs.map(runRowToResponse),
     };
 }
 
@@ -321,6 +382,7 @@ export function marginReportToResponse(report: MarginReport) {
         min_margin_percent: report.minPercent,
         plan_max_percent: report.planMaxPercent,
         worst_usd_per_credit: roundTo(report.worstUsdPerCredit, 8),
+        worst_usd_per_credit_standard: roundTo(report.worstUsdPerCreditStandard, 8),
         // 3.1.3: what a free trial may cost in AI (the cost of getting a customer, apart from the margin)
         trial_budget_usd: ConfigManager.getInstance().getConfig().CREDITS.TRIAL_AI_BUDGET_USD,
         trial_credits_max: report.worstUsdPerCredit > 0
@@ -341,6 +403,11 @@ export function marginReportToResponse(report: MarginReport) {
             status: model.blocked ? "blocked" : "active",
             reason: model.reason,
         })),
+        // 3.1.26: the search of the web, when its provider charges each one
+        web_search: report.web === null ? null : {
+            provider: report.web.provider, model: report.web.model, usd: report.web.usd === null ? null : roundTo(report.web.usd, 4),
+            credits: report.web.credits, min_credits: report.web.minCredits, status: report.web.blocked ? "blocked" : "active", reason: report.web.reason,
+        },
         plans: report.plans.map(plan => ({
             plan_id: plan.planId, code: plan.code, name: plan.name, price_id: plan.priceId, currency: plan.currency,
             lifetime: plan.lifetime, price_usd: plan.priceUsd === null ? null : roundTo(plan.priceUsd, 2), credits: plan.credits,

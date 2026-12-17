@@ -1,7 +1,7 @@
 # Notificaciones y correo
 
 > **Módulos cubiertos:** `notification`, `email`
-> **Nivel:** intermedio  ·  **Tiempo de lectura:** 11 min
+> **Nivel:** intermedio  ·  **Tiempo de lectura:** 18 min
 > English: [original](../../en/modules/notifications-and-email.md)
 
 ## Contenido
@@ -217,8 +217,8 @@ El catálogo (`tenshi/services/EmailServices/EmailCatalog.ts`) lista los correos
 | Cuenta | `registerEmail`, `registerExistingEmail`, `recoverUserByEmail` | registro, un registro con un email que ya existe, reenvío de la confirmación |
 | Cuenta | `welcomeEmail` | la cuenta se confirma (`EMAIL.WELCOME_EMAIL`, apagado por defecto) |
 | Cuenta | `accountCreatedByAdminEmail` | un admin crea un usuario (`POST /user/add`): un enlace para elegir su propia contraseña |
-| Contraseña | `forgotPasswordEmail`, `passwordChangedEmail` | olvidé mi contraseña; la contraseña cambió |
-| Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | los tres pasos de `POST /me/email` |
+| Contraseña | `forgotPasswordEmail`, `passwordChangedEmail` | olvidé mi contraseña; la contraseña cambió: la cambió la persona, con el enlace de «olvidé mi contraseña» o un admin (3.1.27) |
+| Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | los tres pasos de `POST /me/email`; el último también cuando un admin cambia el correo, a la dirección que tenía la cuenta (3.1.27) |
 | Seguridad | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA activado y desactivado |
 | Seguridad | `accountLockedEmail` | el intento fallido que llega a `SERVER.FAIL_LOGIN_MAX_NUMBER` |
 | Seguridad | `newDeviceLoginEmail` | un inicio de sesión desde un user agent no visto antes (`EMAIL.NEW_DEVICE_ALERT`, apagado por defecto) |
@@ -227,6 +227,7 @@ El catálogo (`tenshi/services/EmailServices/EmailCatalog.ts`) lista los correos
 | Privacidad | `accountDeletedEmail` | `DELETE /privacy/account` (a la dirección que tenía la cuenta) |
 | Privacidad | `dataExportReadyEmail` | para tu código: la exportación de Tenshi es síncrona, un proyecto con exportación asíncrona lo envía |
 | Organizaciones | `organizationInvitationEmail` | `POST /organization_invitation/add` y `POST /organization_invitation/:id/resend` (no con `send_email: false`: entonces la ruta solo responde el enlace) |
+| Pagos | `paymentReceiptEmail` | un pago salió bien, con su PDF (`PAYMENTS.RECEIPTS.EMAIL`; [Pagos 3.2](payments.md#32-recibos-y-la-configuración-de-la-prueba-21k)) |
 | Notificaciones | `notificationEmail` | `sendEmailAndUserNotification` y `POST /email/send_email` (la plantilla por defecto) |
 | Novedades | `newsEmail` | `POST /email/send_email_all_users`: con la baja con un clic |
 
@@ -312,9 +313,123 @@ static readonly apiDocs: EntityApiDocs = {
 Un campo sin docs recibe el ejemplo que inventa el esquema. Los ejemplos de los cuerpos de las operaciones salen de estos mismos valores. Corre `npm run contract` después de cambiarlos.
 
 
+### ¿Qué avisos manda tu SaaS? (3.1.27)
+
+Esta es la lista completa, para que no olvides ninguno antes de abrir. Léela una vez con una sola pregunta en la cabeza: «cuando a mi cliente le pasa esto, ¿se entera?».
+
+Cómo leer las tablas:
+
+- **En la app** es la campana del front end. **Correo** es un email a la persona.
+- **Quien paga** son los dueños y admins activos de la empresa. Cuando el plan es de una persona (una aplicación sin empresas), es esa persona.
+- **Tu texto**: **sí** = lo reescribes en la pantalla de las notificaciones ([abajo](#los-avisos-del-sistema-con-tu-propio-texto-21r2)). **En archivos** = cambias los textos de `emailMessages.<language>.json`.
+- **Ajuste** es la clave que mueve el aviso o lo apaga para todos. «Siempre» quiere decir que no hay ninguna.
+
+**Cuenta y seguridad.** Solo por correo: la persona puede estar fuera de la aplicación, o puede que adentro esté alguien más.
+
+| Cuándo | Quién lo recibe | Correo | En la app | Plantilla | Ajuste | Tu texto |
+|---|---|---|---|---|---|---|
+| alguien se registra, o pide otra vez la confirmación | la persona | sí | no | `registerEmail` | `AUTH.REQUIRE_EMAIL_CONFIRMATION` | en archivos |
+| alguien se registra con un correo que ya tiene cuenta | el dueño de la cuenta | sí | no | `registerExistingEmail` | siempre | en archivos |
+| la persona pide un enlace para abrir una cuenta bloqueada (`POST /auth/recover_user`) | la persona | sí | no | `recoverUserByEmail` | siempre | en archivos |
+| la cuenta está lista | la persona | solo si la plantilla lo pide | sí | `WELCOME` | `NOTIFICATIONS.WELCOME_ENABLED` | sí |
+| la persona confirma el correo por primera vez | la persona | sí | no | `welcomeEmail` | `EMAIL.WELCOME_EMAIL` (apagado) | en archivos |
+| un admin crea la cuenta | la persona | sí | no | `accountCreatedByAdminEmail` | siempre | en archivos |
+| olvidé mi contraseña | la persona | sí | no | `forgotPasswordEmail` | siempre | en archivos |
+| la contraseña cambió: la cambió la persona, con el enlace de «olvidé mi contraseña» o un admin | la persona | sí | no | `passwordChangedEmail` | siempre | en archivos |
+| la persona pide cambiar el correo | la dirección nueva (para confirmar) y la vieja (una advertencia) | sí | no | `emailChangeConfirmEmail`, `emailChangeRequestedEmail` | siempre | en archivos |
+| el correo cambió: lo confirmó la persona o lo cambió un admin | la dirección **vieja** | sí | no | `emailChangedEmail` | siempre | en archivos |
+| 2FA encendido o apagado | la persona | sí | no | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | siempre | en archivos |
+| demasiadas contraseñas equivocadas: la cuenta queda bloqueada | la persona | sí | no | `accountLockedEmail` | `SERVER.FAIL_LOGIN_MAX_NUMBER` | en archivos |
+| un inicio de sesión desde un dispositivo nuevo (nunca el primero) | la persona | sí | no | `newDeviceLoginEmail` | `EMAIL.NEW_DEVICE_ALERT` (apagado) | en archivos |
+| se vinculó a la cuenta un proveedor de inicio de sesión (Google, GitHub...) | la persona | sí | no | `oauthLinkedEmail` | siempre | en archivos |
+| la persona elimina la cuenta | la dirección que tenía | sí | no | `accountDeletedEmail` | siempre | en archivos |
+
+**Empresas y accesos.** Solo con `TENANCY.MODE: "multi"`.
+
+| Cuándo | Quién lo recibe | Correo | En la app | Código o plantilla | Ajuste | Tu texto |
+|---|---|---|---|---|---|---|
+| se envía o se reenvía una invitación | la dirección invitada | sí | no | `organizationInvitationEmail` | `send_email: false` en la petición | en archivos |
+| agregaron a alguien sin invitación | esa persona | sí | sí | `ORGANIZATION_ACCESS_ADDED` | siempre | sí |
+| alguien puso su acceso en pausa | esa persona | sí | sí | `ORGANIZATION_ACCESS_PAUSED` | siempre | sí |
+| el acceso volvió (alguien lo devolvió, o el plan tiene lugar otra vez) | esa persona | sí | sí | `ORGANIZATION_ACCESS_BACK` | siempre | sí |
+| alguien la sacó de la empresa | esa persona | sí | sí | `ORGANIZATION_ACCESS_REMOVED` | siempre | sí |
+| la empresa tiene dueño nuevo, o una agencia entregó un espacio | el dueño nuevo | sí | sí | `ORGANIZATION_OWNER_NOW` | siempre | sí |
+| la empresa pasó a manos de otra persona | el dueño anterior | sí | sí | `ORGANIZATION_OWNER_BEFORE` | siempre | sí |
+| la empresa se va a cerrar, o se canceló el cierre | todos sus miembros activos | sí | sí | `ORGANIZATION_CLOSING_SCHEDULED`, `ORGANIZATION_CLOSING_CANCELED` | siempre | sí |
+| la empresa cerró | todos sus miembros activos | sí | sí | `ORGANIZATION_CLOSED` | siempre | sí |
+| la plataforma suspendió la empresa (con el motivo), o la volvió a abrir | sus dueños | sí | sí | `ORGANIZATION_SUSPENDED`, `ORGANIZATION_REACTIVATED` | siempre | sí |
+| el dominio propio dejó de funcionar, o funciona otra vez | dueños y admins (un espacio de cliente sin gente propia: los de su agencia) | sí | sí | `CUSTOM_DOMAIN_FAILED`, `CUSTOM_DOMAIN_RECOVERED` | `TENANCY.CUSTOM_DOMAINS` | sí |
+| en el plan nuevo no caben todos: algunos quedaron en pausa | quien paga | sí | sí | `PLAN_FIT_PAUSED` | siempre | sí |
+| lo mismo, a cada persona que quedó en pausa | esa persona | sí | sí | `PLAN_FIT_MEMBER_PAUSED` | siempre | sí |
+
+**Planes y pagos del cliente.** Los días se cuentan antes de la fecha.
+
+| Cuándo | Quién lo recibe | Correo | En la app | Código o plantilla | Ajuste | Tu texto |
+|---|---|---|---|---|---|---|
+| la prueba gratis termina pronto | quien paga | sí | sí | `SUBSCRIPTION_TRIAL_ENDING` | `PLANS.TRIAL_NOTICE_DAYS` (3; `0` = apagado) | sí |
+| un plan empieza, cambia, se cancela, se retoma o termina | quien paga | sí | sí | `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED` | `NOTIFICATIONS.BILLING_UPDATES_ENABLED` | sí |
+| el cliente paga a mano y se acerca el próximo pago | quien paga | sí | sí | `SUBSCRIPTION_RENEWAL_DUE` | `PLANS.RENEWAL_NOTICE_DAYS` (7, y el último día; `0` = apagado) | sí |
+| un plan de 6 meses o más se va a cobrar solo | quien paga | sí | sí | `SUBSCRIPTION_RENEWS_SOON` | `PLANS.AUTO_RENEWAL_NOTICE_DAYS` (15; `0` = apagado) | sí |
+| un plan pagado por adelantado termina y no se renueva | quien paga | sí | sí | `SUBSCRIPTION_ENDS_SOON` | `PLANS.EXPIRY_NOTICE_DAYS` (7; `0` = apagado) | sí |
+| un cobro falló (en cada intento), o terminó sin pago un período que se paga a mano | quien paga | sí | sí | `SUBSCRIPTION_PAYMENT_FAILED` | `PLANS.RETRY_DAYS`, `PLANS.GRACE_DAYS` | sí |
+| la tarjeta principal falló y pagó la de respaldo | quien paga | sí | sí | `PAYMENT_METHOD_BACKUP_CHARGED` | siempre | sí |
+| un pago salió bien | quien pagó y el correo de facturación de la empresa, con el PDF | sí | no | `paymentReceiptEmail` | `PAYMENTS.RECEIPTS.EMAIL` | en archivos |
+| se aprobó una transferencia | la persona que pagó y quien paga | solo cuando no sale un recibo por correo | sí | `TRANSFER_APPROVED` | siempre | sí |
+| se rechazó una transferencia, con el motivo | la persona que pagó y quien paga | sí | sí | `TRANSFER_REJECTED` | siempre | sí |
+| se devolvió dinero | quien paga | sí | sí | `PAYMENT_REFUNDED` | `NOTIFICATIONS.BILLING_UPDATES_ENABLED` | sí |
+
+**Créditos de IA.** Más en [Créditos](credits.md).
+
+| Cuándo | Quién lo recibe | Correo | En la app | Código | Ajuste | Tu texto |
+|---|---|---|---|---|---|---|
+| se acabaron los créditos de la **empresa**: una vez, hasta que entren más. Sin empresas no hay aviso: la persona lo ve en la pantalla | quien paga (la persona que los estaba usando lo ve en la pantalla) | sí | sí | `CREDITS_EXHAUSTED` | siempre | sí |
+| los créditos **comprados** vencen pronto: una vez por paquete | quien paga | sí | sí | `CREDITS_EXPIRING` | `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = apagado) | sí |
+| alguien llegó al límite que puso su empresa | esa persona (el límite de toda la empresa: también quien paga) | sí | sí | `CREDITS_CAP_REACHED` | `CREDITS.CAPS.ENABLED` | sí |
+| falló la compra automática de créditos | quien la encendió y quien paga | sí | sí | `CREDITS_AUTO_PAY_FAILED` | `CREDITS.AUTO_TOP_UP.ENABLED`, `CREDITS.OVERAGE.ENABLED` | sí |
+
+**Tú y la gente de tu plataforma.** Nunca un cliente.
+
+| Cuándo | Quién lo recibe | Correo | En la app | Código | Ajuste | Tu texto |
+|---|---|---|---|---|---|---|
+| un cliente subió el comprobante de una transferencia (solo el primero de cada pago) | súper admins y los roles de plataforma con `payment.update` | sí | sí | `TRANSFER_TO_REVIEW` | siempre | sí |
+| un pago necesita a una persona: un monto equivocado, una devolución que el proveedor no aceptó... | la misma gente | sí | sí | `PAYMENT_NEEDS_ATTENTION` | siempre | sí |
+| se apagó un modelo de la IA porque su precio ya no deja tu margen | súper admins | sí | sí | `AI_MODEL_BLOCKED` | `AI.MARGIN.MIN_PERCENT` | sí |
+| el proveedor de IA te rechaza: la clave está mal, o tu cuenta con él no tiene saldo | súper admins, una vez al día | sí | sí | `AI_PROVIDER_REFUSED` | siempre | sí |
+
+**Tareas programadas e IA.** Más en [Programados](schedules.md).
+
+| Cuándo | Quién lo recibe | Correo | En la app | Código | Ajuste | Tu texto |
+|---|---|---|---|---|---|---|
+| una tarea programada terminó, espera una aprobación o falló | la persona que la creó | solo si lo pidió en esa tarea | sí | `SCHEDULE_DONE`, `SCHEDULE_WAITING`, `SCHEDULE_FAILED` | la persona, en cada tarea | sí |
+| una tarea programada se apagó después de fallar varias veces seguidas | la persona que la creó | solo si lo pidió | sí | `SCHEDULE_OFF` | `SCHEDULES.MAX_FAILURES` (3) | sí |
+
+**Los correos que envías tú** no están en las tablas: `newsEmail` (tus novedades, el único con enlace de baja), `notificationEmail` (un mensaje desde tu pantalla o tu código), y dos que esperan código tuyo: `recoveryCodesRegeneratedEmail` y `dataExportReadyEmail`.
+
+**¿Una persona puede apagar alguno?** Los avisos que tienen **código** (en mayúsculas), sí, uno por uno y por canal, con `PUT /me/preferences`: `{ "notification_channels": { "SUBSCRIPTION_CHANGED": ["in_app"] } }` deja ese solo en la campana, y la clave `"*"` es «todos los demás». Los correos de **cuenta y seguridad**, la invitación, el recibo y `ORGANIZATION_OWNER_BEFORE` (tu empresa pasó a otra persona), **no**. Un aviso tuyo puede hacer lo mismo con `always: true`. La razón: si alguien entra a una cuenta, lo primero que hace es callar las advertencias. Es lo que hacen los bancos y los servicios grandes. Lo único que los detiene es una dirección que rebotó, porque escribirle otra vez daña la reputación de tu dominio.
+
+**Qué no se avisa, y por qué.** Un aviso que nadie necesita le enseña a la gente a ignorar el que importa.
+
+| Qué | Dónde se ve |
+|---|---|
+| el resultado de algo que la persona acaba de hacer (compró créditos, cambió un nombre, se salió de una empresa) | en la pantalla, en ese momento |
+| un plan mensual que se renovó | ya lo dice el recibo del pago |
+| los créditos del plan que se renuevan cada mes | en la pantalla de uso; antes de vencer solo se avisan los comprados |
+| un trabajo en segundo plano que falló del todo | `GET /jobs?status=dead` y el log ([Cola y trabajos](queue-and-jobs.md)) |
+| una disputa (un cliente le pidió al banco que le devuelva el dinero) | el panel y los correos de tu proveedor de pagos: déjalos encendidos |
+
+**Queda para después**, para que lo sepas desde hoy: una tarjeta guardada que está por vencer (los métodos de pago ya responden `expires_soon`), el aviso de inicio de sesión desde un dispositivo nuevo encendido de fábrica, un [webhook](webhooks.md) que falla una y otra vez (sus entregas están en `GET /webhooks/endpoints/:id/deliveries`), una visita de soporte a una empresa (su dueño la ve en `GET /organization/support_visits`), los créditos al 80 % y un rol que cambió dentro de una empresa.
+
+**¿Cómo agrego mi propio aviso?** En tres pasos, por ejemplo «tu pedido va en camino»:
+
+1. Publica un evento en tu módulo cuando pase, y suscríbete a él ([Eventos y la cola](../ARCHITECTURE.md#6-eventos-y-la-cola)).
+2. En el suscriptor, arma el `SystemNotice` y llama a `noticeUsers(userIds, notice)` ([Avisos del sistema](#31-avisos-del-sistema-21i)).
+3. Llama a `declareSystemNotice("ORDER_SHIPPED", ...)` cuando el módulo se carga, para que el dueño pueda reescribir su texto (el ejemplo está en [la parte que sigue](#los-avisos-del-sistema-con-tu-propio-texto-21r2)).
+
+Antes de agregarlo, hazte las tres preguntas de esta lista: ¿la persona tiene que hacer algo, o pierde algo si no se entera? ¿Está fuera de la aplicación cuando pasa? ¿Ya lo dice otro aviso? «Sí, sí, no» es un buen aviso.
+
 ### 3.1 Avisos del sistema (2.1i)
 
-Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). Un `SystemNotice` tiene un `code`, un `type` y los textos en los cinco idiomas, armados con `inEveryLanguage(language => ...)` desde `tenshi/data/json/i18n/notices.<language>.json` ([Idiomas](i18n.md)). Hay una fila de `notifications` por aviso y por idioma activo, creada en cada arranque (`is_system = 1`, para que nadie la borre), y el dueño del SaaS puede reescribirla ([abajo](#los-avisos-del-sistema-con-tu-propio-texto-21r2)). Cada persona recibe el aviso en su idioma, solo por los canales que no apagó (`in_app`, `email`), y el correo usa `notificationEmail`. Nunca lanza error: un aviso que falla queda en el log y el trabajo que lo causó sigue. Lo usan el cierre de una organización (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) y la facturación (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED` y, desde la 2.1p.2, la vida de un plan: `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED`, `PAYMENT_REFUNDED`; ver [billing 3.11](billing.md#311-planes-de-cortesía-y-los-correos-de-cobro-21p2)), el ajuste al plan (`PLAN_FIT_PAUSED`, `PLAN_FIT_MEMBER_PAUSED`) y el dominio propio de una empresa (`CUSTOM_DOMAIN_FAILED`, `CUSTOM_DOMAIN_RECOVERED`, [multi-tenant 3.9](multi-tenant.md#39-dominio-propio-21q)). Los suscriptores viven en `tenshi/builtin/notification/subscribers/`.
+Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). Un `SystemNotice` tiene un `code`, un `type` y los textos en los cinco idiomas, armados con `inEveryLanguage(language => ...)` desde `tenshi/data/json/i18n/notices.<language>.json` ([Idiomas](i18n.md)). Hay una fila de `notifications` por aviso y por idioma activo, creada en cada arranque (`is_system = 1`, para que nadie la borre), y el dueño del SaaS puede reescribirla ([abajo](#los-avisos-del-sistema-con-tu-propio-texto-21r2)). Cada persona recibe el aviso en su idioma, solo por los canales que no apagó (`in_app`, `email`), y el correo usa `notificationEmail`. `email: false` deja un aviso solo en la aplicación, y `attachments` manda archivos con su correo (3.1.26: los [programados](schedules.md) usan los dos). Nunca lanza error: un aviso que falla queda en el log y el trabajo que lo causó sigue. Cada código, quién lo recibe y el ajuste que lo mueve están en [la lista de arriba](#qué-avisos-manda-tu-saas-3127); los de cobro se explican en [billing 3.11](billing.md#311-planes-de-cortesía-y-los-correos-de-cobro-21p2). Los suscriptores viven en `tenshi/builtin/notification/subscribers/`.
 
 ### Los avisos del sistema con tu propio texto (2.1r.2)
 
@@ -369,7 +484,7 @@ Sus variables son las de `NoticeText.variables` (`variables: { order }`). Sin es
 | `test/unit/SystemNoticeTexts.test.ts` | las variables de cada aviso, iguales en los cinco idiomas; cuál texto sale |
 | `test/e2e/SystemNoticeTexts.e2e.test.ts` | editado en español y no en japonés, una variable equivocada, la prueba, la restauración y un arranque que nunca escribe sobre tu texto |
 
-**El botón de un aviso del sistema (2.1q).** El botón del correo también está en la campana: `action_url` y `action_text` de `GET /usernotification/mine`. Cuando la página es de tu front end, `action_url` es solo su ruta (`/billing`, `/billing/plans`, `/account/companies`, `/org/brand`), así la persona sigue en el dominio donde está. El botón se guarda en el `payload` de cada notificación, en el idioma de la persona; el de una plantilla (una notificación que escribiste tú) le gana.
+**El botón de un aviso del sistema (2.1q).** El botón del correo también está en la campana: `action_url` y `action_text` de `GET /usernotification/mine`. Cuando la página es de tu front end, `action_url` es solo su ruta (`/billing`, `/billing/plans`, `/credits`, `/account/companies`, `/org/brand`, `/platform/payments/{id}`), así la persona sigue en el dominio donde está. Una persona puede estar en varias empresas, así que el botón de un aviso sobre una de ellas (su plan, sus pagos, sus créditos, su dominio) pasa por `/open?company=<id>&to=/billing` (3.1.27): el front end cambia primero a esa empresa y después abre la página. Sin eso, el dueño de dos empresas abriría el plan de la que no es. El botón se guarda en el `payload` de cada notificación, en el idioma de la persona; el de una plantilla (una notificación que escribiste tú) le gana.
 
 Las rutas de invitaciones **ahora sí envían el correo** (`organizationInvitationEmail`): `POST /organization_invitation/add` y `.../:id/resend` aceptan `send_email` (por defecto `true`; `false` solo devuelve el enlace).
 
@@ -402,6 +517,9 @@ Las rutas de invitaciones **ahora sí envían el correo** (`organizationInvitati
 | `test/e2e/Languages.e2e.test.ts` | `describe('a notification template with versions')`: una versión por idioma, quién recibe cuál, editar, probar y borrar. |
 | `test/unit/NotificationUtils.test.ts` | `respects the channels the user chose for each kind of notification (and "*" for the others)`; `uses the language of the preferences over the one of the account`; `does not send anything when the user does not exist or the notification has no email`. |
 | `test/e2e/ModulesReview.e2e.test.ts` | `email: send_email and send_email_all_users (filters by real columns, only active users); a CUSTOMER gets 403`; `notification: the admin manages them (an edit keeps the fields not sent); a CUSTOMER gets 403`. |
+| `test/e2e/ImportantNotices.e2e.test.ts` | la contraseña cambiada con el enlace o por un admin, un plan que termina o se renueva, créditos que vencen, un pago que necesita a una persona y un proveedor de IA que rechaza: cada uno avisado una vez, en la app y por correo. |
+| `test/e2e/ImportantNoticesMulti.e2e.test.ts` | con empresas: cada cambio del acceso de un miembro, avisado solo a él; los créditos que se acabaron, avisados a quien paga; el dueño nuevo y el anterior; quien se va por su cuenta no recibe nada. |
+| `test/unit/ImportantNotices.test.ts` | los textos de estos avisos y sus botones, en los cinco idiomas. |
 | `test/e2e/AuditPrivacy.e2e.test.ts` | `user.registered: the notification module sends the welcome notification by itself (async subscriber)`. |
 
 ## 7. Para entrevistas

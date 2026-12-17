@@ -17,9 +17,9 @@ const ai = ConfigManager.getInstance().getConfig().AI;
 describe('AI module: reading the bodies', () => {
     it('reads the chat input (trimmed, sized, optional conversation and stream)', () => {
         expect(readChatInput({ message: '  hola ', conversation_id: 'c-1', stream: true, role: 'system' }, ai))
-            .toEqual({ message: 'hola', conversationId: 'c-1', stream: true, tier: 'standard', use: { sources: null, general: null, web: null }, knowledge: null, webCredits: 0, regenerate: false });
-        expect(readChatInput({ message: 'x', stream: 'yes' }, ai)).toEqual({ message: 'x', conversationId: null, stream: false, tier: 'standard', use: { sources: null, general: null, web: null }, knowledge: null, webCredits: 0, regenerate: false });
-        expect(readChatInput({ message: 'x', sources: true, general: false }, ai).use).toEqual({ sources: true, general: false, web: null });
+            .toEqual({ message: 'hola', task: null, conversationId: 'c-1', stream: true, tier: 'standard', use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: false, newId: null, once: true });
+        expect(readChatInput({ message: 'x', stream: 'yes' }, ai)).toEqual({ message: 'x', task: null, conversationId: null, stream: false, tier: 'standard', use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: false, newId: null, once: true });
+        expect(readChatInput({ message: 'x', sources: true, general: false }, ai).use).toEqual({ sources: true, general: false, web: null, app: null });
         expect(() => readChatInput({}, ai)).toThrow('"message" is required');
         expect(() => readChatInput({ message: 5 }, ai)).toThrow(AIRequestError);
         expect(() => readChatInput({ message: 'x'.repeat(ai.LIMITS.MAX_INPUT_CHARS + 1) }, ai)).toThrow('longer than');
@@ -28,8 +28,8 @@ describe('AI module: reading the bodies', () => {
 
     it('3.1.15: reads "Another answer": no message, the conversation of the route, the same options as the chat', () => {
         expect(readRegenerateInput({ stream: true, tier: 'advanced', message: 'ignored' }, 'c-1'))
-            .toEqual({ message: '', conversationId: 'c-1', stream: true, tier: 'advanced', use: { sources: null, general: null, web: null }, knowledge: null, webCredits: 0, regenerate: true });
-        expect(readRegenerateInput(undefined, 'c-2')).toEqual({ message: '', conversationId: 'c-2', stream: false, tier: 'standard', use: { sources: null, general: null, web: null }, knowledge: null, webCredits: 0, regenerate: true });
+            .toEqual({ message: '', conversationId: 'c-1', stream: true, tier: 'advanced', use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: true });
+        expect(readRegenerateInput(undefined, 'c-2')).toEqual({ message: '', conversationId: 'c-2', stream: false, tier: 'standard', use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: true });
         expect(() => readRegenerateInput({ tier: 'best' }, 'c-1')).toThrow(AIRequestError);
         expect(() => readRegenerateInput({ sources: 'yes' }, 'c-1')).toThrow('"sources" must be true or false');
     });
@@ -50,8 +50,11 @@ describe('AI module: reading the bodies', () => {
     it('reads the start of a run and the decision of a paused run', () => {
         const agents = { DEFAULT_MAX_CREDITS: 50, MAX_CREDITS: 1000 };
         expect(readRunStartInput({ agent: ' draft-verify-refine ', input: { text: 't' }, conversation_id: 'c-1' }, agents))
-            .toEqual({ agent: 'draft-verify-refine', input: { text: 't' }, conversationId: 'c-1', maxCredits: 50 });
-        expect(readRunStartInput({ agent: 'a' }, { DEFAULT_MAX_CREDITS: 0, MAX_CREDITS: 1000 })).toEqual({ agent: 'a', input: {}, conversationId: null, maxCredits: null });
+            .toEqual({ agent: 'draft-verify-refine', input: { text: 't' }, conversationId: 'c-1', maxCredits: 50, again: false, use: { sources: null, general: null, web: null, app: null } });
+        expect(readRunStartInput({ agent: 'a' }, { DEFAULT_MAX_CREDITS: 0, MAX_CREDITS: 1000 })).toEqual({ agent: 'a', input: {}, conversationId: null, maxCredits: null, again: false, use: { sources: null, general: null, web: null, app: null } });
+        // 3.1.27: what it may look in; the app is not a choice of a run
+        expect(readRunStartInput({ agent: 'a', sources: false, web: true, app: true }, agents).use).toEqual({ sources: false, general: null, web: true, app: null });
+        expect(() => readRunStartInput({ agent: 'a', web: 'yes' }, agents)).toThrow('"web" must be true or false');
         // 3.1.22: the cap of the run
         expect(readRunStartInput({ agent: 'a', max_credits: 20 }, agents).maxCredits).toBe(20);
         expect(() => readRunStartInput({ agent: 'a', max_credits: 1001 }, agents)).toThrow('"max_credits" must be a whole number from 1 to 1000');

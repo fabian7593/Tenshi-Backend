@@ -3,6 +3,7 @@ import { assertNotProbing } from "tenshi/openapi/RouteProbe";
 import { maskSecretsForLog } from "tenshi/utils/httpUtils";
 import { ConcurrencyLimiter, sharedLimiter } from "tenshi/ai/http/ConcurrencyLimiter";
 import { readLines } from "tenshi/ai/http/streamLines";
+import { refusalOf, tellProviderRefusal } from "tenshi/ai/http/ProviderRefusal";
 
 /*
     The HTTP calls of every real AI adapter, with the cross-cutting rules in one place:
@@ -228,6 +229,8 @@ export class AIHttpClient {
     /** The AIError of an HTTP status (the provider text goes to detail, masked). */
     statusError(status: number, body: string, retryAfter: string | null): AIError {
         const provider = this.settings.provider;
+        const refusal = refusalOf(status, body);
+        if (refusal !== null) tellProviderRefusal(provider, refusal, status);
         const options = {
             provider, status,
             detail: this.clean(providerMessage(body)),

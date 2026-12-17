@@ -96,7 +96,7 @@ curl -X POST http://localhost:3000/mcp \
 }
 ```
 
-**A3. It asks which tools it may use** (`tools/list`). A token with `tools: ["ai_chat"]` sees only that one. A token without scope, for a normal user, sees these four: `ai_chat`, `ai_get_conversation`, `rag_ask`, `rag_search`. Here is the entry of `ai_chat`; the input schema is built from your `openapi.json`:
+**A3. It asks which tools it may use** (`tools/list`). A token with `tools: ["ai_chat"]` sees only that one. A token without scope, for a normal user, sees these six: `ai_chat`, `ai_get_conversation`, `rag_ask`, `rag_documents`, `rag_search`, `report_query`. Here is the entry of `ai_chat`, with two of its arguments; the input schema is built from your `openapi.json`:
 
 ```json
 {
@@ -108,8 +108,7 @@ curl -X POST http://localhost:3000/mcp \
       "message": { "type": "string", "minLength": 1, "description": "What the user says" },
       "conversation_id": { "type": "string", "description": "A conversation of the user to go on with" }
     },
-    "additionalProperties": false,
-    "required": ["message"]
+    "additionalProperties": false
   },
   "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false }
 }
@@ -322,6 +321,9 @@ mcpTools: [ { name: "ai_chat", operation: "POST /ai/chat", permission: "ai.creat
 
 - `operation` is a route of your app; `permission` is the same one that route checks; `fixed` are values always sent that the model does not see; `readOnly` marks reading tools.
 - 3.1.22: the agents of the app get these same tools as the person who starts the run ([AI and agents](ai-and-agents.md)): a `readOnly` tool runs alone, any other one waits for the approval of the person. `forAgents: false` keeps a tool for MCP clients only (the tools of `/ai` are never offered to the agents), and `hidden: ["token", "accept_url"]` keeps keys of the answer from every model and from the steps of a run (`organization_invite`: the link goes only by email). The modules of Tenshi add `organization_members`, `organization_roles`, `organization_invite` (multi-tenant mode) and `rag_documents`.
+- 3.1.23: write a tool for the model, not for the route. `arguments: { q: "Part of a name. Leave it out for everybody" }` offers only these optional arguments, in these words (pages, sorts and dates stay out: a small model fills in every filter it sees; a required argument is always offered). `fields: ["first_name", "email", "role_code"]` keeps only these keys of each row: fewer tokens, and no identifiers in the answer. Agents also get a note when a filter left the list empty, or when the rows are a page of a longer list.
+- 3.1.24: `texts: async (args, person) => ({ role_code: "Collaborator" })` says how the person who approves a call reads the values that are codes, in their language. They go in the detail of the pause beside the exact arguments, never instead of them, and may name one the model left out (its default).
+- 3.1.25: `prepare: async person => ({ description, inputSchema })` writes the tool for each person, or leaves it out with `null` (`report_query` names the data that person may ask, and nothing else). 3.1.27: `person` also has their `role` and `isAdmin` here, and `organization_invite` names the roles that person may give, so a model cannot make one up. `card: async (args, person) => ({ kind: "report", data: { query } })` says what the chat draws under the answer. The message keeps it, so `data` must say what to ask again, never the answer.
 - Nothing else is exposed: no automatic "all routes". Two enabled modules cannot declare the same tool name (the app does not start). A tool whose route is not in `openapi.json` is not offered (run `npm run contract`).
 - On `tools/call`, Tenshi builds a request to its own route **inside the process** (no network), with the identity of the token. A field of the body that is also a query parameter goes in the body. It goes through the same layers as REST: role/permission, tenant, DTO validation, AI credits, rate limits, audit. The answer is the `data` of the route as text; a 4xx/5xx becomes `isError` with the status and message.
 - `GET /mcp/tools` shows the user what their MCP client will see. `prompts/list` and `prompts/get` serve only the registry prompts that a module declares in `mcpPrompts` (not all prompts: that would leak system prompts).

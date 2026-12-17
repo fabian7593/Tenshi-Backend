@@ -4,7 +4,7 @@ import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { RagDocument } from "@TenshiJS/entity/RagDocument";
 import { RagChunk } from "@TenshiJS/entity/RagChunk";
 import { RagDocumentVersion } from "@TenshiJS/entity/RagDocumentVersion";
-import { RAG_MANAGE_PERMISSION } from "@TenshiJS/builtin/rag/utils/RagPermissions";
+import { RAG_DOWNLOAD_PERMISSION, RAG_MANAGE_PERMISSION } from "@TenshiJS/builtin/rag/utils/RagPermissions";
 import { registerRagIngestJob } from "@TenshiJS/ai/rag/RagService";
 import { ragChunkSource } from "@TenshiJS/ai/rag/RagRepository";
 import { registerEmbeddingSource } from "@TenshiJS/embeddings/EmbeddingSources";
@@ -46,8 +46,12 @@ export const ragModule = defineModule({
             key: RAG_MANAGE_PERMISSION, scope: "organization", grantTo: ["admin", "owner"],
             description: "Add, replace, delete and (an agency) share the sources of the company (multi-tenant)",
         },
+        {
+            key: RAG_DOWNLOAD_PERMISSION, scope: "organization", grantTo: ["admin", "owner"],
+            description: "Download the files of the sources of the company (multi-tenant); everybody who reads them sees their text",
+        },
     ],
-    auditedActions: ["rag_document.ingested", "rag_document.deleted", "rag_document.sharing_changed"],
+    auditedActions: ["rag_document.ingested", "rag_document.deleted", "rag_document.sharing_changed", "rag_document.downloaded"],
     // What the MCP server of Tenshi offers of this module (module mcp): the searches of my documents
     mcpTools: [
         {

@@ -181,7 +181,9 @@ describeWithDb('e2e: the levels of AI of the plans (standard and advanced)', () 
                 plan: plans.starter.code,
                 features: { chat: 'on', attachments: 'on', agents: 'on', complete: 'on', search: 'on', share: 'on', feedback: 'on', sources: expect.any(String),
                     // 3.1.17 and 3.1.19: the instructions are on; the web is off without a search provider
-                    instructions: 'on', web: 'off' },
+                    instructions: 'on', web: 'off',
+                    // 3.1.23 to 3.1.25: the chat uses the app, the tasks and the reports
+                    app: 'on', tasks: 'on', reports: 'on' },
                 search_mode: expect.any(String),
                 by_plan: [],
                 free_plan_paid_models: 'packs',

@@ -21,12 +21,13 @@ export function displayName(receiver: EmailReceiver): string {
 
 /**
  * Sends the email [id] of the catalog to [receiver]; true when the transport accepted it, false on any failure. [fromName] is the display
- * name of the sender (white label: the company); null keeps the sender name of the SaaS.
+ * name of the sender (white label: the company); null keeps the sender name of the SaaS. [attachments] travel with it.
  */
-export async function sendAccountEmail(receiver: EmailReceiver, id: string, variables: Record<string, string> = {}, fromName: string | null = null): Promise<boolean> {
+export async function sendAccountEmail(receiver: EmailReceiver, id: string, variables: Record<string, string> = {}, fromName: string | null = null,
+                                       attachments: Array<{ filename: string; content: Buffer }> = []): Promise<boolean> {
     try {
         if (!receiver.email) return false;
-        return await sendTemplatedEmail(id, receiver.email, receiver.language ?? null, { userName: displayName(receiver), ...variables }, [], fromName);
+        return await sendTemplatedEmail(id, receiver.email, receiver.language ?? null, { userName: displayName(receiver), ...variables }, attachments, fromName);
     } catch {
         return false;
     }

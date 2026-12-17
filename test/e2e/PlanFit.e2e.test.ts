@@ -307,7 +307,7 @@ describeWithDb('e2e: plan fit (409 on a voluntary downgrade, pause on cancel, pa
         // ...with the button of their notice in the bell: the plans for the first, their companies for the second (2.1q)
         const bellOf = async (who: string, code: string) =>
             (await api().get('/usernotification/mine').set(as(who))).body.data.find((row: any) => row.notification_code === code);
-        expect(await bellOf('owner1', 'PLAN_FIT_PAUSED')).toEqual(expect.objectContaining({ action_url: '/billing/plans', action_text: expect.any(String) }));
+        expect(await bellOf('owner1', 'PLAN_FIT_PAUSED')).toEqual(expect.objectContaining({ action_url: `/open?company=${orgs.C1}&to=/billing/plans`, action_text: expect.any(String) }));
         await login('m2');
         expect(await bellOf('m2', 'PLAN_FIT_MEMBER_PAUSED')).toEqual(expect.objectContaining({ action_url: '/account/companies', action_text: expect.any(String) }));
         // The billing notices (trial, renewal, failed charge) go to the same people: the owner role of the configuration

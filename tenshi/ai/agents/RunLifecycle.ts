@@ -2,15 +2,15 @@ import { withTransaction } from "tenshi/persistance/Transaction";
 import { eventBus } from "tenshi/events/EventBus";
 import { systemContext } from "tenshi/events/EventContext";
 import { EventContext } from "tenshi/events/TenshiEvents";
+import { languageOfUser } from "tenshi/i18n/PersonLanguage";
 import { debuggingMessage } from "tenshi/utils/logsUtils";
-import { ConstMessagesJson } from "tenshi/consts/Const";
 import { AIUsage } from "tenshi/ai/AITypes";
 import { currentCreditMeter } from "tenshi/ai/usage/CreditMeter";
 import { AiRun } from "tenshi/ai/entities/AiRun";
 import { ConversationStore, StoredMessageInput } from "tenshi/ai/memory/ConversationStore";
 import { agentRunDefinition } from "tenshi/ai/agents/AgentRuns";
-import { PauseReason } from "tenshi/ai/agents/RunErrors";
-import { fillMessage, pauseMessage } from "tenshi/ai/agents/RunMessages";
+import { PauseReason, RunErrorCode } from "tenshi/ai/agents/RunErrors";
+import { failMessage, pauseMessage } from "tenshi/ai/agents/RunMessages";
 import { RunRepository } from "tenshi/ai/agents/RunRepository";
 import { lastAgentText, RunStep, summarize } from "tenshi/ai/agents/RunStore";
 
@@ -37,12 +37,13 @@ export class RunLifecycle {
     constructor(readonly runs: RunRepository = new RunRepository(),
                 readonly conversations: ConversationStore = new ConversationStore()) {}
 
-    /** completed with [output] (the answer of the run goes to its conversation). */
-    async complete(run: AiRun, leaseToken: string, output: string, usage: AIUsage): Promise<boolean> {
+    /** completed with [output] (the answer of the run goes to its conversation; 3.1.23: with [made], its model, credits and tools). */
+    async complete(run: AiRun, leaseToken: string, output: string, usage: AIUsage, made: Partial<StoredMessageInput> = {},
+                   reason: "out_of_bounds" | "unconfirmed" | null = null): Promise<boolean> {
         return this.end(run, ["running"], leaseToken, {
             status: "completed", output, output_preview: summarize(output, 1000), is_partial: false, lease_token: null,
-            resume_decision: null, finished_date: new Date(),
-        }, [{ role: "assistant", kind: "message", runId: run.id, content: output, usage }], "ai_run.completed", { partial: false });
+            resume_decision: null, finished_date: new Date(), ...(reason === null ? {} : { close_reason: reason }),
+        }, [{ ...made, role: "assistant", kind: "message", runId: run.id, content: output, usage }], "ai_run.completed", { partial: false });
     }
 
     /** paused with [reason] and [detail] (the message says why and what it asks). */
@@ -52,13 +53,13 @@ export class RunLifecycle {
         }, [{ role: "assistant", kind: "run_pause", runId: run.id, content: pauseMessage(reason, detail) }], "ai_run.paused", { reason });
     }
 
-    /** failed with [error] (a message of Tenshi, masked and short). */
-    async fail(run: AiRun, from: string[], leaseToken: string | null, error: string): Promise<boolean> {
+    /** failed: [code] is what the person reads (in words); [error], masked and short, is for who runs the application. */
+    async fail(run: AiRun, from: string[], leaseToken: string | null, error: string, code: RunErrorCode): Promise<boolean> {
         const message = summarize(error, 500);
         return this.end(run, from, leaseToken, {
-            status: "failed", error_message: message, lease_token: null, resume_decision: null, finished_date: new Date(),
-        }, [{ role: "assistant", kind: "run_error", runId: run.id, content: fillMessage(ConstMessagesJson.AI_RUN_FAILED, { error: message }) }],
-        "ai_run.failed", { error: message });
+            status: "failed", error_code: code, error_message: message, lease_token: null, resume_decision: null, finished_date: new Date(),
+        }, [{ role: "assistant", kind: "run_error", runId: run.id, content: failMessage(code, run.user_id ? await languageOfUser(run.user_id) : "en") }],
+        "ai_run.failed", { error: message, code });
     }
 
     /** completed with the partial result: closed (POST /close) or canceled (POST /cancel). */

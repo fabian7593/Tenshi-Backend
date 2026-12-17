@@ -5,6 +5,8 @@ import type { EventBus } from "tenshi/events/EventBus";
 import type { TenshiEventMap } from "tenshi/events/TenshiEvents";
 import type { JobQueue } from "tenshi/queue/JobQueue";
 import type { AppConfig } from "tenshi/config/ConfigManager";
+import type { JsonSchema } from "tenshi/ai/json/JsonSchema";
+import { DatasetDefinition, checkDataset } from "tenshi/reports/DatasetDefinition";
 import { Language, SUPPORTED_LANGUAGES, isSupportedLanguage } from "tenshi/i18n/Languages";
 
 /*
@@ -175,6 +177,48 @@ export interface ModuleMcpTool {
      * as the token and the link of an invitation, which the server sends by email ({ hidden: ["token", "accept_url"] })
      */
     hidden?: string[];
+    /**
+     * 3.1.23: the optional arguments offered to the model, each one with what it is in plain words ({ q: "Part of a name; leave
+     * it out for everybody" }). The other optional ones of the route (pages, sorts, dates) are not offered: a small model fills
+     * in what it sees. A required one is always offered. Without this key, every argument of the route is.
+     */
+    arguments?: Record<string, string>;
+    /**
+     * 3.1.23: the only keys of the answer (of each row, when it is a list) a model reads: names and states instead of
+     * identifiers and dates. Fewer credits, and better answers. Without this key, the whole answer.
+     */
+    fields?: string[];
+    /**
+     * 3.1.24: how the person who approves a call reads the values that are codes, by argument: "Collaborator" for the role
+     * "CUSTOMER". Beside the exact arguments, never instead of them; it may also name one the model left out (its default).
+     */
+    texts?: (args: Record<string, unknown>, person: ToolPerson) => Promise<Record<string, string>>;
+    /**
+     * 3.1.25: what depends on who uses it: its description and its arguments for this person (the data they may ask about), or
+     * null when it offers them nothing: it is then not offered. Read each time the tools are listed.
+     */
+    prepare?: (person: ToolPerson) => Promise<{ description?: string; inputSchema?: JsonSchema } | null>;
+    /**
+     * 3.1.25: what the chat draws under an answer that used it, from the arguments of the call: { kind, data }. The message
+     * keeps it, so data says what to ask again (a query), never the answer. null: nothing to draw.
+     */
+    card?: (args: Record<string, unknown>, person: ToolPerson) => Promise<ToolCard | null>;
+}
+
+/** Something a screen draws under an answer of the chat: each kind has its component in the web ("report"). */
+export interface ToolCard {
+    kind: string;
+    data: Record<string, unknown>;
+}
+
+/** Who reads the texts of a call, or uses a tool. */
+export interface ToolPerson {
+    userId: string;
+    organizationId: string | null;
+    language: Language;
+    /** 3.1.27: only in `prepare`: the role of the person here, and whether it is the super admin */
+    role?: string | null;
+    isAdmin?: boolean;
 }
 
 /** A prompt of the registry of prompts (tenshi/ai/prompts) offered as an MCP prompt (module mcp). */
@@ -263,6 +307,8 @@ export interface TenshiModuleDefinition {
     mcpTools?: ModuleMcpTool[];
     /** Its prompts of the registry offered as MCP prompts (module mcp); none by default */
     mcpPrompts?: ModuleMcpPrompt[];
+    /** 3.1.25: the data it opens to the reports (module reports), with who may read each one; none by default */
+    datasets?: DatasetDefinition[];
 }
 
 /** A tenant entity with its column (the default "tenant_id" filled in) and, when declared, whose its rows are. */
@@ -335,8 +381,20 @@ function checkMcpTools(tools: unknown, moduleName: string): ModuleMcpTool[] {
         if (tool.hidden !== undefined && (!Array.isArray(tool.hidden) || (tool.hidden as unknown[]).some((key: unknown) => typeof key !== "string" || key === ""))) {
             throw new Error(`${label}: hidden must be a list of the keys of the answer to hide`);
         }
+        if (tool.fields !== undefined && (!Array.isArray(tool.fields) || tool.fields.length === 0
+            || (tool.fields as unknown[]).some((key: unknown) => typeof key !== "string" || key === ""))) {
+            throw new Error(`${label}: fields must be a list of the keys of the answer the model reads`);
+        }
+        if (tool.arguments !== undefined && (tool.arguments === null || typeof tool.arguments !== "object" || Array.isArray(tool.arguments)
+            || Object.values(tool.arguments).some(text => !isShortText(text, 300)))) {
+            throw new Error(`${label}: arguments must be an object: the name of each argument and what it is (at most 300 characters)`);
+        }
+        for (const key of ["texts", "prepare", "card"] as const) {
+            if (tool[key] !== undefined && typeof tool[key] !== "function") throw new Error(`${label}: ${key} must be a function`);
+        }
         return Object.freeze({
             ...tool, fixed: tool.fixed ? Object.freeze({ ...tool.fixed }) : undefined, hidden: tool.hidden ? Object.freeze([...tool.hidden]) : undefined,
+            fields: tool.fields ? Object.freeze([...tool.fields]) : undefined, arguments: tool.arguments ? Object.freeze({ ...tool.arguments }) : undefined,
         }) as ModuleMcpTool;
     });
 }
@@ -424,6 +482,7 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
     }
     const mcpTools = checkMcpTools(definition.mcpTools, name);
     const mcpPrompts = checkMcpPrompts(definition.mcpPrompts, name);
+    for (const dataset of definition.datasets ?? []) checkDataset(dataset);
     return Object.freeze({
         ...definition,
         name,
@@ -431,6 +490,7 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         udcTypes,
         mcpTools,
         mcpPrompts,
+        datasets: [...(definition.datasets ?? [])],
         auditedActions: textList(definition.auditedActions, "auditedActions", name),
         migrations: textList(definition.migrations, "migrations", name),
         tables: textList(definition.tables, "tables", name),

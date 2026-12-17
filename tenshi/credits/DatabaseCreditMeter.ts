@@ -31,7 +31,7 @@ import { CreditCapService, creditCaps } from "tenshi/credits/CreditCaps";
     also for the calls of the system, which spend the money of the platform too.
 
     F1, the runs of agents: settle tells the call context what was charged (context.onCredits, the
-    credits of each step), balanceOf answers the credits of the owner (POST /ai/runs/:id/continue
+    credits of each step; 3.1.25: 0 for a call the platform pays, context.free), balanceOf answers the credits of the owner (POST /ai/runs/:id/continue
     answers 402 with them when none are left) and releaseRun frees what a run that ended still holds.
 
     3.1.4, what the plan of the owner may use (tenshi/ai/AITiers.ts): a free plan only the models that
@@ -77,8 +77,9 @@ export class DatabaseCreditMeter implements IAICreditMeter {
             if (error.code === "cap_reached") return new AICreditsError(error.message, error.cap);
             return error.code === "insufficient_credits" || error.code === "payment_failed" ? new AICreditsError(error.message) : error;
         };
-        if (amount === 0) {
-            // Nothing is held, so only a cap of 0 ("no AI") refuses it
+        if (amount === 0 || context.free === true) {
+            // Nothing is held (it costs nothing, or the platform pays it: 3.1.25), so only a cap of 0 ("no AI") refuses it.
+            // A check of the rules never stops because the company has no credits: what stops is the question itself
             await this.caps.assertSomeCredits(owner, context.userId ?? null).catch((error: unknown) => { throw asAICredits(error); });
             return null;
         }

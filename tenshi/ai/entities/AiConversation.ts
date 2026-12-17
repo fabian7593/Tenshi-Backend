@@ -58,6 +58,14 @@ export class AiConversation {
   @Column({ type: "datetime", nullable: true, default: null })
   summarized_date: Date | null;
 
+  /** 3.1.27: the last sign of life of who writes an answer here now (null: nobody does; OpenQuestions.ts) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  answering_since: Date | null;
+
+  /** 3.1.27: the person asked to stop that answer */
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
+  answering_stop: boolean;
+
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 

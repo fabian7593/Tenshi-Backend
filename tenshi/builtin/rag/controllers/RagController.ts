@@ -6,15 +6,17 @@ import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } 
 import { idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
 import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
-import { ragService } from "@TenshiJS/ai/rag/RagService";
-import { assertManagesSources, sharingAgencyOfRequest, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess";
+import { sendFileOf, textViewOf } from "@TenshiJS/ai/rag/RagFiles";
+import { RagError, ragService } from "@TenshiJS/ai/rag/RagService";
+import { assertManagesSources, canDownloadSources, sharingAgencyOfRequest, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess";
 import { assertSourceRoom, sourceLimitsOf } from "@TenshiJS/ai/rag/RagLimits";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { RAG_RULES } from "@TenshiJS/builtin/rag/utils/RagErrorRules";
+import { RAG_DOWNLOAD_PERMISSION } from "@TenshiJS/builtin/rag/utils/RagPermissions";
 import {
     answerToResponse, collectionOf, documentToResponse, hitToResponse, RAG_DOCUMENT_STATES, readDocumentInput, readQueryInput, readShareInput,
-    versionToResponse,
+    textViewToResponse, versionToResponse,
 } from "@TenshiJS/builtin/rag/dtos/RagDTO";
 
 /** 3.1.8: the space of the request, the owner of its wallet of credits: the person (single mode) or the active organization. */
@@ -130,6 +132,34 @@ export default class RagController extends ActionController {
             if (id === null) return httpExec.paramsError();
             const { fromAgency, versions } = await ragService().versionsOf(readerSpaceOf(viewer), id, await agencyOfRequest());
             return httpExec.successAction(versions.map(version => versionToResponse(version, fromAgency)), ConstHTTPRequest.GET_ALL_SUCCESS);
+        });
+    }
+
+    /** GET /rag/documents/:id/text: 3.1.27, what the AI reads of a source, to read it on the screen (no credits) */
+    async text(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.GET_BY_ID, async ({ viewer, httpExec }) => {
+            const id = idParam(reqHandler.getRequest());
+            if (id === null) return httpExec.paramsError();
+            const document = await ragService().get(readerSpaceOf(viewer), id, await agencyOfRequest());
+            const canDownload = await canDownloadSources(viewer.role, document.fromAgency === true);
+            return httpExec.successAction(textViewToResponse(document, await textViewOf(document), canDownload), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    /** GET /rag/documents/:id/file: 3.1.27, the file of a source (the original PDF or Word file, or the text), with rag.download */
+    async download(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.GET_BY_ID, async ({ viewer, httpExec }) => {
+            const id = idParam(reqHandler.getRequest());
+            if (id === null) return httpExec.paramsError();
+            const document = await ragService().get(readerSpaceOf(viewer), id, await agencyOfRequest());
+            if (!(await canDownloadSources(viewer.role, document.fromAgency === true))) {
+                throw new RagError("FORBIDDEN", `Downloading the sources of the company needs the permission ${RAG_DOWNLOAD_PERMISSION}`);
+            }
+            await recordAudit({
+                action: "rag_document.downloaded", entity: "rag_document", entityId: String(document.id),
+                changes: { source: document.source, revision: document.revision }, context: eventContextOf(reqHandler.getResponse()),
+            });
+            await sendFileOf(reqHandler.getRequest(), reqHandler.getResponse(), document);
         });
     }
 

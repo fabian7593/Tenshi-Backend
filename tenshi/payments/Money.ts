@@ -9,9 +9,9 @@ import { PaymentError } from "tenshi/payments/PaymentErrors";
 */
 
 /** Currencies without decimals (ISO 4217 exponent 0). */
-const ZERO_DECIMAL = new Set(["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"]);
+export const ZERO_DECIMAL: ReadonlySet<string> = new Set(["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"]);
 /** Currencies with three decimals (ISO 4217 exponent 3). */
-const THREE_DECIMALS = new Set(["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"]);
+export const THREE_DECIMALS: ReadonlySet<string> = new Set(["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"]);
 
 /** Whether [currency] looks like an ISO 4217 code (three capital letters). */
 export function isCurrencyCode(currency: unknown): currency is string {

@@ -3,7 +3,7 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
 import { ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
-import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
+import { companyNoticeLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { getPlan } from "@TenshiJS/billing/Plans";
 import { formatMoney } from "@TenshiJS/i18n/Formats";
 import { Language, joinSentences } from "@TenshiJS/i18n/Languages";
@@ -18,7 +18,10 @@ import { NoticeName, SystemNotice, inEveryLanguage, nameIn, noticeDate, noticeUs
         last day (once each per period); when the period ends unpaid the failed-charge notice says "your period ended, pay to keep the plan";
       - a renewal charge failed (the first time and after each retry): when the next retry is, or that there is none, and until
         when the plan keeps working (the grace days);
-      - 2.1x: the principal payment method was declined and the backup paid the renewal (update the principal).
+      - 2.1x: the principal payment method was declined and the backup paid the renewal (update the principal);
+      - 3.1.27: a plan paid in advance ends in a few days and does not renew by itself (PLANS.EXPIRY_NOTICE_DAYS before, once);
+      - 3.1.27: a plan of 6 months or more renews by itself in a few days: when, how much, to which card and how to avoid it
+        (PLANS.AUTO_RENEWAL_NOTICE_DAYS before, once per period).
     Single mode: the user who owns the subscription. Multi-tenant: the owners and admins of the organization (the roles that
     have organization.billing by default). They run in the background: the billing never waits for them nor fails because of them.
     The texts are in tenshi/data/json/i18n/notices.<language>.json.
@@ -29,6 +32,8 @@ export const BILLING_NOTICES = Object.freeze({
     PAYMENT_FAILED: "SUBSCRIPTION_PAYMENT_FAILED",
     RENEWAL_DUE: "SUBSCRIPTION_RENEWAL_DUE",
     BACKUP_CHARGED: "PAYMENT_METHOD_BACKUP_CHARGED",
+    ENDS_SOON: "SUBSCRIPTION_ENDS_SOON",
+    RENEWS_SOON: "SUBSCRIPTION_RENEWS_SOON",
 });
 
 const say = textsFor("notices");
@@ -178,6 +183,38 @@ export function backupChargedNotice(plan: NoticeName, principal: { last4: string
     };
 }
 
+/** 3.1.27. {plan} and {date}: a plan paid in advance ends, with the button of the page that pays it again. */
+export function planEndsSoonNotice(plan: NoticeName, endsAt: string, timeZone: string, subscriptionId: number, plansUrl: string): SystemNotice {
+    return {
+        code: BILLING_NOTICES.ENDS_SOON, type: "BILLING",
+        texts: inEveryLanguage(language => {
+            const variables = { plan: nameIn(plan, language), date: noticeDate(endsAt, language, timeZone) };
+            return { subject: say(language, "endsSoon.subject", variables), message: say(language, "endsSoon.message", variables),
+                     short: say(language, "endsSoon.short", variables), variables };
+        }),
+        payload: { subscription_id: subscriptionId, ends_at: endsAt },
+        ...(plansUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.seePlans")), url: plansUrl } } : {}),
+    };
+}
+
+/** 3.1.27. {plan}, {date}, {amount} and {card}: a long period is charged by itself, with the button of the page that cancels it. */
+export function planRenewsSoonNotice(plan: NoticeName, renewsAt: string, amount: number, currency: string, card: { last4: string | null } | null,
+                                     timeZone: string, subscriptionId: number, billingUrl: string): SystemNotice {
+    return {
+        code: BILLING_NOTICES.RENEWS_SOON, type: "BILLING",
+        texts: inEveryLanguage(language => {
+            const variables = {
+                plan: nameIn(plan, language), date: noticeDate(renewsAt, language, timeZone), amount: formatMoney(amount, currency, language),
+                card: card?.last4 ? say(language, "trialEnding.cardEnding", { last4: card.last4 }) : say(language, "trialEnding.savedMethod"),
+            };
+            return { subject: say(language, "renewsSoon.subject", variables), message: say(language, "renewsSoon.message", variables),
+                     short: say(language, "renewsSoon.short", variables), variables };
+        }),
+        payload: { subscription_id: subscriptionId, renews_at: renewsAt, amount, currency },
+        ...(billingUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.openBilling")), url: billingUrl } } : {}),
+    };
+}
+
 export function registerBillingNotices(bus: Pick<EventBus<TenshiEventMap>, "on"> = eventBus): void {
     bus.on("subscription.trial_ending", async (event) => {
         const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
@@ -189,17 +226,29 @@ export function registerBillingNotices(bus: Pick<EventBus<TenshiEventMap>, "on">
     bus.on("subscription.renewal_failed", async (event) => {
         const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            paymentFailedNotice(await planNames(event.planCode), event.nextRetryAt, event.graceEndsAt, timeZone, event.subscriptionId, event.chargedByItself !== false, emailLink("billing")));
+            paymentFailedNotice(await planNames(event.planCode), event.nextRetryAt, event.graceEndsAt, timeZone, event.subscriptionId, event.chargedByItself !== false, companyNoticeLink("billing", event.organizationId)));
     }, { mode: "async", name: "notification:subscription-payment-failed" });
 
     bus.on("subscription.renewal_due", async (event) => {
         const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            renewalDueNotice(await planNames(event.planCode), event.dueAt, event.amount, event.currency, event.reminder, emailLink("billing"), timeZone, event.subscriptionId));
+            renewalDueNotice(await planNames(event.planCode), event.dueAt, event.amount, event.currency, event.reminder, companyNoticeLink("billing", event.organizationId), timeZone, event.subscriptionId));
     }, { mode: "async", name: "notification:subscription-renewal-due" });
 
     bus.on("payment_method.backup_charged", async (event) => {
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            backupChargedNotice(await planNames(event.planCode), event.principal, event.backup, event.subscriptionId, emailLink("billing")));
+            backupChargedNotice(await planNames(event.planCode), event.principal, event.backup, event.subscriptionId, companyNoticeLink("billing", event.organizationId)));
     }, { mode: "async", name: "notification:payment-method-backup-charged" });
+
+    bus.on("subscription.expiring", async (event) => {
+        const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
+        await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
+            planEndsSoonNotice(await planNames(event.planCode), event.expiresAt, timeZone, event.subscriptionId, companyNoticeLink("plans", event.organizationId)));
+    }, { mode: "async", name: "notification:subscription-ends-soon" });
+
+    bus.on("subscription.renewing_soon", async (event) => {
+        const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
+        await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
+            planRenewsSoonNotice(await planNames(event.planCode), event.renewsAt, event.amount, event.currency, event.card, timeZone, event.subscriptionId, companyNoticeLink("billing", event.organizationId)));
+    }, { mode: "async", name: "notification:subscription-renews-soon" });
 }

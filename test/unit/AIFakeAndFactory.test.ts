@@ -175,10 +175,16 @@ describe('AI configuration', () => {
         // REQUIRE_CITATIONS (an answer without a citation is not given as a fact)
         expect(config.AI.RAG).toEqual({ CHUNK_SIZE: 800, CHUNK_OVERLAP: 100, TOP_K: 4, RRF_K: 60, REQUIRE_CITATIONS: true, MIN_SIMILARITY: 0.35 });
         // 3.1.19: the files first, the web off and without a provider
-        expect(config.AI.KNOWLEDGE.DEFAULTS).toEqual({ SOURCES: { MODE: 'choice', DEFAULT: true }, GENERAL: { MODE: 'choice', DEFAULT: true }, WEB: { MODE: 'choice', DEFAULT: false } });
-        expect(config.AI.WEB).toEqual({ PROVIDER: 'none', BASE_URL: '', RESULTS: 4, TIMEOUT_MS: 8000, MAX_QUERY_CHARS: 300, MAX_SNIPPET_CHARS: 500 });
+        expect(config.AI.KNOWLEDGE.DEFAULTS).toEqual({ SOURCES: { MODE: 'choice', DEFAULT: true }, GENERAL: { MODE: 'choice', DEFAULT: true }, WEB: { MODE: 'choice', DEFAULT: false },
+            APP: { MODE: 'choice', DEFAULT: true, LEVEL: 'approve' } });
+        // 3.1.23: the agents use the model of the chat, examined before it works in the app
+        expect(config.AI.AGENTS).toEqual(expect.objectContaining({ PROFILE: '', MAX_TOOLS: 40, EXAM: { MODE: 'required', MIN_PERCENT: 80, RUNS: 2, AUTO: 'free' } }));
+        expect(config.AI.WEB).toEqual({
+            PROVIDER: 'none', PROFILE: '', BASE_URL: '', RESULTS: 4, TIMEOUT_MS: 8000, MAX_QUERY_CHARS: 300, MAX_SNIPPET_CHARS: 500,
+            USD_PER_SEARCH: 0.01, CONTACT: '',
+        });
         // The chat: its attachments and (3.1.18) the context of a conversation, against the window of each profile
-        expect(config.AI.CHAT).toEqual({ MAX_ATTACHMENTS: 5, CONTEXT: { AUTO_SUMMARY: true, SUMMARY_AT: 80, KEEP_MESSAGES: 4, SUMMARY_MAX_TOKENS: 600 } });
+        expect(config.AI.CHAT).toEqual({ MAX_ATTACHMENTS: 5, ON_LEAVE: "finish", CONTEXT: { AUTO_SUMMARY: true, SUMMARY_AT: 80, KEEP_MESSAGES: 4, SUMMARY_MAX_TOKENS: 600 } });
         expect(config.AI.CONTEXT_TOKENS).toBe(8192);
         expect(config.AI.PROMPTS).toEqual({ SEED_DIRS: ['src/prompts'], CACHE_SECONDS: 30 });
         expect(config.AI.EVALS).toEqual({ DIR: 'evals', MIN_CASES: 10, BOOTSTRAP_SAMPLES: 1000, CONFIDENCE: 0.95, SEED: 42 });

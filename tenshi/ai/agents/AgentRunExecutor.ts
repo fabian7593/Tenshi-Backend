@@ -5,10 +5,16 @@ import { FALLBACK_CODES, isAIError } from "tenshi/ai/AIErrors";
 import { AiRun } from "tenshi/ai/entities/AiRun";
 import { agentRunDefinition } from "tenshi/ai/agents/AgentRuns";
 import { Orchestrator, RunResume } from "tenshi/ai/agents/Orchestrator";
-import { RunLeaseLostError, RunPausedError, RunStoppedError } from "tenshi/ai/agents/RunErrors";
+import { runErrorCode, RunLeaseLostError, RunPausedError, RunStoppedError } from "tenshi/ai/agents/RunErrors";
 import { trackRunBudget, untrackRunBudget } from "tenshi/ai/agents/RunBudget";
 import { partialOf, RunLifecycle } from "tenshi/ai/agents/RunLifecycle";
 import { DatabaseRunStore, OPEN_RUN_STATES, RunRepository } from "tenshi/ai/agents/RunRepository";
+import { callCardsOf } from "tenshi/ai/agents/CallCards";
+import type { ToolCard } from "tenshi/modules/defineModule";
+import { operationOfTool } from "tenshi/ai/agents/AppTools";
+import { runKnowledgeOf, SEARCH_FILES, SEARCH_WEB } from "tenshi/ai/agents/RunKnowledge";
+import { RunStep } from "tenshi/ai/agents/RunStore";
+import { StoredMessageInput, usedTool } from "tenshi/ai/memory/ConversationStore";
 import { permissionCheckOf } from "tenshi/rbac/UserIdentity";
 import { runRules } from "tenshi/ai/agents/RunRules";
 
@@ -54,9 +60,34 @@ function parseResume(text: string | null): RunResume | null {
     }
 }
 
+/** 3.1.27: whether the last answer of a run may say that something was done when nothing was. */
+export function saysWhatNobodyDid(steps: RunStep[]): boolean {
+    const last = [...steps].reverse().find(step => step.kind === "agent" && step.status === "ok");
+    return (last?.output as { unconfirmed?: unknown } | null | undefined)?.unconfirmed === true;
+}
+
+/** 3.1.23: what made the answer of a run, kept with its message: the model of its last agent, its credits and the tools of the app. */
+export function answerOf(steps: RunStep[]): Partial<StoredMessageInput> {
+    const last = [...steps].reverse().find(step => step.kind === "agent" && step.status === "ok");
+    const calls = steps.flatMap(step => step.toolCalls);
+    const tools = calls.filter(record => operationOfTool(record.call.name) !== null).map(usedTool);
+    const used = (name: string) => calls.some(record => record.call.name === name && record.status === "ok");
+    const knowledge = [...(used(SEARCH_FILES) ? ["sources"] : []), ...(used(SEARCH_WEB) ? ["web"] : []), ...(tools.length > 0 ? ["app"] : [])];
+    return {
+        model: last?.model ?? null, provider: last?.provider ?? null, credits: steps.reduce((sum, step) => sum + step.credits, 0),
+        ...(saysWhatNobodyDid(steps) ? { unconfirmed: true } : {}), ...(tools.length > 0 ? { tools } : {}), ...(knowledge.length > 0 ? { knowledge } : {}),
+    };
+}
+
 export class AgentRunExecutor {
     constructor(private readonly runs: RunRepository = new RunRepository(),
                 private readonly lifecycle: RunLifecycle = new RunLifecycle(runs)) {}
+
+    /** 3.1.25: what the conversation of [run] draws under its answer (the query of a report its tools read). */
+    private async cardsOf(run: AiRun, steps: RunStep[]): Promise<ToolCard[]> {
+        if (!run.conversation_id || !run.user_id) return [];
+        return callCardsOf(steps.flatMap(step => step.toolCalls).filter(record => record.status === "ok").map(record => record.call), run.user_id);
+    }
 
     /** The handler of the job [job] for the run of [payload]. */
     async handle(payload: AgentRunJobPayload, job: JobContext): Promise<void> {
@@ -76,7 +107,7 @@ export class AgentRunExecutor {
         }
         const definition = agentRunDefinition(run.name);
         if (definition === null) {
-            await this.lifecycle.fail(run, ["running"], leaseToken, `The agent run "${run.name}" is not registered in this process (registerAgentRun)`);
+            await this.lifecycle.fail(run, ["running"], leaseToken, `The agent run "${run.name}" is not registered in this process (registerAgentRun)`, "changed");
             return;
         }
 
@@ -88,6 +119,7 @@ export class AgentRunExecutor {
             // The tools with a permission run only for a user who has it now (in the organization of the run)
             can: permissionCheckOf(run.user_id, run.tenant_id),
             systemSuffix: rules ? await rules.systemSuffix(run.user_id as string) : "",
+            knowledge: runKnowledgeOf(run.knowledge),
         });
         trackRunBudget(run.id, {
             override: Boolean(run.budget_override),
@@ -95,9 +127,20 @@ export class AgentRunExecutor {
             used: () => orchestrator.totals().credits,
         });
         try {
+            // 3.1.25: before its first step, what was asked: out of bounds, the run ends with the message of the company
+            if (rules !== null && steps.length === 0 && run.resume_decision === null) {
+                const input = JSON.parse(run.input ?? "null");
+                const refusal = await rules.checkInput(run.user_id as string, definition.describeInput ? definition.describeInput(input) : JSON.stringify(input));
+                if (refusal !== null) {
+                    await this.lifecycle.complete(run, leaseToken, refusal, { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, {}, "out_of_bounds");
+                    return;
+                }
+            }
             const raw = String((await definition.run(orchestrator, JSON.parse(run.input ?? "null"))) ?? "");
             const output = rules ? await rules.checkOutput(run.user_id as string, raw) : raw;
-            await this.lifecycle.complete(run, leaseToken, output, orchestrator.totals().usage);
+            await this.lifecycle.complete(run, leaseToken, output, orchestrator.totals().usage, { ...answerOf(orchestrator.steps()), cards: await this.cardsOf(run, orchestrator.steps()) },
+                // 3.1.27: its answer says that something was done and nothing was: the page of the run says it, as the chat does
+                saysWhatNobodyDid(orchestrator.steps()) ? "unconfirmed" : null);
         } catch (error) {
             await this.stopped(run, leaseToken, job, orchestrator, error);
         } finally {
@@ -129,7 +172,7 @@ export class AgentRunExecutor {
             await this.runs.moveRun(run.id, ["running"], { status: "queued", lease_token: null }, leaseToken);
             throw error;
         }
-        await this.lifecycle.fail(run, ["running"], leaseToken, String((error as any)?.message ?? error));
+        await this.lifecycle.fail(run, ["running"], leaseToken, String((error as any)?.message ?? error), runErrorCode(error));
     }
 }
 

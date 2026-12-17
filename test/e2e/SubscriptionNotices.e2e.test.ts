@@ -33,8 +33,9 @@ const startedAt = new Date(Date.now() - 5000);
 const apiKey = config.SERVER.SECRET_API_KEY;
 const PASSWORD = 'Valid#Pass1';
 const emailOf = (who: string) => `${run}-${who}@example.com`;
-const PEOPLE = ['buyer', 'trial', 'changer', 'canceler', 'ender', 'gift', 'refund', 'quiet'];
-const CODES = ['SUBSCRIPTION_ACTIVATED', 'SUBSCRIPTION_CHANGED', 'SUBSCRIPTION_CANCELED', 'SUBSCRIPTION_RESUMED', 'SUBSCRIPTION_ENDED', 'PAYMENT_REFUNDED'];
+const PEOPLE = ['buyer', 'trial', 'changer', 'canceler', 'ender', 'gift', 'refund', 'quiet', 'transfer', 'refused'];
+const CODES = ['SUBSCRIPTION_ACTIVATED', 'SUBSCRIPTION_CHANGED', 'SUBSCRIPTION_CANCELED', 'SUBSCRIPTION_RESUMED', 'SUBSCRIPTION_ENDED', 'PAYMENT_REFUNDED',
+               'TRANSFER_APPROVED', 'TRANSFER_REJECTED'];
 
 describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => {
     let app: Express;
@@ -232,6 +233,36 @@ describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => 
         expect(notices[1].message).toContain(receipt ? `receipt ${receipt.number}` : `reference ${payment.reference}`);
         expect(notices[1].payload).toEqual(expect.objectContaining({ payment_id: payment.id, refunded_amount: 400, full: false }));
         await onceEach('refund', notices);
+    });
+
+    /** [who] asks for the plan by bank transfer; answers the id of the payment that waits. */
+    const transfer = async (who: string): Promise<number> => {
+        const res = await api().post('/me/subscription').set(as(who)).set('Idempotency-Key', newKey())
+            .send({ plan_code: plans.low.code, provider: 'fake', flow: 'manual' });
+        expect({ status: res.status, payment: res.body.data?.payment?.status }).toEqual({ status: 200, payment: 'pending' });
+        return res.body.data.payment.id;
+    };
+
+    it('3.1.27: a transfer approved is told in the app (by email only when the receipt is not sent)', async () => {
+        const id = await transfer('transfer');
+        expect(await noticesOf('transfer', 0)).toEqual([]);
+        expect((await api().post(`/payments/${id}/approve`).set(as('admin')).send({ note: 'in the bank' })).status).toBe(200);
+        const notices = await noticesOf('transfer', 2);
+        expect(notices.map(notice => notice.code).sort()).toEqual(['SUBSCRIPTION_ACTIVATED', 'TRANSFER_APPROVED']);
+        const told = notices.find(notice => notice.code === 'TRANSFER_APPROVED')!;
+        expect(told.subject).toBe('We received your transfer of $10.00');
+        expect(told.payload).toEqual(expect.objectContaining({ payment_id: id, action_url: expect.stringContaining('/billing') }));
+        expect(emailsWith('transfer', told.subject)).toHaveLength(config.PAYMENTS.RECEIPTS.EMAIL ? 0 : 1);
+    });
+
+    it('3.1.27: a transfer rejected is told in the app and by email, with the reason and what to do', async () => {
+        const id = await transfer('refused');
+        expect((await api().post(`/payments/${id}/reject`).set(as('admin')).send({ reason: 'The amount is another one.' })).status).toBe(200);
+        const notices = await noticesOf('refused', 1);
+        expect(notices.map(notice => notice.code)).toEqual(['TRANSFER_REJECTED']);
+        expect(notices[0].subject).toBe('We could not confirm your transfer of $10.00');
+        expect(notices[0].message).toContain('Reason: The amount is another one. Check the transfer with your bank');
+        await onceEach('refused', notices);
     });
 
     it('NOTIFICATIONS.BILLING_UPDATES_ENABLED false: nothing is sent', async () => {

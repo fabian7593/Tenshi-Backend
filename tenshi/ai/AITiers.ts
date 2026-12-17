@@ -140,7 +140,19 @@ export class AITierService {
      * when a free plan could use one with the credits it bought and has none free.
      */
     async profileFor(tier: AITier, access: TierAccess): Promise<string> {
-        const names = this.ai.TIERS?.[tier] ?? [];
+        return this.firstUsable(tier, access, this.ai.TIERS?.[tier] ?? []);
+    }
+
+    /**
+     * 3.1.23: the profile of a call of [tier] that uses the app: AI.AGENTS.PROFILE when the SaaS set one (with the same
+     * checks of plan, margin and bought credits), else the one of the chat.
+     */
+    async agentProfileFor(tier: AITier, access: TierAccess): Promise<string> {
+        const own = this.ai.AGENTS.PROFILE;
+        return own === "" ? this.profileFor(tier, access) : this.firstUsable(tier, access, [own]);
+    }
+
+    private async firstUsable(tier: AITier, access: TierAccess, names: string[]): Promise<string> {
         if (tier === "advanced" && !access.advanced) {
             throw new AIError("model_not_in_plan", access.freeOnly
                 ? "The advanced AI is for the paid plans: change the plan to use it."

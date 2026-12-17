@@ -5,7 +5,7 @@ import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { ShareInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
-import { conversationRowToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { conversationRowToResponse, toolsToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 
 /*
@@ -140,6 +140,11 @@ export class AIShareService {
             provider: message.provider,
             tier: message.tier,
             prompt: message.prompt_key !== null && message.prompt_version !== null ? { key: message.prompt_key, version: message.prompt_version } : null,
+            knowledge: message.knowledge ? message.knowledge.split(",") : null,
+            // 3.1.23: the tools it used, without the values the other person sent; 3.1.24: and the task of a question
+            tools: toolsToResponse(JSON.parse(message.tools ?? "[]")),
+            unconfirmed: Boolean(Number(message.unconfirmed ?? 0)),
+            task: message.task ? JSON.parse(message.task) : null,
         })));
         if (source.summary && source.summary_until_id !== null && source.summary_until_id !== undefined) {
             const last = messages.reduce((found, message, index) => Number(message.id) <= Number(source.summary_until_id) ? index : found, -1);

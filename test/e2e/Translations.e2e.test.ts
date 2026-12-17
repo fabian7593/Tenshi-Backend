@@ -91,7 +91,7 @@ describeWithDb('e2e: the texts of the plans, the packs and the actions in each l
         tokens.admin = await login(config.SUPER_ADMIN.USER_EMAIL, config.SUPER_ADMIN.PASSWORD);
         for (const who of Object.keys(PEOPLE)) tokens[who] = await login(emailOf(who), PASSWORD);
         Object.assign(config.PAYMENTS.RECEIPTS, { EMAIL: true, FONTS: {} });
-        action = await ds.getRepository(CreditActionPrice).findOneByOrFail({ code: 'export_pdf' });
+        action = await ds.getRepository(CreditActionPrice).findOneByOrFail({ code: 'product_description' });
     });
 
     afterAll(async () => {
@@ -208,13 +208,13 @@ describeWithDb('e2e: the texts of the plans, the packs and the actions in each l
         });
         expect(edited.status).toBe(200);
         const actionIn = async (language: string) =>
-            (await api().get('/me/credits/prices').set(as('other', language))).body.data.find((item: any) => item.code === 'export_pdf');
+            (await api().get('/me/credits/prices').set(as('other', language))).body.data.find((item: any) => item.code === 'product_description');
         expect((await actionIn('es')).name).toBe(`Exportar ${run}`);
         expect((await actionIn('en')).name).toBe(edited.body.data.translations.en?.name ?? `Export ${run}`);
 
         // The history names the action in the language of who reads it, and the console what was written
         await creditService().grant(userOwner(ids.other), { type: 'grant', credits: 10, reason: 'test', reference: null, key: newKey(), expiresAt: null, paymentId: null, createdBy: null });
-        expect((await api().post('/examples/credits/export').set(as('other'))).status).toBe(200);
+        expect((await api().post('/examples/credits/product-description').set(as('other'))).status).toBe(200);
         const consumed = async (language: string) =>
             (await api().get('/me/credits/history').set(as('other', language))).body.data.rows.find((entry: any) => entry.type === 'consume');
         await waitFor(async () => (await consumed('es')) !== undefined);

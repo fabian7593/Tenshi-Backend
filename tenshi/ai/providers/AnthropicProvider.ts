@@ -1,7 +1,8 @@
 import { AIConfigError, AIError, AINotSupportedError } from "tenshi/ai/AIErrors";
-import { AICapabilities, AIChatRequest, AIChatResult, AIEmbedResult, AIFinishReason, AIMessage, AIToolCall, AIUsage, usageOf } from "tenshi/ai/AITypes";
+import { AICapabilities, AIChatRequest, AIChatResult, AIEmbedResult, AIFinishReason, AIMessage, AIToolCall, AIUsage, AIWebSearchResult, usageOf } from "tenshi/ai/AITypes";
 import { AIHttpClient } from "tenshi/ai/http/AIHttpClient";
 import { sseData } from "tenshi/ai/http/streamLines";
+import { readSearch, searchBody } from "tenshi/ai/providers/AnthropicSearch";
 import { HttpProviderOptions, IAIProvider } from "tenshi/ai/providers/IAIProvider";
 import { elapsed, finishWithTools, invalidResponse, parseToolArguments } from "tenshi/ai/providers/providerUtils";
 
@@ -23,6 +24,8 @@ import { elapsed, finishWithTools, invalidResponse, parseToolArguments } from "t
        on their own (cachedInputTokens), because they are charged with their own rate;
      - streaming is Server-Sent Events (message_start, content_block_*, message_delta, message_stop);
      - there is no embeddings API (use another profile for embeddings).
+
+    3.1.26, searchWeb: its own search of the web (the server tool web_search, AnthropicSearch.ts), which runs at Anthropic.
 */
 
 export const ANTHROPIC_VERSION = "2023-06-01";
@@ -165,6 +168,17 @@ export class AnthropicProvider implements IAIProvider {
             model: String(data.model ?? body.model),
             provider: this.name,
             latencyMs: elapsed(started),
+        };
+    }
+
+    /** 3.1.26: the search of the web of Claude: one search, and the pages with the facts that answer [query]. */
+    async searchWeb(query: string, count: number): Promise<AIWebSearchResult> {
+        const started = Date.now();
+        const data: any = await this.http.postJson("v1/messages", searchBody(this.options.model, query, count, acceptsSampling(this.options.model)), this.headers());
+        if (!Array.isArray(data?.content)) throw invalidResponse(this.name, "it has no content");
+        return {
+            ...readSearch(data, this.name), usage: anthropicUsage(data.usage), model: String(data.model ?? this.options.model),
+            provider: this.name, latencyMs: elapsed(started),
         };
     }
 

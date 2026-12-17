@@ -181,6 +181,8 @@
     "rag.get_all.description": "See the list of documents of the knowledge base.",
     "rag.get_by_id.name": "Open a document of the knowledge base",
     "rag.get_by_id.description": "See the detail and the state of a document of the knowledge base.",
+    "rag.download.name": "Download the sources of the company",
+    "rag.download.description": "Download the files of the knowledge base of the company. Everybody who reads the sources sees their text on the screen.",
     "rag.manage.name": "Manage the sources of the company",
     "rag.manage.description": "Add, replace and delete the sources of the knowledge base of the company and, in an agency, share them with its clients.",
     "role.assign.name": "Give roles",
@@ -272,5 +274,13 @@
     "webhook.get_by_id.name": "Open a webhook",
     "webhook.get_by_id.description": "See the detail of a webhook and its last deliveries.",
     "webhook.update.name": "Edit webhooks",
-    "webhook.update.description": "Change the address or the events of a webhook, pause it and send its messages again."
+    "webhook.update.description": "Change the address or the events of a webhook, pause it and send its messages again.",
+    "ai.tasks.name": "Write the tasks of the company",
+    "ai.tasks.description": "Write the tasks of the AI that the people of the company use with one click in the chat.",
+    "report.use.name": "Use the reports",
+    "report.use.description": "Ask the data they may already see, look at the dashboards and make their own.",
+    "report.manage.name": "Write the dashboards of the company",
+    "report.manage.description": "Make, change and delete the dashboards the people of the company see.",
+    "schedule.use.name": "Schedule tasks and dashboards",
+    "schedule.use.description": "Make a task of the AI or a dashboard they already use run by itself, for themselves."
 }

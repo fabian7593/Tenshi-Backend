@@ -118,6 +118,8 @@ export class ConstMessagesJson {
     public static readonly INVALID_QUERY_PARAMS: string = "INVALID_QUERY_PARAMS";
     public static readonly UNKNOWN_ROLE: string = "UNKNOWN_ROLE";
     public static readonly AI_DISABLED: string = "AI_DISABLED";
+    public static readonly REPORTS_DISABLED: string = "REPORTS_DISABLED";
+    public static readonly SCHEDULES_DISABLED: string = "SCHEDULES_DISABLED";
     public static readonly OAUTH_DISABLED: string = "OAUTH_DISABLED";
     public static readonly OAUTH_PROVIDER_DISABLED: string = "OAUTH_PROVIDER_DISABLED";
     public static readonly OAUTH_PROVIDER_NOT_CONFIGURED: string = "OAUTH_PROVIDER_NOT_CONFIGURED";
@@ -153,13 +155,14 @@ export class ConstMessagesJson {
     public static readonly AI_RUN_PAUSED_RUN_CAP: string = "AI_RUN_PAUSED_RUN_CAP";
     public static readonly AI_RUN_NOT_FAILED: string = "AI_RUN_NOT_FAILED";
     public static readonly AI_RUN_RETRIED: string = "AI_RUN_RETRIED";
+    public static readonly AI_MODEL_NOT_FIT: string = "AI_MODEL_NOT_FIT";
+    public static readonly AI_EXAM_STARTED: string = "AI_EXAM_STARTED";
     public static readonly AI_RUN_PAUSED_NO_CREDITS: string = "AI_RUN_PAUSED_NO_CREDITS";
     public static readonly AI_RUN_PAUSED_CAP: string = "AI_RUN_PAUSED_CAP";
     public static readonly AI_RUN_PAUSED_APPROVAL: string = "AI_RUN_PAUSED_APPROVAL";
     public static readonly AI_RUN_PAUSED_LIMIT: string = "AI_RUN_PAUSED_LIMIT";
     public static readonly AI_RUN_PAUSED_USER: string = "AI_RUN_PAUSED_USER";
     public static readonly AI_RUN_PAUSED_STALLED: string = "AI_RUN_PAUSED_STALLED";
-    public static readonly AI_RUN_FAILED: string = "AI_RUN_FAILED";
 
     // Large files (module uploads)
     public static readonly UPLOADS_DISABLED: string = "UPLOADS_DISABLED";

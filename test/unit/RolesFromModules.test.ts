@@ -28,6 +28,8 @@ const CLIENT_GRANTS_WITH_ROLES_JSON = [
     'organization.create',
     // F2a adds the RAG: a client ingests its documents, searches them and asks questions
     'rag.create', 'rag.delete', 'rag.get_all', 'rag.get_by_id',
+    // 3.1.25 and 3.1.26 add the reports and the schedules: a client asks about its own data and schedules what it may open
+    'report.use', 'schedule.use',
     'semantic_note.create', 'semantic_note.get_all',
     'ui.organizations',
     'upload.create', 'upload.delete', 'upload.get_all', 'upload.get_by_id', 'upload.update',

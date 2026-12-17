@@ -15,6 +15,7 @@ import { agentRunDefinition } from "tenshi/ai/agents/AgentRuns";
 import { AGENT_RUN_JOB } from "tenshi/ai/agents/AgentRunExecutor";
 import { RunResume } from "tenshi/ai/agents/Orchestrator";
 import { PAUSE_REASONS, PauseReason } from "tenshi/ai/agents/RunErrors";
+import { RunStep } from "tenshi/ai/agents/RunStore";
 import { partialOf, RunLifecycle } from "tenshi/ai/agents/RunLifecycle";
 import { OPEN_RUN_STATES, RunRepository, StoredRun } from "tenshi/ai/agents/RunRepository";
 import { RuleError } from "@TenshiJS/errors/RuleError";
@@ -36,7 +37,11 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 
 export type AgentRunErrorCode = "not_found" | "invalid" | "unknown_agent" | "not_paused" | "finished" | "no_credits" | "queue_off"
     // 3.1.22: the input breaks the rules of the company (422); retry of a run that did not fail (409)
-    | "out_of_bounds" | "not_failed";
+    | "out_of_bounds" | "not_failed"
+    // 3.1.23: the model of the agents did not pass its exam: it may not work in the app (409)
+    | "model_not_fit"
+    // 3.1.27: the same person has the same work being done now (409)
+    | "same_run";
 
 /** A request about a run that cannot be done as it is (the routes answer it with its status). */
 export class AgentRunError extends RuleError<AgentRunErrorCode> {
@@ -48,14 +53,30 @@ export class AgentRunError extends RuleError<AgentRunErrorCode> {
 /** The states of the runs (the filter of GET /ai/runs). */
 export const RUN_STATES = ["queued", "running", "paused", "completed", "failed"];
 
+/** The longest change a person may ask for in an action that waits. */
+export const MAX_CHANGES = 1000;
+
 /** What POST /ai/runs/:id/continue may carry. */
 export interface ContinueInput {
     /** The decision about the tool that waits (pause "approval") */
     approve?: boolean;
+    /** 3.1.27: with approve false, what to change: the action is proposed again with it, and waits again */
+    changes?: string;
     /** The answer of the question (pause "user") */
     answer?: string;
     /** 3.1.22: the new cap of the run (a pause at its own cap needs one higher than what it used) */
     maxCredits?: number;
+}
+
+/** 3.1.23: a run that begins waiting for an approval (startWaiting). */
+export interface WaitingRun {
+    name: string;
+    input: unknown;
+    /** The answer it takes the place of, when the question was asked again */
+    replaces: number | null;
+    /** The conversation it goes on (its question is there since it was asked: 3.1.27) */
+    conversationId: string;
+    maxCredits: number | null;
 }
 
 export class AgentRunService {
@@ -63,9 +84,12 @@ export class AgentRunService {
                 private readonly conversations: ConversationStore = new ConversationStore(),
                 private readonly lifecycle: RunLifecycle = new RunLifecycle(runs, conversations)) {}
 
-    /** Starts the agent run [name] with [body] (its input) for the viewer, in a conversation of the viewer (a new one by default). */
+    /**
+     * Starts the agent run [name] with [body] (its input) for the viewer, in a conversation of the viewer (a new one by default).
+     * [knowledge] is what it may look in (ai_runs.knowledge), already decided with the company.
+     */
     async start(viewer: AIViewer, name: string, body: unknown, conversationId: string | null, context: EventContext,
-                maxCredits: number | null = null): Promise<StoredRun> {
+                maxCredits: number | null = null, knowledge: string | null = null): Promise<StoredRun> {
         if (!isModuleActive("queue")) throw new AgentRunError("queue_off", getMessage(ConstMessagesJson.AI_RUNS_NEED_QUEUE));
         const definition = agentRunDefinition(name);
         if (definition === null) throw new AgentRunError("unknown_agent", getMessage(ConstMessagesJson.AI_RUN_UNKNOWN_AGENT));
@@ -83,11 +107,33 @@ export class AgentRunService {
         await withTransaction(async (manager) => {
             const conversation = existing ?? await this.conversations.create(viewer.userId, text, "agents");
             await this.runs.insertRun({ id: runId, user_id: viewer.userId, name, status: "queued", conversation_id: conversation.id,
-                                        input: JSON.stringify(input ?? null), resumes: 0, max_credits: maxCredits });
+                                        input: JSON.stringify(input ?? null), knowledge, resumes: 0, max_credits: maxCredits });
             const job = await jobQueue.enqueue(AGENT_RUN_JOB, { runId }, { manager, idempotencyKey: `${AGENT_RUN_JOB}:${runId}:0` });
             await this.runs.moveRun(runId, ["queued"], { job_id: job.id }, null, manager);
             await this.conversations.append(conversation.id, [{ role: "user", kind: "message", runId, content: text }]);
             await this.publish("ai_run.started", runId, name, viewer, context);
+        });
+        return (await this.runs.findOwned(runId, viewer)) as StoredRun;
+    }
+
+    /**
+     * 3.1.23: a run that begins waiting for an approval: the chat asked the model, and it wants to change something in the
+     * app. [step] is what was done so far (the checkpoint of its tool loop, with the call that waits) and [pause] its
+     * detail. The question enters the conversation with it; continue, close and cancel are the ones of any run.
+     */
+    async startWaiting(viewer: AIViewer, run: WaitingRun, step: RunStep, pause: Record<string, unknown>, context: EventContext): Promise<StoredRun> {
+        const runId = randomUUID();
+        await withTransaction(async (manager) => {
+            const { conversationId } = run;
+            await this.runs.insertRun({ id: runId, user_id: viewer.userId, name: run.name, status: "running", conversation_id: conversationId,
+                                        input: JSON.stringify(run.input ?? null), resumes: 0, max_credits: run.maxCredits });
+            await this.runs.saveCheckpoint(runId, null, step, {
+                steps: 1, inputTokens: step.usage.inputTokens, outputTokens: step.usage.outputTokens, credits: step.credits, durationMs: step.durationMs,
+            });
+            if (run.replaces !== null) await this.conversations.replace(conversationId, run.replaces);
+            const stored = await this.runs.findForWorker(runId, manager);
+            await this.publish("ai_run.started", runId, run.name, viewer, context);
+            await this.lifecycle.pause(stored!, ["running"], null, "approval", pause);
         });
         return (await this.runs.findOwned(runId, viewer)) as StoredRun;
     }
@@ -124,8 +170,15 @@ export class AgentRunService {
 
         if (reason === "approval") {
             if (typeof body?.approve !== "boolean") throw new AgentRunError("invalid", "\"approve\" is required: true to run the action, false to refuse it").withFields(fieldError("approve", body?.approve === undefined ? "required" : "invalid"));
-            resume = { step, decision: body.approve ? "approved" : "rejected" };
-            decision = `${body.approve ? "Approve" : "Reject"} ${String(detail.tool ?? "the action")}`;
+            const changes = typeof body.changes === "string" ? body.changes.trim() : "";
+            if (changes !== "" && body.approve) {
+                throw new AgentRunError("invalid", "\"changes\" goes with \"approve\": false: the action is proposed again with them").withFields(fieldError("changes", "invalid"));
+            }
+            if (changes.length > MAX_CHANGES) {
+                throw new AgentRunError("invalid", `"changes" is a text of at most ${MAX_CHANGES} characters`).withFields(fieldError("changes", "too_long", { max: MAX_CHANGES }));
+            }
+            resume = changes === "" ? { step, decision: body.approve ? "approved" : "rejected" } : { step, decision: "changes", answer: changes };
+            decision = changes !== "" ? changes : `${body.approve ? "Approve" : "Reject"} ${String(detail.tool ?? "the action")}`;
         } else if (reason === "user") {
             const answer = typeof body?.answer === "string" ? body.answer.trim() : "";
             if (answer === "" || answer.length > 8000) {
@@ -179,7 +232,7 @@ export class AgentRunService {
         if (agentRunDefinition(run.name) === null) throw new AgentRunError("unknown_agent", getMessage(ConstMessagesJson.AI_RUN_UNKNOWN_AGENT));
         await withTransaction(async (manager) => {
             const moved = await this.runs.moveRun(run.id, ["failed"], {
-                status: "queued", pause_reason: null, pause_detail: null, resume_decision: null, error_message: null,
+                status: "queued", pause_reason: null, pause_detail: null, resume_decision: null, error_code: null, error_message: null,
                 finished_date: null, resumes: run.resumes + 1,
             }, null, manager);
             if (!moved) throw new AgentRunError("not_failed", getMessage(ConstMessagesJson.AI_RUN_NOT_FAILED));

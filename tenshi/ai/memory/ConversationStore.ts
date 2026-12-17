@@ -49,8 +49,71 @@ export interface StoredMessageInput {
     prompt?: { key: string; version: number } | null;
     /** 3.1.15: the AI credits the answer was charged */
     credits?: number;
-    /** 3.1.19: what the answer used ("sources", "general", "web") */
+    /** 3.1.19: what the answer used ("sources", "general", "web"; 3.1.23: "app") */
     knowledge?: string[] | null;
+    /** 3.1.23: the tools of the app it used and how each one ended; args goes back to the model as the history, never to the API */
+    tools?: UsedTool[] | null;
+    /** 3.1.23: the answer says that something was done in the app, and nothing was */
+    unconfirmed?: boolean;
+    /** 3.1.24: the task a question came from ({ id, title, values }, kept as JSON) */
+    task?: unknown | null;
+    /** 3.1.25: what the chat draws under the answer ([{ kind, data }], kept as JSON) */
+    cards?: unknown[] | null;
+}
+
+/** 3.1.23: a tool of the app an answer used. */
+export interface UsedTool {
+    name: string;
+    status: string;
+    args?: Record<string, unknown>;
+}
+
+/** The longest value of an argument that is kept with an answer. */
+const MAX_KEPT_VALUE = 200;
+
+/** 3.1.23: what is kept of a tool call with its answer: its name, how it ended and its values (the long ones, cut). */
+export function usedTool(record: { call: { name: string; arguments: Record<string, unknown> | null }; status: string }): UsedTool {
+    const args = Object.fromEntries(Object.entries(record.call.arguments ?? {}).slice(0, 20).map(([key, value]) => {
+        const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
+        return [key, text.length > MAX_KEPT_VALUE ? `${text.slice(0, MAX_KEPT_VALUE)}…` : value];
+    }));
+    return { name: record.call.name, status: record.status, args };
+}
+
+/** What the model reads of a tool call of an earlier answer: how it ended (its result is in that answer; read again, it is the one of now). */
+const EARLIER_RESULT: Record<string, string> = {
+    ok: "Done. The answer that follows was written with its result.",
+    rejected: "The person did not approve it: nothing was done.",
+    changes: "The person asked for a change in it: this one was not done.",
+};
+
+/**
+ * 3.1.23: the tool calls of an earlier answer as the model made them. Without them the history shows answers that say "I
+ * invited Ana" with no call, and the model learns to say it without doing it.
+ */
+function earlierCalls(row: AiMessage): AIMessage[] {
+    let used: UsedTool[] = [];
+    try {
+        used = JSON.parse(row.tools ?? "[]");
+    } catch {
+        return [];
+    }
+    // Without its values (a copy of the conversation of another person) a call would teach to call with nothing
+    if (!Array.isArray(used) || used.length === 0 || used.some(tool => tool.args === undefined)) return [];
+    const calls = used.map((tool, index) => ({ id: `m${row.id}_${index}`, name: tool.name, arguments: tool.args ?? {} }));
+    return [
+        { role: "assistant", content: "", toolCalls: calls },
+        ...calls.map((call, index): AIMessage => ({
+            role: "tool", toolCallId: call.id, toolName: call.name, content: EARLIER_RESULT[used[index].status] ?? "ERROR: it was not done.",
+        })),
+    ];
+}
+
+/** A message of the history: what was said, and the tool calls before it (3.1.23). */
+export interface HistoryRow {
+    id: number;
+    message: AIMessage;
+    calls: AIMessage[];
 }
 
 /** 3.1.15: the last question of a chat and its answer ("Another answer" asks it again). */
@@ -61,6 +124,8 @@ export interface LastExchange {
 
 /** The kinds a model receives as the history of a chat. */
 export const HISTORY_KINDS: AiMessageKind[] = ["message", "stopped", "run_partial"];
+/** 3.1.23: the moments of a run a model is told only while they are the last one of the run: it waits, or it failed. */
+const OPEN_RUN_KINDS: AiMessageKind[] = ["run_pause", "run_error"];
 
 export class ConversationStore {
     private readonly conversations = new GenericRepository(AiConversation);
@@ -93,18 +158,20 @@ export class ConversationStore {
      * before [beforeId] (when given), oldest first, with their ids. Every one: the chat never drops messages without
      * a word, it summarizes them (AIChatContext).
      */
-    async historyRows(conversationId: string, afterId: number | null, beforeId: number | null = null): Promise<{ id: number; message: AIMessage }[]> {
-        const where: Record<string, unknown> = { conversation_id: conversationId, kind: In(HISTORY_KINDS) };
+    async historyRows(conversationId: string, afterId: number | null, beforeId: number | null = null): Promise<HistoryRow[]> {
+        const where: Record<string, unknown> = { conversation_id: conversationId, kind: In([...HISTORY_KINDS, ...OPEN_RUN_KINDS]) };
         if (afterId !== null && beforeId !== null) where.id = Between(afterId + 1, beforeId - 1);
         else if (afterId !== null) where.id = MoreThan(afterId);
         else if (beforeId !== null) where.id = LessThan(beforeId);
-        const rows: AiMessage[] = await this.messages.findByOptions(false, true, { where, order: { id: "ASC" } });
-        return rows.map(row => ({ id: Number(row.id), message: { role: row.role === "assistant" ? "assistant" : "user", content: row.content } }));
+        const found: AiMessage[] = await this.messages.findByOptions(false, true, { where, order: { id: "ASC" } });
+        // 3.1.23: a change that still waits for the person is said to the model (else it would ask for it again)
+        const rows = found.filter((row, index) => !(OPEN_RUN_KINDS as string[]).includes(row.kind) || !found.slice(index + 1).some(later => later.run_id === row.run_id));
+        return rows.map(row => ({ id: Number(row.id), message: { role: row.role === "assistant" ? "assistant" : "user", content: row.content }, calls: earlierCalls(row) }));
     }
 
-    /** 3.1.18: the messages of [historyRows], ready to send to a model. */
-    async history(conversationId: string, afterId: number | null, beforeId: number | null = null): Promise<AIMessage[]> {
-        return (await this.historyRows(conversationId, afterId, beforeId)).map(row => row.message);
+    /** 3.1.18: the messages of [historyRows], ready to send to a model (3.1.23: [withCalls], with the tools of the app each answer used). */
+    async history(conversationId: string, afterId: number | null, beforeId: number | null = null, withCalls: boolean = false): Promise<AIMessage[]> {
+        return (await this.historyRows(conversationId, afterId, beforeId)).flatMap(row => withCalls ? [...row.calls, row.message] : [row.message]);
     }
 
     /** 3.1.18: keeps [summary] as the summary of [conversation] up to the message [untilId], adding [credits] to what summaries cost. */
@@ -139,6 +206,10 @@ export class ConversationStore {
                 prompt_version: entry.prompt ? entry.prompt.version : null,
                 credits: Math.max(0, Math.round(entry.credits ?? 0)),
                 knowledge: entry.knowledge ? entry.knowledge.join(",").slice(0, 40) : null,
+                tools: entry.tools && entry.tools.length > 0 ? JSON.stringify(entry.tools) : null,
+                unconfirmed: entry.unconfirmed === true,
+                task: entry.task ? JSON.stringify(entry.task) : null,
+                cards: entry.cards && entry.cards.length > 0 ? JSON.stringify(entry.cards) : null,
             }));
             ids.push(Number(saved.id));
         }

@@ -14,7 +14,7 @@ import {
     negotiateProtocolVersion, rpcError, rpcResult, textResult,
 } from "tenshi/mcp/McpProtocol";
 import { CatalogTool, catalogTools, inScope, promptsFor, toolDescriptor, toolsFor } from "tenshi/mcp/server/McpCatalog";
-import { routeCallOf, withoutHidden } from "tenshi/mcp/server/McpToolSchemas";
+import { routeCallOf, withOnlyFields, withoutHidden } from "tenshi/mcp/server/McpToolSchemas";
 import { identityCan } from "tenshi/rbac/UserIdentity";
 
 /*
@@ -163,7 +163,10 @@ export class McpEndpoint {
                 ipAddress: caller.context.ipAddress ?? "unknown_ip", requestId: caller.context.requestId,
             }, settings.TIMEOUT_MS);
             status = answer.status;
-            result = toolResultOf(answer.status, withoutHidden(answer.body, tool.hidden ?? []), settings.MAX_RESULT_CHARS);
+            const body = withoutHidden(answer.body, tool.hidden ?? []) as any;
+            const read = tool.fields !== undefined && answer.status < 300 && body !== null && typeof body === "object" && "data" in body
+                ? { ...body, data: withOnlyFields(body.data, tool.fields) } : body;
+            result = toolResultOf(answer.status, read, settings.MAX_RESULT_CHARS);
         } catch (error) {
             result = textResult(maskSecretsForLog(String((error as any)?.message ?? error)).slice(0, 300), true);
             status = 504;

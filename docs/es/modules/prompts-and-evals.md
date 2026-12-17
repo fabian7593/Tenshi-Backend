@@ -305,4 +305,4 @@ Result: PASSED
 El modelo fake responde el objeto más simple que cabe en el esquema: siempre es JSON válido (100 %) pero no entiende nada (priority 20 %). Esa es justo la diferencia que miden las métricas. Ahora agrega `--ci`: sigue pasando, porque solo `valid_json` tiene umbral. Agrega `"threshold": 0.8` a `priority` en `evals/ai.task_extractor.json` y corre otra vez: el código de salida pasa a 1 (deshaz el cambio después con `git checkout evals/ai.task_extractor.json`). Después lee la prueba `the CI mode fails when a metric is below its threshold, and passes when every one is above` en `test/unit/Evals.test.ts`.
 
 ---
-**Anterior:** [MCP: servidor y cliente](mcp.md) · **Siguiente:** [Webhooks](webhooks.md) · **Índice:** [Índice de la documentación](../README.md)
+**Anterior:** [MCP: servidor y cliente](mcp.md) · **Siguiente:** [Reportes y tableros](reports.md) · **Índice:** [Índice de la documentación](../README.md)

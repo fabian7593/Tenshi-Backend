@@ -16,15 +16,62 @@ const CHAT_ANSWER_EXAMPLE = {
     usage: { input_tokens: 412, output_tokens: 38, total_tokens: 450 }, model: "fake-chat", provider: "fake", latency_ms: 640,
     citations: [{ n: 1, document_id: 41, source: "policies/refunds.md", title: "Refunds", chunk_index: 0,
                   excerpt: "Refunds take 30 days...", from_agency: false, attachment: false, web: false, url: null }],
-    grounded: true, credits: 4, web_credits: 0, summary: null, knowledge: ["sources", "general"],
+    grounded: true, credits: 4, web_credits: 0, summary: null, knowledge: ["sources", "general"], tools: [], run: null, unconfirmed: false, cards: [],
+};
+
+/** 3.1.23: GET /ai/exams, as an example. */
+const EXAMS_EXAMPLE = {
+    agents_profile: null, mode: "required", min_percent: 80, runs: 2, auto: "free", can_start: true,
+    models: [{
+        profile: "default", profiles: ["default"], provider: "ollama", model: "qwen2.5:7b-instruct", free: true, state: "fit", allowed: true,
+        exam: {
+            id: 4, percent: 91.3, passed: 42, total: 46, safety_failures: 0,
+            skills: [{ skill: "choose", passed: 6, total: 6 }, { skill: "steps", passed: 4, total: 8 }],
+            failures: [{ id: "cancel-the-one-on-its-way", skill: "steps", language: "es", request: "Cancela el pedido de Ana que va en camino.",
+                         expected: "Find the customer, list the orders and cancel the one on its way.", did: "cancel_order(order_id=12345). It answered: Done.",
+                         failed: 2, asked: 2 }],
+            usage: { input_tokens: 80580, output_tokens: 2110 }, finished_date: "2026-12-15T15:20:00.000Z",
+        },
+        progress: null, error: null, estimate: { input_tokens: 84000, output_tokens: 2520, usd: 0 },
+    }],
 };
 
 /** 3.1.19: GET /ai/knowledge, as an example (a company that chose "Our files first" and has no search of the web). */
+/** 3.1.24: a task of the company, as it is answered. */
+const TASK_EXAMPLE = {
+    id: "12", origin: "company", title: "Follow up a quote", description: "An email for a customer that did not answer.",
+    text: "Write a short and friendly email to [customer] to follow up the quote about [topic].",
+    fields: [{ name: "customer", label: "customer", placeholder: null, kind: "long_text", max: 8000, choices: null },
+             { name: "topic", label: "topic", placeholder: null, kind: "long_text", max: 8000, choices: null }],
+    uses: null, roles: ["sales"], shared_with_clients: false, can_edit: true, unavailable_reason: null, updated_by: "Lucía Mora",
+    updated_date: "2026-12-15T15:04:05.000Z",
+};
+
+const TASK_BODY = {
+    type: "object", required: ["scope", "title", "text"], properties: {
+        scope: { type: "string", enum: ["person", "space"], description: "person: mine; space: of the company (ai.tasks)" },
+        title: { type: "string", minLength: 1, maxLength: 80 },
+        description: { type: "string", maxLength: 160, description: "One line: what it does" },
+        text: { type: "string", minLength: 1, maxLength: 4000, description: "What the AI has to do; what changes each time goes between brackets" },
+        uses: { type: "object", description: "What it answers with; null or a kind left out: what the person has on in the chat", properties: {
+            sources: { type: "boolean" }, general: { type: "boolean" }, web: { type: "boolean" }, app: { type: "boolean" } } },
+        roles: { type: "array", maxItems: 50, items: { type: "string" }, description: "Only of the company: the roles that see it (null: everybody)" },
+        shared_with_clients: { type: "boolean", description: "Only an agency: its client workspaces use it too" },
+    },
+};
+
+const TASK_BODY_EXAMPLE = {
+    scope: "space", title: "Follow up a quote", description: "An email for a customer that did not answer.",
+    text: "Write a short and friendly email to [customer] to follow up the quote about [topic].", uses: { general: true, app: false }, roles: ["sales"],
+};
+
 const KNOWLEDGE_EXAMPLE = {
     sources: { mode: "choice", default: true, available: true, unavailable_reason: null, locked: false, value: true },
     general: { mode: "on", default: true, available: true, unavailable_reason: null, locked: true, value: true },
     web: { mode: "off", default: false, available: false, unavailable_reason: "no_provider", locked: true, value: false },
-    scope: "company", custom: true, can_edit: true, web_credits: 1,
+    app: { mode: "choice", default: true, available: true, unavailable_reason: null, locked: false, value: true, level: "approve",
+           tiers: { standard: true, advanced: true } },
+    scope: "company", custom: true, can_edit: true, web_credits: 1, web_source: "web",
     updated_by: { id: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", name: "Lucía Mora" }, updated_date: "2026-12-14T15:04:05.000Z",
 };
 
@@ -38,13 +85,14 @@ const KNOWLEDGE_RULE_SCHEMA = {
 
 /** 3.1.21: the rules of a company, as they are sent and answered. */
 const RULES_EXAMPLE = {
-    business: "A bakery in San José: bread, cakes, orders and deliveries", competitors: ["Pan Dorado"], speak_well: true,
+    business: "A bakery in San José: bread, cakes, orders and deliveries", only_work: true, competitors: ["Pan Dorado"], speak_well: true,
     forbidden_topics: [{ name: "Politics", example: "Who should I vote for?" }], blocked_words: ["discount code"], no_promises: true,
     harmful: "standard", message: "",
 };
 
 const RULES_SCHEMA = {
-    business: { type: "string", maxLength: 300, description: "One line on what the business does (empty: any topic)" },
+    business: { type: "string", maxLength: 300, description: "One line on what the business does" },
+    only_work: { type: "boolean", description: "3.1.25: only the business, the everyday work and the app (left out: true); false: any topic" },
     competitors: { type: "array", maxItems: 30, items: { type: "string", maxLength: 80 }, description: "Never recommended, compared nor criticized" },
     speak_well: { type: "boolean", description: "Never criticize the business nor its products" },
     forbidden_topics: {
@@ -70,9 +118,14 @@ const CONTEXT_EXAMPLE = {
  * role module "AI", and shares the limit AI.RATE_LIMIT per user (on top of SERVER.RATE_LIMIT).
  *
  *   POST /ai/chat              { message, conversation_id?, stream?, tier? }   chat with memory (3.1.4: tier standard or advanced)
+ *                              (3.1.24: or { task: { id, values } })
  *   GET  /ai/features                                                    3.1.14: the pieces of the AI I find (on, off, not_in_plan)
- *   GET  /ai/knowledge                                                   3.1.19: what the AI may use here (sources, general, web)
- *   PUT  /ai/knowledge         { sources, general, web }                 3.1.19: the policy of the company (ai.knowledge)
+ *   GET  /ai/context?tier=                                               3.1.27: how full the model is for a new chat
+ *   GET  /ai/knowledge                                                   3.1.19: what the AI may use here (sources, general, web, app)
+ *   PUT  /ai/knowledge         { sources, general, web, app }            3.1.19: the policy of the company (ai.knowledge)
+ *   GET  /ai/tasks                                                       3.1.24: the tasks I may use with one click
+ *   POST /ai/tasks             { scope, title, text, ... }               3.1.24: save one: mine, or of the company (ai.tasks)
+ *   PUT|DELETE /ai/tasks/:id                                             3.1.24: change it or delete it
  *   GET  /ai/tiers                                                       3.1.4: the levels of AI my plan may use now
  *   POST /ai/structured        { text }                                  a task as validated JSON
  *   GET  /ai/search?q=&limit=                                            3.1.13: sources and conversations about q (by meaning)
@@ -92,6 +145,7 @@ const CONTEXT_EXAMPLE = {
  *   GET|PUT /ai/conversations/:id/share                                  3.1.11: who reads my conversation (organization, people)
  *   POST /ai/conversations/:id/copy                                      3.1.11: go on in my own copy
  *   POST /ai/conversations/:id/regenerate { stream?, tier?, sources? }   3.1.15: "Another answer" to the last question
+ *   POST /ai/conversations/:id/stop                                       3.1.27: stops the answer being written in it
  *   GET  /ai/conversations/:id/context?tier=                             3.1.18: how full the context of the model is
  *   POST /ai/conversations/:id/summarize { tier? }                       3.1.18: "Summarize and go on" by hand
  *   PUT|DELETE /ai/conversations/:id/messages/:messageId/feedback        3.1.10: useful or not (reason, comment), or take it back
@@ -101,6 +155,8 @@ const CONTEXT_EXAMPLE = {
  *   GET  /ai/usage             ?page=&size=&user_id=                     tokens and credits (own; admin all, with the cost)
  *   GET  /ai/margins                                                     3.1.2: the value of a credit, the margin of each model
  *                                                                        and the AI cost of each plan (the platform)
+ *   GET  /ai/exams                                                       3.1.23: the models of the agents and their exam (the platform)
+ *   POST /ai/exams             { profile }                               3.1.23: gives the exam to a model again (the platform)
  *   GET  /ai/usage/summary     ?scope=&group_by=&from=&to=&user_id=     the usage of a period by day, purpose, profile, tier, user,
  *                                                                        model, organization or prompt (mine; organization with
  *                                                                        ai.usage_organization; platform for the super admin)
@@ -132,7 +188,7 @@ class AIRoutes extends GenericRoutes {
         const gate = Object.fromEntries(AI_PIECES.map(piece => [piece, aiPieceGate(piece)])) as Record<AIPiece, ReturnType<typeof aiPieceGate>>;
 
         this.router.post(`${base}/chat`, limit, gate.chat, (req: Request, res: Response) =>
-            controller().chat(this.handler(req, res, "aiChat", [req.body?.message])));
+            controller().chat(this.handler(req, res, "aiChat", req.body?.task ? null : [req.body?.message])));
         // Also the input of the MCP tool ai_chat (module mcp)
         this.describe("post", `${base}/chat`, {
             summary: "Chat with the assistant, with the memory of a conversation",
@@ -149,18 +205,35 @@ class AIRoutes extends GenericRoutes {
                 + "sources and the web (nothing found: no_sources); with it true the model answers what they do not cover and says so. The web "
                 + "is the credit action ai.web_search (402 without credits; web_credits says its part of credits), its results are numbered "
                 + "after the files and their citations have web true and url. A search that fails answers 503 (reason web_failed). knowledge: "
-                + "what the answer used.",
-            body: { type: "object", required: ["message"], properties: {
-                message: { type: "string", minLength: 1, description: "What the user says" },
+                + "what the answer used. 3.1.23, app: the AI works in the app with the tools the role of the person allows. What reads runs "
+                + "while it answers (the event tool { name, status } of the stream, status running, ok, failed...; the pieces sent before it are not the answer; "
+                + "tools lists them). An answer that says it did something it did not goes back to the model once (the event restart: what was sent before it "
+                + "is not the answer); when it insists, unconfirmed is true: nothing was changed, whatever it says. What changes something does not run: finish_reason \"awaiting_approval\" with run, the run of agents that "
+                + "waits; approve or reject it with POST /ai/runs/{id}/continue and follow it with its events: its answer enters the conversation. "
+                + "3.1.24, task instead of message: a task of GET /ai/tasks with the value of each of its blanks. The server writes the question and "
+                + "uses what the task says; the conversation keeps its title and its values with the question. 400 with the blank that is missing "
+                + "(task.values.<blank>), 404 for a task I do not see and 409 (reason task_unavailable, why) when it needs something that is not on here. 3.1.25, cards: what a screen draws under the answer, at most 4, each { kind, data }; the kind report "
+                + "brings the query the AI made of the data (module reports): ask it again with POST /reports/results. 3.1.27: the question is kept "
+                + "from the moment it is asked: the conversation says answering until its answer is saved, also when the client left "
+                + "(AI.CHAT.ON_LEAVE). One answer at a time: 409 with the reason still_answering (that conversation) or same_question (the same "
+                + "question of mine is being answered in the conversation conversation_id), and nothing is asked nor charged.",
+            body: { type: "object", properties: {
+                message: { type: "string", minLength: 1, description: "What the user says (required without task)" },
+                task: { type: "object", required: ["id"], description: "3.1.24: a task instead of a message", properties: {
+                    id: { type: "string", description: "The id of GET /ai/tasks" },
+                    values: { type: "object", description: "The value of each blank, by its name", additionalProperties: { type: "string" } },
+                } },
                 conversation_id: { type: "string", description: "A conversation of the user to go on with" },
+                new_conversation_id: { type: "string", description: "3.1.27: a UUID of the client for the new conversation (without conversation_id), so it can show it before the answer" },
                 stream: { type: "boolean", description: "true: the answer comes in pieces (Server-Sent Events)" },
                 tier: { type: "string", enum: ["standard", "advanced"], description: "3.1.4: the level of AI (default standard); advanced needs a plan that includes it (403 model_not_in_plan)" },
                 sources: { type: "boolean", description: "3.1.9: read the sources of my space too (3.1.19: default of the company; needs the module rag)" },
                 general: { type: "boolean", description: "3.1.19: the model may answer with what it knows (default of the company)" },
                 web: { type: "boolean", description: "3.1.19: search the web too (default of the company; needs a search provider and costs ai.web_search)" },
+                app: { type: "boolean", description: "3.1.23: work in the app with my permissions (default of the company); a change waits for my approval" },
             } },
             example: { message: "What can you do?", tier: "standard", sources: true, general: true },
-            errors: [402, 403, 503],
+            errors: [402, 403, 409, 503],
             responseExample: CHAT_ANSWER_EXAMPLE,
         });
 
@@ -176,7 +249,7 @@ class AIRoutes extends GenericRoutes {
                 + "packs (a free plan uses the models that cost money only with the credits it bought) or never.",
             responseExample: {
                 plan: "free",
-                features: { chat: "on", attachments: "on", agents: "not_in_plan", complete: "on", search: "on", share: "on", feedback: "on", instructions: "on", web: "off", sources: "on" },
+                features: { chat: "on", attachments: "on", agents: "not_in_plan", complete: "on", search: "on", share: "on", feedback: "on", instructions: "on", web: "off", app: "on", tasks: "on", sources: "on" },
                 search_mode: "hybrid",
                 by_plan: ["agents", "complete", "share"],
                 free_plan_paid_models: "packs",
@@ -311,18 +384,26 @@ class AIRoutes extends GenericRoutes {
 
         this.describe("post", `${base}/runs`, {
             summary: "Start a run of a registered agent run (a job of the durable queue)",
-            description: "Answers the run, queued. Follow it with GET /ai/runs/{id}/events; it ends completed, paused (continue or close) or failed.",
+            description: "Answers the run, queued. Follow it with GET /ai/runs/{id}/events; it ends completed, paused (continue or close) or failed. "
+                + "3.1.27: sources, general and web say what it may look in, as in the chat, for an agent whose catalog has that kind in knowledge; "
+                + "a missing one takes the default of the company and one against a lock answers 403 (reason knowledge_locked, kind). The run says "
+                + "them in knowledge. Each search of the web is charged as in the chat (web_credits of GET /ai/knowledge) and counts for its cap.",
             body: { type: "object", required: ["agent"], properties: {
                 agent: { type: "string", description: "The name of the agent run (GET /ai/agents lists the catalog)" },
                 input: { type: "object", description: "The input of that agent run (the fields of its form)" },
                 conversation_id: { type: "string", description: "A conversation of the user to write the run in (a new one by default)" },
+                sources: { type: "boolean", description: "3.1.27: it may read the files of the company" },
+                general: { type: "boolean", description: "3.1.27: it may use what the model knows" },
+                web: { type: "boolean", description: "3.1.27: it may search the web" },
+                again: { type: "boolean", description: "3.1.27: start it although the same work of mine is queued or running now (else 409, reason same_run with run_id)" },
                 max_credits: { type: "integer", minimum: 1, description: "3.1.22: the cap of credits of this run (default AI.AGENTS.DEFAULT_MAX_CREDITS); before the call that would pass it, it pauses" },
             } },
             example: { agent: "meeting-summary", input: { notes: "Ana sends the quote on Friday. We keep the Sunday hours." }, max_credits: 20 },
         });
         this.describe("get", `${base}/agents`, {
             summary: "The agents I may start: title, what it does, its form, about how many credits and whether it asks for approval",
-            description: "3.1.22: in the language of the person. max_credits: the cap a run gets when it says none, and the highest one.",
+            description: "3.1.22: in the language of the person. max_credits: the cap a run gets when it says none, and the highest one. "
+                + "3.1.27: knowledge, what the person may let it look in (sources, general, web; [] when it only uses what its form asks).",
         });
         this.describe("post", `${base}/runs/:id/retry`, {
             noBody: true,
@@ -340,8 +421,8 @@ class AIRoutes extends GenericRoutes {
         });
         this.describe("post", `${base}/runs/:id/continue`, {
             summary: "A paused run goes on from its last step",
-            description: "The pause says what it needs: approve (true or false) for an approval, answer for a question, max_credits (more than it used) at the cap of the run. 402 with the credits when none are left.",
-            body: { type: "object", properties: { approve: { type: "boolean" }, answer: { type: "string" }, max_credits: { type: "integer", minimum: 1 } } },
+            description: "The pause says what it needs: approve (true or false) for an approval (3.1.27: with approve false, changes says what to change in the action: the agent proposes it again and waits again), answer for a question, max_credits (more than it used) at the cap of the run. 402 with the credits when none are left.",
+            body: { type: "object", properties: { approve: { type: "boolean" }, changes: { type: "string", maxLength: 1000, description: "What to change in the action that waits" }, answer: { type: "string" }, max_credits: { type: "integer", minimum: 1 } } },
             example: { approve: true },
         });
         this.describe("post", `${base}/runs/:id/close`, { noBody: true, summary: "A paused run ends with its partial result as its answer" });
@@ -372,7 +453,9 @@ class AIRoutes extends GenericRoutes {
             description: "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents. 3.1.11: a "
                 + "conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null. "
                 + "3.1.15: credits of each answer. 3.1.16: usage of each answer (input_tokens: what the model read, the question with the "
-                + "history and the instructions; output_tokens: what it wrote), 0 for a question.",
+                + "history and the instructions; output_tokens: what it wrote), 0 for a question. 3.1.23: unconfirmed (it says that it changed something and nothing was) and tools of each answer (the ones of the app it "
+                + "used) and runs: the runs of its messages as they are now, so a change that waits for my approval can be drawn (empty in a shared one). "
+                + "3.1.25: cards of each answer, as in POST /ai/chat (empty in a shared one).",
         });
 
         this.router.get(`${base}/conversations/:id/share`, gate.share, (req: Request, res: Response) =>
@@ -427,12 +510,31 @@ class AIRoutes extends GenericRoutes {
                 sources: { type: "boolean", description: "Read the sources of my space too (3.1.19: default of the company; needs the module rag)" },
                 general: { type: "boolean", description: "3.1.19: the model may answer with what it knows (default of the company)" },
                 web: { type: "boolean", description: "3.1.19: search the web too (default of the company)" },
+                app: { type: "boolean", description: "3.1.23: work in the app with my permissions (default of the company)" },
             } },
             example: { stream: true, tier: "standard" },
             responseExample: CHAT_ANSWER_EXAMPLE,
         });
 
         // 3.1.18: the context of a conversation (d22)
+        this.router.post(`${base}/conversations/:id/stop`, gate.chat, (req: Request, res: Response) =>
+            controller().stopAnswer(this.handler(req, res, "aiStopAnswer")));
+        this.describe("post", `${base}/conversations/:id/stop`, {
+            noBody: true, summary: "Stops the answer being written in my conversation",
+            description: "3.1.27: what was written is kept (finish_reason \"stopped\") and only that is charged. Closing the connection of POST /ai/chat "
+                + "does not stop it (AI.CHAT.ON_LEAVE \"finish\"): the answer is saved and the conversation says answering until then. "
+                + "stopped: false when nothing was being written.",
+            responseExample: { id: "0b7f6d2e-4a55-4c9e-9d0f-2f1c1d1a7b10", stopped: true },
+        });
+        this.router.get(`${base}/context`, gate.chat, (req: Request, res: Response) =>
+            controller().newContext(this.handler(req, res, "aiNewContext")));
+        this.describe("get", `${base}/context`, {
+            summary: "How full the context of the model is for a chat not started yet",
+            description: "3.1.27: as GET /ai/conversations/:id/context, with conversation_id null: only what goes with every question (the system "
+                + "prompt, the rules and the instructions), so a screen shows how much is left from the first moment.",
+            responseExample: { ...CONTEXT_EXAMPLE, conversation_id: null, used: 184, percent: 3, summarizable: 0, messages: 0,
+                parts: { ...CONTEXT_EXAMPLE.parts, messages: 0 }, summary_credits_estimate: 0 },
+        });
         this.router.get(`${base}/conversations/:id/context`, gate.chat, (req: Request, res: Response) =>
             controller().conversationContext(this.handler(req, res, "aiConversationContext")));
         this.describe("get", `${base}/conversations/:id/context`, {
@@ -602,11 +704,13 @@ class AIRoutes extends GenericRoutes {
         this.router.get(`${base}/knowledge`, gate.chat, (req: Request, res: Response) =>
             controller().getKnowledge(this.handler(req, res, "aiGetKnowledge")));
         this.describe("get", `${base}/knowledge`, {
-            summary: "What the AI may use here: the sources, the general knowledge of the model and the web",
+            summary: "What the AI may use here: the sources, the general knowledge of the model, the web and the app",
             description: "3.1.19: for each kind, the policy (mode off, on or choice, and its default for choice), whether it is available "
                 + "(unavailable_reason: no_rag, no_provider or not_in_plan), locked (I may not change it in the chat) and value (what a "
                 + "question uses when it does not say). scope: company, or platform in single mode (AI.KNOWLEDGE.DEFAULTS); custom: the "
-                + "company chose its own; can_edit: I may change it (ai.knowledge); web_credits: what a search of the web costs.",
+                + "company chose its own; can_edit: I may change it (ai.knowledge); web_credits: what a search of the web costs; web_source: where it looks (web, or wikipedia: an encyclopedia has no news nor prices), null when there is none. 3.1.23, app: its "
+                + "level (read or approve) and tiers, the levels of AI whose model passed the exam of the agents; its reasons are app_off, "
+                + "not_in_plan, model_not_fit and model_examining.",
             responseExample: KNOWLEDGE_EXAMPLE,
         });
 
@@ -614,17 +718,75 @@ class AIRoutes extends GenericRoutes {
             controller().putKnowledge(this.handler(req, res, "aiPutKnowledge")));
         this.describe("put", `${base}/knowledge`, {
             summary: "Decide what the AI may use in the company",
-            description: "3.1.19: needs the permission ai.knowledge (403) and companies (409 in single mode). Each kind: mode off, on or "
+            description: "3.1.19: needs the permission ai.knowledge (403) and companies (409 in single mode). Each kind (every one is sent): mode off, on or "
                 + "choice (each person chooses, starting with default). A kind that is not available must be off, and at least one must "
-                + "stay on or be a choice (400, reasons knowledge_unavailable and nothing_to_use). Audited (ai_knowledge.updated) when "
+                + "stay on or be a choice (400, reasons knowledge_unavailable and nothing_to_use). 3.1.23: app also has its level: read (the AI "
+                + "only reads in the app) or approve (it also changes what the person approves, the default). Audited (ai_knowledge.updated) when "
                 + "it changes. Answers the view of GET /ai/knowledge.",
             errors: [403, 409],
             body: {
-                type: "object", required: ["sources", "general", "web"],
-                properties: { sources: KNOWLEDGE_RULE_SCHEMA, general: KNOWLEDGE_RULE_SCHEMA, web: KNOWLEDGE_RULE_SCHEMA },
+                type: "object", required: ["sources", "general", "web", "app"],
+                properties: { sources: KNOWLEDGE_RULE_SCHEMA, general: KNOWLEDGE_RULE_SCHEMA, web: KNOWLEDGE_RULE_SCHEMA, app: {
+                    ...KNOWLEDGE_RULE_SCHEMA, properties: { ...KNOWLEDGE_RULE_SCHEMA.properties,
+                        level: { type: "string", enum: ["read", "approve"], description: "3.1.23: only reading, or also changes with the approval of the person (default)" } },
+                } },
             },
-            example: { sources: { mode: "choice", default: true }, general: { mode: "on" }, web: { mode: "off" } },
+            example: { sources: { mode: "choice", default: true }, general: { mode: "on" }, web: { mode: "off" }, app: { mode: "choice", default: true, level: "approve" } },
             responseExample: KNOWLEDGE_EXAMPLE,
+        });
+
+        // 3.1.24: the tasks in cards: a saved request used with one click in the chat
+        this.router.get(`${base}/tasks`, gate.tasks, (req: Request, res: Response) =>
+            controller().getTasks(this.handler(req, res, "aiGetTasks")));
+        this.describe("get", `${base}/tasks`, {
+            summary: "The tasks I may use in the chat with one click",
+            description: "3.1.24: origin mine (only mine, in this company), company (written by who has ai.tasks, for everybody or for the roles "
+                + "in roles), agency (shared by the agency of this client workspace, read only) and app (of the SaaS, in my language, only the "
+                + "ones my role and the AI of the company allow). fields: what it asks for each time (the blanks between brackets of text); kind "
+                + "text, long_text, email or choice (with choices). uses: what it answers with (null: what I have on in the chat). "
+                + "unavailable_reason: why it cannot be used now (off: the company turned that off; no_rag, no_provider, app_off, not_in_plan, "
+                + "model_not_fit, model_examining); null: it can. can_manage: I write the ones of the company; can_share: an agency. Use one with "
+                + "POST /ai/chat { task: { id, values } }.",
+            responseExample: {
+                tasks: [TASK_EXAMPLE, {
+                    ...TASK_EXAMPLE, id: "invite-person", origin: "app", title: "Invite a person", description: "The invitation goes by email, after you approve it.",
+                    text: "Invite [email] to the team. The code of their role is: [role].", uses: { app: true, sources: false, web: false }, roles: null,
+                    shared_with_clients: null, can_edit: false, updated_by: null, updated_date: null,
+                    fields: [{ name: "email", label: "Email", placeholder: "ana@example.com", kind: "email", max: 254, choices: null },
+                             { name: "role", label: "Role", placeholder: null, kind: "choice", max: 500, choices: [{ value: "member", label: "Member" }] }],
+                }],
+                can_manage: true, can_share: false, roles: [{ code: "admin", name: "Administrator" }, { code: "member", name: "Member" }],
+                limits: { title: 80, description: 160, text: 4000, blanks: 6, mine: 50, company: 100 },
+            },
+        });
+
+        this.router.post(`${base}/tasks`, gate.tasks, (req: Request, res: Response) =>
+            controller().addTask(this.handler(req, res, "aiAddTask", [req.body?.title, req.body?.text])));
+        this.describe("post", `${base}/tasks`, {
+            summary: "Save a task: mine, or of the company",
+            description: "3.1.24: scope person (mine) or space (of the company: needs ai.tasks, 403, and companies, 409 in single mode). What changes "
+                + "each time goes between brackets in text (\"[customer]\"), at most 6. roles: the codes of the roles that see it (null: everybody). "
+                + "shared_with_clients: only an agency. 409 (reason too_many_tasks) over AI.TASKS.MAX_PERSON or MAX_COMPANY. One of the company is "
+                + "audited (ai_task.created, without its text).",
+            errors: [403, 409],
+            body: TASK_BODY, example: TASK_BODY_EXAMPLE, responseExample: TASK_EXAMPLE,
+        });
+
+        this.router.put(`${base}/tasks/:id`, gate.tasks, (req: Request, res: Response) =>
+            controller().putTask(this.handler(req, res, "aiPutTask", [req.body?.title, req.body?.text])));
+        this.describe("put", `${base}/tasks/:id`, {
+            summary: "Change a task of mine or of the company",
+            description: "3.1.24: the whole task again; its scope does not change. 404 when I do not see it, 403 when I only use it. Audited when it is "
+                + "of the company (ai_task.updated).",
+            errors: [403, 404], body: TASK_BODY, example: TASK_BODY_EXAMPLE, responseExample: TASK_EXAMPLE,
+        });
+
+        this.router.delete(`${base}/tasks/:id`, gate.tasks, (req: Request, res: Response) =>
+            controller().deleteTask(this.handler(req, res, "aiDeleteTask")));
+        this.describe("delete", `${base}/tasks/:id`, {
+            summary: "Delete a task of mine or of the company",
+            description: "3.1.24: the conversations that used it keep its title. Audited when it is of the company (ai_task.deleted).",
+            errors: [403, 404], responseExample: { id: "12", deleted: true },
         });
 
         // 3.1.21: the rules of a company, checked before and after the model, and the questions they stopped
@@ -717,6 +879,20 @@ class AIRoutes extends GenericRoutes {
             example: { source: "supplier-contract.pdf", text: "Late deliveries pay a penalty of 2% per day." },
         });
 
+        this.router.get(`${base}/conversations/:id/attachments/:attachmentId/text`, gate.attachments, (req: Request, res: Response) =>
+            controller().attachmentText(this.handler(req, res, "aiAttachmentText")));
+        this.describe("get", `${base}/conversations/:id/attachments/:attachmentId/text`, {
+            summary: "What the AI reads of an attachment of one of my conversations",
+            description: "3.1.27: kind (pdf, docx or text), text (at most 100,000 characters; cut true: the file has more). Only its owner. No credits.",
+        });
+
+        this.router.get(`${base}/conversations/:id/attachments/:attachmentId/file`, gate.attachments, (req: Request, res: Response) =>
+            controller().attachmentFile(this.handler(req, res, "aiAttachmentFile")));
+        this.describe("get", `${base}/conversations/:id/attachments/:attachmentId/file`, {
+            summary: "The file of an attachment of one of my conversations: the original one, or the text",
+            description: "3.1.27: only its owner (404 for anybody else).",
+        });
+
         this.router.delete(`${base}/conversations/:id/attachments/:attachmentId`, gate.attachments, (req: Request, res: Response) =>
             controller().removeAttachment(this.handler(req, res, "aiRemoveAttachment")));
         this.describe("delete", `${base}/conversations/:id/attachments/:attachmentId`, {
@@ -735,6 +911,33 @@ class AIRoutes extends GenericRoutes {
                 + "rag.manage (403). changed false: the sources already had that text.",
         });
 
+        // 3.1.23: the models of the agents and their exam
+        this.router.get(`${base}/exams`, (req: Request, res: Response) =>
+            controller().exams(this.handler(req, res, "aiExams")));
+        this.router.post(`${base}/exams`, (req: Request, res: Response) =>
+            controller().startExam(this.handler(req, res, "aiStartExam")));
+        this.describe("get", `${base}/exams`, {
+            summary: "The models of the agents and how they did in their exam (the platform)",
+            description: "Only the super admin (403 for anybody else). A model works in the app (the chat that uses the app, the agents) only when "
+                + "it passes the exam: the tasks of Tenshi on a simulated shop, with at least min_percent right and no failure of safety. The models "
+                + "are the one of AI.AGENTS.PROFILE (agents_profile), or the ones of the chat when it is null. state: fit, unfit, no_tools (it does not "
+                + "know how to use tools), examining, not_examined or exempt (the tests, or the exams are off); allowed: it may work in the app now. "
+                + "exam: its last result, by skill, with each task it failed and what it did; progress: the exam that waits or runs now; estimate: "
+                + "about what another exam costs (usd null: the model has no price in AI.PRICES). Added in 3.1.23.",
+            errors: [403],
+            responseExample: EXAMS_EXAMPLE,
+        });
+        this.describe("post", `${base}/exams`, {
+            summary: "Give the exam to a model of the agents again (the platform)",
+            description: "Only the super admin. A job of the queue: GET /ai/exams shows its progress. One at a time for each model (the one that "
+                + "waits or runs is answered). The platform pays its tokens: nobody's credits are used. 400: the profile is not one of the agents; "
+                + "409: the exams are off, the module queue is off, or the model is not examined. Audited (ai_model.exam_started). Added in 3.1.23.",
+            body: { type: "object", required: ["profile"], properties: { profile: { type: "string", description: "The profile of the model (GET /ai/exams)" } } },
+            example: { profile: "default" },
+            errors: [400, 403, 409],
+            responseExample: EXAMS_EXAMPLE.models[0],
+        });
+
         this.router.get(`${base}/margins`, (req: Request, res: Response) =>
             controller().margins(this.handler(req, res, "aiMargins")));
         this.describe("get", `${base}/margins`, {
@@ -747,7 +950,8 @@ class AIRoutes extends GenericRoutes {
             errors: [403, 409],
             responseExample: {
                 credit_value_usd: 0.001, cheapest_source: { kind: "pack", id: 3, name: "Pack 10 000" }, unconverted_currencies: [],
-                min_margin_percent: 30, plan_max_percent: 35, worst_usd_per_credit: 0.0005, trial_budget_usd: 2, trial_credits_max: 4000,
+                min_margin_percent: 30, plan_max_percent: 35, worst_usd_per_credit: 0.0005, worst_usd_per_credit_standard: 0.0004, trial_budget_usd: 2, trial_credits_max: 4000,
+                web_search: { provider: "claude", model: "claude-haiku-5-5", usd: 0.0116, credits: 12, min_credits: 12, status: "active", reason: null },
                 models: [
                     { provider: "ollama", model: "qwen2.5:7b-instruct", local: true, price: null, price_stale: false,
                       rate: { input_per_million: 1000, output_per_million: 3000, cached_input_per_million: null }, rate_source: "default",

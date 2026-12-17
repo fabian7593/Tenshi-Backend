@@ -26,31 +26,31 @@ to charge it, `docs/en/SAAS-MODELS.md` (4.8). Plans and packs are the skill `ten
    1. **Does the project use AI?** "No" or "later": `MODULES.ai=false` (and `rag`, `embeddings`, `vector`, `prompts`).
    2. **What does the AI do?** Recommend all (they cost nothing while unused): the chat (`AI.FEATURES.CHAT`, with
       attachments, sharing and feedback), the sources (`MODULES.rag`; by meaning with `MODULES.embeddings` and
-      `MODULES.vector`, else by words), `ATTACHMENTS`, `AGENTS`, `COMPLETE`, `SEARCH`, `SHARE`, `FEEDBACK`, `INSTRUCTIONS`.
-   3. **What may the AI use?** The default of a company that never chose (`AI.KNOWLEDGE.DEFAULTS.<SOURCES|GENERAL|WEB>`):
-      `MODE` `off`, `on` or `choice`, and `DEFAULT`. Recommend sources and general `choice`/`true`, web `choice`/`false`.
-      The web needs a search server (`AI.WEB.PROVIDER=searxng`, `AI.WEB.BASE_URL`), costs `ai.web_search` and sends the
-      question to the search engines: say so.
-   4. **The rules of the AI?** `AI.RULES.DEFAULTS` are the rules of a company that never wrote its own. Recommend
-      `SPEAK_WELL` and `NO_PROMISES` on, `HARMFUL` `standard`, the rest empty (each company writes its own). Its
-      `FORBIDDEN_TOPICS` and `BLOCKED_WORDS` apply in every company. The check of the topic (`AI.RULES.CHECK.ENABLED`, on)
-      uses the model of the chat or `PROFILE`; `SAFETY_PROFILE` may name a Llama Guard profile.
-   5. **Which models?** A list per level (`AI.TIERS`, standard and advanced): the local model (Ollama), OpenAI, Anthropic or
+      `MODULES.vector`, else by words), `ATTACHMENTS`, `AGENTS`, `COMPLETE`, `SEARCH`, `SHARE`, `FEEDBACK`, `INSTRUCTIONS`, `TASKS`.
+   3. **What may the AI use?** The default of a new company (`AI.KNOWLEDGE.DEFAULTS.<SOURCES|GENERAL|WEB|APP>`): `MODE`
+      `off`, `on` or `choice`, and `DEFAULT`. Recommend `choice`, on but the web. The web (`AI.WEB.PROVIDER`)
+      sends the question out: say so. `tavily` (the whole web, free up to a limit), `claude` (the whole web, paid) or `wikipedia`
+      (free, no news). The app (`AI.KNOWLEDGE.DEFAULTS.APP.LEVEL`): `read`, or `approve` (recommended).
+   4. **Which model works in the app?** `AI.AGENTS.PROFILE`: empty (the one of the chat) or a stronger profile. Run
+      `npm run ai:exam -- --profile=<name>` and show the result: under `AI.AGENTS.EXAM.MIN_PERCENT` (80) it only talks.
+   5. **The rules of the AI?** `AI.RULES.DEFAULTS`, for a company that never wrote its own. Recommend the defaults. Its
+      `FORBIDDEN_TOPICS` and `BLOCKED_WORDS` apply in every company. `AI.RULES.CHECK.PROFILE` picks the model that checks.
+   6. **Which models?** A list per level (`AI.TIERS`, standard and advanced): the local model (Ollama), OpenAI, Anthropic or
       Gemini, several in order. Recommend the local one in standard, a paid one in advanced; each paid one needs its price.
       The window of each model (`AI.CONTEXT_TOKENS`) sets when a long conversation is summarized.
-   6. **The names of the levels:** «IA estándar» and «IA avanzada»; the advanced one is the plan feature `ai_advanced`.
-   7. **Which pieces must a plan include?** `AI.PLAN_FEATURES` (the plan features `ai_<piece>`). With paid plans recommend
+   7. **The names of the levels:** «IA estándar» and «IA avanzada»; the advanced one is the plan feature `ai_advanced`.
+   8. **Which pieces must a plan include?** `AI.PLAN_FEATURES` (the plan features `ai_<piece>`). With paid plans recommend
       `["agents","complete","share"]`; `[]` = every plan gets all.
-   8. **Who pays the AI?** The credits of the plan, packs apart, or both (recommended). `MODULES.credits=true`.
-   9. **When the credits run out?** Packs, an automatic pack (`CREDITS.AUTO_TOP_UP.ENABLED`) or paying at the end of the month
+   9. **Who pays the AI?** The credits of the plan, packs apart, or both (recommended). `MODULES.credits=true`.
+   10. **When the credits run out?** Packs, an automatic pack (`CREDITS.AUTO_TOP_UP.ENABLED`) or paying at the end of the month
       with a cap (`CREDITS.OVERAGE.ENABLED`). Recommend packs plus the automatic one.
-   10. **Is what is left kept?** `CREDITS.ROLLOVER` and the months a pack lasts (`CREDITS.PACK_EXPIRY_MONTHS`).
-   11. **A free plan with packs: the paid models?** `AI.FREE_PLAN_PAID_MODELS`: `packs` (recommended) or `never`.
-   12. **Does the trial bring AI?** Only the free models (`CREDITS.TRIAL_AI_BUDGET_USD=0`, recommended) or a budget in dollars.
-   13. **Never at a loss:** `AI.MARGIN.MIN_PERCENT` and `AI.MARGIN.PLAN_MAX_PERCENT`. Recommend the defaults.
-   14. **Caps:** `CREDITS.CAPS.ENABLED=true` lets each owner cap the company, a role or one person, on their screen.
-   15. **Sources by plan:** the limits `rag.documents` and `rag.storage_mb` (skill `tenshi-billing-setup`).
-   16. **Privacy:** everything in the server (local model, local embeddings) or the texts may go to the providers.
+   11. **Is what is left kept?** `CREDITS.ROLLOVER` and the months a pack lasts (`CREDITS.PACK_EXPIRY_MONTHS`).
+   12. **A free plan with packs: the paid models?** `AI.FREE_PLAN_PAID_MODELS`: `packs` (recommended) or `never`.
+   13. **Does the trial bring AI?** Only the free models (`CREDITS.TRIAL_AI_BUDGET_USD=0`, recommended) or a budget in dollars.
+   14. **Never at a loss:** `AI.MARGIN.MIN_PERCENT` and `AI.MARGIN.PLAN_MAX_PERCENT`. Recommend the defaults.
+   15. **Caps:** `CREDITS.CAPS.ENABLED=true` lets each owner cap the company, a role or one person, on their screen.
+   16. **Sources by plan:** the limits `rag.documents` and `rag.storage_mb` (skill `tenshi-billing-setup`).
+   17. **Privacy:** everything in the server (local model, local embeddings) or the texts may go to the providers.
 3. **Show the proposal as a table** (question, answer, keys and values) and ask for a clear yes.
 4. **Write it** with `--dry-run` first, then without it:
    `npm run tenshi config set -- AI.FEATURES.AGENTS=true AI.PLAN_FEATURES=["agents","complete","share"] --dry-run`.

@@ -3,6 +3,7 @@ import { User } from "@TenshiJS/entity/User";
 import UserRoutes from "@TenshiJS/builtin/user/routers/UserRoutes";
 import MeRoutes from "@TenshiJS/builtin/user/routers/MeRoutes";
 import { userPrivacyHandler } from "@TenshiJS/builtin/user/privacy/UserPrivacy";
+import { USER_DATASETS } from "@TenshiJS/builtin/user/reports/UserDatasets";
 
 /** Core module users: the accounts and their profiles. Always on. */
 export const usersModule = defineModule({
@@ -14,6 +15,8 @@ export const usersModule = defineModule({
     routes: () => [new UserRoutes(), new MeRoutes()],
     entities: [User],
     privacy: [userPrivacyHandler],
+    // 3.1.25: what it opens to the reports (module reports)
+    datasets: USER_DATASETS,
     permissions: [{ module: "USER", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the users" }],
     auditedActions: ["user.role_changed", "user.profile_updated", "user.email_change_requested", "user.email_changed", "user.email_status_changed"],
 });

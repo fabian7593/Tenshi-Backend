@@ -343,8 +343,8 @@ El cobro por asiento solo existe en `multi` con `SEATS` encendido, y los planes 
 
 | | Límite del plan (cuota) | Créditos |
 |---|---|---|
-| El cliente lee | «100 exportaciones al mes» | «Esto cuesta 5 créditos y tienes 40» |
-| Cómo se escribe | `requireQuota("exports_per_month", 1)` en la ruta | `declareCreditAction` una vez, y `spendCredits("export_report")` en la ruta |
+| El cliente lee | «100 exportaciones al mes» | «Escribir la descripción de un producto: cuesta 5 créditos y tienes 40» |
+| Cómo se escribe | `requireQuota("exports_per_month", 1)` en la ruta | `declareCreditAction` una vez, y `spendCredits("product_description")` en la ruta |
 | Cuando se acaba | Vuelve a empezar el mes siguiente, o el cliente sube de plan | El cliente compra un paquete, o espera los créditos del período siguiente |
 | Módulo | `billing` | `credits` (**apagado por defecto**) |
 | Sirve para | Acciones que te cuestan poco o nada | Acciones que te cuestan dinero cada vez: IA, SMS, una búsqueda de datos |
@@ -392,9 +392,13 @@ La prueba se da **una vez por dueño** (`PLANS.TRIAL_PER_OWNER_ACCOUNT`, `true`)
 
 | Tipo de precio | Qué es | Elígelo cuando |
 |---|---|---|
-| `recurring` | Se renueva cada día, semana, mes o año | Casi siempre. Un precio anual con descuento te da el dinero antes |
+| `recurring` | Se renueva cada día, semana, mes o año, o cada varios meses | Casi siempre. Un precio de 6 o 12 meses con descuento te da el dinero antes |
 | `prepaid` | Se paga por unos períodos y no se renueva solo | El cliente paga por transferencia, o no quiere cobros automáticos |
 | `lifetime` | Un solo pago, para siempre | Una oferta de lanzamiento. Con cuidado: ese cliente te cuesta dinero todos los años. No puede ser por asiento |
+
+**¿Un descuento para quien paga más meses, o un cupón? (3.1.27)** Para quien paga 6 meses o un año de una vez, haz otro precio del mismo plan con el total ya rebajado: todos lo ven, y se renueva igual. En la web escribes el porcentaje y el precio se hace solo. Un cupón es un código, para una campaña o para un cliente ([Cobros](modules/billing.md#3-cómo-funciona-por-dentro)).
+
+*Un ejemplo.* Pro cuesta 10.00 al mes. Un año con 20 % menos es un precio de 96.00 al año, y la página de precios dice «Ahorra 20 %, 8.00 al mes».
 
 **Cómo te pagan.** Stripe, PayPal, Tilopay, o a mano: transferencia bancaria o SINPE Móvil, donde el cliente sube el comprobante y una persona de tu equipo lo aprueba. El módulo `payments` está apagado hasta que lo enciendes, y el proveedor `fake` es solo para desarrollar ([Pagos](modules/payments.md)).
 
@@ -406,7 +410,8 @@ La IA es lo único que te cuesta plata cada vez que alguien la usa. Tenshi la mi
 - **Qué trae el plan.** Los créditos del mes, el nivel y las piezas que decidas guardar para los planes pagos (agentes, «Completar con IA», compartir). Un plan gratis chatea; Pro además automatiza.
 - **Cuando se acaban los créditos.** Un paquete (siempre), un paquete que se compra solo cuando quedan pocos, o «usar ahora y pagar a fin de mes» con un tope. Sin ninguno, la IA espera al mes siguiente.
 - **Un cliente gratis que compra un paquete.** De fábrica, los créditos que compró pueden usar los modelos de pago, y solo esos créditos los pagan: los créditos gratis del plan siguen usando solo el modelo gratis. Así un cliente gratis nunca te cuesta plata, y el que quiere más lo paga sin cambiar de plan. Lo puedes apagar: entonces un plan gratis se queda en el modelo gratis.
-- **Nunca a pérdida.** Tenshi pausa un modelo cuyo precio ya no te deja margen, y no te deja guardar un plan cuya IA podría costar más de lo que cobra.
+- **Nunca a pérdida.** Tenshi pausa un modelo cuyo precio ya no te deja margen, y no te deja guardar un plan cuya IA podría costar más de lo que cobra. Mira **un mes**: un año de 290.00 que da sus créditos cada mes tiene 24.16 para cada uno, así que un descuento demasiado grande se rechaza (3.1.27).
+- **Pon los créditos en lo que hace un modelo, no en los archivos.** «Escribir la descripción de un producto» cuesta créditos porque un modelo trabaja cada vez. Una exportación a PDF o Excel la escribe el código y no te cuesta nada: limítala con una cuota del plan (4.3), si la quieres limitar.
 
 | ¿Cuál elijo? | Elige | Ejemplo |
 |---|---|---|
@@ -432,13 +437,14 @@ El skill `tenshi-ai-setup` pregunta todo esto de a una pregunta, y el detalle es
 | Los avisos del sistema con tus palabras, por idioma, y volver al original | [Notificaciones](modules/notifications-and-email.md#los-avisos-del-sistema-con-tu-propio-texto-21r2) |
 | Precios en varias monedas | Un precio por cada moneda. Un cambio de plan es solo entre precios de la misma |
 | Mirar lo que ve un cliente, para ayudarle | «Entrar como soporte»: solo lectura por defecto, con un motivo, y la empresa ve quién entró |
+| Usar la IA ahora y pagar a fin de mes | `CREDITS.OVERAGE.ENABLED: true` (apagado por defecto) y la característica `credits_overage` en el plan. Cada cliente la enciende y elige un tope ([Créditos de IA](modules/credits.md)). El riesgo de ese tope es tuyo: si la tarjeta falla, la IA de ese cliente se detiene hasta que pague |
 | Dar planes, reembolsar, suspender una empresa | Las pantallas de la plataforma, con el registro de quién lo hizo |
 
 ### No se puede, y por qué
 
 | Quieres | Por qué no | Qué hacer |
 |---|---|---|
-| **Cobrar al final del mes por lo que se usó** | El cliente usa primero y paga después: si la tarjeta falla, pierdes ese dinero | Créditos prepagados, como hacen OpenAI y Anthropic en sus API |
+| **Cobrar al final del mes por algo que no es la IA** (mensajes enviados, almacenamiento, horas) | Tenshi solo lo hace con los créditos de IA, donde sabe cuánto costó cada uso y se detiene en un tope | Una cuota del plan (4.3), o una acción que gasta créditos prepagados |
 | **Un mercado** donde otros venden y tú les pagas su parte | Hace falta la identidad de cada vendedor, repartir el dinero y sus impuestos. Es otro producto | Un servicio especializado, como Stripe Connect, en tu propio código |
 | **Una tienda**: catálogo de productos, inventario y carrito | Cada aplicación vende cosas distintas | Tenshi cobra planes, asientos y paquetes de créditos. Un cobro único de otra cosa es código tuyo sobre el módulo `payments` |
 | **Un super admin para varios productos SaaS** | Cada SaaS es una instalación con su propia base de datos: más simple y más seguro | Una instalación por producto. Si quieres revender el mismo con otras marcas, usa la agencia con marca blanca |

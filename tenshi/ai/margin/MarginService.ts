@@ -2,12 +2,15 @@ import { EntityManager } from "typeorm";
 import { config } from "tenshi/index";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { advancedOnlyModels, configuredModels, isLocalProvider } from "tenshi/ai/AIConfig";
-import { CreditRate } from "tenshi/credits/CreditMath";
+import { addInterval } from "tenshi/billing/Periods";
+import { CreditRate, monthsIn } from "tenshi/credits/CreditMath";
+import type { PriceInterval } from "tenshi/entity/PlanPrice";
 import { eventBus } from "tenshi/events/EventBus";
 import { systemContext } from "tenshi/events/EventContext";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { CreditSource, CreditValue, ModelPrice, PlanAiCheck, checkPlanAi, creditValueOf, isFree, isStale, marginOf,
          minRateFor, usdOf, worstUsdPerCredit } from "tenshi/ai/margin/MarginMath";
+import { WebSearchMargin, webSearchMargin } from "tenshi/ai/margin/WebSearchMargin";
 
 /*
     3.1.2 "never at a loss": the margins of the platform, read from the database and AI.PRICES.
@@ -74,14 +77,20 @@ export interface MarginReport {
     planMaxPercent: number;
     models: ModelMargin[];
     plans: PlanMargin[];
+    /** 3.1.26: the search of the web, when its provider charges it (null: it is free, or there is none) */
+    web: WebSearchMargin | null;
     /** The most one credit costs in the models that are not blocked (US dollars) */
     worstUsdPerCredit: number;
+    /** 3.1.27: the same for a plan without the advanced level, which never reaches the models that are only in it */
+    worstUsdPerCreditStandard: number;
 }
 
 interface RateRow { provider: string; model: string; input_per_million: number; output_per_million: number; cached_input_per_million: number | null }
 interface PlanRow {
     plan_id: number; code: string; name: string; credits: number; price_id: number | null; amount: number | null; currency: string | null;
     type: string | null; period_count: number | null;
+    /** 3.1.27: the length of one period (null for a price paid once); a period longer than a month gives the credits every month */
+    interval?: string | null; interval_count?: number | null;
     /** 3.1.4: 1 when the plan has the feature ai_advanced (absent = 0) */
     advanced?: number | string | null;
 }
@@ -116,7 +125,7 @@ export function resolveRate(rows: RateRow[], provider: string, model: string): {
 }
 
 /** Builds the report from the rows (pure: the tests call it without a database). */
-export function buildMarginReport(rates: RateRow[], packs: CreditSource[], planRows: PlanRow[], today: Date = new Date()): MarginReport {
+export function buildMarginReport(rates: RateRow[], packs: CreditSource[], planRows: PlanRow[], today: Date = new Date(), webCredits: number = 0): MarginReport {
     const margin = config.AI.MARGIN;
     const minMargin = margin.MIN_PERCENT / 100;
     const planSources: CreditSource[] = [];
@@ -181,14 +190,24 @@ export function buildMarginReport(rates: RateRow[], packs: CreditSource[], planR
             planId: row.plan_id, code: row.code, name: row.name, priceId: row.price_id, currency: row.currency, lifetime, advanced, freeOnly,
         };
     });
-    return { creditValue, minPercent: margin.MIN_PERCENT, planMaxPercent: margin.PLAN_MAX_PERCENT, models, plans, worstUsdPerCredit: worst };
+    return { creditValue, minPercent: margin.MIN_PERCENT, planMaxPercent: margin.PLAN_MAX_PERCENT, models, plans, web: webSearchMargin(config.AI, webCredits, value), worstUsdPerCredit: worst, worstUsdPerCreditStandard: worstFor(false, false) };
 }
 
-/** What one period of a plan price costs (minor units), or null for a price without periods. */
+/** The months a period of the price has (1 for a month or less, 12 for a year): how many times it gives the credits of the plan. */
+export function creditMonthsOf(interval: string | null | undefined, count: number | null | undefined): number {
+    if (interval === null || interval === undefined) return 1;
+    const start = new Date(Date.UTC(2026, 0, 1));
+    return monthsIn(start, addInterval(start, interval as PriceInterval, Math.max(1, Number(count ?? 1))));
+}
+
+/**
+ * What a plan price leaves for each time its credits are given (minor units), or null for a price without periods: a year of
+ * 190.00 gives the credits twelve times, so each month has 15.83 to pay them. 3.1.27: before, the whole year counted for one month.
+ */
 function planPeriodAmount(row: PlanRow): number | null {
     if (row.price_id === null || row.amount === null || row.type === "lifetime") return null;
-    if (row.type === "prepaid") return Math.floor(Number(row.amount) / Math.max(1, Number(row.period_count ?? 1)));
-    return Number(row.amount);
+    const periods = row.type === "prepaid" ? Math.max(1, Number(row.period_count ?? 1)) : 1;
+    return Math.floor(Number(row.amount) / (periods * creditMonthsOf(row.interval, row.interval_count)));
 }
 
 export class MarginService {
@@ -205,13 +224,16 @@ export class MarginService {
             "SELECT id, name, credits, price, currency FROM credit_packs WHERE is_deleted = 0 AND is_active = 1");
         const plans: PlanRow[] = await db.query(
             "SELECT p.id AS plan_id, p.code, p.name, pc.credits, pp.id AS price_id, pp.amount, pp.currency, pp.type, pp.period_count, " +
+            "pp.`interval`, pp.interval_count, " +
             "EXISTS (SELECT 1 FROM plan_features pf WHERE pf.plan_id = p.id AND pf.is_deleted = 0 AND pf.feature = 'ai_advanced') AS advanced " +
             "FROM plans p JOIN plan_credits pc ON pc.plan_id = p.id AND pc.is_deleted = 0 AND pc.credit_type = 'ai' AND pc.credits > 0 " +
             "LEFT JOIN plan_prices pp ON pp.plan_id = p.id AND pp.is_deleted = 0 AND pp.status = 'active' " +
             "WHERE p.is_deleted = 0 AND p.status = 'active' ORDER BY p.id, pp.id");
+        const [search]: Array<{ credits: number }> = await db.query(
+            "SELECT credits FROM credit_action_prices WHERE code = 'ai.web_search' AND is_active = 1");
         return buildMarginReport(rates,
             packs.map(pack => ({ kind: "pack", id: Number(pack.id), name: pack.name, credits: Number(pack.credits), amount: Number(pack.price), currency: pack.currency })),
-            plans);
+            plans, new Date(), Number(search?.credits ?? 0));
     }
 
     /** The report of this process (read again after MARGIN_CACHE_MS, or after invalidate()). */
@@ -236,6 +258,13 @@ export class MarginService {
 
     /** A model that becomes blocked is told once per process: an error in the log and the event ai.model_blocked (the super admins get a notice). */
     private tellBlocks(report: MarginReport): void {
+        const web = report.web;
+        if (web?.blocked !== true) this.told.delete("web");
+        else if (!this.told.has("web")) {
+            this.told.add("web");
+            void insertLogBackend("block", "MarginService", `The search of the web (${web.model}) is off to keep the margin: ${web.reason}. `
+                + `ai.web_search costs ${web.credits} credits and needs ${web.minCredits ?? "a price it can be compared with"}`, null, "ERROR", null, null).catch(() => undefined);
+        }
         for (const model of report.models) {
             const key = `${model.provider}/${model.model}:${model.reason}`;
             if (!model.blocked) {

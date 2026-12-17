@@ -222,6 +222,18 @@ export class AutoPayService implements AutoPayHooks {
         this.topUpIfLow(walletId, new Date()).catch(error => this.log("topUp", `The top-up of wallet ${walletId} failed: ${String(error?.message ?? error)}`));
     }
 
+    async onEmpty(walletId: number): Promise<{ state: "pays" | "none" | "top_up_full" | "overage_full"; limit: number | null }> {
+        const row = await this.rowOf(walletId);
+        const nothing = { state: "none" as const, limit: null };
+        if (row === null || !row.is_active || row.paused_at !== null) return nothing;
+        if (row.mode === "overage") {
+            return settings().OVERAGE.ENABLED ? { state: "overage_full", limit: row.overage_limit } : nothing;
+        }
+        if (!settings().AUTO_TOP_UP.ENABLED) return nothing;
+        const full = row.month === monthKey(new Date()) && row.charges >= row.max_per_month;
+        return full ? { state: "top_up_full", limit: row.max_per_month } : { state: "pays", limit: null };
+    }
+
     /** The top-up of [walletId] when its available credits are below its threshold. Answers the payment started (null = none). */
     async topUpIfLow(walletId: number, now: Date): Promise<Payment | null> {
         const seen = await this.rowOf(walletId);

@@ -12,6 +12,10 @@ import { registerBillingNotices } from "@TenshiJS/builtin/notification/subscribe
 import { registerPlanFitNotices } from "@TenshiJS/builtin/notification/subscribers/PlanFitNotices";
 import { registerCustomDomainNotices } from "@TenshiJS/builtin/notification/subscribers/CustomDomainNotices";
 import { registerSubscriptionNotices } from "@TenshiJS/builtin/notification/subscribers/SubscriptionNotices";
+import { registerTransferNotices } from "@TenshiJS/builtin/notification/subscribers/TransferNotices";
+import { registerPaymentAttentionNotices } from "@TenshiJS/builtin/notification/subscribers/PaymentAttentionNotices";
+import { registerAiProviderNotices } from "@TenshiJS/builtin/notification/subscribers/AiProviderNotices";
+import { registerOrganizationAccessNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationAccessNotices";
 import { seedSystemNotices } from "@TenshiJS/builtin/notification/utils/NoticeTexts";
 import { notificationPrivacyHandler } from "@TenshiJS/builtin/notification/privacy/NotificationPrivacy";
 import { registerNotificationForms } from "@TenshiJS/builtin/notification/utils/NotificationTemplateForm";
@@ -37,6 +41,13 @@ export const notificationModule = defineModule({
         registerCustomDomainNotices(bus);
         // 2.1p.2: a plan active, changed, canceled, resumed or ended, and a refund (NOTIFICATIONS.BILLING_UPDATES_ENABLED)
         registerSubscriptionNotices(bus);
+        // 3.1.27: a bank transfer was approved or rejected
+        registerTransferNotices(bus);
+        // 3.1.27: a payment nobody but a person can settle, and a provider of AI that refuses the platform (the people of the platform)
+        registerPaymentAttentionNotices(bus);
+        registerAiProviderNotices(bus);
+        // 3.1.27: a company is yours now, or somebody gave you, paused or took away your access to it
+        registerOrganizationAccessNotices(bus);
     },
     // 2.1r.2: the text of each notice in each active language, for the owner of the SaaS to read and change (see NoticeTexts.ts)
     seed: (dataSource) => seedSystemNotices(dataSource),

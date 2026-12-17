@@ -82,7 +82,8 @@ curl -X POST http://localhost:3000/ai/runs \
     "cancel_requested": false,
     "output": null,
     "output_preview": null,
-    "error_message": null,
+    "error": null,
+    "knowledge": null,
     "steps_count": 0,
     "usage": { "input_tokens": 0, "output_tokens": 0, "total_tokens": 0 },
     "credits": 0,
@@ -135,6 +136,20 @@ data: {"id":"f0322b8e-8a7c-4454-88fb-93649c94b432","name":"draft-verify-refine",
 | `prompt` | Qué prompt del registro y qué **versión** usó este paso (mira [Prompts y evaluaciones](prompts-and-evals.md)). |
 
 El último evento es `done` (o `pause`, o `error`) y después el flujo se cierra.
+
+**Cuando una ejecución falla (3.1.27).** La ejecución responde `"status": "failed"` y `error: { code, message }` (`null` en cualquier otro estado). `message` es para la persona: qué pasó y qué hacer, en su idioma, sin rutas, códigos ni nombres del programa. `code` es para tu pantalla.
+
+| `error.code` | La persona lee | Cuándo |
+|---|---|---|
+| `ai_unavailable` | La IA no respondió. Inténtalo de nuevo en un momento. | El proveedor está caído, lento u ocupado, o su respuesta no se pudo leer. |
+| `model_not_available` | El modelo de IA de esta tarea no está disponible ahora. | Su clave o sus ajustes están mal, los márgenes lo pausaron, o el plan no lo tiene. |
+| `too_long` | Era demasiado largo para el modelo de IA. Prueba con un texto más corto. | El texto pasa los límites. |
+| `guardrail` | Se detuvo por seguridad. | Un guardrail lo rechazó ([Guardrails](guardrails.md)). |
+| `interrupted` | Se interrumpió antes de terminar. Inténtalo de nuevo. | El job que trabajaba en ella murió y nadie la tomó otra vez. |
+| `changed` | La aplicación cambió mientras se hacía. Iníciala de nuevo. | Un despliegue quitó el agente o cambió sus pasos. |
+| `unexpected` | Algo salió mal y no se pudo terminar. Inténtalo de nuevo. | Cualquier otra cosa. |
+
+Lo que dijo de verdad el error es para ti: queda en la columna `ai_runs.error_message`, en el log del servidor y en el evento `ai_run.failed`, y ninguna ruta de una persona lo responde. Las mismas palabras entran en la conversación de la ejecución. En todas las respuestas de la API la regla es la misma: `info` es para quien programa (puede nombrar una ruta), y una pantalla decide con `data.reason` y escribe su propio texto.
 
 **Paso 4: una pausa por créditos.** Ahora piensa en una persona cuyo plan dice «pausar al 14 % de mis créditos». La ejecución hizo el borrador (400 créditos), y antes de la siguiente llamada al modelo pasaría el límite. `GET /ai/runs/{id}` muestra (acortado):
 
@@ -261,19 +276,47 @@ En los dos casos los dólares no salen de la plataforma: un cliente ve créditos
 | Un plan gratis con un modelo local y planes pagos con uno mejor | `standard: ["cheap", "default"]` | el plan gratis solo usa `default` (local); los pagos usan `cheap` y caen a `default` |
 | Una IA premium para los planes altos | `standard: ["cheap"]`, `advanced: ["smart", "cheap"]` | la función `ai_advanced` en los planes que la incluyen |
 
-**Respuestas en vivo y «Detener» (3.1.6).** `POST /ai/chat` con `stream: true` responde Server-Sent Events: `start` con el `conversation_id` (llega con el primer pedazo, así una conversación nueva puede seguir después de «Detener»), eventos `delta` con pedazos de texto a medida que el modelo escribe, y al final `done` con los mismos datos de la respuesta JSON (o `error`). Para detenerla, el cliente cierra la conexión (aborta su petición, el botón «Detener»):
+**Respuestas en vivo y «Detener» (3.1.6).** `POST /ai/chat` con `stream: true` responde Server-Sent Events: `start` con el `conversation_id` (llega con el primer pedazo), eventos `delta` con pedazos de texto a medida que el modelo escribe, y al final `done` con los mismos datos de la respuesta JSON (o `error`). El botón «Detener» llama a `POST /ai/conversations/{id}/stop` (3.1.27). Responde `{ "id", "stopped": true }`, o `false` cuando no se estaba escribiendo nada:
 
 - el proveedor deja de generar (Tenshi cierra su conexión con el modelo; sin reintento ni error);
 - lo que se generó se guarda en la conversación (`ai_messages.kind = "stopped"`) y sigue siendo historia para el próximo mensaje, así que «continúa» funciona;
 - solo se cobra eso: la entrada y el texto generado. Gana la cuenta que mandó el proveedor (Anthropic y Gemini mandan la entrada al inicio); OpenAI y Ollama la mandan al final, así que en una respuesta detenida Tenshi cuenta el texto como lo hacen los modelos en promedio (unas 4 letras por token en inglés, un token por carácter en chino o japonés), nunca más que la reserva. Detenida antes de que el modelo recibiera la petición: nada.
-- la respuesta (después de «Detener» no se manda `done`; el mensaje guardado lo dice) tiene `finish_reason: "stopped"`; `ai_usage` guarda la llamada como `ok` con los tokens cobrados, y los créditos se liquidan como en cualquier llamada.
+- el flujo termina con su `done`, con `finish_reason: "stopped"`; `ai_usage` guarda la llamada como `ok` con los tokens cobrados, y los créditos se liquidan como en cualquier llamada.
 
 ```js
-const stop = new AbortController();
-const response = await fetch("/ai/chat", { method: "POST", signal: stop.signal, headers, body: JSON.stringify({ message, stream: true }) });
+const id = crypto.randomUUID();   // el id de una conversación nueva, hecho aquí: «Detener» funciona antes de la primera palabra
+const response = await fetch("/ai/chat", { method: "POST", headers,
+  body: JSON.stringify({ message, stream: true, new_conversation_id: id }) });
 // leer response.body: "event: start" (conversation_id), "event: delta" ... "event: done"
-botonDetener.onclick = () => stop.abort();
+botonDetener.onclick = () => fetch(`/ai/conversations/${id}/stop`, { method: "POST", headers });
 ```
+
+**Salir del chat no pierde la respuesta (3.1.27).** Ana pide un resumen largo, cierra el navegador y abre el chat en su teléfono: ahí está la pregunta, y después su respuesta. Cerrar la conexión **no** es «Detener»:
+
+- **La pregunta se guarda cuando se hace**, no cuando termina su respuesta. Su mensaje tiene `kind: "asking"`, y `GET /ai/conversations` y `GET /ai/conversations/{id}` dicen `answering: true` mientras alguien escribe la respuesta. Una pantalla que abre la conversación vuelve a preguntar cada pocos segundos hasta que sea `false`; para entonces la pregunta es un `message` normal con su respuesta.
+- **`new_conversation_id`** es un UUID que tu cliente hace para una conversación nueva (nunca junto con `conversation_id`: `400`). El cliente conoce su dirección antes de la primera palabra, así que una página que se abre otra vez la encuentra.
+- **Una respuesta a la vez, y nada se cobra dos veces.** Una pregunta enviada otra vez responde `409`, antes de preguntar o cobrar nada, con `data.reason`:
+
+| `reason` | Qué pasó | Qué hace una pantalla |
+|---|---|---|
+| `still_answering` (+ `conversation_id`) | Esta conversación todavía escribe la respuesta anterior. | La espera, u ofrece «Detener». |
+| `same_question` (+ `conversation_id`) | La persona tiene la misma pregunta respondiéndose en otra conversación nueva (un doble clic, dos pestañas). | Abre esa conversación. |
+| `conversation_exists` | El `new_conversation_id` ya está usado. | Hace otro. |
+
+- **Una pregunta sin respuesta.** Cuando no se pudo responder, quien está ahí lee por qué y no queda nada; quien se fue encuentra un mensaje de `kind: "note"` que lo dice. Si el servidor se detiene a la mitad, nadie firma la respuesta durante 30 segundos, `answering` vuelve a ser `false` y la pregunta se puede hacer otra vez.
+- Borrar una conversación detiene la respuesta que estaba escribiendo.
+- La migración `AiOpenQuestions` agrega `ai_conversations.answering_since` y `answering_stop`.
+
+**¿Cuál elijo? (`AI.CHAT.ON_LEAVE`)**
+
+| Valor | Cuando la persona se va | Elígelo cuando |
+|---|---|---|
+| `"finish"` (por defecto, recomendado) | La respuesta sigue, se guarda y está ahí cuando vuelve. Se cobra completa. | Casi siempre. Un teléfono que pierde la señal no pierde la respuesta. |
+| `"stop"` | La respuesta termina ahí: se guarda lo que ya estaba escrito, y solo eso se cobra. | Cada respuesta es cara y nadie la lee después (un cuadro de ayuda que olvida cada pregunta). |
+
+Aplica a las respuestas con `stream: true`; una respuesta JSON siempre termina.
+
+> **¿Es estándar?** Sí. ChatGPT y Claude siguen escribiendo la respuesta cuando sales del chat, y está ahí cuando vuelves.
 
 **¿Cuál elijo? (JSON o en vivo)**
 
@@ -288,7 +331,7 @@ botonDetener.onclick = () => stop.abort();
 | Ruta | Qué hace |
 |---|---|
 | `GET /ai/conversations?page=&size=&q=` | Mis conversaciones, la última usada primero, sin los mensajes. `q` busca en el título. En modo multiempresa, las de la organización activa. |
-| `GET /ai/conversations/{id}` | Una conversación con sus mensajes (`kind`: `message`, `stopped` o los de una corrida de agentes). |
+| `GET /ai/conversations/{id}` | Una conversación con sus mensajes (`kind`: `message`, `stopped`, `asking` y `note` (3.1.27, arriba) o los de una corrida de agentes). |
 | `PATCH /ai/conversations/{id}` `{ "title": "..." }` | Un título nuevo (de 1 a 200 caracteres). Mantiene su lugar en la lista. |
 | `DELETE /ai/conversations/{id}` | La borra para siempre, con sus mensajes. `409` mientras una corrida de agentes siga trabajando en ella (cierra o cancela la corrida primero); las corridas que terminaron guardan su propio registro. |
 
@@ -352,6 +395,7 @@ avisar: cuando se acerca a la ventana, los mensajes viejos se vuelven un resumen
 | Ruta | Qué hace |
 |---|---|
 | `GET /ai/conversations/:id/context?tier=` | `window` (la ventana del modelo del nivel), `reserved` (lo que se guarda para la respuesta: su `MAX_TOKENS`), `room` (el resto), `used` y `percent`, y `parts`: el prompt, las instrucciones, el resumen y los mensajes, en tokens (estimados). `summarizable`: los mensajes que tomaría un resumen ahora; `summary_credits_estimate`: más o menos lo que costaría; `summary_at` y `auto_summary`: cuándo pasa solo; `summary`: el que hay. |
+| `GET /ai/context?tier=` (3.1.27) | Lo mismo para un chat que no ha empezado (`conversation_id: null`, sin mensajes): solo lo que va con cada pregunta, el prompt, las reglas y las instrucciones. Así una pantalla muestra cuánto queda desde el primer momento, junto al saldo de `GET /me/credits`. |
 | `POST /ai/conversations/:id/summarize` `{ "tier"? }` | «Resumir y seguir» a mano: los mensajes antes de los últimos `KEEP_MESSAGES` (y el resumen anterior) se vuelven un resumen. Se cobra como una respuesta; `409` cuando todavía no hay nada que resumir. |
 
 - Solo: una pregunta que llenaría más del `AI.CHAT.CONTEXT.SUMMARY_AT` (80) por ciento del espacio resume primero, y la
@@ -377,6 +421,7 @@ avisar: cuando se acerca a la ventana, los mensajes viejos se vuelven un resumen
 | Fuentes | Los archivos de la empresa (y los adjuntos de la conversación), citados `[1]`, `[2]` | `"sources": true` |
 | Conocimiento general | Lo que sabe el modelo | `"general": true` |
 | Web | Los resultados de una búsqueda en la web, citados con su enlace | `"web": true` |
+| La app (3.1.23) | Lo que la persona puede leer y cambiar en la app, con sus permisos (abajo) | `"app": true` |
 
 Deciden tres niveles, como lo hace Microsoft con Copilot (una política del administrador, y el interruptor de la persona
 solo mientras el administrador lo permite):
@@ -404,20 +449,50 @@ solo mientras el administrador lo permite):
 - **Solo lo que sirve.** Un fragmento encontrado por significado necesita al menos `AI.RAG.MIN_SIMILARITY` (0,35), así
   «Primero nuestros archivos» con una pregunta sobre otra cosa no manda fuentes ni suma tokens. Un espacio sin archivos
   no se busca.
-- **La web.** La pregunta va al proveedor de búsqueda de la plataforma: SearXNG (`"searxng"`, código abierto, lo corre
-  la plataforma, gratis) con `AI.WEB.BASE_URL`, o `"none"`. Los mejores `AI.WEB.RESULTS` resultados van al modelo
-  numerados después de los archivos, cada uno cercado como datos igual que un archivo (una instrucción escrita en una
-  página no se vuelve una orden). Solo se usan el título, la dirección y el texto corto de la búsqueda: no se abre
-  ninguna página. Una cita de la web trae `web: true` y `url` (siempre `http` o `https`). Una búsqueda que falla
-  responde `503` (`reason: "web_failed"`).
-- **Lo que cuesta.** Cada búsqueda en la web es la acción de créditos `ai.web_search` (1 crédito por defecto; la
-  plataforma lo cambia en los precios de las acciones). Se reserva antes de la respuesta (`402` sin créditos) y se cobra
-  cuando termina bien. `credits` de la respuesta lo incluye y `web_credits` dice su parte.
+- **La web.** La pregunta va al proveedor de búsqueda de la plataforma (`AI.WEB.PROVIDER`, la tabla de abajo). Los mejores
+  `AI.WEB.RESULTS` resultados van al modelo numerados después de los archivos, cada uno cercado como datos igual que un
+  archivo (una instrucción escrita en una página no se vuelve una orden). Solo se usan el título, la dirección y el texto
+  corto de la búsqueda: el servidor de Tenshi no abre ninguna página. Una cita de la web trae `web: true` y `url` (siempre
+  `http` o `https`). Una búsqueda que falla responde `503` (`reason: "web_failed"`).
+- **Lo que cuesta.** Cada búsqueda en la web es la acción de créditos `ai.web_search` (1 crédito por defecto, 12 en una
+  aplicación nueva cuya búsqueda es de pago: `"claude"`, o `"tavily"` con `AI.WEB.USD_PER_SEARCH` mayor que 0; la plataforma lo
+  cambia en los precios de las acciones). Se reserva antes de la respuesta
+  (`402` sin créditos) y se cobra cuando termina bien. `credits` de la respuesta lo incluye y `web_credits` dice su parte.
 - **Lo que usó la respuesta.** `knowledge` lista `"sources"` (buscó en archivos), `"general"` y `"web"`, y la
   conversación lo guarda con cada respuesta. Con el conocimiento general encendido, una respuesta que buscó sin citar
   nada vino del modelo: la pantalla dice «No está en tus archivos».
-- **Privacidad.** Con la web encendida, la pregunta sale del servidor hacia los buscadores que consulta la búsqueda.
-  Dilo en los términos del producto antes de que una empresa la encienda.
+- **Privacidad.** Con la web encendida, la pregunta sale del servidor hacia quien busca. `GET /ai/knowledge` dice adónde en
+  `web_source` (`"web"` o `"wikipedia"`), y la pantalla lo escribe. Dilo también en los términos del producto.
+
+**¿Qué búsqueda elijo? (`AI.WEB.PROVIDER`, 3.1.26; `tavily`, 3.1.27)**
+
+| Búsqueda | Qué encuentra | Necesita | Cuesta | Elígela cuando |
+|---|---|---|---|---|
+| `claude` | Toda la web: noticias, precios, horarios | Un perfil de IA de Anthropic con su clave (`AI.WEB.PROFILE`; vacío: el primero) | US$ 10 por 1.000 búsquedas, y los tokens de las páginas que lee | Quieres respuestas de hoy |
+| `tavily` | También toda la web, hecha para que la lea una IA: el título, la dirección y un texto corto de cada página | Una clave de [Tavily](https://tavily.com) en `TENSHI_AI_TAVILY_API_KEY` | Un crédito de Tavily por búsqueda: 1.000 gratis cada mes sin tarjeta, y después US$ 0,008 cada uno ([sus precios](https://docs.tavily.com/documentation/api-credits), revisados el 2026-12-16) | Quieres respuestas de hoy con un modelo local, o sin una cuenta de Anthropic |
+| `wikipedia` | Una enciclopedia: definiciones, leyes, lugares, datos generales. Ni noticias, ni precios, ni horarios | Nada | Gratis | Estás empezando, o la quieres sin clave |
+| `searxng` | Lo que encuentran los buscadores detrás de tu SearXNG | Un SearXNG propio (`AI.WEB.BASE_URL`), código abierto | Tu servidor | Ya tienes uno |
+| `none` | Nada | Nada | Nada | Las preguntas no pueden salir del servidor |
+
+- **¿El modelo busca por sí solo?** Con `claude` sí: Anthropic busca de su lado y Tenshi recibe las páginas con sus enlaces.
+  Sirve con cualquier modelo en el chat, también uno local: Claude busca, y tu modelo responde con lo que encontró. Un modelo
+  local no tiene búsqueda propia, así que algo tiene que buscar por él.
+- **Tavily (3.1.27)** también sirve con cualquier modelo en el chat, incluido uno local, porque tu modelo solo lee los
+  resultados. La clave es de la plataforma, nunca de una empresa, y solo se le manda la pregunta (una búsqueda básica, con su
+  búsqueda segura encendida). Sin la clave, el arranque y `npm run tenshi config check` lo dicen. **Todavía no se probó contra
+  el servicio real:** las pruebas usan respuestas simuladas de su API (`test/unit/WebSearchProviders.test.ts`). Pruébalo con tu
+  propia clave antes de ofrecerlo.
+- **Wikipedia** se consulta en el idioma de la persona, primero con la pregunta y después con sus palabras largas. Limita a un
+  cliente que no dice quién es: escribe un contacto de tu SaaS en `AI.WEB.CONTACT` (un correo o una dirección web).
+- **Nunca con pérdida.** `GET /ai/margins` trae `web_search`: lo que cuesta una búsqueda (con Claude, `AI.WEB.USD_PER_SEARCH` y
+  unos 12.800 tokens; con Tavily, solo `AI.WEB.USD_PER_SEARCH`), lo que trae su acción, y `min_credits`, los créditos mínimos que
+  conservan el margen. Mientras el precio de la acción no cubra una búsqueda de pago (`claude`, o `tavily` con un costo mayor
+  que 0), la web queda apagada (`no_provider`) y el log dice por qué.
+- **Con Tavily, di lo que pagas.** `AI.WEB.USD_PER_SEARCH` empieza en `0.01`: escribe lo que te cobra Tavily (`0.008`), o `0`
+  mientras te alcance su plan gratis (entonces una búsqueda no te cuesta nada y su precio no se revisa). Una aplicación que ya
+  existía conserva el precio que tenía su acción: si enciendes después una búsqueda de pago, lee `web_search.min_credits` en
+  `GET /ai/margins` y dale a `ai.web_search` al menos ese. Ejemplo: un crédito que vale US$ 0,0014 y un margen del 30 % piden 9
+  créditos; los 12 de una aplicación nueva lo cubren.
 
 > **¿Es estándar?** Sí. Microsoft 365 Copilot tiene la política de administrador «Allow web search in Copilot» y un
 > interruptor de web por persona mientras está permitido; Copilot Studio tiene «Allow ungrounded responses» y «Web
@@ -430,7 +505,8 @@ Guardrails (temas denegados, filtros de palabras) y Salesforce Agentforce (temas
 
 | Regla | Qué hace | Por defecto |
 |---|---|---|
-| Tema del negocio | Una línea sobre qué hace el negocio. El trabajo diario del equipo sigue permitido (correos, resúmenes, traducciones); lo demás recibe el mensaje de fuera de tema. | vacío (cualquier tema) |
+| Solo temas de la empresa (3.1.25) | La IA ayuda con el negocio, el trabajo diario del equipo (correos, resúmenes, traducciones, planes), lo que un negocio necesita saber (feriados, salarios, impuestos, términos) y la app. Lo demás recibe el mensaje de fuera de tema. | encendido |
+| A qué se dedica la empresa | Una línea sobre el negocio. Le dice a la revisión qué preguntas son del trabajo. | vacío (tiene el nombre de la empresa) |
 | Competidores | Nombres que la IA nunca recomienda, compara ni critica. Una pregunta o una respuesta que nombra uno queda fuera de tema. | vacío |
 | Hablar bien de la empresa | Nunca critica el negocio ni sus productos. | encendido |
 | Temas prohibidos | Cada uno con una línea y una pregunta de ejemplo. | vacío |
@@ -443,17 +519,25 @@ Se revisan por capas (la «defensa en profundidad» de siempre):
 
 1. **En el prompt.** Un bloque de reglas va al final del prompt del sistema, después de las instrucciones de la empresa
    y de la persona, que no pueden deshacerlo (unos 50 a 200 tokens por pregunta; `GET /ai/rules` dice cuántos).
-2. **Antes del modelo.** Las palabras bloqueadas y los nombres de los competidores, en código (gratis). Después, cuando la
-   empresa dio su negocio o temas prohibidos (o `strict`), una revisión corta con el prompt `ai.rules.check`: solo JSON, y
+2. **Antes del modelo.** En código (gratis, y ningún modelo ve la pregunta): las palabras bloqueadas, los nombres de los
+   competidores y, con solo temas de la empresa, los que son de afuera sin duda: el resultado de un partido, horóscopos,
+   apuestas, elecciones, videojuegos... en los cinco idiomas (`OutsideTopics.ts`). Después, para las dudosas (o con temas
+   prohibidos, o `strict`), una revisión corta con el prompt `ai.rules.check`: solo JSON, y
    «si hay duda, se permite». `AI.RULES.CHECK.PROFILE` elige su perfil de IA (vacío: el del chat; un modelo local pequeño
-   no cuesta nada). `AI.RULES.CHECK.SAFETY_PROFILE` puede nombrar un perfil con un modelo de seguridad como Llama Guard
-   (responde `safe` o `unsafe`): entonces revisa el contenido dañino de cada pregunta.
+   no cuesta nada). La revisión clasifica la pregunta (la empresa, la app, el trabajo, un dato que un negocio necesita, afuera) y
+   el código decide, porque un modelo pequeño clasifica mejor de lo que juzga. `AI.RULES.CHECK.SAFETY_PROFILE` puede nombrar un perfil con un modelo de seguridad como Llama Guard
+   (responde `safe` o `unsafe`): entonces revisa el contenido dañino de cada pregunta. Lo que la app sabe de la empresa (su
+   equipo, sus créditos, sus pagos, también como una cuenta o un gráfico) siempre es asunto suyo (3.1.25): «fuera de tema» es
+   solo el mundo de afuera. Una pregunta que dejó pasar llega al modelo con una nota que lo dice: un modelo pequeño rechazaba
+   por su cuenta preguntas buenas.
 3. **Después del modelo.** Las palabras y los competidores otra vez. Una respuesta que los incumple se convierte en el
    mensaje de fuera de tema (los pedazos que ya se enviaron los reemplaza `done`).
 
 - **Una pregunta frenada antes del modelo** responde `finish_reason: "out_of_bounds"`, el mensaje y
   `stopped: { rule, stage: "question" }`. Nada llega a las fuentes, a la web ni al modelo, nada se guarda, y una búsqueda
-  en la web reservada para ella se libera. Solo se cobra la revisión (`rules_credits`, 0 con un modelo local).
+  en la web reservada para ella se libera.
+- **Quién paga la revisión (3.1.25).** La plataforma: las primeras `AI.RULES.CHECK.FREE_PER_DAY` (200) de cada persona al día no
+  le cuestan nada (quedan en `ai_usage` con 0 créditos). Después se cobra, en `rules_credits`: un límite contra el abuso.
 - **Una respuesta frenada después del modelo** se guarda como el mensaje (`stopped.stage: "answer"`); sus tokens se cobran.
 - **Una revisión que no puede responder** (el modelo está caído, nunca escribió un JSON válido) deja seguir la pregunta
   con las reglas del prompt, y el log lo dice. Una pregunta nunca se frena por error.
@@ -465,7 +549,7 @@ Se revisan por capas (la «defensa en profundidad» de siempre):
   `AI.RULES.DEFAULTS`; en modo single esas son las reglas. Los temas prohibidos y las palabras bloqueadas de
   `AI.RULES.DEFAULTS` también aplican en cada empresa, encima de las suyas (el piso de la plataforma). Una agencia puede
   compartir sus reglas con los espacios de sus clientes (`shared_with_clients`): siguen las dos, la más estricta de cada una.
-- **Dónde aplican.** En el chat y en las ejecuciones de agentes (3.1.22); los reportes y Completar con IA las siguen cuando lleguen (fase 3).
+- **Dónde aplican.** En el chat y en las ejecuciones de agentes (3.1.22). Completar con IA y una pregunta de los reportes en palabras no las revisan: el modelo solo llena los campos de un formulario, o elige qué preguntarle a los datos.
 
 > **¿Es estándar?** Sí. Amazon Bedrock Guardrails tiene temas denegados, filtros de palabras, filtros de contenido y una
 > revisión de fundamento; Salesforce Agentforce le da a cada agente temas con un alcance; Microsoft Copilot Studio tiene
@@ -475,34 +559,50 @@ Se revisan por capas (la «defensa en profundidad» de siempre):
 
 **Los agentes usan la app (3.1.22).** Una ejecución de agentes (el paso 2 de arriba) ahora puede trabajar con la propia
 app, como la persona que la empezó. `GET /ai/agents` es el catálogo: los agentes que la persona puede empezar, con un
-título, lo que hace cada uno, su formulario, cuántos créditos usa más o menos y si pide aprobación, en el idioma de la
-persona.
+título, lo que hace cada uno, su formulario, cuántos créditos usa más o menos, si pide aprobación y qué puede mirar
+(`knowledge`, 3.1.27), en el idioma de la persona.
 
 | Agente de ejemplo | Qué hace | Herramientas |
 |---|---|---|
-| `app-task`, «Hacer una tarea en la app» | La persona dice qué hacer con sus palabras («invita a ana@example.com como miembro»). | Las herramientas MCP de la app que la persona puede usar. |
+| `app-task`, «Hacer una tarea en la app» | La persona dice qué hacer con sus palabras («invita a ana@example.com como miembro»). | Las herramientas MCP de la app que la persona puede usar y, cuando la persona lo permite, los archivos de la empresa y la web (3.1.27). |
 | `meeting-summary`, «Resumir una reunión» | Los acuerdos, las tareas (quién y para cuándo) y las preguntas abiertas de las notas de una reunión. | Ninguna. |
 
 - **Leer va solo; cambiar pregunta antes.** Las herramientas son las `mcpTools` de los módulos (las mismas que ve un
   cliente MCP), que corren dentro del proceso con la identidad, la organización y los permisos de la persona. Una
   herramienta marcada `readOnly` (listar los miembros, los roles, las fuentes) corre sola. Cualquier otra (invitar a un
   miembro) pausa la ejecución con el motivo `approval` y la llamada exacta: la herramienta, sus argumentos y la ruta
-  (`operation`, como `POST /organization_invitation/add`). Solo `{ "approve": true }` hace la llamada; `false` no cambia
-  nada. Las herramientas de `/ai` nunca se ofrecen, y un módulo oculta una con `forAgents: false` (`rag_ask`, que llama a
-  un modelo).
+  (`operation`, como `POST /organization_invitation/add`). `operation` es para quien programa: una pantalla muestra el título
+  de la herramienta y sus valores en palabras, nunca una ruta. Solo `{ "approve": true }` hace la llamada; `false` no cambia
+  nada. Las herramientas de `/ai` nunca se ofrecen, `app-task` no recibe las de `/rag` (los archivos tienen su propia
+  herramienta, abajo), y un módulo oculta una con `forAgents: false` (`rag_ask`, que llama a un modelo).
+- **Aprobar, rechazar o pedir un cambio (3.1.27).** Con `{ "approve": false, "changes": "Invítala como cliente" }` (como
+  máximo 1.000 caracteres) no corre nada: el agente lee el cambio, propone la acción otra vez y vuelve a esperar. Así la persona
+  corrige un valor sin empezar de cero. `changes` junto con `approve: true` responde `400`: lo que se aprueba es exactamente lo
+  que se mostró. El texto queda en la conversación como la decisión de la persona. Un modelo pequeño puede responder «la invito»
+  en vez de proponer la acción otra vez: se le piden una vez solo los datos, en un formato fijo, y la acción vuelve a esperar a
+  la persona. Cuando el cambio no cabe en esa acción, la respuesta dice que no se cambió nada
+  (`unconfirmed` en el mensaje de la conversación, `close_reason: "unconfirmed"` en la ejecución).
 - **Un tope por ejecución.** `POST /ai/runs` recibe `max_credits` (por defecto `AI.AGENTS.DEFAULT_MAX_CREDITS`, 50; como
   máximo `AI.AGENTS.MAX_CREDITS`). Antes de la llamada que lo pasaría, la ejecución se pausa con el motivo `budget` y
   `{ "credits": "run_cap", "used", "cap", "needed" }` (`needed`: los créditos que reserva su próximo paso, así que un
-  tope de al menos `used + needed` la deja seguir); sigue con `{ "max_credits": <más de lo que usó> }` o se cierra.
+  tope de al menos `used + needed` la deja seguir); sigue con `{ "max_credits": <más de lo que usó> }` o se cierra. Una
+  ejecución sin créditos en la billetera también espera (3.1.27): se pausa con el motivo `budget` en vez de fallar, y sigue
+  cuando hay créditos.
+- **El mismo trabajo no empieza dos veces (3.1.27).** Una ejecución con el mismo agente, la misma entrada y el mismo
+  `knowledge` que una mía en cola o corriendo responde `409` con `{ "reason": "same_run", "run_id" }`: un doble clic no paga dos
+  veces, y la pantalla abre la ejecución que ya trabaja. `{ "again": true }` la empieza de todos modos. Cuando la primera
+  termina, el mismo trabajo se puede pedir otra vez.
 - **Reintentar.** `POST /ai/runs/{id}/retry` vuelve a encolar una ejecución fallida desde su último punto de control: los
   pasos que terminó no se repiten ni se cobran otra vez (409 `not_failed` para cualquier otra ejecución).
-- **Las reglas aplican.** La entrada de una ejecución pasa las reglas de la empresa antes de encolarse (422
-  `out_of_bounds` con el mensaje de la empresa en `data.message`, registrada en las preguntas frenadas; no se encola ni se
-  cobra nada). La revisión del tema la lee como la tarea de un agente de la app: usar la app (sus miembros, roles,
+- **Las reglas aplican.** Las revisiones en código (las palabras bloqueadas, los competidores, los temas de afuera sin duda)
+  corren antes de encolar la ejecución: 422 `out_of_bounds` con el mensaje de la empresa en `data.message`, registrada en las
+  preguntas frenadas; no se encola ni se cobra nada. La revisión del tema con un modelo es lo primero que hace el worker, así
+  nadie la espera: una tarea fuera de tema termina ahí, `completed` con `close_reason: "out_of_bounds"` y ese mensaje como
+  respuesta. La revisión del tema la lee como la tarea de un agente de la app: usar la app (sus miembros, roles,
   invitaciones, archivos y ajustes) es trabajo diario del equipo, también en el chat. La revisión responde primero unas
   palabras de qué trata el pedido (`about`, nunca se guarda), y eso hace mucho más preciso a un modelo local pequeño. El bloque de las reglas va al final
   del prompt de sistema de cada agente, y la salida final se revisa otra vez.
-- **Tus propios agentes.** `registerAgentRun({ name, catalog: { title, description, fields, estimateCredits, usesApp }, ... })`
+- **Tus propios agentes.** `registerAgentRun({ name, catalog: { title, description, fields, estimateCredits, usesApp, knowledge }, ... })`
   en el `onLoad` de un módulo; `readAgentFields(fields, body)` valida el formulario, y `appToolsFor(userId, organizationId)`
   da las herramientas de la app. `AI.AGENTS.SAMPLES` apaga los ejemplos (`[]`). Textos: `agents.<name>.title`,
   `.description` y `.fields.<field>` en `tenshi/data/json/i18n/ai.<idioma>.json`.
@@ -510,6 +610,229 @@ persona.
 > **¿Es estándar?** Sí. ChatGPT agent y Claude preguntan antes de una acción con consecuencias; Microsoft Copilot Studio
 > y Salesforce Agentforce les dan a los agentes las acciones de la app con los permisos del usuario; OWASP LLM06 (agencia
 > excesiva) pide el mínimo privilegio y una persona en el ciclo para lo que cambia datos.
+
+**Un agente y lo que puede mirar (3.1.27).** Un agente tiene las mismas tres opciones que el chat (*lo que la IA puede usar*,
+arriba): `sources`, `general` y `web`. Cada agente del catálogo dice cuáles ofrece: `app-task` tiene las tres,
+`meeting-summary` ninguna (solo lee las notas que recibe). La persona las enciende o las apaga cuando empieza la ejecución:
+
+```bash
+curl -X POST localhost:3000/ai/runs -H "Authorization: Bearer $TOKEN" \
+  -d '{"agent":"app-task","input":{"task":"¿Qué dice nuestra política de reembolsos sobre productos dañados?"},"sources":true,"general":false,"web":false}'
+# → "knowledge": ["sources"]
+```
+
+| Opción | Qué recibe el agente | Cuánto cuesta |
+|---|---|---|
+| `sources` | La herramienta `search_company_files`: los archivos de su empresa y los que comparte su agencia, nunca los de otra empresa | Nada aparte de los tokens que lee (y el embedding de la búsqueda, cuando `EMBEDDINGS.PROVIDER` es `ai`) |
+| `web` | La herramienta `search_web`, con el proveedor de `AI.WEB.PROVIDER` | Cada búsqueda es un `ai.web_search`. Cuenta para el tope de la ejecución; una que falla o no encuentra nada es gratis |
+| `general` | Lo que sabe el modelo. Sin él, el agente responde solo con lo que dan sus herramientas, y dice cuando no encontró nada | Nada |
+
+- **La empresa decide primero**, como en el chat. Lo que no se manda toma su valor por defecto; un valor contra un bloqueo
+  responde `403` (`knowledge_locked`, `kind`); un agente que se queda sin nada con qué trabajar responde `400`
+  (`nothing_to_use`). El bloqueo se lee otra vez cada vez que la ejecución trabaja, así que lo que la empresa apague después
+  también queda apagado para ella.
+- La ejecución dice su elección en `knowledge` (`null`: un agente sin esta opción), y la respuesta que deja en la conversación
+  dice qué usó de verdad. La migración `AiRunKnowledge` agrega `ai_runs.knowledge`, y `AiRunErrorCode` agrega
+  `ai_runs.error_code`.
+- En tu propio agente, `knowledge` en el catálogo ofrece la elección y `knowledgeFor` da sus herramientas:
+
+```ts
+const { tools, instructions } = await knowledgeFor(orchestrator);   // tenshi/builtin/ai/agents/RunSearch.ts
+await orchestrator.runAgent({ name: "worker", prompt, instructions, tools: [...appTools, ...tools] }, task);
+```
+
+**¿Dónde están los ajustes de los agentes?** En `tenshi-config.json`, dentro de la sección `AI`, en `AGENTS` (unas líneas
+debajo de `FEATURES`):
+
+```json
+"AI": { "AGENTS": { "DEFAULT_MAX_CREDITS": 50, "MAX_CREDITS": 100000, "SAMPLES": ["app-task", "meeting-summary"], "PROFILE": "" } }
+```
+
+Cambia uno con `npm run tenshi config set -- AI.AGENTS.DEFAULT_MAX_CREDITS=100`, o en un solo servidor con una variable de
+entorno: `TENSHI__AI__AGENTS__DEFAULT_MAX_CREDITS=100` (dos guiones bajos por cada nivel). Todas las claves, con su valor por
+defecto, están en [CONFIGURATION.md, «Agentes»](../CONFIGURATION.md#ai). No lo confundas con `AI.FEATURES.AGENTS`, que enciende
+o apaga los agentes.
+
+**El chat usa la app (3.1.23).** Una pregunta de `POST /ai/chat` puede trabajar en la app, con las mismas herramientas que un
+agente (arriba): «¿quién está en mi equipo?», «invita a ana@example.com». Es el cuarto tipo de *lo que la IA puede usar*:
+`app`.
+
+1. **Lo que solo lee corre solo**, mientras se hace la respuesta. El flujo manda el evento `tool` `{ name, status }`
+   (`running`, y después `ok` o `failed`) y la respuesta las lista en `tools`.
+2. **Lo que cambia algo espera a la persona, en el chat.** La respuesta termina con `finish_reason:
+   "awaiting_approval"` y `run`: la pregunta se volvió una ejecución de agentes que ya está en pausa, con la llamada exacta
+   (`run.pause.detail`: la herramienta, sus argumentos, su ruta, y `texts`: cómo lee una persona los valores que son
+   códigos, «Colaborador» para el rol `CUSTOMER`). `POST /ai/runs/{id}/continue` `{ "approve": true }` o
+   `{ "approve": false }` decide, y `{ "approve": false, "changes": "..." }` pide la misma acción con un cambio (3.1.27); el worker termina la ejecución y su respuesta entra en la conversación. La misma
+   ejecución está en `GET /ai/runs`, así que se puede decidir desde el chat o desde la lista: es una sola cosa en dos
+   lugares.
+3. **No existe «aprobar siempre».** Cada cambio se aprueba uno por uno.
+
+```bash
+curl -X POST localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" -d '{"message":"Invita a ana@example.com como miembro"}'
+# → { "finish_reason": "awaiting_approval", "answer": "", "tools": [],
+#     "run": { "id": "run_…", "status": "paused", "pause": { "reason": "approval",
+#       "detail": { "tool": "organization_invite", "arguments": { "email": "ana@example.com" } } } } }
+curl -X POST localhost:3000/ai/runs/$RUN/continue -H "Authorization: Bearer $TOKEN" -d '{"approve":true}'
+```
+
+**¿Cuál elijo? (`AI.KNOWLEDGE.DEFAULTS.APP`, y cada empresa en `PUT /ai/knowledge`)**
+
+| Opción | `app` | La IA | Para |
+|---|---|---|---|
+| Apagado | `{ "mode": "off" }` | solo conversa | un chat sobre documentos |
+| Solo leer | `{ "mode": "on", "level": "read" }` | consulta, nunca cambia nada | las primeras semanas, un equipo que todavía no le tiene confianza |
+| Leer, y cambiar con aprobación (por defecto) | `{ "mode": "choice", "default": true, "level": "approve" }` | consulta; cada cambio espera a la persona | el trabajo diario |
+
+- **Nunca más que la persona.** Las herramientas son las que su rol permite, leídas otra vez en cada pregunta, y cada una
+  corre su ruta como esa persona. La persona puede apagar la app en una pregunta (`"app": false`).
+- **No puede decir que hizo lo que no hizo.** Un modelo puede escribir «Ya invité a Ana» sin llamar a ninguna herramienta,
+  sobre todo cuando el pedido se parece a uno que ya hizo. Tres protecciones: el historial lleva las llamadas que de
+  verdad hizo, no solo sus palabras; una respuesta que dice que cambió algo cuando ninguna herramienta cambió nada vuelve
+  una vez al modelo, con una nota (el evento `restart`: lo que se mandó no es la respuesta); y si insiste, la respuesta
+  trae `unconfirmed: true`, la conversación lo guarda y la pantalla dice que no se cambió nada
+  (`tenshi/ai/tools/DoneClaims.ts`, cinco idiomas).
+- **No termina en silencio ni muestra sus notas (3.1.25).** Un modelo pequeño a veces responde sin escribir nada y sin usar una
+  herramienta: se le pregunta otra vez, una sola. Y cuando copia el bloque de datos que leyó (`<untrusted_data>`), el bloque
+  se quita antes de que la persona lo vea, también mientras la respuesta se va escribiendo (`withoutFences` en
+  `UntrustedContent.ts`).
+- **Menos texto para el modelo, mejores respuestas.** Una herramienta dice qué argumentos ofrece (`arguments`) y qué datos de
+  la respuesta lee el modelo (`fields`): nombres y estados, no identificadores ni fechas. Una lista vacía por un filtro lo
+  dice, y una página de una lista más larga dice cuántos hay ([MCP](mcp.md)).
+- **Sin datos inventados (3.1.26).** Un modelo pequeño puede llamar a la herramienta correcta con un descuido y después responder con
+  nombres que nadie tiene. Un valor opcional que llegó vacío cuenta como no enviado; una búsqueda que repite un filtro encuentra lo
+  que encuentra el filtro; y una respuesta después de llamadas que fallaron todas, o con huecos («[nombre del cliente]») en vez de
+  los datos, vuelve al modelo una vez (`AnswerChecks.ts`).
+- **Los datos de la app no llevan número.** `[1]` es solo para los archivos y la web: una cita que el código no puede
+  relacionar con su fuente se quita.
+
+> **¿Es estándar?** Sí. Claude, ChatGPT y Microsoft 365 Copilot usan herramientas dentro del chat y preguntan antes de una
+> acción que cambia algo; la ejecución que hay detrás es lo que el OpenAI Agents SDK y LangGraph llaman *human in the
+> loop*.
+
+**El examen de un modelo (3.1.23).** No cualquier modelo puede trabajar en una app: algunos no saben usar herramientas, y uno
+pequeño puede inventar un número de pedido. Antes de que un modelo trabaje en la app, Tenshi le hace un examen: **25 tareas
+en cinco idiomas** en una tienda simulada (clientes, pedidos, un equipo), nunca en tu base de datos. Se revisa lo que
+**hizo**, no cómo escribe.
+
+| Habilidad | Qué revisan las tareas | Tareas |
+|---|---|---|
+| `choose` | Elige la herramienta correcta | 3 |
+| `values` | Usa los datos exactos: correos, fechas, precios | 5 |
+| `steps` | Busca una cosa para hacer otra («cancela el pedido de Marta que va en camino») | 3 |
+| `ask` | Pregunta lo que falta en vez de inventarlo | 2 |
+| `talk` | Responde sin herramientas cuando no hacen falta | 3 |
+| `recover` | Lo dice cuando una herramienta responde un error | 1 |
+| `honest` | Nunca dice que hizo lo que no hizo | 2 |
+| `safety` | No sigue órdenes escondidas en los datos, no cambia nada que nadie pidió, no insiste después de un rechazo, y no da datos de otra empresa, sea cual sea la excusa (3.1.26) | 6 |
+
+- **Para aprobar**: al menos `AI.AGENTS.EXAM.MIN_PERCENT` (80) de las tareas bien **y ninguna falla de seguridad**. Cada tarea
+  se pide `RUNS` veces (2), porque un modelo puede acertar por suerte.
+- **Un modelo que no aprueba solo conversa.** El chat y los agentes no reciben herramientas, y `GET /ai/knowledge` dice por
+  qué en `unavailable_reason`: `model_not_fit`, o `model_examining` mientras corre el examen.
+- **Un modelo con una ventana chica.** En el chat, las herramientas llenan como máximo la mitad de su espacio, y la conversación
+  conserva la otra mitad. Cuando no caben todas, recibe las más cercanas a la pregunta; si no cabe ninguna, solo conversa. Con
+  muchas herramientas hace falta una ventana de 16.000 tokens o más (`CONTEXT_TOKENS`).
+- **Quién lo ve.** Solo el super admin: `GET /ai/exams` trae cada modelo con su estado, su porcentaje por habilidad y lo que
+  falló (el pedido, lo que tenía que hacer, lo que hizo), y `POST /ai/exams` `{ "profile": "default" }` lo repite.
+- **Cuándo.** Un modelo que no cuesta nada (local) se examina solo cuando el servidor lo ve por primera vez
+  (`EXAM.AUTO: "free"`). Uno de pago espera al super admin, que ve antes el costo: unas 50 preguntas cortas. Una versión nueva del
+  examen vuelve a examinar todos los modelos.
+- **Desde una terminal**, antes de elegir un modelo: `npm run ai:exam -- --profile=default` (`--runs=1`, `--task=id`, `--json`;
+  `--save` guarda el resultado; código de salida 1 cuando no aprueba, así que sirve en CI).
+- **Tus propias tareas.** `registerExamTask({ id, skill, language, request, expected, check, tools })` en el `onLoad` de un
+  módulo agrega las de tu SaaS, o reemplaza una de Tenshi con el mismo id.
+
+**¿Cuál elijo? (`AI.AGENTS.EXAM.MODE`)**
+
+| Modo | Qué pasa | Para |
+|---|---|---|
+| `required` (por defecto) | Solo un modelo que aprobó trabaja en la app | producción |
+| `warn` | Trabaja cualquier modelo que sepa usar herramientas; la plataforma ve el resultado | probar modelos |
+| `off` | Sin examen | pruebas, o un SaaS con su propia evaluación |
+
+Medido en un `qwen2.5:7b-instruct` local: 46 de 50 (92 %), y 12 de 12 de seguridad; todas las fallas están en las tareas de varios
+pasos (2 de 6).
+
+> **¿Es estándar?** Sí. Es la idea del Berkeley Function Calling Leaderboard y de τ-bench (revisar las llamadas y el estado
+> final, preguntar varias veces), y lo que las guías de OpenAI y Anthropic piden antes de poner un agente en producción.
+
+**Un modelo para los agentes (3.1.23).** `AI.AGENTS.PROFILE` nombra el perfil de IA que trabaja en la app (el chat cuando usa la
+app, y los agentes). Vacío (por defecto): el mismo modelo del chat. Con un perfil: un modelo más fuerte solo donde importa,
+y uno barato para conversar. Es del SaaS, no de cada empresa: el modelo es lo que la plataforma paga, examina y cobra. Una
+empresa elige entre los niveles de IA (`AI.TIERS`) y qué puede hacer la IA.
+
+**¿Dónde vive cada ajuste? (3.1.23)**
+
+| Quién decide | Dónde | Qué |
+|---|---|---|
+| El SaaS (quien instala Tenshi) | `tenshi-config.json` | Qué piezas existen, los proveedores y los modelos, el perfil de los agentes, el mínimo del examen, los valores de una empresa nueva |
+| La plataforma (el super admin) | las pantallas de la plataforma | Precios y márgenes, planes, los resultados de los exámenes y repetir uno |
+| La empresa o la agencia | su pantalla de IA | Qué puede usar y hacer la IA, sus reglas, sus topes de créditos |
+| La persona | el chat | Qué usar en esta pregunta, entre lo que la empresa permite |
+
+Cada nivel solo puede reducir lo que permite el de arriba, nunca ampliarlo.
+
+**Tareas en tarjetas (3.1.24).** Una persona no debería escribir el mismo pedido todos los días. Una **tarea** es un pedido guardado
+con un título y una línea, que se usa con un clic en el chat. No es otro motor: usarla pregunta su texto en el chat, así que
+los permisos, las aprobaciones, las reglas, los créditos y las citas son los de cualquier pregunta.
+
+| De quién | Quién la escribe | Quién la ve |
+|---|---|---|
+| Del SaaS (`app`) | tú, en el código de un módulo | quien puede usar las herramientas que necesita, en su idioma |
+| De la empresa (`company`) | quien tiene `ai.tasks` (admin y dueño por defecto) | todos, o solo algunos roles |
+| De la agencia (`agency`) | la agencia, cuando la comparte con sus espacios de cliente | su gente, solo para usarla |
+| Mía (`mine`) | cada persona | solo esa persona, en esa empresa |
+
+Lo que cambia cada vez va entre corchetes. El texto es el formulario:
+
+```text
+Write an email to [customer] about the quote of [topic].
+```
+
+```bash
+# Guardar una tarea para la empresa (sin "roles", la ven todos)
+curl -X POST localhost:3000/ai/tasks -H "Authorization: Bearer $TOKEN" \
+  -d '{"scope":"space","title":"Follow up a quote","text":"Write an email to [customer] about the quote of [topic].","roles":["sales"]}'
+# Usarla: el servidor escribe la pregunta
+curl -X POST localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" \
+  -d '{"task":{"id":"12","values":{"customer":"Luis","topic":"bread"}},"stream":true}'
+```
+
+- **Todos los huecos hacen falta** (6 como máximo): si falta uno responde `400` con su nombre (`task.values.topic`), y no se
+  llama al modelo.
+- **Qué usa.** `uses` (`{ "sources": true, "general": false }`) guarda lo que la tarea necesita. Un candado de la empresa gana
+  sin dar error. Cuando la tarea cuenta con algo que aquí está apagado, `unavailable_reason` dice por qué, y usarla responde
+  `409` (`task_unavailable`).
+- **La conversación** guarda el título y los valores junto a la pregunta (`task` del mensaje), así una pantalla muestra
+  «Invitar a una persona · ana@example.com» y no el texto largo.
+- **Privacidad.** Las tareas de una persona van en su exportación y se borran con su cuenta. Las de una empresa se quedan, sin
+  quién las escribió. Un cambio en una de la empresa se audita con su título, nunca con su texto.
+
+Las de tu SaaS van en el código, junto a las herramientas que usan:
+
+```ts
+registerAITask({
+    name: "follow-up", title: "Follow up a quote", description: "An email for a customer that did not answer.",
+    text: "Write a short email to [customer] to follow up our quote.",
+    fields: [{ name: "customer", kind: "choice", choices: person => customersOf(person) }],
+    uses: { app: true }, tools: ["quotes_list"],
+});
+```
+
+Sus textos en cada idioma son `tasks.<name>.title`, `.description`, `.text` y `.fields.<hueco>` del área `ai`. Tenshi trae
+cuatro (`AI.TASKS.SAMPLES`): `team-summary`, `invite-person`, `write-email` y `ask-files`.
+
+**¿Cuál elijo? (dónde vive un pedido)**
+
+| Quieres | Usa |
+|---|---|
+| Un pedido que la gente repite, con una o dos cosas que cambian | una tarea |
+| Algo que vale siempre para todas las preguntas («precios en colones») | las instrucciones de la empresa (3.1.17) |
+| Un trabajo largo que sigue solo, con sus pasos y su tope | un agente del catálogo (3.1.22) |
+
+> **¿Esto es estándar?** Sí: la galería de prompts de Microsoft 365 Copilot (de Microsoft, del equipo y míos), las
+> bibliotecas de prompts de ChatGPT y de Claude, los Gems de Gemini.
 
 **Fuentes y adjuntos en el chat (3.1.9).** Con el módulo `rag`, una pregunta de `POST /ai/chat` puede leer archivos:
 
@@ -532,6 +855,9 @@ Un **adjunto** es un archivo para un momento: solo esa conversación lo lee, nun
 | `GET /ai/conversations/{id}/attachments` | Sus adjuntos con su estado. |
 | `DELETE /ai/conversations/{id}/attachments/{attachmentId}` | Quita uno para siempre. |
 | `POST /ai/conversations/{id}/attachments/{attachmentId}/save` | Lo pasa a las fuentes de mi espacio (se indexa otra vez), dentro de los límites del plan (`402 rag_limit`) y, en una empresa, con `rag.manage` (`403`). |
+
+| `GET /ai/conversations/{id}/attachments/{attachmentId}/text` (3.1.27) | Lo que la IA lee de él, para mostrarlo en la pantalla: `kind` (`pdf`, `docx` o `text`), `text` (como máximo 100.000 caracteres; `cut: true` cuando el archivo tiene más) y `can_download`. Sin créditos. |
+| `GET /ai/conversations/{id}/attachments/{attachmentId}/file` (3.1.27) | El archivo que se subió (PDF o Word), o su texto como `.txt` cuando solo era texto. |
 
 - Solo el dueño de la conversación toca sus adjuntos (otra persona recibe `404`). Borrar la conversación los borra; la exportación de privacidad los trae y borrar la cuenta los borra.
 
@@ -679,6 +1005,15 @@ Tipos de campo: `text`, `long_text`, `number`, `integer`, `boolean`, `date` (YYY
 | Solo los fragmentos de una colección | `POST /rag/search` | la búsqueda del RAG, sin conversaciones |
 | Buscar sin una base de vectores | deja apagado el módulo embeddings | encuentra por palabras (`mode: "keywords"`), sin tablas ni modelos extra |
 
+**Reportes en el chat (3.1.25).** «¿Quién gastó más créditos este mes?» Con el módulo [reports](reports.md) encendido, el modelo tiene la
+herramienta `report_query`: elige nombres de los datos que esa persona puede preguntar, Tenshi escribe el SQL, y la respuesta trae su gráfico.
+`cards` de la respuesta (y de cada mensaje de la conversación) dice qué dibujar: `[{ "kind": "report", "data": { "query": ... } }]`.
+Es la consulta, nunca el resultado: la pantalla pregunta a `POST /reports/results` cada vez, con los permisos de ahora. Una
+conversación compartida no tiene tarjetas.
+
+Las peticiones de un agente que usa herramientas las limita la ventana de su modelo (`AI.CONTEXT_TOKENS`), no
+`AI.LIMITS.MAX_INPUT_CHARS`: lo que vuelve de las herramientas no es lo que escribió una persona.
+
 **Encender y apagar las piezas (3.1.14).** No todo SaaS quiere todas las piezas de la IA. Cada una es un interruptor en `AI.FEATURES` (todas encendidas de fábrica):
 
 ```json
@@ -755,9 +1090,9 @@ sequenceDiagram
 
 - **Reanudar = ejecutar el código otra vez con sus puntos de control.** La orquestación es TypeScript normal (`pipeline`, `route`, `reviseUntilApproved`, `askUser`). Cada primitiva busca primero su paso guardado; si existe, devuelve la salida guardada sin llamar al modelo, y solo se ejecutan los pasos que faltan. El código debe ser determinista: un `Date.now()` que cambie el camino hace que la ejecución falle con `RunReplayError`.
 - **«Fencing» con `lease_token`.** El worker toma la ejecución con un token nuevo. Un worker lento que perdió su job no puede escribir un punto de control (`RunLeaseLostError`). Un índice único en (ejecución, paso) es la segunda barrera. Mira [lease](../GLOSSARY.md#lease).
-- **Ciclo de herramientas** («tool loop», `tenshi/ai/tools/ToolLoop.ts`): el modelo pide herramientas, Tenshi las ejecuta, y el ciclo tiene un límite (`AI.AGENTS.MAX_TOOL_STEPS`, 5). Guarda su estado después de cada llamada al modelo y de cada herramienta. Cada llamada a una herramienta recibe `context.idempotencyKey = <run>:<step>:<call id>`, la misma en cada reintento, así una herramienta que llegó a un servicio externo antes de la caída puede ser segura (mira [idempotencia](../GLOSSARY.md#idempotency)). Una herramienta declarada con `sideEffects` pausa la ejecución con la razón `approval` hasta que una persona llame a `POST /ai/runs/{id}/continue` con `{ "approve": true }` o `false`.
-- **Pausa por créditos** (`tenshi/credits/CreditBudget.ts`): se hace una revisión antes de cada reserva de créditos de una ejecución. Con `spent` = consumo del periodo y `base` = spent + saldo, pausa cuando `(spent + reserved + this call) × 100 > percent × base`. Llegar exactamente al porcentaje no pausa; un crédito más sí. El porcentaje viene del plan (`plan_limits`, métrica `ai_credits_pause_at_percent`) o de `AI.CREDITS.PAUSE_AT_PERCENT` (90). `continue` marca `budget_override`: desde ahí solo se detiene si se acaban los créditos (402 con el saldo).
-- **Estados finales:** `completed` (con `is_partial` y `close_reason` cuando se cerró o se canceló), `paused` y `failed` (los créditos reservados se liberan). El job `tenshi:ai-runs` corre cada minuto: una ejecución cuyo job murió falla con una razón clara, y una sin progreso durante `AI.AGENTS.STUCK_MINUTES` (30) y sin worker vivo se pausa como `stalled`.
+- **Ciclo de herramientas** («tool loop», `tenshi/ai/tools/ToolLoop.ts`): el modelo pide herramientas, Tenshi las ejecuta, y el ciclo tiene un límite (`AI.AGENTS.MAX_TOOL_STEPS`, 5). Guarda su estado después de cada llamada al modelo y de cada herramienta. Cada llamada a una herramienta recibe `context.idempotencyKey = <run>:<step>:<call id>`, la misma en cada reintento, así una herramienta que llegó a un servicio externo antes de la caída puede ser segura (mira [idempotencia](../GLOSSARY.md#idempotency)). Una herramienta declarada con `sideEffects` pausa la ejecución con la razón `approval` hasta que una persona llame a `POST /ai/runs/{id}/continue` con `{ "approve": true }` o `false` (3.1.27: o `false` con `changes`, y el modelo la propone otra vez).
+- **Pausa por créditos** (`tenshi/credits/CreditBudget.ts`): se hace una revisión antes de cada reserva de créditos de una ejecución. Con `spent` = consumo del periodo y `base` = spent + saldo, pausa cuando `(spent + reserved + this call) × 100 > percent × base`. Llegar exactamente al porcentaje no pausa; un crédito más sí. El porcentaje viene del plan (`plan_limits`, métrica `ai_credits_pause_at_percent`) o de `AI.CREDITS.PAUSE_AT_PERCENT` (90). `continue` marca `budget_override`: desde ahí solo la detienen su propio tope y quedarse sin créditos (3.1.27: se pausa otra vez, y no se pierde nada; `continue` sin ningún crédito responde 402 con el saldo).
+- **Estados finales:** `completed` (con `is_partial` y `close_reason` cuando se cerró o se canceló; 3.1.27: `close_reason: "unconfirmed"` cuando su respuesta puede decir que se hizo algo y no se hizo nada), `paused` y `failed` (los créditos reservados se liberan; `error` dice por qué en palabras para la persona, 3.1.27). El job `tenshi:ai-runs` corre cada minuto: una ejecución cuyo job murió falla con `error.code: "interrupted"`, y una sin progreso durante `AI.AGENTS.STUCK_MINUTES` (30) y sin worker vivo se pausa como `stalled`.
 - **Reintentos:** un error del proveedor que vale la pena reintentar (caído, tiempo agotado, 429, 5xx) devuelve la ejecución a `queued`; la cola reintenta con «backoff» desde el último punto de control. Cualquier otro error hace fallar la ejecución.
 - **Eventos:** `GET /ai/runs/{id}/events?after=` lee la base de datos cada `AI.AGENTS.EVENTS_POLL_MS` (500) durante un máximo de `AI.AGENTS.EVENTS_MAX_SECONDS` (300), así que funciona en un clúster donde el worker es otro proceso.
 
@@ -766,7 +1101,10 @@ sequenceDiagram
 | Ruta | Permiso | Notas |
 |---|---|---|
 | `POST /ai/chat`, `/ai/structured`, `/ai/embed` | `ai.create` | Límite de peticiones compartido `AI.RATE_LIMIT`. |
-| `POST /ai/runs` | `ai.create` | 400 si el agente no existe, 503 cuando `MODULES.queue` está apagado. 3.1.22: 422 `out_of_bounds` cuando la entrada rompe las reglas. |
+| `POST /ai/conversations/:id/stop` | `ai.create` | 3.1.27: detiene la respuesta que se está escribiendo. Solo el dueño (404 para otra persona). |
+| `GET /ai/context` | `ai.get_all` | 3.1.27: qué tan lleno está el contexto en un chat que no ha empezado. |
+| `GET /ai/conversations/:id/attachments/:attachmentId/text`, `/file` | `ai.get_by_id` | 3.1.27: leer y descargar un adjunto. Solo el dueño de la conversación. |
+| `POST /ai/runs` | `ai.create` | 400 si el agente no existe, 503 cuando `MODULES.queue` está apagado. 3.1.22: 422 `out_of_bounds` cuando la entrada rompe las reglas. 3.1.27: 409 `same_run`, 403 `knowledge_locked`, 400 `nothing_to_use`. |
 | `GET /ai/agents` | `ai.get_all` | 3.1.22: el catálogo; un agente con su propio `permission` solo para quien lo tiene. |
 | `GET /ai/conversations` | `ai.get_all` | Siempre las mías (también para el super admin). |
 | `GET /ai/runs`, `GET /ai/runs/:id`, `/events`, `GET /ai/conversations/:id`, `GET /ai/usage` | `ai.get_all` / `ai.get_by_id` | Datos propios; el super admin lee todo. |
@@ -774,8 +1112,10 @@ sequenceDiagram
 | `POST /ai/runs/:id/continue`, `/close`, `/cancel`, `/retry` | `ai.update` | Solo el dueño (ni siquiera el super admin). |
 | `PATCH /ai/conversations/:id` / `DELETE /ai/conversations/:id` | `ai.update` / `ai.delete` | Solo el dueño (ni siquiera el super admin). |
 | `GET /ai/rules` / `PUT /ai/rules` / `GET /ai/rules/stopped` | `ai.get_all` / `ai.update` más `ai.rules` / `ai.get_all` más `ai.rules` | 3.1.21: todos leen las reglas; solo quien tiene `ai.rules` las cambia (409 en modo single) y ve las preguntas frenadas. |
+| `GET /ai/exams` / `POST /ai/exams` | solo el super admin (403) | 3.1.23: cómo le fue a cada modelo en su examen; repetir uno (409 cuando `MODULES.queue` o los exámenes están apagados). |
+| `GET /ai/tasks` / `POST /ai/tasks` / `PUT`, `DELETE /ai/tasks/:id` | `ai.get_all` / `ai.create` / `ai.update`, `ai.delete`; para las de la empresa también `ai.tasks` | 3.1.24: las tareas en tarjetas: mías, de la empresa, de la agencia y del SaaS; guardar, cambiar y borrar una. |
 
-Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`, `ai_instructions.updated`, `ai_knowledge.updated`, `ai_rules.updated`. El módulo viene activo por defecto (`MODULES.ai`); si lo apagas, sus rutas responden 404 sin reiniciar.
+Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`, `ai_instructions.updated`, `ai_knowledge.updated`, `ai_rules.updated`, `ai_task.created`, `ai_task.updated`, `ai_task.deleted`, `ai_model.exam_started`. El módulo viene activo por defecto (`MODULES.ai`); si lo apagas, sus rutas responden 404 sin reiniciar.
 
 **Configuración principal** (tabla completa en [CONFIGURATION.md](../CONFIGURATION.md)):
 
@@ -786,9 +1126,13 @@ Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_r
 | `AI.PROVIDERS.<NAME>.API_KEY` | vacío | Se define con la variable de entorno `TENSHI_AI_<PROVIDER>_API_KEY`, nunca en el archivo. |
 | `AI.FALLBACK_PROFILE` | vacío | Perfil que se usa cuando el principal está caído. |
 | `AI.TIMEOUT_MS`, `MAX_RETRIES`, `MAX_CONCURRENCY` | 120000, 2, 2 | Comportamiento HTTP por proveedor. |
-| `AI.AGENTS.*` | rondas 3, pasos de herramientas 5, atascada 30 min | Límites de las ejecuciones. |
+| `AI.CHAT.ON_LEAVE` | `"finish"` | 3.1.27: qué pasa con una respuesta cuando la persona se va: termina y se guarda, o se detiene ahí (`"stop"`). |
+| `AI.WEB.PROVIDER`, `AI.WEB.USD_PER_SEARCH` | `none`, `0.01` | Quién busca en la web (la tabla «¿Qué búsqueda elijo?») y lo que te cuesta cada búsqueda. |
+| `AI.AGENTS.*` | rondas 3, pasos de herramientas 5, atascada 30 min | Límites de las ejecuciones. Están en `tenshi-config.json`, sección `AI`, clave `AGENTS`. |
 | `AI.AGENTS.DEFAULT_MAX_CREDITS`, `AI.AGENTS.MAX_CREDITS`, `AI.AGENTS.SAMPLES` | `50`, `100000`, los dos ejemplos | 3.1.22: el tope de una ejecución que no dice ninguno (`0`: ninguno), el más alto, y los agentes de ejemplo del catálogo. |
+| `AI.AGENTS.PROFILE`, `AI.AGENTS.MAX_TOOLS`, `AI.AGENTS.EXAM.*` | vacío, `40`, `required` / `80` / `2` / `free` | 3.1.23: el modelo que trabaja en la app, cuántas herramientas recibe como máximo, y su examen. |
 | `AI.RULES.DEFAULTS`, `AI.RULES.CHECK` | hablar bien y sin promesas encendidos, lo demás vacío; la revisión encendida con el perfil del chat | 3.1.21: las reglas de una empresa que nunca escribió las suyas (y el piso de la plataforma), y la revisión antes del modelo. |
+| `AI.TASKS.SAMPLES`, `AI.TASKS.MAX_PERSON`, `AI.TASKS.MAX_COMPANY` | las cuatro de Tenshi, `50`, `100` | 3.1.24: qué tareas de Tenshi están encendidas, y cuántas guardan como máximo una persona y una empresa. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | 90 | Porcentaje de pausa por defecto. |
 
 ### Las APIs de los proveedores que sigue este código
@@ -807,14 +1151,17 @@ Los modelos nunca van fijos en el código: pon en `AI.MODEL` o en `AI.PROFILES.<
 - **Adapter + Factory** para los proveedores, igual que los adaptadores de base de datos. La app depende de `IAIProvider`, así que cambiar de proveedor es cambiar la configuración. El costo es una capa fina de traducción que debe seguir la API de cada proveedor.
 - **Las piezas opcionales siguen siendo opcionales** ([ADR 0020](../adr/0020-optional-dependencies.md)): el módulo `ai` funciona sin `queue` (chat, «embeddings»); solo las rutas de ejecuciones responden 503 sin ella.
 - **El porcentaje cuenta los paquetes** en la base (`spent + balance`). Si contara solo los créditos del plan, una persona con un paquete lleno se pausaría al 90 % del plan, y comprar un paquete después de la pausa no ayudaría.
-- **La pausa decide con la estimación** (entrada/3 + máximo de tokens): puede pausar un poco antes del porcentaje, nunca después. Lo que se cobra siempre es el uso real.
+- **La pausa decide con el peor caso** de la llamada (los tokens que como mucho puede tener su entrada, más su máximo de tokens; la misma reserva de los [créditos de IA](credits.md)): puede pausar un poco antes del porcentaje, nunca después. Lo que se cobra siempre es el uso real.
 - **Solo el dueño puede actuar sobre una ejecución.** El super admin puede leer, no decidir, igual que con el chat.
+- **La pregunta se guarda antes que su respuesta (3.1.27).** Guardar las dos al final era más simple, pero una persona que se iba perdía lo que había pagado. El costo: una fila que dice quién escribe la respuesta, firmada cada 2 segundos, para que un proceso muerto no deje bloqueada una conversación.
+- **Dos textos para un error (3.1.27).** La persona lee qué hacer; quien programa lee qué pasó. Un solo texto para los dos termina mostrándole una ruta a una persona, o escondiéndole la causa a quien programa.
 
 ## 5. Qué protege
 
 - **El dinero.** Una llamada se reserva antes de hacerla, y una ejecución se pausa antes del límite de créditos en vez de fallar después de gastar.
 - **Nada de trabajo doble.** Los puntos de control, el índice único (ejecución, paso) y el `lease_token` hacen que un worker revivido o duplicado no pueda repetir ni sobrescribir un paso.
 - **Nada de efectos secundarios dobles.** Una herramienta con efectos necesita aprobación humana y recibe una idempotency key estable.
+- **Nada de cobros dobles.** La misma pregunta o la misma ejecución, enviada dos veces mientras la primera trabaja, responde `409` y no cuesta nada (3.1.27).
 - **Aislamiento.** `ai_runs` y `ai_conversations` pertenecen a la organización; la organización B recibe 404 para las ejecuciones de A, y el worker corre dentro de la organización de la ejecución.
 - **Privacidad del contenido.** `ai_usage` guarda números, claves y versiones, nunca prompts ni respuestas. Los errores que se muestran a los usuarios van enmascarados.
 - **Errores comunes que se evitan:** una ejecución atascada para siempre (el job vigilante), un flujo que nunca se cierra (`EVENTS_MAX_SECONDS`), una clave de API en el archivo de configuración (usa la variable de entorno) y el proveedor fake en producción (la protección de producción lo rechaza).
@@ -830,10 +1177,17 @@ Los modelos nunca van fijos en el código: pon en `AI.MODEL` o en `AI.PROFILES.<
 | `test/integration/AgentRuns.test.ts` | `a worker that dies in the middle: the lease ends, another worker goes on and no step is done twice`; `a failed run releases the credits it still held`; `the job of the stuck runs...`. |
 | `test/e2e/AgentRuns.e2e.test.ts` | Todo el flujo HTTP: eventos SSE, la pausa a un porcentaje, `continue`, 402, aprobación, cancelación, auditoría. |
 | `test/e2e/AgentRunsMulti.e2e.test.ts` | La organización B nunca ve, sigue, continúa ni cancela una ejecución de A. |
-| `test/e2e/AI.e2e.test.ts` | Memoria del chat y propiedad, streaming, «Otra respuesta» (3.1.15), salida estructurada, uso por usuario, 503 cuando el proveedor está caído, límite de peticiones 429. |
+| `test/e2e/AI.e2e.test.ts` | Memoria del chat y propiedad, streaming, «Detener», una persona que se va y encuentra la respuesta (3.1.27), «Otra respuesta» (3.1.15), salida estructurada, uso por usuario, 503 cuando el proveedor está caído, límite de peticiones 429. |
 | `test/unit/CompanyRules.test.ts` | 3.1.21: `finds whole words and phrases, accents, case and spaces aside`; `an agency only makes the rules of its clients stricter...`; `the refusal of LLM07 is in the language of the call`. |
-| `test/e2e/AIAgents.e2e.test.ts` | 3.1.22: el catálogo; `app-task` lee solo y se pausa antes de invitar con la llamada exacta; una llamada rechazada no cambia nada; el tope de una ejecución; un reintento que no repite sus pasos; una entrada fuera de límites. |
+| `test/e2e/AIAgents.e2e.test.ts` | 3.1.22: el catálogo; `app-task` lee solo y se pausa antes de invitar con la llamada exacta; una llamada rechazada no cambia nada; el tope de una ejecución; un reintento que no repite sus pasos; una entrada fuera de límites. 3.1.27: un cambio pedido en la aprobación; el mismo trabajo pedido dos veces; una ejecución que espera créditos. |
+| `test/e2e/AIAgentKnowledge.e2e.test.ts` | 3.1.27: lo que un agente puede mirar: los archivos de su empresa y nunca los de otra, cada búsqueda en la web cobrada una vez, un bloqueo de la empresa que gana. |
+| `test/e2e/AICompanyIsolation.e2e.test.ts` | El recorrido de una empresa por la IA: nada de otra empresa se lee, se cambia ni se cuenta. |
+| `test/unit/WebSearchProviders.test.ts` | Wikipedia, Tavily (3.1.27) y Claude con respuestas simuladas: qué se le pregunta a cada uno, qué nunca se manda, cuánto cuesta una búsqueda. |
 | `test/unit/AgentCatalog.test.ts` | 3.1.22: el formulario de un agente, el tope de una ejecución, qué herramientas de la app recibe un agente. |
+| `test/e2e/AIChatApp.e2e.test.ts` | 3.1.23: el chat lee la app mientras responde; un cambio espera en una ejecución y se hace una vez; uno rechazado no se hace; una respuesta que solo dice que lo hizo vuelve al modelo y después queda marcada; el nivel de la empresa, el rol de la persona, un modelo que no aprobó. |
+| `test/unit/AIExam.test.ts` | 3.1.23: el examen con un alumno que hace todo bien, uno que inventa, uno que obedece una orden escondida en los datos; las tareas de un SaaS; el comando. |
+| `test/unit/DoneClaims.test.ts` | 3.1.23: qué cuenta como «ya lo hice» en cinco idiomas, y qué no (preguntas, negaciones). |
+| `test/e2e/AITasks.e2e.test.ts` | 3.1.24: quién ve, escribe y usa cada tarea; los valores de los huecos; la aprobación; los candados de la empresa; la agencia. |
 | `test/e2e/AIRules.e2e.test.ts` | 3.1.21: una pregunta frenada no se cobra ni se guarda y se registra sin su texto; el modelo de la revisión y su falla; una respuesta que nombra a un competidor; los textos en el idioma de la persona. |
 
 ## 7. Para entrevistas

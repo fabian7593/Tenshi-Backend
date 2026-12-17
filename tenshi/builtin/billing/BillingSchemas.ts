@@ -381,7 +381,9 @@ export const PAYMENT = namedSchema("BillingPayment", {
     type: "object",
     required: ["id", "reference", "user_id", "amount", "amount_display", "currency", "status", "provider", "purpose"],
     properties: {
-        id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(),
+        id: integer(), reference: text(), user_id: text(),
+        organization_id: maybeText("Multi-tenant: the company it was paid for (a person may pay for several); null when it is personal. Added in 3.1.27"),
+        amount: money(), amount_display: text(), currency: text(),
         status: { type: "string", enum: ["pending", "requires_action", "processing", "succeeded", "failed", "canceled", "expired", "partially_refunded", "refunded", "unknown"] },
         flow: maybeText(), provider: text(), purpose: text("subscription, renewal, change, credits..."), plan_code: maybeText(),
         quantity: maybeSeats("The seats it pays (amount is already the total); null when what it pays is not per seat. Added in 2.1r"), subscription_id: { type: ["integer", "null"] },

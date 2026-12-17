@@ -150,6 +150,11 @@ export interface TenshiEventMap {
     // Payments (tenshi/payments): amounts in minor units. Offered as outgoing webhooks (WEBHOOKS.EVENTS)
     "payment.succeeded": PaymentEventPayload;
     "payment.failed": PaymentEventPayload & { reason: string | null };
+    // 3.1.27: the customer sent the receipt of a transfer: a person of the platform has to approve or reject it. [first]: the first one of
+    // this payment (another photo of the same receipt is seen in the same page, it is not told again)
+    "payment.proof_uploaded": PaymentEventPayload & { proofId: number; first: boolean };
+    // 3.1.27: money came in, or went back, in a way no rule can settle: a person of the platform has to look at it (they get a notice)
+    "payment.needs_attention": PaymentAttentionPayload;
     "payment.refunded": PaymentEventPayload & { refundId: number; refundedAmount: number; full: boolean };
 
     // Subscriptions (tenshi/billing)
@@ -185,6 +190,9 @@ export interface TenshiEventMap {
     // The customer pays each period by hand: dueAt is the end of the period, amount what it costs now (coupon and credit applied; 0: there is nothing
     // to pay and it renews by itself), reminder the last-day one
     "subscription.renewal_due": SubscriptionEventPayload & { dueAt: string; amount: number; currency: string; reminder: boolean };
+    // 3.1.27: a long period (6 months or more) that is charged by itself ends at renewsAt (published once per period, PLANS.AUTO_RENEWAL_NOTICE_DAYS
+    // before): what will be charged, and the card when it is known
+    "subscription.renewing_soon": SubscriptionEventPayload & { renewsAt: string; amount: number; currency: string; card: { brand: string | null; last4: string | null } | null };
     // B9: the free trial ends at trialEndsAt (published once, PLANS.TRIAL_NOTICE_DAYS before)
     /** cardMode: how the trial asks for the card (PLANS.TRIAL_PAYMENT_METHOD when it started); in "start", what will be charged and to which card. chargeAmount 0: a coupon or a credit covers the first period, in both modes. */
     "subscription.trial_ending": SubscriptionEventPayload & {
@@ -244,13 +252,51 @@ export interface TenshiEventMap {
     "ai_run.canceled": AgentRunEventPayload;
     "ai_run.paused": AgentRunEventPayload & { reason: string };
     "ai_run.completed": AgentRunEventPayload & { partial: boolean };
-    "ai_run.failed": AgentRunEventPayload & { error: string };
+    "ai_run.failed": AgentRunEventPayload & { error: string; code: string };
     // 3.1.2: a model was blocked to keep the margin (each process tells it once; the super admins get a notice)
     "ai.model_blocked": AiModelBlockedPayload;
+    // 3.1.27: a provider of AI refused the key of the platform, or says it has no money left there (each process tells it once a day)
+    "ai.provider_refused": { provider: string; reason: "key" | "balance"; status: number; context: EventContext };
     // 3.1.3: an automatic payment of AI credits (top-up or overage) failed and paused (its payer gets a notice)
     "credits.auto_pay_failed": AutoPayFailedPayload;
     // 3.1.5: a monthly cap of the credits refused a call (the person is told; the cap of the wallet also tells who pays)
     "credits.cap_reached": CreditCapReachedPayload;
+    // 3.1.27: a wallet had not enough credits for a call (once, until credits come in again); and credits it bought expire soon (once per lot)
+    "credits.exhausted": CreditsExhaustedPayload;
+    "credits.expiring": { walletId: number; ownerType: string; ownerId: string; organizationId: string | null; credits: number; /** The first date of them */ expiresAt: string;
+                          context: EventContext };
+}
+
+/** A payment somebody of the platform has to look at, and why (tenshi/billing/TellPlatform.ts). */
+export interface PaymentAttentionPayload {
+    /** 0: the provider charged something Tenshi has no payment for */
+    paymentId: number;
+    reference: string;
+    provider: string;
+    organizationId: string | null;
+    /**
+     * wrong_amount: it was paid with another amount, nothing was delivered. paid_less: a change of plan counted money that was given back
+     * meanwhile. kept_as_credit: what it bought could not be given, its amount is a credit of the customer. no_credit: the same, with no
+     * credit it can go to. refund_spent: it was given back after it had paid something else. refund_failed: the customer did not get its refund
+     */
+    reason: "wrong_amount" | "paid_less" | "kept_as_credit" | "no_credit" | "refund_spent" | "refund_failed";
+    context: EventContext;
+}
+
+/** A wallet that had not enough credits for a call. */
+export interface CreditsExhaustedPayload {
+    walletId: number;
+    ownerType: string;
+    ownerId: string;
+    organizationId: string | null;
+    /** What was left, and what the call needed */
+    available: number;
+    needed: number;
+    /** Why no automatic payment helps: there is none, the top-up made all its purchases of the month, or the overage reached its limit */
+    autoPay: "none" | "top_up_full" | "overage_full";
+    /** The purchases a month of the top-up, or the limit of the overage (null with "none") */
+    autoPayLimit: number | null;
+    context: EventContext;
 }
 
 /** A call that would pass a monthly cap of the credits of its owner (told once a month per cap and person, per process). */

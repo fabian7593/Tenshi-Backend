@@ -54,6 +54,10 @@ export function isAIPieceOn(piece: AIPiece, config?: AppConfig): boolean {
     if (!switchOf(features, piece)) return false;
     // 3.1.19: the web needs a search provider of the platform (AI.WEB.PROVIDER)
     if (piece === "web" && aiConfig(config).WEB.PROVIDER === "none") return false;
+    // 3.1.23: what the chat changes in the app waits in a run: it needs the agents and the queue
+    if (piece === "app" && (!switchOf(features, "agents") || !isModuleActive("queue"))) return false;
+    // 3.1.25: the questions to the data are of the module reports
+    if (piece === "reports" && !isModuleActive("reports")) return false;
     return !(AI_CHAT_PIECES as readonly string[]).includes(piece) || switchOf(features, "chat");
 }
 
@@ -65,6 +69,8 @@ export function isAIPieceByPlan(piece: AIPiece, config?: AppConfig): boolean {
 /** What [access] (the plan of an owner) finds of [piece]. */
 export function pieceState(piece: AIPiece, access: Pick<TierAccess, "features">, config?: AppConfig): AIPieceState {
     if (!isAIPieceOn(piece, config)) return "off";
+    // 3.1.23: the app in the chat is in the plans that include the agents
+    if (piece === "app") return pieceState("agents", access, config);
     if (!isAIPieceByPlan(piece, config) || access.features === null) return "on";
     return access.features.includes(planFeatureOf(piece)) ? "on" : "not_in_plan";
 }

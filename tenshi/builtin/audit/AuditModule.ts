@@ -4,6 +4,7 @@ import { registerAuditSubscribers } from "@TenshiJS/audit/AuditSubscribers";
 import { purgeOldAuditLogs } from "@TenshiJS/audit/AuditRetention";
 import AuditRoutes from "@TenshiJS/builtin/audit/routers/AuditRoutes";
 import { auditPrivacyHandler } from "@TenshiJS/builtin/audit/privacy/AuditPrivacy";
+import { AUDIT_DATASETS } from "@TenshiJS/builtin/audit/reports/AuditDatasets";
 
 /**
  * Core module audit: who did what, when and from where (table audit_logs). Always on.
@@ -24,6 +25,8 @@ export const auditModule = defineModule({
     ],
     subscribers: (bus) => registerAuditSubscribers(bus),
     privacy: [auditPrivacyHandler],
+    // 3.1.25: what it opens to the reports (module reports)
+    datasets: AUDIT_DATASETS,
     permissions: [
         { module: "AUDIT", actions: ["GET_ALL"], description: "Read the audit trail" },
         { key: "ui.audit", description: "The screen of the audit trail" },

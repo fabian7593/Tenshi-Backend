@@ -19,12 +19,13 @@ const BALANCE_FIELDS = {
     balance: integer("Credits the owner has"),
     reserved: integer("Credits held by AI calls that did not finish"),
     available: integer("balance - reserved: what can be spent now"),
+    total: { ...integer(), description: "3.1.27: what the available ones are part of: the credits of the period (used or not) and of the packs not used up yet" },
     expiring_soon: { type: "array", items: { type: "object", required: ["credits", "expires_at"], properties: { credits: integer(), expires_at: date() } } },
 };
 
 /** GET /me/credits: the balance of the wallet. */
 export const CREDIT_BALANCE = namedSchema("CreditBalance", {
-    type: "object", required: ["owner", "balance", "reserved", "available", "expiring_soon"], properties: BALANCE_FIELDS,
+    type: "object", required: ["owner", "balance", "reserved", "available", "total", "expiring_soon"], properties: BALANCE_FIELDS,
 });
 
 /** 2.1x. The payment of a purchase row (amount in minor units, as GET /me/payments). */
@@ -46,7 +47,7 @@ export const CREDIT_ENTRY = namedSchema("CreditLedgerEntry", {
         id: integer(), type: text("grant, purchase, reserve, release, consume, expire, refund or adjust"), amount: integer(),
         balance_after: integer(), reserved_after: integer(), available_after: integer(),
         reason: maybeText("Why. The charge of an action says its name: in /me/credits/history in the language of Accept-Language, when the action has a version in it"), reference: maybeText(),
-        action: maybeText("The action of spendCredits that held (reserve) or spent (consume) the credits, such as export_pdf; null for the rest (AI calls, plans, packs)"),
+        action: maybeText("The action of spendCredits that held (reserve) or spent (consume) the credits, such as product_description; null for the rest (AI calls, plans, packs)"),
         created_date: date(),
         payment: { anyOf: [PURCHASE_PAYMENT, { type: "null" }], description: "2.1x: the payment of a purchase row (a pack bought); null for every other row" },
     },
@@ -62,7 +63,7 @@ export const CREDIT_HISTORY = namedSchema("CreditHistory", HISTORY);
 
 /** GET /credits/wallets/:ownerType/:ownerId (admin): the balance and a page of the ledger. */
 export const CREDIT_WALLET = namedSchema("CreditWallet", {
-    type: "object", required: ["owner", "balance", "reserved", "available", "expiring_soon", "history"], properties: { ...BALANCE_FIELDS, history: HISTORY },
+    type: "object", required: ["owner", "balance", "reserved", "available", "total", "expiring_soon", "history"], properties: { ...BALANCE_FIELDS, history: HISTORY },
 });
 
 const PACK_ANSWER = {
@@ -171,12 +172,12 @@ export const CREDIT_ADJUSTMENT = namedSchema("CreditAdjustmentResult", {
     type: "object", required: ["entry", "credits"], properties: { entry: CREDIT_ENTRY, credits: CREDIT_BALANCE },
 });
 
-/** 2.1p.2: GET /me/credits/prices: what each active action costs ("Export to PDF: 5 credits"). */
+/** 2.1p.2: GET /me/credits/prices: what each active action costs ("Write a product description: 5 credits"). */
 export const CREDIT_ACTION_PRICES_ON_SALE = namedSchema("CreditActionPricesList", {
     type: "array",
     items: {
         type: "object", required: ["code", "name", "description", "credits"],
-        properties: { code: text("The action (export_pdf)"), name: text(`What the screens show. ${IN_LANGUAGE}`), description: maybeText(IN_LANGUAGE), credits: integer("What one run costs") },
+        properties: { code: text("The action (product_description)"), name: text(`What the screens show. ${IN_LANGUAGE}`), description: maybeText(IN_LANGUAGE), credits: integer("What one run costs") },
     },
 });
 
@@ -195,7 +196,7 @@ export const CREDIT_ACTION_PRICE = namedSchema("CreditActionPrice", {
 /** 2.1p.2: GET /credit_action_price/get_all. */
 export const CREDIT_ACTION_PRICES = namedSchema("CreditActionPriceList", { type: "array", items: CREDIT_ACTION_PRICE });
 
-/** 2.1p.2: POST /examples/credits/export, the sample of spendCredits("export_pdf"). */
+/** 2.1p.2: POST /examples/credits/product-description, the sample of spendCredits("product_description"). */
 export const CREDIT_ACTION_EXAMPLE = namedSchema("CreditActionExampleResult", {
     type: "object", required: ["done", "action", "credits"],
     properties: {

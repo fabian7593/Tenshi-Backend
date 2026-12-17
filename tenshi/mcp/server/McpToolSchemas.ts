@@ -12,6 +12,10 @@ import type { ModuleMcpTool } from "tenshi/modules/defineModule";
         the JSON body            its properties, at the same level (a body that is not an object, a
                                  list for example, is the property "body")
 
+    A tool may say which optional arguments it offers, in its own words ("arguments"), and which keys of the
+    answer a model reads ("fields"): a small model fills in every filter it sees, and identifiers and dates
+    only cost tokens.
+
     A name that is both a parameter and a field of the body is the parameter. The values the tool
     always sends ("fixed") are not shown to the model. No other property is accepted.
 */
@@ -83,7 +87,7 @@ function described(schema: unknown, description: unknown): JsonSchema {
  * The binding of [tool] to its operation in [document] (the parsed openapi.json), or null when the
  * document does not have that operation (the tool is then not offered: run npm run contract).
  */
-export function bindTool(document: any, tool: Pick<ModuleMcpTool, "operation" | "fixed">): ToolBinding | null {
+export function bindTool(document: any, tool: Pick<ModuleMcpTool, "operation" | "fixed" | "arguments">): ToolBinding | null {
     const { method, path } = splitOperation(tool.operation);
     const operation = document?.paths?.[openApiPathOf(path)]?.[method];
     if (!operation || typeof operation !== "object") return null;
@@ -129,6 +133,14 @@ export function bindTool(document: any, tool: Pick<ModuleMcpTool, "operation" | 
         if (resolved.requestBody?.required === true) required.push("body");
     }
 
+    // 3.1.23: only the optional arguments the tool offers, each one with its own words
+    if (tool.arguments !== undefined) {
+        for (const name of Object.keys(properties)) {
+            const words = tool.arguments[name];
+            if (words !== undefined) properties[name] = { ...properties[name], description: words };
+            else if (!required.includes(name)) delete properties[name];
+        }
+    }
     const inputSchema: JsonSchema = { type: "object", properties, additionalProperties: false };
     if (required.length > 0) inputSchema.required = [...new Set(required)];
     return { method, path, pathParams, queryParams, hasBody, bodyAsArgument, inputSchema };
@@ -144,6 +156,32 @@ export function withoutHidden(value: unknown, hidden: readonly string[]): unknow
     return Object.fromEntries(Object.entries(value as Record<string, unknown>)
         .filter(([key]) => !hidden.includes(key))
         .map(([key, item]) => [key, withoutHidden(item, hidden)]));
+}
+
+/** [value] with only the keys [fields] (each row of a list, or the object): what a model reads (3.1.23). A copy. */
+export function withOnlyFields(value: unknown, fields: readonly string[] | undefined): unknown {
+    if (fields === undefined || value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map(item => withOnlyFields(item, fields));
+    const row = value as Record<string, unknown>;
+    return Object.fromEntries(fields.filter(key => key in row).map(key => [key, row[key]]));
+}
+
+/**
+ * 3.1.23: the answer [body] of a route as an agent reads it: the data, without what is hidden and with only the fields of
+ * the tool. A list says what its rows alone do not: a page of a longer list says how many there are (a model would count
+ * the rows it got), and an empty one with filters says so (a model takes it for "there is nothing").
+ */
+export function answerForAgent(body: unknown, tool: Pick<ModuleMcpTool, "hidden" | "fields">, sent: Record<string, unknown>): unknown {
+    const whole = body !== null && typeof body === "object" && !Array.isArray(body) ? body as Record<string, any> : null;
+    const data = withOnlyFields(withoutHidden(whole !== null && "data" in whole ? whole.data : body, tool.hidden ?? []), tool.fields);
+    if (!Array.isArray(data)) return data;
+    const filters = Object.keys(sent).filter(name => sent[name] !== undefined && sent[name] !== null && sent[name] !== "");
+    if (data.length === 0 && filters.length > 0) {
+        return { rows: [], note: `Nothing matches ${filters.map(name => `${name}=${String(sent[name]).slice(0, 60)}`).join(", ")}. `
+            + "Call it again without these arguments to see everything." };
+    }
+    const total = Number(whole?.pagination?.total ?? data.length);
+    return total > data.length ? { rows: data, total, note: `These are ${data.length} of ${total}.` } : data;
 }
 
 /** The request of the route of [binding] for these arguments (and the fixed values of the tool). */

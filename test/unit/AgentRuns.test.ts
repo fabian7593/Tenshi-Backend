@@ -5,8 +5,8 @@ import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
 import { AITool, runToolLoop, toolCallKey } from '@TenshiJS/ai/tools/ToolLoop';
 import { agentRunDefinition, registerAgentRun, registeredAgentRuns, unregisterAgentRun } from '@TenshiJS/ai/agents/AgentRuns';
 import { RunBudgetPauseError, runBudgetOf, trackRunBudget, untrackRunBudget } from '@TenshiJS/ai/agents/RunBudget';
-import { fillMessage, pauseActions, pauseMessage } from '@TenshiJS/ai/agents/RunMessages';
-import { RunPausedError } from '@TenshiJS/ai/agents/RunErrors';
+import { failMessage, pauseActions, pauseMessage } from '@TenshiJS/ai/agents/RunMessages';
+import { RUN_ERROR_CODES, runErrorCode, RunPausedError, RunReplayError } from '@TenshiJS/ai/agents/RunErrors';
 import { isRetryableRunError } from '@TenshiJS/ai/agents/AgentRunExecutor';
 import { parseDetail } from '@TenshiJS/ai/agents/AgentRunService';
 import { stepOfRow } from '@TenshiJS/ai/agents/RunRepository';
@@ -51,6 +51,24 @@ describe('the tool loop goes on from its state', () => {
         expect(fake.requests).toHaveLength(2);
         expect(counter.execute).toHaveBeenCalledTimes(2);
         expect(toolCallKey({ purpose: 'p' }, { id: 'x', name: 'n', arguments: {} })).toBeNull();
+    });
+
+    it('3.1.25: an answer without a word and without a tool is asked again once, and only once', async () => {
+        const context = { purpose: 'p' };
+        const ask = async (replies: any[], options = {}) => {
+            const fake = new FakeProvider({ replies });
+            const client = new AIClient(fake, { profile: 'default' });
+            const result = await runToolLoop(next => client.chat(next, context), { messages: [{ role: 'user', content: 'how many?' }] }, [counter], context, options);
+            return { result, requests: fake.requests };
+        };
+        const second = await ask(['  ', { toolCalls: [{ id: 'c', name: 'count' }] }, 'There are 8']);
+        expect(second.result).toMatchObject({ status: 'completed', text: 'There are 8', modelCalls: 3 });
+        expect(String(second.requests[1].messages.at(-1)?.content)).toContain('Your answer came empty');
+
+        const never = await ask(['', '', 'too late']);
+        expect(never.result).toMatchObject({ status: 'completed', text: '', modelCalls: 2 });
+        // The steps of the loop are a limit for this too
+        expect((await ask(['', 'x'], { maxSteps: 1 })).result).toMatchObject({ text: '', modelCalls: 1 });
     });
 });
 
@@ -208,8 +226,10 @@ describe('the events of a run (GET /ai/runs/:id/events)', () => {
         await new AIRunService(once(stored('paused', [], { pause_reason: 'user', pause_detail: '{"question":"Who?"}' }))).follow(viewer, 'r', -1, paused.sink);
         expect(paused.events).toEqual([{ event: 'pause', id: undefined, data: expect.objectContaining({ pause: expect.objectContaining({ reason: 'user' }) }) }]);
         const failed = sink();
-        await new AIRunService(once(stored('failed', [], { error_message: 'broken' }))).follow(viewer, 'r', -1, failed.sink);
-        expect(failed.events[0]).toEqual(expect.objectContaining({ event: 'error', data: expect.objectContaining({ message: 'broken' }) }));
+        await new AIRunService(once(stored('failed', [], { error_message: 'the job ended: GET /me/credits/packs', error_code: 'interrupted' }))).follow(viewer, 'r', -1, failed.sink);
+        expect(failed.events[0]).toEqual(expect.objectContaining({ event: 'error', data: expect.objectContaining({ message: 'It was interrupted before it ended. Try again.' }) }));
+        // What the error said stays in the server: no route, no job
+        expect(JSON.stringify(failed.events)).not.toContain('/me/credits');
         const gone = sink();
         await new AIRunService({ find: jest.fn(async () => { throw new Error('Run not found'); }) } as any).follow(viewer, 'r', -1, gone.sink);
         expect(gone.events).toEqual([{ event: 'error', id: undefined, data: { message: 'Run not found' } }]);
@@ -239,10 +259,22 @@ describe('what the user reads and the helpers of the worker', () => {
         expect(pauseMessage('limit', { limit: 'tool_steps' })).toContain('tool calls');
         expect(pauseMessage('limit', {})).toContain('limit of steps');
         expect(pauseMessage('limit', { limit: 'pages' })).toContain('limit of pages');
-        expect(fillMessage('AI_RUN_FAILED', { error: null })).toBe('The run could not end: ');
+        for (const code of RUN_ERROR_CODES) expect(failMessage(code)).not.toContain('runs.failed');
+        expect(failMessage('interrupted', 'es')).toBe('Se interrumpió antes de terminar. Inténtalo de nuevo.');
+        expect(failMessage('something else')).toBe(failMessage('unexpected'));
+        expect(failMessage(null)).toBe(failMessage('unexpected'));
         expect(pauseActions('approval').map(a => a.body)).toEqual([{ approve: true }, { approve: false }, null]);
         expect(pauseActions('user')[0].body).toEqual({ answer: '...' });
         expect(pauseActions('budget').map(a => a.action)).toEqual(['continue', 'close']);
+    });
+
+    it('the code of what stopped a run', () => {
+        expect(runErrorCode(new AIError('unavailable', 'down'))).toBe('ai_unavailable');
+        expect(runErrorCode(new AIError('model_blocked', 'no'))).toBe('model_not_available');
+        expect(runErrorCode(new AIError('guardrail', 'no'))).toBe('guardrail');
+        expect(runErrorCode(new RunReplayError(1, 'one', 'two'))).toBe('changed');
+        expect(runErrorCode(new Error('bug'))).toBe('unexpected');
+        expect(runErrorCode(null)).toBe('unexpected');
     });
 
     it('a provider that is down or limiting is tried again; anything else fails the run', () => {

@@ -7,11 +7,16 @@ import { withoutTenant } from "tenshi/tenancy/TenantContext";
 import { CreditEntryType, CreditLedgerEntry, CreditReservation, CreditWallet } from "tenshi/entity/CreditRecords";
 import { Payment } from "tenshi/entity/Payment";
 import { Refund } from "tenshi/entity/Refund";
-import { BillingPeriodEventPayload } from "tenshi/events/TenshiEvents";
+import { outsideTransaction } from "tenshi/persistance/TransactionScope";
+import { eventBus } from "tenshi/events/EventBus";
+import { systemContext } from "tenshi/events/EventContext";
+import { BillingPeriodEventPayload, CreditsExhaustedPayload } from "tenshi/events/TenshiEvents";
+import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { getPlan, getPrice } from "tenshi/billing/Plans";
-import { CreditRepository, LongPeriod } from "tenshi/credits/CreditRepository";
+import { CreditRepository, ExpiringLot, LongPeriod } from "tenshi/credits/CreditRepository";
 import { CreditOwner, organizationOwner, ownerOfPeriod, userOwner } from "tenshi/credits/CreditOwner";
 import { CreditError } from "tenshi/credits/CreditErrors";
+import { chargeScope, holdInScope } from "tenshi/credits/CreditScope";
 import { addMonths, carryOf, monthSlot, refundShare, startedSlots, takePlan, trialCredits } from "tenshi/credits/CreditMath";
 import { getMarginService } from "tenshi/ai/margin/MarginService";
 import { isModuleActive } from "tenshi/modules/ModuleRegistry";
@@ -51,6 +56,8 @@ export interface CreditBalance {
     balance: number;
     reserved: number;
     available: number;
+    /** 3.1.27: what the available ones are part of: the credits of the period (used or not) and of the packs not used up yet */
+    total: number;
     /** The credits that expire within CREDITS.EXPIRING_SOON_DAYS, by date */
     expiringSoon: Array<{ credits: number; expiresAt: Date }>;
 }
@@ -112,6 +119,8 @@ export interface AutoPayHooks {
     lend(manager: EntityManager, wallet: CreditWallet, missing: number): Promise<number>;
     /** After a call used credits (outside its transaction): buys a pack when the wallet is low. It never throws. */
     used(walletId: number): void;
+    /** 3.1.27: what the automatic payment of a wallet that ran out does: "pays" (a pack is on its way), or why nothing comes. */
+    onEmpty(walletId: number): Promise<{ state: "pays" | CreditsExhaustedPayload["autoPay"]; limit: number | null }>;
 }
 
 let autoPay: AutoPayHooks | null = null;
@@ -141,10 +150,11 @@ export class CreditService {
 
     async balanceOf(owner: CreditOwner, now: Date = new Date()): Promise<CreditBalance> {
         const wallet = await this.repository.findWallet(owner);
-        if (wallet === null) return { balance: 0, reserved: 0, available: 0, expiringSoon: [] };
+        if (wallet === null) return { balance: 0, reserved: 0, available: 0, total: 0, expiringSoon: [] };
         const days = ConfigManager.getInstance().getConfig().CREDITS.EXPIRING_SOON_DAYS;
         return {
             balance: wallet.balance, reserved: wallet.reserved, available: wallet.balance - wallet.reserved,
+            total: Math.max(wallet.balance, await this.repository.validCredits(wallet.id, now)),
             expiringSoon: await this.repository.expiringBefore(wallet.id, new Date(now.getTime() + days * 86_400_000)),
         };
     }
@@ -246,6 +256,8 @@ export class CreditService {
      */
     async reserve(owner: CreditOwner, amount: number, purpose: string, runId: string | null, userId: string | null = null,
                   lotSource: string | null = null): Promise<CreditReservation> {
+        // 3.1.26: the cap of the running work, when it has one
+        holdInScope(amount);
         await this.repository.ensureWallet(owner);
         return withTransaction(async (manager) => {
             const wallet = await this.repository.lockWallet(manager, owner);
@@ -270,6 +282,7 @@ export class CreditService {
                 await reservationCheck({ owner, walletId: wallet.id, balance: wallet.balance, reserved: wallet.reserved, available, amount, purpose, runId, userId });
             }
             if (amount > available) {
+                this.tellExhausted(owner, wallet.id, available, amount);
                 throw new CreditError("insufficient_credits", `This needs ${amount} AI credits and ${available} are available: ` +
                     "buy a pack (GET /me/credits/packs) or wait for the next period of the plan").withAvailable(available);
             }
@@ -283,6 +296,24 @@ export class CreditService {
             await this.repository.saveNumbers(manager, wallet);
             return reservation;
         });
+    }
+
+    /**
+     * 3.1.27: the wallet [walletId] had not enough credits: credits.exhausted, once until credits come in again, so who pays knows that the
+     * AI of the company stopped even when somebody else was using it. Nothing is told while an automatic purchase is on its way. Outside the
+     * transaction that rolls back, in the background: the refusal never waits for it nor changes because of it.
+     */
+    private tellExhausted(owner: CreditOwner, walletId: number, available: number, needed: number): void {
+        const tell = async (): Promise<void> => {
+            const auto = autoPay === null ? { state: "none" as const, limit: null } : await autoPay.onEmpty(walletId);
+            if (auto.state === "pays" || !(await this.repository.claimExhausted(walletId, new Date()))) return;
+            await eventBus.publish("credits.exhausted", {
+                walletId, ownerType: owner.type, ownerId: owner.id, organizationId: owner.type === "organization" ? owner.id : null,
+                available: Math.max(0, available), needed, autoPay: auto.state, autoPayLimit: auto.limit, context: systemContext(),
+            });
+        };
+        void outsideTransaction(tell).catch((error: unknown) => insertLogBackend("tellExhausted", "CreditService",
+            `credits.exhausted could not be published: ${error instanceof Error ? error.message : String(error)}`, null, "ERROR", null, null).catch(() => undefined));
     }
 
     /**
@@ -315,6 +346,7 @@ export class CreditService {
         });
         // 3.1.3: a wallet that went low buys its pack by itself (the top-up)
         if (charged > 0 && autoPay !== null) autoPay.used(walletId);
+        chargeScope(charged);
         return charged;
     }
 
@@ -420,7 +452,7 @@ export class CreditService {
     //   The job (tenshi:credits)
     //*************************************** */
 
-    /** Releases the reservations that expired (a call that never ended) and expires what is left of the periods that ended. */
+    /** Releases the reservations that expired (a call that never ended), expires what is left of the periods that ended and tells what expires soon. */
     async runMaintenance(now: Date = new Date()): Promise<{ released: number; expired: number }> {
         return withoutTenant("credits maintenance", async () => {
             let released = 0;
@@ -433,8 +465,28 @@ export class CreditService {
             }
             // 3.1.3: the next month of an annual plan
             await this.grantDueMonths(now);
+            await this.tellExpiring(now);
             return { released, expired };
         });
+    }
+
+    /**
+     * 3.1.27: credits.expiring for the credits somebody bought that expire within CREDITS.EXPIRY_NOTICE_DAYS (0 = no notice): paid money
+     * never disappears without a word. Once per lot; the ones of a wallet that come together go in one notice, with their first date.
+     */
+    private async tellExpiring(now: Date): Promise<void> {
+        const days = ConfigManager.getInstance().getConfig().CREDITS.EXPIRY_NOTICE_DAYS;
+        if (days <= 0) return;
+        const byWallet = new Map<number, ExpiringLot[]>();
+        for (const lot of await this.repository.boughtExpiringSoon(now, days, MAINTENANCE_BATCH)) {
+            if (await this.repository.claimExpiryNotice(lot.id, now)) byWallet.set(lot.walletId, [...byWallet.get(lot.walletId) ?? [], lot]);
+        }
+        for (const [walletId, [first, ...rest]] of byWallet) {
+            await eventBus.publish("credits.expiring", {
+                walletId, ownerType: first.ownerType, ownerId: first.ownerId, organizationId: first.ownerType === "organization" ? first.ownerId : null,
+                credits: rest.reduce((sum, lot) => sum + lot.credits, first.credits), expiresAt: first.expiresAt.toISOString(), context: systemContext(),
+            });
+        }
     }
 
     /**
@@ -498,6 +550,8 @@ export class CreditService {
 
     private async addCredits(manager: EntityManager, wallet: CreditWallet, grant: CreditGrant): Promise<void> {
         wallet.balance += grant.credits;
+        // 3.1.27: what the overage lends is gone at once; any other credits end "they ran out"
+        if (wallet.exhausted_notified_at && grant.type !== "overage") await this.repository.clearExhausted(manager, wallet.id);
         const ledgerId = await this.write(manager, wallet, grant.type, grant.credits, grant);
         await this.repository.insertLot(manager, {
             wallet_id: wallet.id, tenant_id: wallet.tenant_id, ledger_id: ledgerId, source: grant.type, payment_id: grant.paymentId,

@@ -181,6 +181,8 @@
     "rag.get_all.description": "Ver la lista de documentos de la base de conocimiento.",
     "rag.get_by_id.name": "Abrir un documento de la base de conocimiento",
     "rag.get_by_id.description": "Ver el detalle y el estado de un documento de la base de conocimiento.",
+    "rag.download.name": "Descargar las fuentes de la empresa",
+    "rag.download.description": "Descargar los archivos de la base de conocimiento de la empresa. Quien lee las fuentes ve su texto en la pantalla.",
     "rag.manage.name": "Administrar las fuentes de la empresa",
     "rag.manage.description": "Agregar, reemplazar y eliminar las fuentes de la base de conocimiento de la empresa y, en una agencia, compartirlas con sus clientes.",
     "role.assign.name": "Dar roles",
@@ -272,5 +274,13 @@
     "webhook.get_by_id.name": "Abrir un webhook",
     "webhook.get_by_id.description": "Ver el detalle de un webhook y sus últimas entregas.",
     "webhook.update.name": "Editar webhooks",
-    "webhook.update.description": "Cambiar la dirección o los eventos de un webhook, pausarlo y enviar de nuevo sus mensajes."
+    "webhook.update.description": "Cambiar la dirección o los eventos de un webhook, pausarlo y enviar de nuevo sus mensajes.",
+    "ai.tasks.name": "Escribir las tareas de la empresa",
+    "ai.tasks.description": "Escribir las tareas de la IA que la gente de la empresa usa con un clic en el chat.",
+    "report.use.name": "Usar los reportes",
+    "report.use.description": "Preguntar por los datos que ya puede ver, mirar los tableros y hacer los suyos.",
+    "report.manage.name": "Hacer los tableros de la empresa",
+    "report.manage.description": "Crear, cambiar y borrar los tableros que ven las personas de la empresa.",
+    "schedule.use.name": "Programar tareas y tableros",
+    "schedule.use.description": "Hacer que una tarea de la IA o un tablero que ya usan corra solo, para ellos."
 }

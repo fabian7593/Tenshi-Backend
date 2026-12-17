@@ -207,7 +207,7 @@ Cancelarlo también da `409` (`"The payment is being verified with the provider:
 }
 ```
 
-El cliente sube el comprobante (`POST /me/payments/:id/proof`, una imagen) y un admin decide: `POST /payments/:id/approve` con `{ "note": "received in the bank statement" }` da `"status": "succeeded"`, `"info": "Payment approved"` e inicia el plan; `POST /payments/:id/reject` con un `reason` lo deja en `failed`. Ambos quedan escritos en la auditoría de seguridad.
+El cliente sube el comprobante (`POST /me/payments/:id/proof`, una imagen) y un admin decide: `POST /payments/:id/approve` con `{ "note": "received in the bank statement" }` da `"status": "succeeded"`, `"info": "Payment approved"` e inicia el plan; `POST /payments/:id/reject` con un `reason` lo deja en `failed`. Ambos quedan escritos en la auditoría de seguridad. Nadie tiene que vigilar una lista: a tu equipo se le avisa cuando llega el comprobante, y al cliente cuando decides ([3.2](#32-recibos-y-la-configuración-de-la-prueba-21k)).
 
 **Paso 6. Reembolsos.** El admin reembolsa una parte del pago (el `Idempotency-Key` también es obligatorio aquí):
 
@@ -322,7 +322,7 @@ Por eso `POST /me/payments/:id/cancel` puede responder `succeeded` o `unknown`: 
 
 **Configuración** (`PAYMENTS`, todo se aplica en vivo; tabla completa en [la referencia de configuración](../CONFIGURATION.md)): `DEFAULT_PROVIDER`, `DEFAULT_CURRENCY` (`USD`), `RETURN_URL`, `CANCEL_URL`, `TIMEOUT_MS` (15000), `RECONCILE_AFTER_MINUTES` (30), `PENDING_EXPIRE_HOURS` (72), `PROOF_MAX_MB` (5; `GET /app/capabilities` se lo da a la web como `billing.proof_max_bytes`, con los tipos aceptados en `billing.proof_types`), `WEBHOOK_RATE_LIMIT`, `RECEIPTS` (`EMAIL`, `PREFIX`, los datos del `SELLER` y las `FONTS` del PDF) y `PROVIDERS.<NAME>.*`. Los secretos vienen de variables de entorno, `TENSHI_PAYMENTS_<NAME>_<KEY>`.
 
-**Rutas.** Cliente, con un JWT: `GET /me/payments`, `GET /me/payments/:id`, `POST /me/payments/:id/confirm`, `/cancel`, `/proof`, `GET /me/payments/:id/proofs/:proofId/file`, `GET /me/receipts`, `/me/receipts/get?id=`, `/me/receipts/pdf?id=`. Admin, con `payment.get_all`, `payment.get_by_id`, `payment.update`: `GET /payments`, `GET /payments/:id`, `/payments/:id/receipt`, `/payments/:id/receipt/pdf`, `POST /payments/:id/refund`, `/approve`, `/reject`, `/refunds/:refundId/resolve`. Públicas: `POST /payments/webhooks/:provider` y (solo con el proveedor falso encendido) las páginas del checkout `GET /payments/fake/checkout`, `/embedded`, `/3ds` y `POST /payments/fake/checkout/:payment/:result`. El pago de otro usuario responde `404`. `GET /payments` y `GET /payments/:id` también dicen quién pagó: `organization` (`{ id, name }`, `null` en modo single) y `payer` (`{ id, name, email }`, `null` si la cuenta ya no existe). Las rutas del cliente no los llevan.
+**Rutas.** Cliente, con un JWT: `GET /me/payments` (los pagos de la persona, también los que hizo para varias empresas: `organization_id` dice cuál), `GET /me/payments/:id`, `POST /me/payments/:id/confirm`, `/cancel`, `/proof`, `GET /me/payments/:id/proofs/:proofId/file`, `GET /me/receipts`, `/me/receipts/get?id=`, `/me/receipts/pdf?id=`. Admin, con `payment.get_all`, `payment.get_by_id`, `payment.update`: `GET /payments`, `GET /payments/:id`, `/payments/:id/receipt`, `/payments/:id/receipt/pdf`, `POST /payments/:id/refund`, `/approve`, `/reject`, `/refunds/:refundId/resolve`. Públicas: `POST /payments/webhooks/:provider` y (solo con el proveedor falso encendido) las páginas del checkout `GET /payments/fake/checkout`, `/embedded`, `/3ds` y `POST /payments/fake/checkout/:payment/:result`. El pago de otro usuario responde `404`. `GET /payments` y `GET /payments/:id` también dicen quién pagó: `organization` (`{ id, name }`, `null` en modo single) y `payer` (`{ id, name, email }`, `null` si la cuenta ya no existe). Las rutas del cliente no los llevan.
 
 ### Las APIs de los proveedores que sigue este código
 
@@ -343,6 +343,28 @@ Lo que ninguna prueba puede demostrar sin una cuenta del proveedor (una corrida 
 **Dónde se lee.** `GET /me/receipts` (una página, el más nuevo primero), `GET /me/receipts/get?id=` y `GET /me/receipts/pdf?id=` para el dueño (en modo multiempresa la organización, con `organization.billing`: un miembro sin ese permiso recibe `403` y otra organización recibe `404`). `GET /payments/:id/receipt` y `/pdf` son de la plataforma, con el permiso de los pagos. El PDF se hace con `pdfkit` (una dependencia normal; el archivo se produce en memoria, no se escribe nada en disco), en el idioma de quien pagó cuando se emitió (uno de los cinco de [Idiomas](i18n.md)), con `ñ`, tildes, `ã`, `¿`, `¡` y `€`; un carácter que la fuente estándar no puede imprimir se muestra como `?`. El chino y el japonés necesitan un archivo de fuente tuyo, `PAYMENTS.RECEIPTS.FONTS`; sin él, el PDF sale en el idioma por defecto y la venta sigue ([cómo ponerlo](i18n.md#el-pdf-del-recibo-en-chino-y-japonés)). La respuesta es `application/pdf` con `Content-Disposition: attachment; filename="<número>.pdf"`. Se puede agregar un logo con `PAYMENTS.RECEIPTS.SELLER.LOGO_PATH` (PNG o JPEG; un archivo que no se puede leer se ignora, el recibo nunca falla por eso). Las pruebas leen el texto de vuelta desde el PDF.
 
 **El correo.** Con `PAYMENTS.RECEIPTS.EMAIL` activo (por defecto), el evento `receipt.issued` (auditado) hace que el suscriptor `payments:receipt-email` envíe `paymentReceiptEmail` con el PDF adjunto a quien pagó y, cuando es otra dirección, al correo de facturación del dueño. Corre **después del commit** y **un correo que falla se registra y nunca hace fallar el pago**. Con el ajuste apagado no se envía correo y el recibo igual existe.
+
+**A quién se le avisa de un pago (3.1.27).** Dos avisos van a **tu equipo**: los súper admins y los roles de plataforma con `payment.update`, en la app y por correo, con un botón que abre el pago (`EMAIL.LINKS.REVIEW_PAYMENT`). Dos van al **cliente**: la persona que pagó y quien paga en la empresa.
+
+| Cuándo | Aviso | Quién |
+|---|---|---|
+| un cliente subió el comprobante de una transferencia (evento `payment.proof_uploaded`; solo el primero de cada pago) | `TRANSFER_TO_REVIEW` | tu equipo |
+| se aprobó la transferencia | `TRANSFER_APPROVED`: en la app; por correo solo cuando no sale un recibo por correo, para que nadie lea lo mismo dos veces | el cliente |
+| se rechazó la transferencia | `TRANSFER_REJECTED`: con el `reason` que escribiste y qué hacer ahora. Una transferencia que solo venció no manda nada | el cliente |
+| entró o salió dinero de una forma que ninguna regla puede resolver (evento `payment.needs_attention`) | `PAYMENT_NEEDS_ATTENTION`: qué pasó y qué hay que decidir | tu equipo |
+
+El `reason` de `payment.needs_attention` dice cuál caso es:
+
+| `reason` | Qué pasó | Qué hacer |
+|---|---|---|
+| `wrong_amount` | el proveedor dice que se pagó otro monto; no se entregó nada | revísalo allá y devuélvelo |
+| `paid_less` | un cambio de plan contó dinero que se devolvió mientras esperaba el pago | decide si pides la diferencia |
+| `kept_as_credit` | se cobró, pero ya no se podía entregar lo que compró; el dinero quedó como saldo a favor del cliente | pregúntale si prefiere que se lo devuelvas |
+| `no_credit` | lo mismo, y el dinero no tiene dónde quedar | devuélvelo en el proveedor |
+| `refund_spent` | se devolvió, pero una parte de ese dinero ya había pagado otra cosa | decide si cobras esa parte |
+| `refund_failed` | el proveedor no aceptó la devolución: el cliente sigue esperando | devuélvelo otra vez |
+
+Una **disputa** (el cliente le pidió al banco que le devuelva el dinero) no tiene aviso en Tenshi: la manda tu proveedor, y se responde en su panel. Deja encendidos sus correos, con una dirección que alguien lea. Todos los avisos de tu SaaS: [la lista completa](notifications-and-email.md#qué-avisos-manda-tu-saas-3127).
 
 **Privacidad.** La exportación de la cuenta incluye los recibos que el usuario pagó. Al eliminar la cuenta el recibo se queda (la contabilidad de un negocio normalmente debe guardarse): en modo single se quita el comprador dentro de la foto y el dueño pasa a ser el id anónimo; en modo multiempresa el comprador es la empresa, así que se queda, y solo se olvida a la persona que pagó. Mira [Privacidad](privacy.md).
 

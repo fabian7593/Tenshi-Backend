@@ -36,7 +36,7 @@ export function printable(text: string): string {
 }
 
 /** The logo configured, as bytes (null when there is none or it cannot be read as a PNG or JPEG). */
-function logoBytes(): Buffer | null {
+export function receiptLogo(): Buffer | null {
     const logoPath = ConfigManager.getInstance().getConfig().PAYMENTS.RECEIPTS.SELLER.LOGO_PATH;
     if (!logoPath) return null;
     try {
@@ -105,7 +105,7 @@ export function receiptPdf(receipt: ReceiptView): Promise<Buffer> {
         const text = (value: string, x: number, y: number, options: PDFKit.Mixins.TextOptions = {}) => doc.text(draw(value), x, y, options);
 
         // Header: logo (optional) and the title
-        const logo = logoBytes();
+        const logo = receiptLogo();
         if (logo) {
             try { doc.image(logo, left, 45, { fit: [120, 50] }); } catch { /* an image pdfkit cannot read is left out */ }
         }

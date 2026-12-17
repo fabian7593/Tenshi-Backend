@@ -30,7 +30,7 @@ import { REASON_PROVIDER_RATE_LIMITED, creditCapData, insufficientCreditsData } 
         guardrail 422 (a guardrail refused it, e.g. a prompt injection; nothing was sent)
 
     F1, the runs of agents (AgentRunError): not_found 404, invalid and unknown_agent 400, not_paused
-    and finished 409, no_credits 402 (with the credits of the owner), queue_off 503.
+    finished and model_not_fit (3.1.23) 409, no_credits 402 (with the credits of the owner), queue_off 503.
 
     Every AIError answer carries data { reason }, a stable code the screen switches on: the code of
     the error (limit, structured_output, unavailable, timeout, insufficient_credits...), except the
@@ -45,12 +45,14 @@ const STATUS_BY_RUN_CODE: Record<AgentRunErrorCode, string> = {
     not_found: ConstStatusJson.NOT_FOUND,
     invalid: ConstStatusJson.VALIDATIONS,
     unknown_agent: ConstStatusJson.VALIDATIONS,
+    same_run: ConstStatusJson.CONFLICT,
     not_paused: ConstStatusJson.CONFLICT,
     finished: ConstStatusJson.CONFLICT,
     no_credits: ConstStatusJson.PAYMENT_REQUIRED,
     queue_off: ConstStatusJson.SERVICE_UNAVAILABLE,
     out_of_bounds: ConstStatusJson.UNPROCESSABLE_ENTITY,
     not_failed: ConstStatusJson.CONFLICT,
+    model_not_fit: ConstStatusJson.CONFLICT,
 };
 
 const STATUS_BY_CODE: Record<AIErrorCode, string> = {

@@ -22,6 +22,7 @@ import { BILLING_PERMISSION } from "@TenshiJS/builtin/billing/controllers/Billin
 import { billingPrivacyHandler } from "@TenshiJS/builtin/billing/privacy/BillingPrivacy";
 import { registerPlanIntentSubscribers } from "@TenshiJS/builtin/billing/subscribers/PlanIntentSubscribers";
 import { PlanIntent } from "@TenshiJS/entity/PlanIntent";
+import { SUBSCRIPTION_DATASETS } from "@TenshiJS/builtin/billing/reports/SubscriptionDatasets";
 
 /**
  * Module billing: the plans, the subscriptions of the users and their quotas. A paid plan is bought
@@ -52,6 +53,8 @@ export const billingModule = defineModule({
     // The sample plans of an empty table, or the one-time import of an old PLANS.CATALOG
     seed: (dataSource) => seedPlans(dataSource),
     privacy: [billingPrivacyHandler],
+    // 3.1.25: what it opens to the reports (module reports)
+    datasets: SUBSCRIPTION_DATASETS,
     permissions: [
         // Gifting or extending a plan is a power of the platform, never of a company (multi-tenant: the admin of a company does not get it)
         { module: "SUBSCRIPTION", actions: ["CREATE", "UPDATE", "GET_ALL"], description: "Manage the subscriptions of the platform", scope: "platform" },

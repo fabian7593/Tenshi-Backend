@@ -48,6 +48,10 @@ export class CreditWallet {
   @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
   reserved: number;
 
+  /** 3.1.27: when who pays was told that the credits ran out; null again when credits come in (so it is told once each time) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  exhausted_notified_at: Date | null;
+
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
@@ -214,6 +218,10 @@ export class CreditLot {
   /** null = they never expire (adjustments; packs with CREDITS.PACK_EXPIRY_MONTHS 0; the periods with CREDITS.ROLLOVER) */
   @Column({ type: "datetime", nullable: true, default: null })
   expires_at: Date | null;
+
+  /** 3.1.27: when its owner was told that these credits, which it bought, expire soon (once; CREDITS.EXPIRY_NOTICE_DAYS) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  expiry_notified_at: Date | null;
 
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;

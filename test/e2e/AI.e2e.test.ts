@@ -1,5 +1,6 @@
 import request from 'supertest';
 import jsonwebtoken from 'jsonwebtoken';
+import { randomUUID } from 'crypto';
 import { Express } from 'express';
 import { In, Like, MoreThanOrEqual } from 'typeorm';
 
@@ -14,6 +15,7 @@ import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
 import { resetAI } from '@TenshiJS/ai/AI';
 import { AIError } from '@TenshiJS/ai/AIErrors';
 import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
+import { aiChatService } from '@TenshiJS/builtin/ai/services/AIChatService';
 import { prompts } from '@TenshiJS/ai/prompts/PromptRegistry';
 import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { createApp } from '@TenshiJS/app/App';
@@ -205,9 +207,18 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
                 if (done) break;
                 text += new TextDecoder().decode(value);
             }
-            // The "Stop" button: the client aborts its request
-            stop.abort();
             const conversationId = JSON.parse(text.match(/event: start\ndata: (.+)\n/)![1]).conversation_id;
+            // The "Stop" button; only who asked stops it
+            expect((await api().post(`/ai/conversations/${conversationId}/stop`).set(auth('bob'))).status).toBe(404);
+            const stopped = await api().post(`/ai/conversations/${conversationId}/stop`).set(auth('alice'));
+            expect(stopped.body.data).toEqual({ id: conversationId, stopped: true });
+            while (!text.includes('event: done')) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                text += new TextDecoder().decode(value);
+            }
+            expect(JSON.parse(text.match(/event: done\ndata: (.+)\n/)![1])).toEqual(expect.objectContaining({ finish_reason: 'stopped', conversation_id: conversationId }));
+            stop.abort();
             expect(text.indexOf('event: start')).toBeLessThan(text.indexOf('event: delta'));
 
             // The server saves what was generated (a new conversation, with the id the stream gave)
@@ -235,10 +246,94 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
             expect(next.status).toBe(200);
             const sent = fake.requests[fake.requests.length - 1].messages.map(m => `${m.role}:${m.content}`);
             expect(sent).toEqual(expect.arrayContaining([`assistant:${partial}`, 'user:Go on']));
+            // Nothing is being written any more
+            expect((await api().post(`/ai/conversations/${conversationId}/stop`).set(auth('alice'))).body.data.stopped).toBe(false);
         } finally {
             fake.streamDelayMs = 0;
             await new Promise(resolve => server.close(resolve));
         }
+    });
+
+    it('a person who leaves finds the question and then its answer, and the same question is not asked twice (3.1.27)', async () => {
+        const full = 'one two three four five six seven eight nine ten';
+        fake.reply(full);
+        fake.streamDelayMs = 60;
+        const newId = randomUUID();
+        const question = `Count to ten ${run}`;
+        const server = app.listen(0);
+        try {
+            const port = (server.address() as any).port;
+            const left = new AbortController();
+            const response = await fetch(`http://127.0.0.1:${port}/ai/chat`, {
+                method: 'POST', signal: left.signal, headers: { ...auth('alice'), 'content-type': 'application/json' },
+                body: JSON.stringify({ message: question, stream: true, new_conversation_id: newId }),
+            });
+            await response.body!.getReader().read();
+            left.abort();
+
+            // It is in the list, answering, with the question; only for who asked it
+            const list = (await api().get('/ai/conversations').set(auth('alice'))).body.data;
+            expect(list.find((row: any) => row.id === newId)).toEqual(expect.objectContaining({ answering: true }));
+            const waiting = (await api().get(`/ai/conversations/${newId}`).set(auth('alice'))).body.data;
+            expect(waiting.answering).toBe(true);
+            expect(waiting.messages.map((m: any) => [m.role, m.kind, m.content])).toEqual([['user', 'asking', question]]);
+            expect((await api().get(`/ai/conversations/${newId}`).set(auth('bob'))).status).toBe(404);
+
+            // The same question in a new conversation, or another one in this conversation: 409 with the conversation, no model
+            const calls = fake.requests.length;
+            const again = await api().post('/ai/chat').set(auth('alice')).send({ message: question });
+            expect(again.status).toBe(409);
+            expect(again.body.data).toEqual({ reason: 'same_question', conversation_id: newId });
+            const meanwhile = await api().post('/ai/chat').set(auth('alice')).send({ message: 'And then?', conversation_id: newId });
+            expect(meanwhile.status).toBe(409);
+            expect(meanwhile.body.data).toEqual({ reason: 'still_answering', conversation_id: newId });
+            const taken = await api().post('/ai/chat').set(auth('bob')).send({ message: 'Mine', new_conversation_id: newId });
+            expect(taken.status).toBe(409);
+            expect(taken.body.data).toEqual({ reason: 'conversation_exists' });
+            expect(fake.requests.length).toBe(calls);
+
+            // The whole answer is saved, with nobody there
+            let after = waiting;
+            for (let i = 0; i < 80 && after.answering; i++) {
+                await new Promise(resolve => setTimeout(resolve, 50));
+                after = (await api().get(`/ai/conversations/${newId}`).set(auth('alice'))).body.data;
+            }
+            expect(after.messages.map((m: any) => [m.role, m.kind, m.content])).toEqual([['user', 'message', question], ['assistant', 'message', full]]);
+        } finally {
+            fake.streamDelayMs = 0;
+            await new Promise(resolve => server.close(resolve));
+        }
+    });
+
+    it('a question that could not be answered leaves nothing to who saw why, and a note to who left; one left half way is asked again (3.1.27)', async () => {
+        const count = async () => (await api().get('/ai/conversations').set(auth('alice'))).body.pagination?.total ?? (await api().get('/ai/conversations').set(auth('alice'))).body.data.length;
+        const before = await count();
+        fake.reply({ error: new AIError('bad_request', 'no') });
+        expect((await api().post('/ai/chat').set(auth('alice')).send({ message: 'It fails' })).status).toBeGreaterThanOrEqual(400);
+        expect(await count()).toBe(before);
+
+        // Who left: the service says it through "gone"
+        const viewer = { userId: ids.alice, isAdmin: false };
+        const id = randomUUID();
+        fake.reply({ error: new AIError('bad_request', 'no') });
+        const ask = { message: 'It fails too', conversationId: null, newId: id, stream: true, tier: 'standard' as const, use: { sources: null, general: null, web: null, app: null },
+                      knowledge: null, webCredits: 0, regenerate: false };
+        await expect(aiChatService().sendStream(viewer, ask, { onDelta: () => undefined, gone: () => true })).rejects.toThrow();
+        const noted = (await api().get(`/ai/conversations/${id}`).set(auth('alice'))).body.data;
+        expect(noted.answering).toBe(false);
+        expect(noted.messages.map((m: any) => [m.role, m.kind])).toEqual([['user', 'message'], ['assistant', 'note']]);
+
+        // The process ended half way: after a while nobody writes it, and the same question is on screen once
+        const ds = await Database.getInstance();
+        const store = ds.getRepository(AiConversation);
+        const lost = randomUUID();
+        await store.save(Object.assign(new AiConversation(), { id: lost, user_id: ids.alice, title: 'Lost', profile: 'default', answering_since: new Date(Date.now() - 60000) }));
+        await ds.getRepository(AiMessage).save(Object.assign(new AiMessage(), { conversation_id: lost, role: 'user', kind: 'asking', content: 'Are you there?' }));
+        expect((await api().get(`/ai/conversations/${lost}`).set(auth('alice'))).body.data.answering).toBe(false);
+        fake.reply('Here I am');
+        expect((await api().post('/ai/chat').set(auth('alice')).send({ message: 'Are you there?', conversation_id: lost })).status).toBe(200);
+        expect((await api().get(`/ai/conversations/${lost}`).set(auth('alice'))).body.data.messages.map((m: any) => [m.kind, m.content]))
+            .toEqual([['message', 'Are you there?'], ['message', 'Here I am']]);
     });
 
     it('"Another answer" asks the last question again: the new answer takes the place of the old one (3.1.15)', async () => {
@@ -310,9 +405,17 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         const contextOf = (id: string, who = 'alice') => api().get(`/ai/conversations/${id}/context`).set(auth(who));
         const summarize = (id: string, who = 'alice') => api().post(`/ai/conversations/${id}/summarize`).set(auth(who)).send({});
         try {
+            // 3.1.27: a chat not started yet has its own meter: what goes with every question, and no messages
+            const fresh = await api().get('/ai/context').set(auth('alice'));
+            expect(fresh.body.data).toEqual(expect.objectContaining({ conversation_id: null, room: 600, messages: 0, summarizable: 0 }));
+            expect(fresh.body.data.parts.messages).toBe(0);
+            expect((await api().get('/ai/context?tier=gold').set(auth('alice'))).status).toBe(400);
+            expect((await api().get('/ai/context')).body.data).toBeFalsy();
             // Four questions of about 50 tokens: the fourth one reads the six messages before it (none is cut)
             const first = await ask(null, `q1 ${'x'.repeat(196)}`);
             const id = first.body.data.conversation_id;
+            // 3.1.23: the tools of the app do not fit in a window like this one: the chat answers without them
+            expect(fake.requests.filter(isChat).pop()!.tools ?? []).toEqual([]);
             for (const n of [2, 3, 4]) expect((await ask(id, `q${n} ${'x'.repeat(196)}`)).body.data.summary).toBeNull();
             expect(fake.requests.filter(isChat).pop()!.messages).toHaveLength(7);
 
@@ -454,8 +557,8 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         const list = await api().get(search).set(auth('alice'));
         expect(list.status).toBe(200);
         expect(list.body.data).toEqual([
-            { id: secondId, title: `Shipping question ${run}`, shared_with: 'none', created_date: expect.any(String), updated_date: expect.any(String) },
-            { id: firstId, title: `Refund question ${run}`, shared_with: 'none', created_date: expect.any(String), updated_date: expect.any(String) },
+            { id: secondId, title: `Shipping question ${run}`, shared_with: 'none', answering: false, created_date: expect.any(String), updated_date: expect.any(String) },
+            { id: firstId, title: `Refund question ${run}`, shared_with: 'none', answering: false, created_date: expect.any(String), updated_date: expect.any(String) },
         ]);
         expect(list.body.pagination).toEqual(expect.objectContaining({ total: 2, page: 1 }));
         expect(await idsOf(`${search}&size=1&page=2`)).toEqual([firstId]);

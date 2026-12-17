@@ -1,3 +1,4 @@
+import { getMarginService } from "@TenshiJS/ai/margin/MarginService";
 import { EntityManager } from "typeorm";
 import { CreditActionPrice } from "@TenshiJS/entity/CreditActionPrice";
 import { EventContext } from "@TenshiJS/events/TenshiEvents";
@@ -43,5 +44,7 @@ export class CreditActionPriceAdminService {
         });
         // This process forgets the old prices once the change is committed (the others follow the stamp)
         await creditActionPrices().invalidate();
+        // 3.1.26: the margins look at the price of a search of the web
+        getMarginService().invalidate();
     }
 }

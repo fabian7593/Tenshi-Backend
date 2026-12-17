@@ -181,6 +181,8 @@
     "rag.get_all.description": "Ver a lista de documentos da base de conhecimento.",
     "rag.get_by_id.name": "Abrir um documento da base de conhecimento",
     "rag.get_by_id.description": "Ver os detalhes e o status de um documento da base de conhecimento.",
+    "rag.download.name": "Baixar as fontes da empresa",
+    "rag.download.description": "Baixar os arquivos da base de conhecimento da empresa. Quem lê as fontes vê o texto na tela.",
     "rag.manage.name": "Gerenciar as fontes da empresa",
     "rag.manage.description": "Adicionar, substituir e excluir as fontes da base de conhecimento da empresa e, em uma agência, compartilhá-las com seus clientes.",
     "role.assign.name": "Atribuir funções",
@@ -272,5 +274,13 @@
     "webhook.get_by_id.name": "Abrir um webhook",
     "webhook.get_by_id.description": "Ver os detalhes de um webhook e suas últimas entregas.",
     "webhook.update.name": "Editar webhooks",
-    "webhook.update.description": "Mudar o endereço ou os eventos de um webhook, pausá-lo e reenviar suas mensagens."
+    "webhook.update.description": "Mudar o endereço ou os eventos de um webhook, pausá-lo e reenviar suas mensagens.",
+    "ai.tasks.name": "Escrever as tarefas da empresa",
+    "ai.tasks.description": "Escrever as tarefas da IA que as pessoas da empresa usam com um clique no chat.",
+    "report.use.name": "Usar os relatórios",
+    "report.use.description": "Perguntar sobre os dados que já pode ver, ver os painéis e criar os seus.",
+    "report.manage.name": "Criar os painéis da empresa",
+    "report.manage.description": "Criar, alterar e excluir os painéis que as pessoas da empresa veem.",
+    "schedule.use.name": "Agendar tarefas e painéis",
+    "schedule.use.description": "Fazer com que uma tarefa da IA ou um painel que já usam rode sozinho, para eles."
 }

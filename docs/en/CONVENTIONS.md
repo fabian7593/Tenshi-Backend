@@ -32,11 +32,11 @@ async cancel(reqHandler: RequestHandler) {
 ## 2. Module folder
 
 ```
-<module>/{routers,controllers,services,repositories,dtos,validations,privacy,utils}
+<module>/{routers,controllers,services,repositories,dtos,validations,privacy,reports,schedules,utils}
 <module>/<Name>Module.ts          defineModule(...)
 ```
 
-A folder that would be empty is not created. `utils` is only for small helpers such as the module's table of error statuses.
+A folder that would be empty is not created. `reports` has the tables the module opens to the reports, and `schedules` what a person may schedule of it. `utils` is only for small helpers such as the module's table of error statuses.
 
 ```ts
 export const ordersModule = defineModule({

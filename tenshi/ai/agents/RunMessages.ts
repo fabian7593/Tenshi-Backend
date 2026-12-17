@@ -1,6 +1,8 @@
 import { ConstMessagesJson } from "tenshi/consts/Const";
 import { getMessage } from "tenshi/utils/jsonUtils";
-import { PauseReason } from "tenshi/ai/agents/RunErrors";
+import { Language } from "tenshi/i18n/Languages";
+import { translate } from "tenshi/i18n/Texts";
+import { PauseReason, RUN_ERROR_CODES, RunErrorCode } from "tenshi/ai/agents/RunErrors";
 
 /*
     The texts a user reads about a run: why it paused and what it asks. They are generic
@@ -15,6 +17,12 @@ export function fillMessage(key: string, values: Record<string, unknown> = {}): 
         text = text.split(`{${name}}`).join(String(value ?? ""));
     }
     return text;
+}
+
+/** Why the run failed, for the person in [language] (3.1.27): never what the job, the provider or a route said. */
+export function failMessage(code: string | null | undefined, language: Language = "en"): string {
+    const known: RunErrorCode = RUN_ERROR_CODES.find(one => one === code) ?? "unexpected";
+    return translate(language, "ai", `runs.failed.${known}`);
 }
 
 /** The words of a limit for a person. */

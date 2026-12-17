@@ -21,7 +21,7 @@ export function isAIEnabled(): boolean {
 }
 
 /** The usage recorder of AI.USAGE.PERSIST (the database), or the one set with useUsageRecorder(). */
-function usageRecorder(): IAIUsageRecorder {
+export function usageRecorder(): IAIUsageRecorder {
     if (recorder === null) {
         recorder = ConfigManager.getInstance().getConfig().AI.USAGE.PERSIST ? new DatabaseUsageRecorder() : new NoopUsageRecorder();
     }

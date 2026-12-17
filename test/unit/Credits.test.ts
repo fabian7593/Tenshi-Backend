@@ -305,7 +305,7 @@ describe('RequireCredits and the answers of the errors', () => {
         expect((await call(requireCredits(5), null)).res.statusCode).toBe(401);
         expect((await call(requireCredits(5), { id: 'u1' })).next).toHaveBeenCalledWith();
         config.MODULES.credits = true;
-        const balance = jest.spyOn(creditService(), 'balanceOf').mockResolvedValue({ balance: 10, reserved: 2, available: 8, expiringSoon: [] });
+        const balance = jest.spyOn(creditService(), 'balanceOf').mockResolvedValue({ balance: 10, reserved: 2, available: 8, total: 8, expiringSoon: [] });
         expect((await call(requireCredits(5), { id: 'u1' })).next).toHaveBeenCalledWith();
         const short = await call(requireCredits(9), { id: 'u1' });
         expect(short.res.statusCode).toBe(402);
@@ -319,7 +319,7 @@ describe('RequireCredits and the answers of the errors', () => {
 
     it('RequestHandlerBuilder.requireCredits is checked with the permission of the route (402)', async () => {
         config.MODULES.credits = true;
-        jest.spyOn(creditService(), 'balanceOf').mockResolvedValue({ balance: 3, reserved: 0, available: 3, expiringSoon: [] });
+        jest.spyOn(creditService(), 'balanceOf').mockResolvedValue({ balance: 3, reserved: 0, available: 3, total: 3, expiringSoon: [] });
         const validation = new GenericValidation();
         const answer = async (credits: number) => {
             const req = fakeRequest();
@@ -380,7 +380,7 @@ describe('The module credits', () => {
         autoPay.mockRestore();
         const query = jest.fn();
         await creditsModule.seed!({ query } as any, config);
-        expect(query).toHaveBeenCalledWith(expect.stringContaining("('*', '*', 1000, 4000)"));
+        expect(query).toHaveBeenCalledWith(expect.stringContaining("('*', '*', 250, 1250)"));
         await seedCreditRates({ query } as any);
 
         const grant = jest.spyOn(creditService(), 'grantPeriod').mockResolvedValue(true);

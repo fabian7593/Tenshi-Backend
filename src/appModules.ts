@@ -36,6 +36,8 @@ import { vectorModule } from '@TenshiJS/builtin/ai/VectorModule';
 import { embeddingsModule } from '@TenshiJS/builtin/embeddings/EmbeddingsModule';
 import { ragModule } from '@TenshiJS/builtin/rag/RagModule';
 import { cacheModule } from '@TenshiJS/builtin/cache/CacheModule';
+import { reportsModule } from '@TenshiJS/builtin/reports/ReportsModule';
+import { schedulesModule } from '@TenshiJS/builtin/schedules/SchedulesModule';
 import { uploadsModule } from '@TenshiJS/builtin/uploads/UploadsModule';
 import { openapiModule } from '@TenshiJS/builtin/openapi/OpenApiModule';
 import { mcpModule } from '@TenshiJS/builtin/mcp/McpModule';
@@ -55,7 +57,7 @@ export const APP_MODULES: ReadonlyArray<Readonly<TenshiModuleDefinition>> = Obje
     configModule, healthModule, authModule, oauthModule, usersModule, rolesModule, organizationsModule,
     udcModule, notificationModule, logsModule, emailModule, documentModule, auditModule, privacyModule, cacheModule,
     queueModule, webhooksModule, preferencesModule, billingModule, paymentsModule, creditsModule,
-    vectorModule, embeddingsModule, semanticModule, promptsModule, aiModule, ragModule, uploadsModule, openapiModule, mcpModule,
+    vectorModule, embeddingsModule, semanticModule, promptsModule, aiModule, ragModule, reportsModule, schedulesModule, uploadsModule, openapiModule, mcpModule,
     // tenshi:generated-modules
 ]);
 

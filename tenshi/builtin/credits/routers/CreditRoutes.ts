@@ -11,32 +11,33 @@ export const CREDITS_READ_PERMISSION = "credits.read";
 export const CREDITS_ADJUST_PERMISSION = "credits.adjust";
 
 /**
- * 2.1p.2: the action of the sample route POST /examples/credits/export. Declared here, at the top level, so it exists before the start
- * seeds credit_action_prices; an application declares its own actions the same way in the routes file of its module.
+ * 2.1p.2: the action of the sample route POST /examples/credits/product-description: replace it with the ones of your application.
+ * Declared here, at the top level, so it exists before the start seeds credit_action_prices; an application declares its own actions
+ * the same way in the routes file of its module. It is work of the AI on purpose: what the code makes by itself (a PDF, an Excel) costs 0.
  */
-export const EXPORT_PDF_ACTION = declareCreditAction({
-    code: "export_pdf", credits: 5, name: "Export to PDF",
-    description: "The sample action of POST /examples/credits/export: replace it with the actions of your application",
+export const PRODUCT_DESCRIPTION_ACTION = declareCreditAction({
+    code: "product_description", credits: 5, name: "Write a product description",
+    description: "The AI writes the text of a product for your store",
     translations: {
-        es: { name: "Exportar a PDF", description: "La acción de ejemplo de POST /examples/credits/export: cámbiala por las acciones de tu aplicación" },
-        "pt-BR": { name: "Exportar para PDF", description: "A ação de exemplo de POST /examples/credits/export: troque-a pelas ações da sua aplicação" },
-        "zh-CN": { name: "导出为 PDF", description: "POST /examples/credits/export 的示例操作：请换成你应用自己的操作" },
-        ja: { name: "PDF にエクスポート", description: "POST /examples/credits/export のサンプル操作です。アプリの操作に置き換えてください" },
+        es: { name: "Escribir la descripción de un producto", description: "La IA escribe el texto de un producto para tu tienda" },
+        "pt-BR": { name: "Escrever a descrição de um produto", description: "A IA escreve o texto de um produto para sua loja" },
+        "zh-CN": { name: "撰写商品描述", description: "AI 为你的商店撰写商品文案" },
+        ja: { name: "商品説明を書く", description: "AIがお店の商品の文章を書きます" },
     },
 });
 
-const BALANCE_EXAMPLE = { owner: { type: "user", id: "42" }, balance: 1000, reserved: 0, available: 1000, expiring_soon: [] };
+const BALANCE_EXAMPLE = { owner: { type: "user", id: "42" }, balance: 1000, reserved: 0, available: 1000, total: 1000, expiring_soon: [] };
 const PACK_EXAMPLE = { id: 1, name: "Small", credits: 1000, price: 700, currency: "USD", is_active: true, sort_order: 0, created_date: "2026-01-01T00:00:00.000Z", updated_date: "2026-01-01T00:00:00.000Z" };
 
 /**
  * The AI credits. In multi-tenant mode the routes /me/* are of the active organization.
  *
- *   GET  /me/credits                          { owner, balance, reserved, available, expiring_soon: [{ credits, expires_at }] }
+ *   GET  /me/credits                          { owner, balance, reserved, available, total, expiring_soon: [{ credits, expires_at }] }
  *   GET  /me/credits/history?page=&size=      the ledger, newest first
  *   GET  /me/credits/packs                    the packs on sale
  *   GET  /me/credits/prices                   2.1p.2: what each active action costs [{ code, name, description, credits }]
- *   POST /examples/credits/export             2.1p.2: a SAMPLE of spendCredits("export_pdf") (5 credits by default): replace it
- *                                             with your own routes; 402 { reason: "insufficient_credits", action, credits, available } without enough
+ *   POST /examples/credits/product-description   2.1p.2: a SAMPLE of spendCredits("product_description") (5 credits by default;
+ *                                             it calls no model): replace it with your own routes; 402 { reason: "insufficient_credits", action, credits, available } without enough
  *   GET  /me/credits/packs/:id/quote          what that purchase would charge now, with the coupon the owner redeemed (nothing is written)
  *   POST /me/credits/packs/:id/purchase { provider?, flow?, payment_method_token?, manual_method?, return_host? }   (Idempotency-Key)
  *                                             { payment, next_action }: the credits come when the payment succeeds
@@ -81,19 +82,20 @@ class CreditRoutes extends GenericRoutes {
         this.router.get("/me/credits/prices", (req: Request, res: Response) => controller().actionPrices(this.handler(req, res, "getCreditActionPricesOnSale")));
         this.describe("get", "/me/credits/prices", {
             summary: "What each action costs in credits (only the active ones)",
-            description: "The actions the application charges with spendCredits (\"Export to PDF: 5 credits\"). An action the platform turned off is free and is not listed.",
+            description: "The actions the application charges with spendCredits (\"Write a product description: 5 credits\"). An action the platform turned off is free and is not listed.",
             response: CREDIT_ACTION_PRICES_ON_SALE,
-            responseExample: [{ code: "export_pdf", name: "Export to PDF", description: "A report as a PDF file", credits: 5 }],
+            responseExample: [{ code: "product_description", name: "Write a product description", description: "The AI writes the text of a product for your store", credits: 5 }],
         });
-        this.router.post("/examples/credits/export", (req: Request, res: Response) =>
-            controller().actionExample(new RequestHandlerBuilder(res, req).setMethod("creditActionExample").spendCredits(EXPORT_PDF_ACTION.code).build()));
-        this.describe("post", "/examples/credits/export", {
+        this.router.post("/examples/credits/product-description", (req: Request, res: Response) =>
+            controller().actionExample(new RequestHandlerBuilder(res, req).setMethod("creditActionExample").spendCredits(PRODUCT_DESCRIPTION_ACTION.code).build()));
+        this.describe("post", "/examples/credits/product-description", {
             noBody: true,
-            summary: "A sample route that charges the action export_pdf (402 without enough credits)",
-            description: "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. " +
+            summary: "A sample route that charges the action product_description (402 without enough credits)",
+            description: "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. The sample calls no model: " +
+                "in a real route the call to the AI says free: coveredByAction(res), so its tokens are not charged on top of the price. " +
                 "Answers 402 with data { reason: \"insufficient_credits\", action, credits, available } when the owner has not enough: credits is what the action costs, available what the owner has.",
             response: CREDIT_ACTION_EXAMPLE,
-            responseExample: { done: true, action: "export_pdf", credits: 5 },
+            responseExample: { done: true, action: "product_description", credits: 5 },
         });
         this.router.get("/me/credits/packs/:id/quote", (req: Request, res: Response) => controller().quotePack(this.handler(req, res, "quoteCreditPack")));
         this.router.post("/me/credits/packs/:id/purchase", (req: Request, res: Response) => controller().purchase(this.handler(req, res, "purchaseCreditPack")));

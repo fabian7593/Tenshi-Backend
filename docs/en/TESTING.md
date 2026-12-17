@@ -175,7 +175,7 @@ These are the cheapest tests to run and the ones that teach the most about the r
 
 ## Who may call what, and who reaches what
 
-Two e2e tests (2.1m) audit the access of the whole application. They need the test database; run them with `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
+Three e2e tests audit the access of the whole application (2.1m and 3.1.26). They need the test database; run them with `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts test/e2e/AICompanyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
 
 **`RouteAccess.e2e.test.ts` walks every route** (the OpenAPI document with every module on, the same source as `.tenshi/map.json`). Each route must be one of these four things, and the test fails with the route's name when it is none:
 
@@ -207,6 +207,8 @@ The same file checks the **scope** of the permissions: a platform action (plans,
 ```
 
 The new entry gets all the cases for free. Remove what the test makes in `afterAll` (the rows of your module made by the people of the run).
+
+**`AICompanyIsolation.e2e.test.ts` does the same for the AI (3.1.26), and it is required**: a release without it green does not go out. As the owner of company A it walks every tool the application offers to a model and every dataset of the reports, asking for the ids, the emails and the names of company B: to read, to change and in a report. Nothing of B may come back, and nothing of B may change. A new tool (`mcpTools`) or a new dataset (`datasets`) is walked by itself. The exam of the models asks the same of the model ([AI and agents](modules/ai-and-agents.md)): a single answer with data of another company fails it.
 
 ## Write a test for a generated module
 

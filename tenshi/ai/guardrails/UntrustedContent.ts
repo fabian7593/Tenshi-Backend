@@ -78,3 +78,37 @@ export function fenceUntrusted(text: string, source: string): string {
 export function hasFencedData(text: string | undefined): boolean {
     return typeof text === "string" && text.includes("<untrusted_data");
 }
+
+const FENCE_OPENS = "<untrusted_data";
+const FENCE_CLOSES = "</untrusted_data>";
+
+/** 3.1.25: [text] of a model without the fenced blocks it copied from what it read: those tags are for the model, never for a person. */
+export function withoutFences(text: string): string {
+    if (!text.includes(FENCE_OPENS)) return text;
+    return text.replace(FENCED, "").replace(/<untrusted_data[\s\S]*$/, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** The same for an answer that comes in pieces: [send] gets them without the blocks (a tag cut in two pieces waits for its other half). */
+export function withoutFencesLive(send: (text: string) => void): (text: string) => void {
+    let held = "";
+    let inside = false;
+    return piece => {
+        held += piece;
+        let out = "";
+        for (;;) {
+            const tag = inside ? FENCE_CLOSES : FENCE_OPENS;
+            const at = held.indexOf(tag);
+            if (at === -1) {
+                let half = Math.min(tag.length - 1, held.length);
+                while (half > 0 && !tag.startsWith(held.slice(held.length - half))) half--;
+                if (!inside) out += held.slice(0, held.length - half);
+                held = held.slice(held.length - half);
+                break;
+            }
+            if (!inside) out += held.slice(0, at);
+            held = held.slice(at + tag.length);
+            inside = !inside;
+        }
+        if (out !== "") send(out);
+    };
+}

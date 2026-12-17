@@ -1,7 +1,7 @@
 # Notifications and email
 
 > **Modules covered:** `notification`, `email`
-> **Level:** intermediate  ·  **Reading time:** 11 min
+> **Level:** intermediate  ·  **Reading time:** 18 min
 
 ## Contents
 
@@ -216,8 +216,8 @@ The catalog (`tenshi/services/EmailServices/EmailCatalog.ts`) lists the emails. 
 | Account | `registerEmail`, `registerExistingEmail`, `recoverUserByEmail` | register, a register with an email that exists, resend of the confirmation |
 | Account | `welcomeEmail` | the account is confirmed (`EMAIL.WELCOME_EMAIL`, off by default) |
 | Account | `accountCreatedByAdminEmail` | an admin creates a user (`POST /user/add`): a link to choose its own password |
-| Password | `forgotPasswordEmail`, `passwordChangedEmail` | forgot password; the password changed |
-| Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | the three steps of `POST /me/email` |
+| Password | `forgotPasswordEmail`, `passwordChangedEmail` | forgot password; the password changed: by the person, with the link of "forgot password" or by an admin (3.1.27) |
+| Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | the three steps of `POST /me/email`; the last one also when an admin changes the email, to the address the account had (3.1.27) |
 | Security | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA on and off |
 | Security | `accountLockedEmail` | the failed attempt that reaches `SERVER.FAIL_LOGIN_MAX_NUMBER` |
 | Security | `newDeviceLoginEmail` | a login from a user agent not seen before (`EMAIL.NEW_DEVICE_ALERT`, off by default) |
@@ -226,6 +226,7 @@ The catalog (`tenshi/services/EmailServices/EmailCatalog.ts`) lists the emails. 
 | Privacy | `accountDeletedEmail` | `DELETE /privacy/account` (to the address the account had) |
 | Privacy | `dataExportReadyEmail` | for your code: the export of Tenshi is synchronous, a project with an asynchronous export sends it |
 | Organizations | `organizationInvitationEmail` | `POST /organization_invitation/add` and `POST /organization_invitation/:id/resend` (not with `send_email: false`: then the route only answers the link) |
+| Payments | `paymentReceiptEmail` | a payment succeeded, with its PDF (`PAYMENTS.RECEIPTS.EMAIL`; [Payments 3.2](payments.md#32-receipts-and-the-trial-setup-21k)) |
 | Notifications | `notificationEmail` | `sendEmailAndUserNotification` and `POST /email/send_email` (the default template) |
 | News | `newsEmail` | `POST /email/send_email_all_users`: with the one-click unsubscribe |
 
@@ -311,9 +312,123 @@ static readonly apiDocs: EntityApiDocs = {
 A field without docs gets the example the schema makes up. The examples of the bodies of the operations come from these same values. Run `npm run contract` after changing them.
 
 
+### Which notices does your SaaS send? (3.1.27)
+
+This is the complete list, so you forget none before you open. Read it once with one question in mind: "when this happens to my customer, do they find out?".
+
+How to read the tables:
+
+- **In the app** is the bell of the front end. **Email** is an email to the person.
+- **Who pays** means the active owners and admins of the company. When the plan belongs to a person (an application without companies), it is that person.
+- **Your text**: **yes** = you rewrite it on the screen of the notifications ([below](#the-system-notices-with-your-own-text-21r2)). **In files** = you change the texts of `emailMessages.<language>.json`.
+- **Setting** is the key that moves the notice or turns it off for everybody. "Always" means there is none.
+
+**Account and security.** Only by email: the person may be outside the application, or somebody else may be inside.
+
+| When | Who gets it | Email | In the app | Template | Setting | Your text |
+|---|---|---|---|---|---|---|
+| somebody signs up, or asks for the confirmation again | the person | yes | no | `registerEmail` | `AUTH.REQUIRE_EMAIL_CONFIRMATION` | in files |
+| somebody signs up with an email that already has an account | the owner of the account | yes | no | `registerExistingEmail` | always | in files |
+| the person asks for a link to open a locked account (`POST /auth/recover_user`) | the person | yes | no | `recoverUserByEmail` | always | in files |
+| the account is ready | the person | only if the template asks for it | yes | `WELCOME` | `NOTIFICATIONS.WELCOME_ENABLED` | yes |
+| the person confirms the email for the first time | the person | yes | no | `welcomeEmail` | `EMAIL.WELCOME_EMAIL` (off) | in files |
+| an admin creates the account | the person | yes | no | `accountCreatedByAdminEmail` | always | in files |
+| forgot password | the person | yes | no | `forgotPasswordEmail` | always | in files |
+| the password changed: by the person, with the link of "forgot password" or by an admin | the person | yes | no | `passwordChangedEmail` | always | in files |
+| the person asks to change the email | the new address (to confirm) and the old one (a warning) | yes | no | `emailChangeConfirmEmail`, `emailChangeRequestedEmail` | always | in files |
+| the email changed: confirmed by the person, or changed by an admin | the **old** address | yes | no | `emailChangedEmail` | always | in files |
+| 2FA turned on or off | the person | yes | no | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | always | in files |
+| too many wrong passwords: the account is locked | the person | yes | no | `accountLockedEmail` | `SERVER.FAIL_LOGIN_MAX_NUMBER` | in files |
+| a sign-in from a new device (never the first one) | the person | yes | no | `newDeviceLoginEmail` | `EMAIL.NEW_DEVICE_ALERT` (off) | in files |
+| a login provider (Google, GitHub...) was linked to the account | the person | yes | no | `oauthLinkedEmail` | always | in files |
+| the person deletes the account | the address it had | yes | no | `accountDeletedEmail` | always | in files |
+
+**Companies and access.** Only with `TENANCY.MODE: "multi"`.
+
+| When | Who gets it | Email | In the app | Code or template | Setting | Your text |
+|---|---|---|---|---|---|---|
+| an invitation is sent or sent again | the invited address | yes | no | `organizationInvitationEmail` | `send_email: false` in the request | in files |
+| somebody was added without an invitation | that person | yes | yes | `ORGANIZATION_ACCESS_ADDED` | always | yes |
+| somebody put their access on pause | that person | yes | yes | `ORGANIZATION_ACCESS_PAUSED` | always | yes |
+| the access is back (a person gave it back, or the plan has room again) | that person | yes | yes | `ORGANIZATION_ACCESS_BACK` | always | yes |
+| somebody took them out of the company | that person | yes | yes | `ORGANIZATION_ACCESS_REMOVED` | always | yes |
+| the company has a new owner, or an agency handed over a workspace | the new owner | yes | yes | `ORGANIZATION_OWNER_NOW` | always | yes |
+| the company was handed over to somebody else | the owner before | yes | yes | `ORGANIZATION_OWNER_BEFORE` | always | yes |
+| the company will close, or the closing was canceled | all its active members | yes | yes | `ORGANIZATION_CLOSING_SCHEDULED`, `ORGANIZATION_CLOSING_CANCELED` | always | yes |
+| the company closed | all its active members | yes | yes | `ORGANIZATION_CLOSED` | always | yes |
+| the platform suspended the company (with the reason), or opened it again | its owners | yes | yes | `ORGANIZATION_SUSPENDED`, `ORGANIZATION_REACTIVATED` | always | yes |
+| the custom domain stopped working, or works again | owners and admins (a client workspace without people of its own: the ones of its agency) | yes | yes | `CUSTOM_DOMAIN_FAILED`, `CUSTOM_DOMAIN_RECOVERED` | `TENANCY.CUSTOM_DOMAINS` | yes |
+| the new plan has no room for everybody: some were paused | who pays | yes | yes | `PLAN_FIT_PAUSED` | always | yes |
+| the same, for each person who was paused | that person | yes | yes | `PLAN_FIT_MEMBER_PAUSED` | always | yes |
+
+**Plans and payments of the customer.** The days are counted before the date.
+
+| When | Who gets it | Email | In the app | Code or template | Setting | Your text |
+|---|---|---|---|---|---|---|
+| the trial ends soon | who pays | yes | yes | `SUBSCRIPTION_TRIAL_ENDING` | `PLANS.TRIAL_NOTICE_DAYS` (3; `0` = off) | yes |
+| a plan starts, changes, is canceled, is resumed or ends | who pays | yes | yes | `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED` | `NOTIFICATIONS.BILLING_UPDATES_ENABLED` | yes |
+| the customer pays by hand and the next payment is due | who pays | yes | yes | `SUBSCRIPTION_RENEWAL_DUE` | `PLANS.RENEWAL_NOTICE_DAYS` (7, and the last day; `0` = off) | yes |
+| a plan of 6 months or more will be charged by itself | who pays | yes | yes | `SUBSCRIPTION_RENEWS_SOON` | `PLANS.AUTO_RENEWAL_NOTICE_DAYS` (15; `0` = off) | yes |
+| a plan paid in advance ends and does not renew | who pays | yes | yes | `SUBSCRIPTION_ENDS_SOON` | `PLANS.EXPIRY_NOTICE_DAYS` (7; `0` = off) | yes |
+| a charge failed (each try), or a period paid by hand ended without the payment | who pays | yes | yes | `SUBSCRIPTION_PAYMENT_FAILED` | `PLANS.RETRY_DAYS`, `PLANS.GRACE_DAYS` | yes |
+| the main card failed and the backup one paid | who pays | yes | yes | `PAYMENT_METHOD_BACKUP_CHARGED` | always | yes |
+| a payment succeeded | the payer and the billing email of the company, with the PDF | yes | no | `paymentReceiptEmail` | `PAYMENTS.RECEIPTS.EMAIL` | in files |
+| a bank transfer was approved | the person who paid, and who pays | only when no receipt goes by email | yes | `TRANSFER_APPROVED` | always | yes |
+| a bank transfer was rejected, with the reason | the person who paid, and who pays | yes | yes | `TRANSFER_REJECTED` | always | yes |
+| money was given back | who pays | yes | yes | `PAYMENT_REFUNDED` | `NOTIFICATIONS.BILLING_UPDATES_ENABLED` | yes |
+
+**AI credits.** More in [Credits](credits.md).
+
+| When | Who gets it | Email | In the app | Code | Setting | Your text |
+|---|---|---|---|---|---|---|
+| the credits of the **company** ran out: once, until more come in. Without companies there is no notice: the person sees it on the screen | who pays (the person who was using them sees it on the screen) | yes | yes | `CREDITS_EXHAUSTED` | always | yes |
+| credits that were **bought** expire soon: once for each pack | who pays | yes | yes | `CREDITS_EXPIRING` | `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = off) | yes |
+| somebody reached the limit their company set | that person (the limit of the whole company: also who pays) | yes | yes | `CREDITS_CAP_REACHED` | `CREDITS.CAPS.ENABLED` | yes |
+| the automatic purchase of credits failed | who turned it on, and who pays | yes | yes | `CREDITS_AUTO_PAY_FAILED` | `CREDITS.AUTO_TOP_UP.ENABLED`, `CREDITS.OVERAGE.ENABLED` | yes |
+
+**You and the people of your platform.** Never a customer.
+
+| When | Who gets it | Email | In the app | Code | Setting | Your text |
+|---|---|---|---|---|---|---|
+| a customer uploaded the receipt of a bank transfer (only the first one of each payment) | super admins, and the platform roles with `payment.update` | yes | yes | `TRANSFER_TO_REVIEW` | always | yes |
+| a payment needs a person: a wrong amount, a refund the provider refused... | the same people | yes | yes | `PAYMENT_NEEDS_ATTENTION` | always | yes |
+| a model of the AI was turned off because its price no longer leaves your margin | super admins | yes | yes | `AI_MODEL_BLOCKED` | `AI.MARGIN.MIN_PERCENT` | yes |
+| the AI provider refuses you: the key is wrong, or your account there has no balance | super admins, once a day | yes | yes | `AI_PROVIDER_REFUSED` | always | yes |
+
+**Scheduled tasks and AI.** More in [Schedules](schedules.md).
+
+| When | Who gets it | Email | In the app | Code | Setting | Your text |
+|---|---|---|---|---|---|---|
+| a scheduled task finished, waits for an approval or failed | the person who made it | only if they asked for it in that task | yes | `SCHEDULE_DONE`, `SCHEDULE_WAITING`, `SCHEDULE_FAILED` | the person, in each task | yes |
+| a scheduled task was turned off after failing several times in a row | the person who made it | only if they asked for it | yes | `SCHEDULE_OFF` | `SCHEDULES.MAX_FAILURES` (3) | yes |
+
+**Emails you send yourself** are not in the tables: `newsEmail` (your news, the only kind with an unsubscribe link), `notificationEmail` (a message from your screen or your code), and two that wait for code of yours: `recoveryCodesRegeneratedEmail` and `dataExportReadyEmail`.
+
+**Can a person turn one off?** The notices that have a **code** (in capital letters), yes, one by one and by channel, with `PUT /me/preferences`: `{ "notification_channels": { "SUBSCRIPTION_CHANGED": ["in_app"] } }` keeps that one only in the bell, and the key `"*"` is "all the others". The emails of **account and security**, the invitation, the receipt and `ORGANIZATION_OWNER_BEFORE` (your company was handed over), **no**. A notice of yours can do the same with `always: true`. The reason: if somebody gets into an account, the first thing they do is silence the warnings. It is what banks and the big services do. The only thing that stops them is an address that bounced, because writing to it again hurts the reputation of your domain.
+
+**What is not announced, and why.** A notice nobody needs teaches people to ignore the one that matters.
+
+| What | Where it is seen instead |
+|---|---|
+| the result of something the person just did (bought credits, changed a name, left a company) | on the screen, at that moment |
+| a monthly plan that renewed | the receipt of the payment already says it |
+| the credits of the plan that renew each month | on the usage screen; only the bought ones are announced before they expire |
+| a background job that failed for good | `GET /jobs?status=dead` and the log ([Queue and jobs](queue-and-jobs.md)) |
+| a dispute (a customer asked the bank for the money back) | the dashboard and the emails of your payment provider: keep those turned on |
+
+**Left for later**, so you know it today: a saved card that is about to expire (the payment methods already answer `expires_soon`), the sign-in from a new device turned on by default, a [webhook](webhooks.md) that keeps failing (its deliveries are in `GET /webhooks/endpoints/:id/deliveries`), a visit of support to a company (its owner sees it in `GET /organization/support_visits`), the credits at 80 %, and a role changed inside a company.
+
+**How do I add my own notice?** In three steps, for example "your order was shipped":
+
+1. Publish an event in your module when it happens, and subscribe to it ([Events and the queue](../ARCHITECTURE.md#6-events-and-the-queue)).
+2. In the subscriber, build the `SystemNotice` and call `noticeUsers(userIds, notice)` ([System notices](#31-system-notices-21i)).
+3. Call `declareSystemNotice("ORDER_SHIPPED", ...)` when the module loads, so the owner can rewrite its text (the example is in [the next part](#the-system-notices-with-your-own-text-21r2)).
+
+Before you add it, ask the three questions of this list: does the person have to do something, or lose something if they do not know? Are they outside the application when it happens? Does another notice already say it? "Yes, yes, no" is a good notice.
+
 ### 3.1 System notices (2.1i)
 
-A module that has to tell people something calls `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). A `SystemNotice` has a `code`, a `type` and the texts in the five languages, built with `inEveryLanguage(language => ...)` from `tenshi/data/json/i18n/notices.<language>.json` ([Languages](i18n.md)). There is one row of `notifications` per notice and active language, created at every start (`is_system = 1`, so nobody deletes it), and the owner of the SaaS can rewrite it ([below](#the-system-notices-with-your-own-text-21r2)). Each person gets the notice in their language, only on the channels they did not turn off (`in_app`, `email`), and the email uses `notificationEmail`. It never throws: a notice that fails is logged and the work that caused it goes on. Used by the closing of an organization (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) and by billing (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED` and, since 2.1p.2, the life of a plan: `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED`, `PAYMENT_REFUNDED`; see [billing 3.11](billing.md#311-complimentary-plans-and-the-billing-emails-21p2)), by the plan fit (`PLAN_FIT_PAUSED`, `PLAN_FIT_MEMBER_PAUSED`) and by the custom domain of a company (`CUSTOM_DOMAIN_FAILED`, `CUSTOM_DOMAIN_RECOVERED`, [multi-tenant 3.9](multi-tenant.md#39-custom-domain-21q)). The subscribers live in `tenshi/builtin/notification/subscribers/`.
+A module that has to tell people something calls `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). A `SystemNotice` has a `code`, a `type` and the texts in the five languages, built with `inEveryLanguage(language => ...)` from `tenshi/data/json/i18n/notices.<language>.json` ([Languages](i18n.md)). There is one row of `notifications` per notice and active language, created at every start (`is_system = 1`, so nobody deletes it), and the owner of the SaaS can rewrite it ([below](#the-system-notices-with-your-own-text-21r2)). Each person gets the notice in their language, only on the channels they did not turn off (`in_app`, `email`), and the email uses `notificationEmail`. `email: false` keeps one notice only in the application, and `attachments` sends files with its email (3.1.26: the [schedules](schedules.md) use both). It never throws: a notice that fails is logged and the work that caused it goes on. Every code, who gets it and the setting that moves it are in [the list above](#which-notices-does-your-saas-send-3127); the billing ones are explained in [billing 3.11](billing.md#311-complimentary-plans-and-the-billing-emails-21p2). The subscribers live in `tenshi/builtin/notification/subscribers/`.
 
 ### The system notices with your own text (2.1r.2)
 
@@ -368,7 +483,7 @@ Its variables are the ones of `NoticeText.variables` (`variables: { order }`). W
 | `test/unit/SystemNoticeTexts.test.ts` | the variables of every notice, the same in the five languages; which text goes out |
 | `test/e2e/SystemNoticeTexts.e2e.test.ts` | edited in Spanish and not in Japanese, a wrong variable, the test, the restore, and a start that never writes over your text |
 
-**The button of a system notice (2.1q).** The button of the email is also in the bell: `action_url` and `action_text` of `GET /usernotification/mine`. When the page is one of your front end, `action_url` is only its path (`/billing`, `/billing/plans`, `/account/companies`, `/org/brand`), so the person stays on the domain they are in. The button is kept in the `payload` of each notification, in the language of the person; the one of a template (a notification you wrote) wins over it.
+**The button of a system notice (2.1q).** The button of the email is also in the bell: `action_url` and `action_text` of `GET /usernotification/mine`. When the page is one of your front end, `action_url` is only its path (`/billing`, `/billing/plans`, `/credits`, `/account/companies`, `/org/brand`, `/platform/payments/{id}`), so the person stays on the domain they are in. A person can be in several companies, so the button of a notice about one of them (its plan, its payments, its credits, its domain) goes through `/open?company=<id>&to=/billing` (3.1.27): the front end changes to that company first and then opens the page. Without it, the owner of two companies would open the plan of the wrong one. The button is kept in the `payload` of each notification, in the language of the person; the one of a template (a notification you wrote) wins over it.
 
 The invitation routes **do send the email** now (`organizationInvitationEmail`): `POST /organization_invitation/add` and `.../:id/resend` take `send_email` (default `true`; `false` only returns the link).
 
@@ -401,6 +516,9 @@ The invitation routes **do send the email** now (`organizationInvitationEmail`):
 | `test/e2e/Languages.e2e.test.ts` | `describe('a notification template with versions')`: one version per language, who gets which, edit, test and delete. |
 | `test/unit/NotificationUtils.test.ts` | `respects the channels the user chose for each kind of notification (and "*" for the others)`; `uses the language of the preferences over the one of the account`; `does not send anything when the user does not exist or the notification has no email`. |
 | `test/e2e/ModulesReview.e2e.test.ts` | `email: send_email and send_email_all_users (filters by real columns, only active users); a CUSTOMER gets 403`; `notification: the admin manages them (an edit keeps the fields not sent); a CUSTOMER gets 403`. |
+| `test/e2e/ImportantNotices.e2e.test.ts` | the password changed with the link or by an admin, a plan that ends or renews, credits that expire, a payment that needs a person and an AI provider that refuses: each one told once, in the app and by email. |
+| `test/e2e/ImportantNoticesMulti.e2e.test.ts` | with companies: each change of the access of a member, told only to them; credits that ran out, told to who pays; a new owner and the one before; who leaves alone gets nothing. |
+| `test/unit/ImportantNotices.test.ts` | the texts of these notices and their buttons, in the five languages. |
 | `test/e2e/AuditPrivacy.e2e.test.ts` | `user.registered: the notification module sends the welcome notification by itself (async subscriber)`. |
 
 ## 7. For interviews

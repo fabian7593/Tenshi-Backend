@@ -61,11 +61,15 @@ the generator and write only the business rule.
    (`src/modules/<module>/services/<Table>Service.ts`); the controller and the route stay thin. Use the repositories of the
    module, `.transactional()` is already on the routes that write, and call the `notify...` method of an audited
    endpoint when the rule changes something. Keep the types the generator wrote (`...Input`, `...Result`).
-   - **It charges credits:** declare the action at the top of the routes file, `declareCreditAction({ code: "export_report", credits: 5,
-     name: "Export a report", translations: { es: { name: "Exportar un informe" } } })`, and put `.spendCredits(EXPORT_REPORT.code)` in the
-     `RequestHandlerBuilder` of the route. It answers 402 without credits, and a run that fails costs nothing. The start writes the price
-     once; then the platform changes it, or `credit_actions` of the skill `tenshi-billing-setup`. Not on a route whose AI calls already
-     charge their tokens: the customer would pay twice. The guide: `docs/en/modules/credits.md`.
+   - **It charges credits:** declare the action at the top of the routes file, `declareCreditAction({ code: "product_description", credits: 5,
+     name: "Write a product description", translations: { es: { name: "Escribir la descripción de un producto" } } })`, and put
+     `.spendCredits(PRODUCT_DESCRIPTION.code)` in the `RequestHandlerBuilder` of the route. It answers 402 without credits, and a run that fails costs nothing. The start writes the price
+     once; then the platform changes it, or `credit_actions` of the skill `tenshi-billing-setup`. If the action calls the AI, pass
+     `free: coveredByAction(res)` in the context of the call, or the customer pays the price and the tokens. Give a price to work of the AI
+     or of another paid service, never to a file the code writes (a PDF, an Excel: 0 credits). The guide: `docs/en/modules/credits.md`.
+   - **It runs by itself for each person** ("every Monday, send me..."): do not write a cron job. Call `registerScheduleKind` in the `onLoad`
+     of the module with `check` (may this person?) and `run` (as the person); the hours, retries, notices and the cap of credits are done.
+     The guide: `docs/en/modules/schedules.md`.
 6. **Write its tests.** Replace the `it.todo` of `test/unit/<Table>.test.ts` with real tests of the rule (unit, with fake
    repositories) and add integration or e2e cases where the rule touches the database or the route. Test the branches:
    the allowed case, each refusal, and the empty case.

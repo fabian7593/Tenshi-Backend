@@ -14,6 +14,7 @@ import { paymentMethodsPrivacyHandler } from "@TenshiJS/builtin/payments/privacy
 import { registerSavedMethodCleanup } from "@TenshiJS/payments/SavedMethodCleanup";
 import { registerReceiptEmail } from "@TenshiJS/builtin/payments/subscribers/ReceiptEmail";
 import { registerWalletDomainSubscriber } from "@TenshiJS/payments/WalletDomains";
+import { PAYMENT_DATASETS } from "@TenshiJS/builtin/payments/reports/PaymentDatasets";
 
 /**
  * Module payments: every kind of payment (direct, redirect, embedded, manual) with one state
@@ -35,6 +36,8 @@ export const paymentsModule = defineModule({
     ],
     // The webhook events of the providers and the renewal charges
     queueHandlers: (queue) => registerPaymentJobs(queue),
+    // 3.1.25: what it opens to the reports (module reports)
+    datasets: PAYMENT_DATASETS,
     permissions: [{ module: "PAYMENT", actions: ["GET_ALL", "GET_BY_ID", "UPDATE"], description: "See the payments, refund them, approve manual ones" }],
     udcTypes: ["REFUND_REASON"],
     // The receipts are exported and erased with the user (the number and the amounts stay, the person goes); 2.1x: the saved payment methods too

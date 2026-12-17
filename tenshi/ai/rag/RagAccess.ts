@@ -18,6 +18,12 @@ import { spaceKeyOf } from "tenshi/ai/rag/RagSpace";
  */
 export const RAG_MANAGE_PERMISSION = "rag.manage";
 
+/**
+ * 3.1.27: the permission to download the files of the sources of a company. Every member who reads the sources reads their
+ * text on the screen; taking the file away is for the roles that have it. In single mode each person downloads their own.
+ */
+export const RAG_DOWNLOAD_PERMISSION = "rag.download";
+
 /** The space of the sources [userId] works with: the person (single mode) or the active organization. */
 export function spaceOfUser(userId: string): string {
     return spaceKeyOf(creditOwnerOf(userId));
@@ -29,6 +35,12 @@ export async function assertManagesSources(role: string | null | undefined): Pro
     if (!(await getPermissionService().check(role, RAG_MANAGE_PERMISSION, currentOrganizationId())).allowed) {
         throw new RagError("FORBIDDEN", `Changing the sources of the company needs the permission ${RAG_MANAGE_PERMISSION}`);
     }
+}
+
+/** 3.1.27: whether [role] may download the files of the sources of the request (a source its agency shares, never). */
+export async function canDownloadSources(role: string | null | undefined, fromAgency: boolean = false): Promise<boolean> {
+    if (!isMultiTenant()) return true;
+    return !fromAgency && (await getPermissionService().check(role, RAG_DOWNLOAD_PERMISSION, currentOrganizationId())).allowed;
 }
 
 /** The agency whose shared sources the request reads too (a client workspace it still owns), else null. */

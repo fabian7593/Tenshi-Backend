@@ -16,6 +16,8 @@ export const RAG_MODULE = "RAG";
  *   GET    /rag/documents       ?collection=&status=&page=&size=   the sources of my space (admin, single mode: all)  (rag.get_all)
  *   GET    /rag/documents/:id   its state: queued, indexing, indexed or failed                                    (rag.get_by_id)
  *   GET    /rag/documents/:id/versions   who added each version and when                                         (rag.get_by_id)
+ *   GET    /rag/documents/:id/text   3.1.27: what the AI reads of it                                            (rag.get_by_id)
+ *   GET    /rag/documents/:id/file   3.1.27: the file itself (multi-tenant: also rag.download)                  (rag.get_by_id)
  *   PATCH  /rag/documents/:id   { shared_with_clients }: an agency shares it with its client workspaces           (rag.manage)
  *   DELETE /rag/documents/:id   it leaves the searches                                                            (rag.delete)
  *   GET    /rag/shared          ?collection=&status=&page=&size=   what the agency shares with this workspace       (rag.get_all)
@@ -54,6 +56,10 @@ class RagRoutes extends GenericRoutes {
             controller().get(this.handler(req, res, "getRagDocument")));
         this.router.get(`${base}/documents/:id/versions`, limit, (req: Request, res: Response) =>
             controller().versions(this.handler(req, res, "getRagDocumentVersions")));
+        this.router.get(`${base}/documents/:id/text`, limit, (req: Request, res: Response) =>
+            controller().text(this.handler(req, res, "getRagDocumentText")));
+        this.router.get(`${base}/documents/:id/file`, limit, (req: Request, res: Response) =>
+            controller().download(this.handler(req, res, "downloadRagDocument")));
         this.router.patch(`${base}/documents/:id`, limit, (req: Request, res: Response) =>
             controller().share(this.handler(req, res, "shareRagDocument", null, RAG_MANAGE_PERMISSION)));
         this.router.get(`${base}/shared`, limit, (req: Request, res: Response) =>
@@ -103,6 +109,16 @@ class RagRoutes extends GenericRoutes {
             summary: "The sources my agency shares with this client workspace (read only)",
             description: "Empty when the active company is not a client workspace an agency still owns.",
             paged: true, query: listQuery,
+        });
+        this.describe("get", `${base}/documents/:id/text`, {
+            summary: "What the AI reads of a source, to read it on the screen",
+            description: "3.1.27. kind: pdf, docx or text; text: at most 100,000 characters (cut true: the file has more); can_download: "
+                + "whether this person may download the file. It uses no credits.",
+        });
+        this.describe("get", `${base}/documents/:id/file`, {
+            summary: "The file of a source: the original PDF or Word file, or the text",
+            description: "3.1.27. In a company it needs the permission rag.download (admin and owner by default; a role of the company may have "
+                + "it), else 403; a source its agency shares is never downloaded. Every download is in the audit log.",
         });
         this.describe("get", `${base}/limits`, {
             summary: "Before an upload: my sources against my plan, the limits of one file, and what indexing a text costs",

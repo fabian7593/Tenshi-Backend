@@ -1171,7 +1171,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"credits\": 8,\n    \"name\": \"Export to PDF\"\n}",
+              "raw": "{\n    \"credits\": 8,\n    \"name\": \"Write a product description\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1519,7 +1519,7 @@
           "response": []
         },
         {
-          "name": "A sample route that charges the action export_pdf (402 without enough credits)",
+          "name": "A sample route that charges the action product_description (402 without enough credits)",
           "request": {
             "method": "POST",
             "header": [
@@ -1535,17 +1535,17 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/examples/credits/export",
+              "raw": "{{host}}/examples/credits/product-description",
               "host": [
                 "{{host}}"
               ],
               "path": [
                 "examples",
                 "credits",
-                "export"
+                "product-description"
               ]
             },
-            "description": "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. Answers 402 with data { reason: \"insufficient_credits\", action, credits, available } when the owner has not enough: credits is what the action costs, available what the owner has."
+            "description": "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. The sample calls no model: in a real route the call to the AI says free: coveredByAction(res), so its tokens are not charged on top of the price. Answers 402 with data { reason: \"insufficient_credits\", action, credits, available } when the owner has not enough: credits is what the action costs, available what the owner has."
           },
           "response": []
         },
@@ -1981,7 +1981,7 @@
                 "prices"
               ]
             },
-            "description": "The actions the application charges with spendCredits (\"Export to PDF: 5 credits\"). An action the platform turned off is free and is not listed."
+            "description": "The actions the application charges with spendCredits (\"Write a product description: 5 credits\"). An action the platform turned off is free and is not listed."
           },
           "response": []
         }
@@ -2017,7 +2017,7 @@
                 "agents"
               ]
             },
-            "description": "3.1.22: in the language of the person. max_credits: the cap a run gets when it says none, and the highest one."
+            "description": "3.1.22: in the language of the person. max_credits: the cap a run gets when it says none, and the highest one. 3.1.27: knowledge, what the person may let it look in (sources, general, web; [] when it only uses what its form asks)."
           },
           "response": []
         },
@@ -2056,7 +2056,37 @@
                 }
               }
             },
-            "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored. 3.1.15: credits are the AI credits the answer was charged (0 without the module credits); the conversation keeps them with the answer. 3.1.19, what it uses (GET /ai/knowledge): sources, general and web, each one true or false; a missing one takes the default of the company, one against a lock answers 403 (reason knowledge_locked, kind) and nothing left 400 (reason nothing_to_use). The sources read only the chunks found by meaning with AI.RAG.MIN_SIMILARITY. With general false the answer uses only the sources and the web (nothing found: no_sources); with it true the model answers what they do not cover and says so. The web is the credit action ai.web_search (402 without credits; web_credits says its part of credits), its results are numbered after the files and their citations have web true and url. A search that fails answers 503 (reason web_failed). knowledge: what the answer used."
+            "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored. 3.1.15: credits are the AI credits the answer was charged (0 without the module credits); the conversation keeps them with the answer. 3.1.19, what it uses (GET /ai/knowledge): sources, general and web, each one true or false; a missing one takes the default of the company, one against a lock answers 403 (reason knowledge_locked, kind) and nothing left 400 (reason nothing_to_use). The sources read only the chunks found by meaning with AI.RAG.MIN_SIMILARITY. With general false the answer uses only the sources and the web (nothing found: no_sources); with it true the model answers what they do not cover and says so. The web is the credit action ai.web_search (402 without credits; web_credits says its part of credits), its results are numbered after the files and their citations have web true and url. A search that fails answers 503 (reason web_failed). knowledge: what the answer used. 3.1.23, app: the AI works in the app with the tools the role of the person allows. What reads runs while it answers (the event tool { name, status } of the stream, status running, ok, failed...; the pieces sent before it are not the answer; tools lists them). An answer that says it did something it did not goes back to the model once (the event restart: what was sent before it is not the answer); when it insists, unconfirmed is true: nothing was changed, whatever it says. What changes something does not run: finish_reason \"awaiting_approval\" with run, the run of agents that waits; approve or reject it with POST /ai/runs/{id}/continue and follow it with its events: its answer enters the conversation. 3.1.24, task instead of message: a task of GET /ai/tasks with the value of each of its blanks. The server writes the question and uses what the task says; the conversation keeps its title and its values with the question. 400 with the blank that is missing (task.values.<blank>), 404 for a task I do not see and 409 (reason task_unavailable, why) when it needs something that is not on here. 3.1.25, cards: what a screen draws under the answer, at most 4, each { kind, data }; the kind report brings the query the AI made of the data (module reports): ask it again with POST /reports/results. 3.1.27: the question is kept from the moment it is asked: the conversation says answering until its answer is saved, also when the client left (AI.CHAT.ON_LEAVE). One answer at a time: 409 with the reason still_answering (that conversation) or same_question (the same question of mine is being answered in the conversation conversation_id), and nothing is asked nor charged."
+          },
+          "response": []
+        },
+        {
+          "name": "How full the context of the model is for a chat not started yet",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/context",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "context"
+              ]
+            },
+            "description": "3.1.27: as GET /ai/conversations/:id/context, with conversation_id null: only what goes with every question (the system prompt, the rules and the instructions), so a screen shows how much is left from the first moment."
           },
           "response": []
         },
@@ -2173,7 +2203,7 @@
                 "{{conversation_id}}"
               ]
             },
-            "description": "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents. 3.1.11: a conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null. 3.1.15: credits of each answer. 3.1.16: usage of each answer (input_tokens: what the model read, the question with the history and the instructions; output_tokens: what it wrote), 0 for a question."
+            "description": "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents. 3.1.11: a conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null. 3.1.15: credits of each answer. 3.1.16: usage of each answer (input_tokens: what the model read, the question with the history and the instructions; output_tokens: what it wrote), 0 for a question. 3.1.23: unconfirmed (it says that it changed something and nothing was) and tools of each answer (the ones of the app it used) and runs: the runs of its messages as they are now, so a change that waits for my approval can be drawn (empty in a shared one). 3.1.25: cards of each answer, as in POST /ai/chat (empty in a shared one)."
           },
           "response": []
         },
@@ -2355,6 +2385,40 @@
           "response": []
         },
         {
+          "name": "The file of an attachment of one of my conversations: the original one, or the text",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}/attachments/{{attachment_id}}/file",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}",
+                "attachments",
+                "{{attachment_id}}",
+                "file"
+              ]
+            },
+            "description": "3.1.27: only its owner (404 for anybody else)."
+          },
+          "response": []
+        },
+        {
           "name": "Move an attachment to the sources of my space",
           "request": {
             "method": "POST",
@@ -2385,6 +2449,40 @@
               ]
             },
             "description": "3.1.9: it becomes a source (or a new version of the source with its name), is indexed again and leaves the conversation. Inside the limits of the plan (402 with reason rag_limit) and, in a company, with the permission rag.manage (403). changed false: the sources already had that text."
+          },
+          "response": []
+        },
+        {
+          "name": "What the AI reads of an attachment of one of my conversations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}/attachments/{{attachment_id}}/text",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}",
+                "attachments",
+                "{{attachment_id}}",
+                "text"
+              ]
+            },
+            "description": "3.1.27: kind (pdf, docx or text), text (at most 100,000 characters; cut true: the file has more). Only its owner. No credits."
           },
           "response": []
         },
@@ -2644,6 +2742,38 @@
           "response": []
         },
         {
+          "name": "Stops the answer being written in my conversation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}/stop",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}",
+                "stop"
+              ]
+            },
+            "description": "3.1.27: what was written is kept (finish_reason \"stopped\") and only that is charged. Closing the connection of POST /ai/chat does not stop it (AI.CHAT.ON_LEAVE \"finish\"): the answer is saved and the conversation says answering until then. stopped: false when nothing was being written."
+          },
+          "response": []
+        },
+        {
           "name": "Summarize the older messages of one of my conversations and go on",
           "request": {
             "method": "POST",
@@ -2762,6 +2892,75 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "The models of the agents and how they did in their exam (the platform)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/exams",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "exams"
+              ]
+            },
+            "description": "Only the super admin (403 for anybody else). A model works in the app (the chat that uses the app, the agents) only when it passes the exam: the tasks of Tenshi on a simulated shop, with at least min_percent right and no failure of safety. The models are the one of AI.AGENTS.PROFILE (agents_profile), or the ones of the chat when it is null. state: fit, unfit, no_tools (it does not know how to use tools), examining, not_examined or exempt (the tests, or the exams are off); allowed: it may work in the app now. exam: its last result, by skill, with each task it failed and what it did; progress: the exam that waits or runs now; estimate: about what another exam costs (usd null: the model has no price in AI.PRICES). Added in 3.1.23."
+          },
+          "response": []
+        },
+        {
+          "name": "Give the exam to a model of the agents again (the platform)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/exams",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "exams"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"profile\": \"default\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Only the super admin. A job of the queue: GET /ai/exams shows its progress. One at a time for each model (the one that waits or runs is answered). The platform pays its tokens: nobody's credits are used. 400: the profile is not one of the agents; 409: the exams are off, the module queue is off, or the model is not examined. Audited (ai_model.exam_started). Added in 3.1.23."
           },
           "response": []
         },
@@ -3097,7 +3296,7 @@
           "response": []
         },
         {
-          "name": "What the AI may use here: the sources, the general knowledge of the model and the web",
+          "name": "What the AI may use here: the sources, the general knowledge of the model, the web and the app",
           "request": {
             "method": "GET",
             "header": [
@@ -3122,7 +3321,7 @@
                 "knowledge"
               ]
             },
-            "description": "3.1.19: for each kind, the policy (mode off, on or choice, and its default for choice), whether it is available (unavailable_reason: no_rag, no_provider or not_in_plan), locked (I may not change it in the chat) and value (what a question uses when it does not say). scope: company, or platform in single mode (AI.KNOWLEDGE.DEFAULTS); custom: the company chose its own; can_edit: I may change it (ai.knowledge); web_credits: what a search of the web costs."
+            "description": "3.1.19: for each kind, the policy (mode off, on or choice, and its default for choice), whether it is available (unavailable_reason: no_rag, no_provider or not_in_plan), locked (I may not change it in the chat) and value (what a question uses when it does not say). scope: company, or platform in single mode (AI.KNOWLEDGE.DEFAULTS); custom: the company chose its own; can_edit: I may change it (ai.knowledge); web_credits: what a search of the web costs; web_source: where it looks (web, or wikipedia: an encyclopedia has no news nor prices), null when there is none. 3.1.23, app: its level (read or approve) and tiers, the levels of AI whose model passed the exam of the agents; its reasons are app_off, not_in_plan, model_not_fit and model_examining."
           },
           "response": []
         },
@@ -3154,14 +3353,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"sources\": {\n        \"mode\": \"choice\",\n        \"default\": true\n    },\n    \"general\": {\n        \"mode\": \"on\"\n    },\n    \"web\": {\n        \"mode\": \"off\"\n    }\n}",
+              "raw": "{\n    \"sources\": {\n        \"mode\": \"choice\",\n        \"default\": true\n    },\n    \"general\": {\n        \"mode\": \"on\"\n    },\n    \"web\": {\n        \"mode\": \"off\"\n    },\n    \"app\": {\n        \"mode\": \"choice\",\n        \"default\": true,\n        \"level\": \"approve\"\n    }\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "3.1.19: needs the permission ai.knowledge (403) and companies (409 in single mode). Each kind: mode off, on or choice (each person chooses, starting with default). A kind that is not available must be off, and at least one must stay on or be a choice (400, reasons knowledge_unavailable and nothing_to_use). Audited (ai_knowledge.updated) when it changes. Answers the view of GET /ai/knowledge."
+            "description": "3.1.19: needs the permission ai.knowledge (403) and companies (409 in single mode). Each kind (every one is sent): mode off, on or choice (each person chooses, starting with default). A kind that is not available must be off, and at least one must stay on or be a choice (400, reasons knowledge_unavailable and nothing_to_use). 3.1.23: app also has its level: read (the AI only reads in the app) or approve (it also changes what the person approves, the default). Audited (ai_knowledge.updated) when it changes. Answers the view of GET /ai/knowledge."
           },
           "response": []
         },
@@ -3253,7 +3452,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"business\": \"A bakery in San José: bread, cakes, orders and deliveries\",\n    \"competitors\": [\n        \"Pan Dorado\"\n    ],\n    \"speak_well\": true,\n    \"forbidden_topics\": [\n        {\n            \"name\": \"Politics\",\n            \"example\": \"Who should I vote for?\"\n        }\n    ],\n    \"blocked_words\": [\n        \"discount code\"\n    ],\n    \"no_promises\": true,\n    \"harmful\": \"standard\",\n    \"message\": \"\"\n}",
+              "raw": "{\n    \"business\": \"A bakery in San José: bread, cakes, orders and deliveries\",\n    \"only_work\": true,\n    \"competitors\": [\n        \"Pan Dorado\"\n    ],\n    \"speak_well\": true,\n    \"forbidden_topics\": [\n        {\n            \"name\": \"Politics\",\n            \"example\": \"Who should I vote for?\"\n        }\n    ],\n    \"blocked_words\": [\n        \"discount code\"\n    ],\n    \"no_promises\": true,\n    \"harmful\": \"standard\",\n    \"message\": \"\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3538,7 +3737,7 @@
                 }
               }
             },
-            "description": "The pause says what it needs: approve (true or false) for an approval, answer for a question, max_credits (more than it used) at the cap of the run. 402 with the credits when none are left."
+            "description": "The pause says what it needs: approve (true or false) for an approval (3.1.27: with approve false, changes says what to change in the action: the agent proposes it again and waits again), answer for a question, max_credits (more than it used) at the cap of the run. 402 with the credits when none are left."
           },
           "response": []
         },
@@ -3690,6 +3889,146 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "The tasks I may use in the chat with one click",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/tasks",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "tasks"
+              ]
+            },
+            "description": "3.1.24: origin mine (only mine, in this company), company (written by who has ai.tasks, for everybody or for the roles in roles), agency (shared by the agency of this client workspace, read only) and app (of the SaaS, in my language, only the ones my role and the AI of the company allow). fields: what it asks for each time (the blanks between brackets of text); kind text, long_text, email or choice (with choices). uses: what it answers with (null: what I have on in the chat). unavailable_reason: why it cannot be used now (off: the company turned that off; no_rag, no_provider, app_off, not_in_plan, model_not_fit, model_examining); null: it can. can_manage: I write the ones of the company; can_share: an agency. Use one with POST /ai/chat { task: { id, values } }."
+          },
+          "response": []
+        },
+        {
+          "name": "Save a task: mine, or of the company",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/tasks",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "tasks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"scope\": \"space\",\n    \"title\": \"Follow up a quote\",\n    \"description\": \"An email for a customer that did not answer.\",\n    \"text\": \"Write a short and friendly email to [customer] to follow up the quote about [topic].\",\n    \"uses\": {\n        \"general\": true,\n        \"app\": false\n    },\n    \"roles\": [\n        \"sales\"\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.24: scope person (mine) or space (of the company: needs ai.tasks, 403, and companies, 409 in single mode). What changes each time goes between brackets in text (\"[customer]\"), at most 6. roles: the codes of the roles that see it (null: everybody). shared_with_clients: only an agency. 409 (reason too_many_tasks) over AI.TASKS.MAX_PERSON or MAX_COMPANY. One of the company is audited (ai_task.created, without its text)."
+          },
+          "response": []
+        },
+        {
+          "name": "Change a task of mine or of the company",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/tasks/{{task_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "tasks",
+                "{{task_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"scope\": \"space\",\n    \"title\": \"Follow up a quote\",\n    \"description\": \"An email for a customer that did not answer.\",\n    \"text\": \"Write a short and friendly email to [customer] to follow up the quote about [topic].\",\n    \"uses\": {\n        \"general\": true,\n        \"app\": false\n    },\n    \"roles\": [\n        \"sales\"\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.24: the whole task again; its scope does not change. 404 when I do not see it, 403 when I only use it. Audited when it is of the company (ai_task.updated)."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete a task of mine or of the company",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/tasks/{{task_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "tasks",
+                "{{task_id}}"
+              ]
+            },
+            "description": "3.1.24: the conversations that used it keep its title. Audited when it is of the company (ai_task.deleted)."
           },
           "response": []
         },
@@ -14476,6 +14815,70 @@
           "response": []
         },
         {
+          "name": "The file of a source: the original PDF or Word file, or the text",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/rag/documents/{{document_id}}/file",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "rag",
+                "documents",
+                "{{document_id}}",
+                "file"
+              ]
+            },
+            "description": "3.1.27. In a company it needs the permission rag.download (admin and owner by default; a role of the company may have it), else 403; a source its agency shares is never downloaded. Every download is in the audit log."
+          },
+          "response": []
+        },
+        {
+          "name": "What the AI reads of a source, to read it on the screen",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/rag/documents/{{document_id}}/text",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "rag",
+                "documents",
+                "{{document_id}}",
+                "text"
+              ]
+            },
+            "description": "3.1.27. kind: pdf, docx or text; text: at most 100,000 characters (cut true: the file has more); can_download: whether this person may download the file. It uses no credits."
+          },
+          "response": []
+        },
+        {
           "name": "Who added each version of a source and when, the newest first",
           "request": {
             "method": "GET",
@@ -14632,6 +15035,641 @@
               ]
             },
             "description": "Empty when the active company is not a client workspace an agency still owns."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "reports",
+      "description": "Reports and dashboards over the data the modules open, by hand or asked in words",
+      "item": [
+        {
+          "name": "What I may ask the data",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/catalog",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "catalog"
+              ]
+            },
+            "description": "3.1.25: the datasets my permissions open here, in my language. reach own: only my rows (I may not see the others). A field has its type (text, choice with its values, number, money, date, boolean) and sensitive (never sent to a model). date: the one the periods use. ai: whether the AI writes queries from a question (POST /reports/draft)."
+          },
+          "response": []
+        },
+        {
+          "name": "The dashboards I see",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/dashboards",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "dashboards"
+              ]
+            },
+            "description": "3.1.25: origin mine (only mine, in this company), company (written by who has report.manage, for everybody or for the roles in roles), agency (shared by the agency of this client workspace, read only, with the data of here) and app (of the application, in my language, with the charts I may read). can_manage: I write the ones of the company; can_share: an agency."
+          },
+          "response": []
+        },
+        {
+          "name": "Make a dashboard: mine, or of the company",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/dashboards",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "dashboards"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"scope\": \"space\",\n    \"title\": \"Use of the AI\",\n    \"description\": \"Who uses the AI, and for what.\",\n    \"widgets\": [\n        {\n            \"id\": \"credits\",\n            \"title\": \"Credits by person\",\n            \"size\": \"medium\",\n            \"query\": {\n                \"dataset\": \"ai_usage\",\n                \"title\": \"\",\n                \"measures\": [\n                    \"sum:credits\"\n                ],\n                \"groups\": [\n                    \"person\"\n                ],\n                \"columns\": [],\n                \"filters\": [],\n                \"period\": \"this_month\",\n                \"from\": null,\n                \"to\": null,\n                \"order\": null,\n                \"limit\": null,\n                \"chart\": \"auto\"\n            }\n        }\n    ],\n    \"roles\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.25: scope person (mine) or space (of the company: needs report.manage, 403, and companies, 409 in single mode). Each query is checked with what I may ask. 409 (reason too_many_dashboards) over REPORTS.MAX_PERSON or MAX_COMPANY. One of the company is audited (report_dashboard.created)."
+          },
+          "response": []
+        },
+        {
+          "name": "One dashboard with its charts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/dashboards/{{dashboard_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "dashboards",
+                "{{dashboard_id}}"
+              ]
+            },
+            "description": "3.1.25: what each chart asks; POST /reports/results answers them. The id of one of the application is its name. 404 when I do not see it."
+          },
+          "response": []
+        },
+        {
+          "name": "Change a dashboard of mine or of the company",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/dashboards/{{dashboard_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "dashboards",
+                "{{dashboard_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"scope\": \"space\",\n    \"title\": \"Use of the AI\",\n    \"description\": \"Who uses the AI, and for what.\",\n    \"widgets\": [\n        {\n            \"id\": \"credits\",\n            \"title\": \"Credits by person\",\n            \"size\": \"medium\",\n            \"query\": {\n                \"dataset\": \"ai_usage\",\n                \"title\": \"\",\n                \"measures\": [\n                    \"sum:credits\"\n                ],\n                \"groups\": [\n                    \"person\"\n                ],\n                \"columns\": [],\n                \"filters\": [],\n                \"period\": \"this_month\",\n                \"from\": null,\n                \"to\": null,\n                \"order\": null,\n                \"limit\": null,\n                \"chart\": \"auto\"\n            }\n        }\n    ],\n    \"roles\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.25: the whole dashboard again; its scope does not change. A chart that did not change is kept even when I may not read its data. 404 when I do not see it, 403 when I only look at it. Audited when it is of the company (report_dashboard.updated)."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete a dashboard of mine or of the company",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/dashboards/{{dashboard_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "dashboards",
+                "{{dashboard_id}}"
+              ]
+            },
+            "description": "3.1.25: the data stays, only the dashboard goes. Audited when it is of the company (report_dashboard.deleted)."
+          },
+          "response": []
+        },
+        {
+          "name": "A question in words as a chart",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/draft",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "draft"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"question\": \"Who used the AI the most this month?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.25: the AI writes the query, and the application checks it and runs it. The model gets the names of the data I may ask, never a row nor a sensitive field. current: the query on the screen, to change it (\"now by week\"). result null with its reason: not_in_data (the data does not have it) or not_understood. It spends credits. 403 when the plan does not include the piece reports."
+          },
+          "response": []
+        },
+        {
+          "name": "Download charts as a file",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/export",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "export"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"format\": \"xlsx\",\n    \"title\": \"Use of the AI\",\n    \"items\": [\n        {\n            \"id\": \"credits\",\n            \"title\": \"Credits by person\",\n            \"query\": {\n                \"dataset\": \"ai_usage\",\n                \"title\": \"\",\n                \"measures\": [\n                    \"sum:credits\"\n                ],\n                \"groups\": [\n                    \"person\"\n                ],\n                \"columns\": [],\n                \"filters\": [],\n                \"period\": \"this_month\",\n                \"from\": null,\n                \"to\": null,\n                \"order\": null,\n                \"limit\": null,\n                \"chart\": \"auto\"\n            }\n        }\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.25: csv (one chart), xlsx (a sheet per chart, each cell with its type), pdf or pptx (the drawing and its numbers, with the name and the color of the company). The queries run again with my permissions. A text that begins with = + - or @ never runs as a formula. The answer is the file itself."
+          },
+          "response": []
+        },
+        {
+          "name": "Ask the data",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/query",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "query"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"dataset\": \"ai_usage\",\n    \"measures\": [\n        \"sum:credits\"\n    ],\n    \"groups\": [\n        \"person\"\n    ],\n    \"period\": \"this_month\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.25: one query with names of GET /reports/catalog, run with my permissions and only with the data of my company. 400 (reason report_query) names the part that is wrong and what there is. A choice answers its label; an amount is in minor units with its currency in the column currency: two currencies are never added. previous: for one number with a period, the same in the period before. 503 (reason report_too_slow) when the database stopped it (REPORTS.TIMEOUT_MS). for_model true answers it as a model reads it, without the sensitive fields."
+          },
+          "response": []
+        },
+        {
+          "name": "The answers of the charts of a dashboard",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/reports/results",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "reports",
+                "results"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"items\": [\n        {\n            \"id\": \"credits\",\n            \"query\": {\n                \"dataset\": \"ai_usage\",\n                \"title\": \"\",\n                \"measures\": [\n                    \"sum:credits\"\n                ],\n                \"groups\": [\n                    \"person\"\n                ],\n                \"columns\": [],\n                \"filters\": [],\n                \"period\": \"this_month\",\n                \"from\": null,\n                \"to\": null,\n                \"order\": null,\n                \"limit\": null,\n                \"chart\": \"auto\"\n            }\n        }\n    ],\n    \"period\": \"last_30_days\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.25: several queries at once, each one with its result or its problem: invalid (what it asks changed), no_access (I may not read that data here), too_slow or failed. period (with from and to): over the one of each chart."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "schedules",
+      "description": "Tasks of the AI and dashboards that run by themselves for each person",
+      "item": [
+        {
+          "name": "What I scheduled",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/schedules",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "schedules"
+              ]
+            },
+            "description": "3.1.26: mine in this company, the next ones first. last: how its last time ended (status queued, running, done, waiting for an approval in link, failed or skipped; reason: cap, no_credits, rules, no_sources, not_available, values, no_access, open, late or failed). off_reason: why the application turned it off (failures or no_access). kinds: what can be scheduled now, whether it spends credits and the files it can send."
+          },
+          "response": []
+        },
+        {
+          "name": "Schedule a task of the AI or a dashboard",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/schedules",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "schedules"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"kind\": \"task\",\n    \"target_id\": \"pending-summary\",\n    \"options\": {\n        \"values\": {},\n        \"tier\": \"standard\"\n    },\n    \"frequency\": \"weekly\",\n    \"days\": [\n        1,\n        3,\n        5\n    ],\n    \"time\": \"18:00\",\n    \"time_zone\": \"America/Costa_Rica\",\n    \"max_credits\": 50,\n    \"email\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.26: it runs by itself as me, with the permissions I have at that moment. A task is asked like pressing its card: the answer is a conversation and a change waits for my approval there. A dashboard arrives as a notice with its link (and the file, by email). What it runs is checked now: 404 when I do not see it, 400 with the blank that is missing. 409 (reason too_many_schedules) over SCHEDULES.MAX_PERSON. Audited (schedule.created)."
+          },
+          "response": []
+        },
+        {
+          "name": "One of my schedules",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/schedules/{{schedule_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "schedules",
+                "{{schedule_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Change one of my schedules",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/schedules/{{schedule_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "schedules",
+                "{{schedule_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"kind\": \"task\",\n    \"target_id\": \"pending-summary\",\n    \"options\": {\n        \"values\": {},\n        \"tier\": \"standard\"\n    },\n    \"frequency\": \"weekly\",\n    \"days\": [\n        1,\n        3,\n        5\n    ],\n    \"time\": \"18:00\",\n    \"time_zone\": \"America/Costa_Rica\",\n    \"max_credits\": 50,\n    \"email\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.26: the whole schedule again; it is on from then. Audited (schedule.updated)."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete one of my schedules",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/schedules/{{schedule_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "schedules",
+                "{{schedule_id}}"
+              ]
+            },
+            "description": "3.1.26: with its history; the conversations it made stay. Audited (schedule.deleted)."
+          },
+          "response": []
+        },
+        {
+          "name": "Turn one of my schedules on or off",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/schedules/{{schedule_id}}/active",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "schedules",
+                "{{schedule_id}}",
+                "active"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Run one of my schedules now",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/schedules/{{schedule_id}}/run",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "schedules",
+                "{{schedule_id}}",
+                "run"
+              ]
+            },
+            "description": "3.1.26: one time more, also when it is off; its hours do not change. It goes to the queue: last says how it goes. 409 (reason schedule_open, with link) while the time before did not end or waits for my approval."
+          },
+          "response": []
+        },
+        {
+          "name": "The last times of one of my schedules",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/schedules/{{schedule_id}}/runs",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "schedules",
+                "{{schedule_id}}",
+                "runs"
+              ]
+            },
+            "description": "3.1.26: the last 30, the newest first (SCHEDULES.HISTORY_DAYS keeps them)."
           },
           "response": []
         }
@@ -15786,6 +16824,10 @@
       "value": ""
     },
     {
+      "key": "dashboard_id",
+      "value": ""
+    },
+    {
       "key": "deliverie_id",
       "value": ""
     },
@@ -15986,6 +17028,10 @@
       "value": ""
     },
     {
+      "key": "schedule_id",
+      "value": ""
+    },
+    {
       "key": "secret_api_key",
       "value": ""
     },
@@ -16023,6 +17069,10 @@
     },
     {
       "key": "tag",
+      "value": ""
+    },
+    {
+      "key": "task_id",
       "value": ""
     },
     {

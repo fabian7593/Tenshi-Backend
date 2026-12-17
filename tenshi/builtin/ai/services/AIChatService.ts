@@ -1,31 +1,44 @@
 import { randomUUID } from "crypto";
 import { config } from "@TenshiJS/index";
 import { getAIClient } from "@TenshiJS/ai/AI";
+import { callTextsOf } from "@TenshiJS/ai/agents/CallTexts";
 import type { AICallContext } from "@TenshiJS/ai/AIClient";
 import { AIChatRequest, AIChatResult, emptyUsage } from "@TenshiJS/ai/AITypes";
 import { prompts } from "@TenshiJS/ai/prompts/PromptRegistry";
-import { AIViewer, ConversationStore, LastExchange } from "@TenshiJS/ai/memory/ConversationStore";
+import { AIViewer, ConversationStore, LastExchange, UsedTool } from "@TenshiJS/ai/memory/ConversationStore";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
-import { chatCitationToResponse, summaryOf, usageToResponse, webCitationToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { chatCitationToResponse, runToResponse, summaryOf, toolsToResponse, usageToResponse, webCitationToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { aiTierService, AITier } from "@TenshiJS/ai/AITiers";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { isAIPieceUsable } from "@TenshiJS/ai/AIFeatures";
 import { AIInstructionsService } from "@TenshiJS/builtin/ai/services/AIInstructionsService";
 import { citationOf, ragService, RagSearchPart } from "@TenshiJS/ai/rag/RagService";
-import { extractCitations, groundedQuestion } from "@TenshiJS/ai/rag/GroundedPrompt";
+import { withoutFences, withoutFencesLive } from "@TenshiJS/ai/guardrails/UntrustedContent";
+import { extractCitations, withoutMisplacedCitations, groundedQuestion } from "@TenshiJS/ai/rag/GroundedPrompt";
 import { RagHit } from "@TenshiJS/ai/rag/RagTypes";
-import { sharingAgencyOfRequest, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess";
+import { CHAT_COLLECTION, companyFileParts, searchFiles } from "@TenshiJS/builtin/ai/utils/CompanyFiles";
 import { AIChatContext, SummaryMade, summaryBlock } from "@TenshiJS/builtin/ai/services/AIChatContext";
 import { estimateTextTokens } from "@TenshiJS/ai/AIClient";
-import { conversationSpaceOf, ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag/RagSpace";
+import { conversationSpaceOf } from "@TenshiJS/ai/rag/RagSpace";
 import { webSearchProvider, WebResult, WebSearchError } from "@TenshiJS/ai/web/WebSearch";
 import { aiKnowledgeService, Knowledge } from "@TenshiJS/builtin/ai/services/AIKnowledgeService";
 import { ConstStatusJson } from "@TenshiJS/consts/Const";
 import { aiRulesService, RulesCall } from "@TenshiJS/builtin/ai/services/AIRulesService";
 import { CompanyRules, Stop } from "@TenshiJS/builtin/ai/utils/CompanyRules";
+import type { Language } from "@TenshiJS/i18n/Languages";
 import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
+import { AIAppLevel } from "@TenshiJS/config/ConfigManager";
+import { AgentRunService } from "@TenshiJS/ai/agents/AgentRunService";
+import { aiAppService, AppAccess, AppAnswer, CHAT_RUN, toolTokens } from "@TenshiJS/builtin/ai/services/AIAppService";
+import { EventContext } from "@TenshiJS/events/TenshiEvents";
+import { AICreditsError } from "@TenshiJS/ai/AIErrors";
+import { OpenQuestion, OpenQuestionError, openQuestions } from "@TenshiJS/ai/memory/OpenQuestions";
+import { translate } from "@TenshiJS/i18n/Texts";
+import { systemContext } from "@TenshiJS/events/EventContext";
+import type { ToolCard } from "@TenshiJS/modules/defineModule";
+import type { TaskUsed } from "@TenshiJS/builtin/ai/services/AITaskService";
 
 /*
     The sample chat with memory (POST /ai/chat). Each message is stored in the conversation of the
@@ -56,6 +69,17 @@ import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
     then the results of the web (each one fenced as data). With the general knowledge off the answer uses only them
     ("ai.chat.grounded"; nothing found: no model, as 3.1.9); with it on the model answers what they do not cover and
     says so ("ai.chat.blended"), or answers alone when nothing was found. The answer says what it used (knowledge).
+
+    3.1.23, the chat uses the app (d28, AIAppService): with the app on, the model of the agents answers with the tools of the
+    app the person may use. What reads runs while the answer is made (the events "tool" of the stream; tools in the answer).
+    What changes something does not run: the question becomes a run of agents ("chat", ChatRun.ts) that begins waiting for an
+    approval, with what the model did so far as its first checkpoint (finish_reason "awaiting_approval", run). The person
+    approves or rejects it in the chat or in the page of the runs; the worker goes on from there, and its answer enters the
+    conversation. A question of the app is checked by the rules as a task: using the app is never off topic.
+
+    3.1.27: the question is kept from the moment it is asked (tenshi/ai/memory/OpenQuestions.ts). A person who leaves finds it in the
+    list, "answering", and its answer when it ends (AI.CHAT.ON_LEAVE "finish"; "stop" ends it when they leave). What could not be
+    answered leaves a note for a person who left, and nothing for one who saw the refusal.
 */
 
 
@@ -71,8 +95,6 @@ export const BLENDED_CHAT_PROMPT = "ai.chat.blended";
 /** 3.1.9: the answer when the sources and the attachments have nothing about the question (the model is not called). */
 export const NO_SOURCES_ANSWER = "I could not find that in your sources.";
 
-/** The collection of the sources and attachments the chat reads. */
-export const CHAT_COLLECTION = "default";
 
 /**
  * 3.1.9: what a question read: the chunks of the files given to the model and (3.1.19) the results of the web, whether
@@ -95,9 +117,42 @@ function searched(grounding: Grounding): boolean {
     return grounding.files || grounding.knowledge.web;
 }
 
-/** 3.1.19: what an answer used, as it is stored and answered ("sources", "general", "web"). */
-function kindsUsed(grounding: Grounding): string[] {
-    return [...(grounding.files ? ["sources"] : []), ...(grounding.knowledge.general ? ["general"] : []), ...(grounding.knowledge.web ? ["web"] : [])];
+/** 3.1.19: what an answer used, as it is stored and answered ("sources", "general", "web"; 3.1.23: "app" when it called a tool). */
+function kindsUsed(grounding: Grounding, tools: UsedTool[] = []): string[] {
+    return [...(grounding.files ? ["sources"] : []), ...(grounding.knowledge.general ? ["general"] : []), ...(grounding.knowledge.web ? ["web"] : []),
+            ...(tools.length > 0 ? ["app"] : [])];
+}
+
+/** 3.1.23: who follows an answer while it is made (the stream of the chat). */
+export interface ChatLive {
+    onDelta: (text: string, conversationId: string) => void;
+    /** A tool of the app starts ("running") or ends ("ok", "failed"...) */
+    onTool?: (name: string, status: string, conversationId: string) => void;
+    /** The pieces sent so far are not the answer: it is written again */
+    onRestart?: (conversationId: string) => void;
+    /** Ends the answer where it is */
+    stop?: AbortSignal | null;
+    /** 3.1.27: the person left (the answer goes on: AI.CHAT.ON_LEAVE) */
+    gone?: () => boolean;
+}
+
+/** 3.1.23: the input of the run "chat": what is needed to go on with the answer (never its texts). */
+export interface ChatRunInput {
+    /** The profile of the model that began the answer */
+    profile: string;
+    level: AIAppLevel;
+    /** The prompt of the chat it used ("ai.chat", "ai.chat.blended"...) */
+    prompt: string;
+    general: boolean;
+    conversation_id: string;
+}
+
+/** What a question sends to the model, and the prompt of the chat it used. */
+interface PreparedRequest {
+    request: AIChatRequest;
+    context: AICallContext;
+    summary: SummaryMade | null;
+    promptKey: string;
 }
 
 /** 3.1.15: what a call asks: a new question, or the last one again (and the answer it replaces). */
@@ -108,12 +163,32 @@ interface Question {
     webCredits: number;
     /** 3.1.21: the credits of the check of the rules before the model (0: none, or a model that costs nothing) */
     rulesCredits: number;
+    /** 3.1.24: the task it came from (null: the person wrote it, or it is asked again) */
+    task: TaskUsed | null;
+    /** 3.1.26: the cap of the run that waits for an approval (a scheduled task), or null */
+    maxCredits: number | null;
+}
+
+/** The title of a new conversation: its first question, or the task with its values ("Invite a person: ana@example.com"). */
+function titleOf(question: Question): string {
+    if (question.task === null) return question.message;
+    const values = question.task.values.map(item => item.value).join(", ");
+    return values === "" ? question.task.title : `${question.task.title}: ${values}`;
+}
+
+/** 3.1.27: a question that was not taken, as the 409 of the route: why, and the conversation where the answer is being written. */
+function refusedQuestion(error: unknown): unknown {
+    if (!(error instanceof OpenQuestionError)) return error;
+    return AIRequestError.conflict(error.message).with(error.reason === "conversation_exists" ? { reason: error.reason }
+        : { reason: error.reason, conversation_id: error.conversationId });
 }
 
 /** 3.1.21: the rules a question follows, the language of the person (for the texts the AI answers by itself) and the check. */
 interface RulesOfQuestion {
     rules: CompanyRules;
     call: RulesCall;
+    /** 3.1.26: the check before the model said it is one of the topics the company allows */
+    checked?: boolean;
 }
 
 /** 3.1.19: the credits of the search of the web of [grounding] (0 when it did not search the web). */
@@ -125,6 +200,13 @@ export class AIChatService {
     private storeInstance: ConversationStore | null = null;
     private readonly instructions = new AIInstructionsService();
     private contextInstance: AIChatContext | null = null;
+    private runsInstance: AgentRunService | null = null;
+    private readonly questions = openQuestions();
+
+    private runs(): AgentRunService {
+        this.runsInstance ??= new AgentRunService();
+        return this.runsInstance;
+    }
 
     /** 3.1.18: how full a conversation is, and its summaries. */
     context(): AIChatContext {
@@ -152,17 +234,34 @@ export class AIChatService {
 
     /** 3.1.15: the question of [input]: its message, or for "Another answer" the last question of [conversation]. */
     private async questionOf(conversation: AiConversation | null, input: ChatInput): Promise<Question> {
-        if (!input.regenerate) return { message: input.message, replaces: null, webCredits: input.webCredits, rulesCredits: 0 };
+        if (!input.regenerate) return { message: input.message, replaces: null, webCredits: input.webCredits, rulesCredits: 0, task: input.usedTask ?? null, maxCredits: input.maxCredits ?? null };
         const last = conversation === null ? null : await this.store().lastExchange(conversation.id);
         if (last === null) {
             throw AIRequestError.invalid("The conversation has no answer to give again", "regenerate", "invalid");
         }
-        return { message: last.question.content, replaces: last, webCredits: input.webCredits, rulesCredits: 0 };
+        return { message: last.question.content, replaces: last, webCredits: input.webCredits, rulesCredits: 0, task: null, maxCredits: null };
     }
 
     /** 3.1.19: what [input] uses: resolved by the controller (it charges the web first), or now. */
     private async knowledgeOf(viewer: AIViewer, input: ChatInput): Promise<Knowledge> {
-        return input.knowledge ?? aiKnowledgeService().resolve(viewer, input.use);
+        return input.knowledge ?? aiKnowledgeService().resolve(viewer, input.use, input.tier);
+    }
+
+    /**
+     * 3.1.23: what the question takes to the app (null: the app is not used, or the role of the person has no tool of it).
+     * The tools and how to use them fill half the room of the model at most, so the conversation keeps the other half: a
+     * model with a small window gets the tools closest to the question, and with room for none it only talks.
+     */
+    private async appOf(viewer: AIViewer, knowledge: Knowledge, tier: AITier, message: string, language: Language): Promise<AppAccess | null> {
+        if (!knowledge.app) return null;
+        const { policy } = await aiKnowledgeService().policy();
+        const tools = await aiAppService().toolsFor(viewer.userId, policy.app.level, message);
+        if (tools.length === 0) return null;
+        const tiers = aiTierService();
+        const profile = await tiers.agentProfileFor(tier, await tiers.accessOfUser(viewer.userId));
+        const howTo = estimateTextTokens(await aiAppService().systemBlock(viewer, language, knowledge.general));
+        const fitting = await aiAppService().fitting(tools, message, Math.floor(this.context().roomOf(profile).room / 2) - howTo);
+        return fitting.length === 0 ? null : { profile, level: policy.app.level, tools: fitting };
     }
 
     /**
@@ -173,29 +272,23 @@ export class AIChatService {
     private async groundingFor(viewer: AIViewer, conversationId: string | null, knowledge: Knowledge, message: string,
                                stop: AbortSignal | null = null): Promise<Grounding> {
         const parts: RagSearchPart[] = [];
-        if (isModuleActive("rag")) {
-            if (knowledge.sources) {
-                const space = spaceOfUser(viewer.userId);
-                if (await ragService().countInSpace(space) > 0) parts.push({ scope: { space, collection: CHAT_COLLECTION } });
-                const agencyId = await sharingAgencyOfRequest();
-                if (agencyId !== null) parts.push({ scope: { space: `${ORGANIZATION_SPACE_PREFIX}${agencyId}`, collection: CHAT_COLLECTION }, agencyId });
-            }
-            if (conversationId !== null) {
-                const space = conversationSpaceOf(conversationId);
-                if (await ragService().countInSpace(space) > 0) parts.push({ scope: { space, collection: CHAT_COLLECTION }, attachment: true });
-            }
+        if (knowledge.sources) parts.push(...await companyFileParts(viewer.userId));
+        if (isModuleActive("rag") && conversationId !== null) {
+            const space = conversationSpaceOf(conversationId);
+            if (await ragService().countInSpace(space) > 0) parts.push({ scope: { space, collection: CHAT_COLLECTION }, attachment: true });
         }
-        const hits = parts.length === 0 ? [] : (await ragService().searchParts(parts, message, config.AI.RAG.TOP_K,
-            { purpose: "chat:sources", userId: viewer.userId }, { minSimilarity: config.AI.RAG.MIN_SIMILARITY })).hits;
-        return { hits, web: knowledge.web ? await this.searchWeb(message, stop) : [], files: parts.length > 0, knowledge };
+        const hits = await searchFiles(parts, message, viewer.userId, "chat:sources");
+        return { hits, web: knowledge.web ? await this.searchWeb(viewer, message, stop) : [], files: parts.length > 0, knowledge };
     }
 
     /** 3.1.19: the results of the web about [message] (a search that fails answers 503: the answer never goes on without it). */
-    private async searchWeb(message: string, stop: AbortSignal | null): Promise<WebResult[]> {
+    private async searchWeb(viewer: AIViewer, message: string, stop: AbortSignal | null): Promise<WebResult[]> {
         const provider = webSearchProvider();
         if (provider === null) throw new AIRequestError(ConstStatusJson.SERVICE_UNAVAILABLE, "The platform has no search of the web").with({ reason: "web_failed" });
         try {
-            return await provider.search(message, config.AI.WEB.RESULTS, stop !== null ? { signal: stop } : {});
+            return await provider.search(message, config.AI.WEB.RESULTS, {
+                language: await languageOfUser(viewer.userId), userId: viewer.userId, ...(stop !== null ? { signal: stop } : {}),
+            });
         } catch (error) {
             if (error instanceof WebSearchError) {
                 throw new AIRequestError(ConstStatusJson.SERVICE_UNAVAILABLE, error.message).with({ reason: "web_failed" });
@@ -211,7 +304,7 @@ export class AIChatService {
      * the summary (which goes in the system prompt); a question that would fill the room summarizes first (summary).
      */
     private async requestFor(viewer: AIViewer, conversation: AiConversation | null, question: Question, tier: AITier,
-                             grounding: Grounding, profile: string, ruled: RulesOfQuestion): Promise<{ request: AIChatRequest; context: AICallContext; summary: SummaryMade | null }> {
+                             grounding: Grounding, profile: string, ruled: RulesOfQuestion, app: AppAccess | null): Promise<PreparedRequest> {
         const message = question.message;
         const numbered = sourceCount(grounding) > 0;
         // 3.1.19: only the sources (grounded), the sources first and the model for the rest (blended), or the model alone
@@ -221,25 +314,42 @@ export class AIChatService {
         // 3.1.17: the instructions of the space and of the person go after the prompt of the chat; 3.1.21: the rules of the
         // company go last, which nothing before them can undo (they count with the instructions for the room of the context)
         const ownInstructions = await this.instructionsOf(viewer);
-        const rulesText = await aiRulesService().systemBlock(ruled.rules, ruled.call.language);
+        const rulesText = await aiRulesService().systemBlock(ruled.rules, ruled.call.language, ruled.checked);
         const instructions = [ownInstructions ?? "", rulesText].filter(part => part !== "").join("\n\n");
-        const base = prompt.toRequest([]).system ?? "";
-        // 3.1.18: near the window the older messages become a summary first (a question never cuts them without a word)
-        const extra = estimateTextTokens(content) + 4;
+        // 3.1.23: how to use the app, after the prompt of the chat
+        const appText = app === null ? "" : await aiAppService().systemBlock(viewer, ruled.call.language, grounding.knowledge.general);
+        const base = [prompt.toRequest([]).system ?? "", appText].filter(part => part !== "").join("\n\n");
+        // 3.1.18: near the window the older messages become a summary first (a question never cuts them without a word);
+        // 3.1.23: the tools of the app go with every call too
+        const extra = estimateTextTokens(content) + 4 + (app === null ? 0 : toolTokens(app.tools));
         if (conversation === null) this.context().firstQuestion(profile, base, instructions, extra);
         const summary = conversation === null ? null
             : await this.context().beforeQuestion(viewer, conversation, profile, tier, base, instructions, extra);
         // 3.1.15: "Another answer" sends the history before the question it asks again
         const history = conversation
-            ? await this.store().history(conversation.id, conversation.summary_until_id ?? null, question.replaces?.question.id ?? null) : [];
+            ? await this.store().history(conversation.id, conversation.summary_until_id ?? null, question.replaces?.question.id ?? null, app !== null) : [];
         const request = prompt.toRequest([...history, { role: "user", content }]);
-        const system = [request.system ?? "", ownInstructions ?? "", summaryBlock(conversation?.summary ?? null), rulesText].filter(part => part !== "").join("\n\n");
+        const system = [base, ownInstructions ?? "", summaryBlock(conversation?.summary ?? null), rulesText].filter(part => part !== "").join("\n\n");
         return {
             request: { ...request, system },
             context: { ...prompt.context({ purpose: "chat", userId: viewer.userId }), tier, maxInputChars: this.context().windowChars(profile),
                        language: ruled.call.language },
             summary,
+            promptKey: key,
         };
+    }
+
+    /**
+     * 3.1.23: the system prompt of the run "chat" when it goes on after a decision: the same parts as the question that
+     * began it, read again now (they are never stored with the run). The rules of the company are added by the worker.
+     */
+    async systemOfRun(userId: string, input: ChatRunInput): Promise<string> {
+        const viewer: AIViewer = { userId, isAdmin: false };
+        const conversation = await this.store().findOwned(input.conversation_id, viewer);
+        const prompt = await prompts.get(input.prompt).render({}, { userId, role: null });
+        const appText = await aiAppService().systemBlock(viewer, await languageOfUser(userId), input.general);
+        return [prompt.toRequest([]).system ?? "", appText, await this.instructionsOf(viewer) ?? "", summaryBlock(conversation?.summary ?? null)]
+            .filter(part => part !== "").join("\n\n");
     }
 
     /** 3.1.17: the instructions of the space and of the person, as they go in the system prompt (null: none, or the piece is off). */
@@ -256,10 +366,11 @@ export class AIChatService {
 
     /**
      * 3.1.18, GET /ai/conversations/:id/context: how full one of my conversations is for the model of [tier], what fills
-     * it, its summary and about what summarizing it now would cost.
+     * it, its summary and about what summarizing it now would cost. 3.1.27, GET /ai/context ([id] null): the same for a
+     * chat not started yet, so the person sees what is left from the beginning.
      */
-    async contextOf(viewer: AIViewer, id: string, tier: AITier) {
-        const conversation = await this.ownConversation(viewer, id);
+    async contextOf(viewer: AIViewer, id: string | null, tier: AITier) {
+        const conversation = id === null ? null : await this.ownConversation(viewer, id);
         const profile = await this.profileFor(viewer, tier);
         const prompt = await prompts.get(CHAT_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
         // 3.1.21: the rules of the company go with every question, as the instructions
@@ -268,7 +379,7 @@ export class AIChatService {
         const measure = await this.context().measure(conversation, profile, prompt.toRequest([]).system ?? "", instructions);
         const settings = config.AI.CHAT.CONTEXT;
         return {
-            conversation_id: conversation.id,
+            conversation_id: conversation?.id ?? null,
             tier,
             window: measure.window,
             reserved: measure.reserved,
@@ -280,8 +391,8 @@ export class AIChatService {
             summarizable: measure.summarizable,
             summary_at: settings.SUMMARY_AT,
             auto_summary: settings.AUTO_SUMMARY,
-            summary_credits_estimate: await this.context().summaryCredits(conversation, measure, profile),
-            summary: summaryOf(conversation),
+            summary_credits_estimate: conversation === null ? 0 : await this.context().summaryCredits(conversation, measure, profile),
+            summary: conversation === null ? null : summaryOf(conversation),
         };
     }
 
@@ -293,12 +404,11 @@ export class AIChatService {
     }
 
     /**
-     * Stores the question and the answer, and returns what the route answers. A new conversation is
-     * created only now, after the model answered: a failed first call leaves no empty conversation.
+     * Stores the answer after its question ([open] keeps it since it was asked), and returns what the route answers.
      */
-    private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, question: Question, result: AIChatResult, profile: string,
-                                grounding: Grounding, context: AICallContext, summary: SummaryMade | null, broke: Stop | null, newId?: string) {
-        const message = question.message;
+    private async saveAndAnswer(open: OpenQuestion, question: Question, result: AIChatResult, grounding: Grounding, context: AICallContext,
+                                summary: SummaryMade | null, broke: Stop | null, inTheApp: { tools: UsedTool[]; unconfirmed: boolean; cards: ToolCard[] }) {
+        const { tools, unconfirmed, cards } = inTheApp;
         // 3.1.19: the answer costs its model calls and the search of the web (charged when the route answers); 3.1.21: and the check
         // of the rules before the model
         const webCredits = webCreditsOf(grounding, question.webCredits);
@@ -309,23 +419,24 @@ export class AIChatService {
         const citations = !searched(grounding) ? null
             : extractCitations(result.text, sourceCount(grounding)).map(n => n <= files
                 ? chatCitationToResponse(citationOf(n, grounding.hits[n - 1])) : webCitationToResponse(n, grounding.web[n - files - 1]));
-        const conversation = existing ?? await this.store().create(viewer.userId, message, profile, newId);
+        const conversationId = open.conversationId;
         // 3.1.6: an answer the person stopped is kept as it came (and stays history for the model)
         // 3.1.10: with what wrote it (provider, level, prompt and version), for its feedback; 3.1.15: and what it cost
         const answer = { role: "assistant" as const, content: result.text, usage: result.usage, model: result.model,
                          kind: result.finishReason === "stopped" ? "stopped" as const : "message" as const,
                          citations, provider: result.provider, tier: context.tier ?? null, prompt: context.prompt ?? null, credits,
-                         knowledge: kindsUsed(grounding) };
-        let answerId: number;
-        if (question.replaces !== null) {
+                         knowledge: kindsUsed(grounding, tools), tools, unconfirmed, cards };
+        // Stopped before its first word: there is nothing to keep (the question goes back to who asked it)
+        const nothing = result.finishReason === "stopped" && result.text.trim() === "";
+        // (null too: the person deleted the conversation while it was answered)
+        const answerId = nothing ? null : await this.questions.close(open, async () => {
+            const [id] = await this.store().append(conversationId, [answer]);
             // 3.1.15: the new answer first, then the old one leaves the view (a failure in between shows both, never none)
-            [answerId] = await this.store().append(conversation.id, [answer]);
-            await this.store().replace(conversation.id, Number(question.replaces.answer.id));
-        } else {
-            [, answerId] = await this.store().append(conversation.id, [{ role: "user", content: message }, answer]);
-        }
+            if (question.replaces !== null) await this.store().replace(conversationId, Number(question.replaces.answer.id));
+            return id;
+        });
         return {
-            conversation_id: conversation.id,
+            conversation_id: nothing && open.isNew ? null : conversationId,
             // 3.1.10: the answer, to say whether it was useful (PUT /ai/conversations/:id/messages/:messageId/feedback)
             message_id: answerId,
             answer: result.text,
@@ -342,8 +453,15 @@ export class AIChatService {
             web_credits: webCredits,
             // 3.1.18: the older messages were summarized before this answer (the last one it covers, and its credits)
             summary,
-            // 3.1.19: what the answer used ("sources" when it searched files, "general", "web")
-            knowledge: kindsUsed(grounding),
+            // 3.1.19: what the answer used ("sources" when it searched files, "general", "web"; 3.1.23: "app")
+            knowledge: kindsUsed(grounding, tools),
+            // 3.1.23: the tools of the app it used; run: the change that waits for an approval (null: none); unconfirmed: the answer
+            // says that something was done in the app, and nothing was (the screen says so)
+            tools: toolsToResponse(tools),
+            run: null,
+            unconfirmed,
+            // 3.1.25: what the screen draws under the answer, each kind with its data ({ kind: "report", data: { query } })
+            cards,
             // 3.1.21: what the check of the rules cost, and the rule the answer broke (null: none)
             rules_credits: question.rulesCredits,
             stopped: broke === null ? null : { rule: broke.rule, stage: broke.stage },
@@ -369,6 +487,61 @@ export class AIChatService {
             web_credits: webCredits,
             summary: null,
             knowledge: kindsUsed(grounding),
+            tools: [],
+            unconfirmed: false,
+            cards: [],
+            run: null,
+            rules_credits: question.rulesCredits,
+            stopped: null,
+        };
+    }
+
+    /**
+     * 3.1.23: the model wants to change something in the app: the question becomes the run "chat", which begins waiting for
+     * the approval of the person ([app] did the rest). Nothing was changed.
+     */
+    private async waitForApproval(viewer: AIViewer, open: OpenQuestion, question: Question, asked: AppAnswer, app: AppAccess,
+                                  grounding: Grounding, prepared: PreparedRequest, context: EventContext | null) {
+        const { result, tools } = asked;
+        const pending = asked.pending!;
+        const call = pending.pendingCall!;
+        const { conversationId } = open;
+        const detail = { step: 0, agent: CHAT_RUN, tool: call.name, arguments: call.arguments, ...await callTextsOf(call.name, call.arguments, viewer.userId) };
+        const input: ChatRunInput = { profile: app.profile, level: app.level, prompt: prepared.promptKey, general: grounding.knowledge.general,
+                                      conversation_id: conversationId };
+        const stored = await this.questions.close(open, () => this.runs().startWaiting(viewer, {
+            name: CHAT_RUN, input, replaces: question.replaces === null ? null : Number(question.replaces.answer.id), conversationId,
+            // A person who asks has no cap of its own, like any answer of the chat: the caps of the month and the steps of the
+            // loop bound it (the default cap of the agents would pause it right after the approval, for what it read before)
+            maxCredits: question.maxCredits,
+        }, {
+            index: 0, agent: CHAT_RUN, kind: "agent", round: 1, status: "awaiting_approval", summary: `waiting for approval of the tool ${call.name}`,
+            input: question.message, output: { loop: pending.state, extraSteps: 0, pause: detail }, toolCalls: pending.toolCalls, usage: pending.usage,
+            credits: result.credits ?? 0, provider: result.provider, model: result.model, durationMs: result.latencyMs, promptKey: null, promptVersion: null,
+        }, detail, context ?? systemContext()));
+        // The person deleted the conversation meanwhile: nothing waits
+        if (stored === null) throw AIRequestError.notFound("Conversation");
+        const run = runToResponse(stored);
+        const webCredits = webCreditsOf(grounding, question.webCredits);
+        return {
+            conversation_id: conversationId,
+            message_id: null,
+            answer: run.pause?.message ?? "",
+            finish_reason: "awaiting_approval",
+            usage: usageToResponse(result.usage),
+            model: result.model,
+            provider: result.provider,
+            latency_ms: result.latencyMs,
+            citations: [],
+            grounded: null,
+            credits: (result.credits ?? 0) + webCredits + question.rulesCredits,
+            web_credits: webCredits,
+            summary: prepared.summary,
+            knowledge: kindsUsed(grounding, tools),
+            tools: toolsToResponse(tools),
+            unconfirmed: false,
+            cards: [],
+            run,
             rules_credits: question.rulesCredits,
             stopped: null,
         };
@@ -396,6 +569,10 @@ export class AIChatService {
             web_credits: 0,
             summary: null,
             knowledge: [],
+            tools: [],
+            unconfirmed: false,
+            cards: [],
+            run: null,
             rules_credits: credits,
             stopped: { rule: stop.rule, stage: stop.stage },
         };
@@ -433,48 +610,103 @@ export class AIChatService {
     }
 
     async send(viewer: AIViewer, input: ChatInput) {
-        const conversation = await this.existingConversation(viewer, input);
-        let question = await this.questionOf(conversation, input);
-        const profile = await this.profileFor(viewer, input.tier);
-        const knowledge = await this.knowledgeOf(viewer, input);
-        // 3.1.21: the rules of the company first: a question out of bounds never reaches the sources nor the model
-        const ruled = await this.rulesOf(viewer, profile, input.tier);
-        const checked = await aiRulesService().checkQuestion(viewer, ruled.rules, question.message, ruled.call);
-        if (checked.stop !== null) return this.outOfBounds(viewer, conversation, ruled, checked.stop, checked.credits);
-        question = { ...question, rulesCredits: checked.credits };
-        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, knowledge, question.message);
-        if (!knowledge.general && sourceCount(grounding) === 0) return this.nothingFound(conversation, grounding, question);
-        const { request, context, summary } = await this.requestFor(viewer, conversation, question, input.tier, grounding, profile, ruled);
-        const kept = await this.keepRules(viewer, ruled, await getAIClient(profile).chat(request, context));
-        return this.saveAndAnswer(viewer, conversation, question, kept.result, profile, grounding, context, summary, kept.broke);
+        return this.answerTo(viewer, input, null);
     }
 
     /**
-     * The same, with the answer streamed piece by piece to [onDelta]. 3.1.6: [stop] ends it where it is (the
-     * person pressed "Stop" or closed the page): what was generated is saved and only that is charged.
+     * The same, with the answer streamed piece by piece. 3.1.6: [live].stop ends it where it is (the person pressed
+     * "Stop" or closed the page): what was generated is saved and only that is charged.
      */
-    async sendStream(viewer: AIViewer, input: ChatInput, onDelta: (text: string, conversationId: string) => void, stop: AbortSignal | null = null) {
+    async sendStream(viewer: AIViewer, input: ChatInput, live: ChatLive) {
+        return this.answerTo(viewer, input, live);
+    }
+
+    private async answerTo(viewer: AIViewer, input: ChatInput, live: ChatLive | null) {
         const conversation = await this.existingConversation(viewer, input);
-        // The id is known before the answer (a new conversation is still created only at the end): a client that
-        // stops a new conversation goes on in it
-        const conversationId = conversation?.id ?? randomUUID();
-        let question = await this.questionOf(conversation, input);
+        const question = await this.questionOf(conversation, input);
         const profile = await this.profileFor(viewer, input.tier);
+        const open = await this.questions.open({
+            userId: viewer.userId, isNew: conversation === null, message: question.replaces === null ? question.message : null, task: question.task,
+            conversation: conversation ?? { id: input.newId ?? randomUUID(), title: titleOf(question), profile }, once: input.once === true,
+        }).catch((error: unknown) => { throw refusedQuestion(error); });
+        try {
+            const answered = await this.answerOpen(viewer, input, live, conversation, question, profile, open);
+            if (answered.message_id === null && answered.run === null) await this.leaveNothing(viewer, open, live, answered.answer);
+            return answered;
+        } catch (error) {
+            await this.leaveNothing(viewer, open, live, translate(await languageOfUser(viewer.userId), "ai",
+                error instanceof AICreditsError ? "chat.noCredits" : "chat.notAnswered")).catch(() => undefined);
+            throw error;
+        }
+    }
+
+    /** 3.1.27: [open] got no answer: a person who saw why keeps nothing; one who left finds the question and [why]. */
+    private async leaveNothing(viewer: AIViewer, open: OpenQuestion, live: ChatLive | null, why: string): Promise<void> {
+        if (live?.gone?.() !== true || why === "") return this.questions.drop(open);
+        await this.questions.close(open, () => this.store().append(open.conversationId, [{ role: "assistant", kind: "note", content: why }]));
+    }
+
+    /** 3.1.27: stops the answer that is written in my conversation [id]; what was written is kept, and only that is charged. */
+    async stopAnswer(viewer: AIViewer, id: string) {
+        const conversation = await this.ownConversation(viewer, id);
+        return { id: conversation.id, stopped: await this.questions.stop(conversation.id) };
+    }
+
+    private async answerOpen(viewer: AIViewer, input: ChatInput, live: ChatLive | null, conversation: AiConversation | null, asked: Question, profile: string,
+                             open: OpenQuestion) {
+        const { conversationId } = open;
+        // "Stop" (of this request, or of the conversation) ends the answer where it is
+        const stop = live?.stop ? AbortSignal.any([live.stop, open.stop]) : open.stop;
+        let question = asked;
         const knowledge = await this.knowledgeOf(viewer, input);
-        // 3.1.21: a question out of bounds: no piece is sent, only "done" with the message for out of bounds
+        // 3.1.21: the rules of the company first: a question out of bounds never reaches the sources nor the model (no piece
+        // is sent, only "done" with the message for out of bounds). 3.1.23: to use the app is everyday work, not another topic
         const ruled = await this.rulesOf(viewer, profile, input.tier);
-        const checked = await aiRulesService().checkQuestion(viewer, ruled.rules, question.message, ruled.call);
+        // 3.1.25: a task of the company (or of the app) without blanks is a text somebody already approved: only the words are checked
+        const checked = input.ownText === true && !input.regenerate
+            ? { stop: await aiRulesService().checkWords(ruled.rules, question.message), credits: 0, checked: true }
+            : await aiRulesService().checkQuestion(viewer, ruled.rules, question.message, knowledge.app ? { ...ruled.call, subject: "agent_task" } : ruled.call);
         if (checked.stop !== null) return this.outOfBounds(viewer, conversation, ruled, checked.stop, checked.credits);
         question = { ...question, rulesCredits: checked.credits };
+        ruled.checked = checked.checked;
         const grounding = await this.groundingFor(viewer, conversation?.id ?? null, knowledge, question.message, stop);
-        // Nothing found (with the general knowledge off): no piece is sent, only "done" with this answer
-        if (!knowledge.general && sourceCount(grounding) === 0) return this.nothingFound(conversation, grounding, question);
-        const { request, context, summary } = await this.requestFor(viewer, conversation, question, input.tier, grounding, profile, ruled);
-        const result = await getAIClient(profile).chatStream(stop !== null ? { ...request, signal: stop } : request, context,
-            text => onDelta(text, conversationId));
+        const app = await this.appOf(viewer, knowledge, input.tier, question.message, ruled.call.language);
+        // Nothing found (with the general knowledge and the app off): no piece is sent, only "done" with this answer
+        if (!knowledge.general && sourceCount(grounding) === 0 && app === null) return this.nothingFound(conversation, grounding, question);
+        const usedProfile = app?.profile ?? profile;
+        const prepared = await this.requestFor(viewer, conversation, question, input.tier, grounding, usedProfile, ruled, app);
+        const request = { ...prepared.request, signal: stop };
+        // 3.1.25: a small model may copy the block of data it read: it never reaches the person, live nor in the answer
+        const onDelta = live === null ? undefined : withoutFencesLive(text => live.onDelta(text, conversationId));
+        let result: AIChatResult;
+        let tools: UsedTool[] = [];
+        let unconfirmed = false;
+        let cards: ToolCard[] = [];
+        if (app !== null) {
+            const answer = await aiAppService().ask(viewer, app, question.message, request, prepared.context, {
+                onDelta, onTool: (name, status) => live?.onTool?.(name, status, conversationId), onRestart: () => live?.onRestart?.(conversationId),
+            });
+            if (answer.pending !== null) return this.waitForApproval(viewer, open, question, answer, app, grounding, prepared, input.eventContext ?? null);
+            ({ result, tools, unconfirmed, cards } = answer);
+            // A fact of the app is not in the files: the model cites it anyway when it got both
+            const sources = [...grounding.hits.map(hit => hit.content), ...grounding.web.map(page => `${page.title}\n${page.snippet}`)];
+            result = { ...result, text: withoutMisplacedCitations(result.text, sources, answer.outputs) };
+        } else {
+            const client = getAIClient(profile);
+            result = onDelta ? await client.chatStream(request, prepared.context, onDelta) : await client.chat(request, prepared.context);
+        }
+        result = { ...result, text: withoutFences(result.text) };
         // 3.1.21: the pieces already sent are replaced by "done" when the answer broke the rules
         const kept = await this.keepRules(viewer, ruled, result);
-        return this.saveAndAnswer(viewer, conversation, question, kept.result, profile, grounding, context, summary, kept.broke, conversationId);
+        return this.saveAndAnswer(open, question, kept.result, grounding, prepared.context, prepared.summary, kept.broke,
+            { tools, unconfirmed: unconfirmed && kept.broke === null, cards: kept.broke === null ? cards : [] });
     }
 }
 
+let instance: AIChatService | null = null;
+
+/** The service of the chat (the controller and the run "chat" use the same one). */
+export function aiChatService(): AIChatService {
+    instance ??= new AIChatService();
+    return instance;
+}

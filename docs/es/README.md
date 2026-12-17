@@ -7,6 +7,7 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 ## Empieza aquí
 | Documento | Qué encuentras |
 |---|---|
+| [Arma tu SaaS y véndelo](BUILD-AND-SELL.md) | Qué opciones elegir para tu caso, cuatro ejemplos completos con sus planes y precios, el super admin, la IA sin perder dinero y la lista para salir a producción |
 | [Qué puedes construir con Tenshi](WHAT-YOU-CAN-BUILD.md) | Para todos, sin palabras técnicas: quién es quién, qué puedes vender, cómo cobras, qué no trae |
 | [Primeros pasos](GETTING-STARTED.md) | Instalar, `npm run tenshi init`, las primeras peticiones, tu primera función a partir de un spec |
 | [Modelos de SaaS](SAAS-MODELS.md) | Por persona, equipo, agencia o una lista de marcas: un producto real de cada uno, sus interruptores, cómo cobrar, qué se puede y qué no |
@@ -57,6 +58,8 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 | [Guardrails](modules/guardrails.md) | OWASP LLM Top 10 |
 | [MCP](modules/mcp.md) | Servidor, cliente, aprobaciones, tokens |
 | [Prompts y evals](modules/prompts-and-evals.md) | Versiones, A/B, medir la calidad |
+| [Reportes y tableros](modules/reports.md) | Los datos preguntados a mano, en palabras o en el chat |
+| [Programados](modules/schedules.md) | Tareas y tableros que corren solos |
 
 ## Operación
 | Documento | Qué encuentras |

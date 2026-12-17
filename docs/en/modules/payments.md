@@ -206,7 +206,7 @@ Canceling it is also `409` (`"The payment is being verified with the provider: i
 }
 ```
 
-The customer uploads the receipt (`POST /me/payments/:id/proof`, an image) and an admin decides: `POST /payments/:id/approve` with `{ "note": "received in the bank statement" }` gives `"status": "succeeded"`, `"info": "Payment approved"` and starts the plan; `POST /payments/:id/reject` with a `reason` gives `failed`. Both are written to the security audit.
+The customer uploads the receipt (`POST /me/payments/:id/proof`, an image) and an admin decides: `POST /payments/:id/approve` with `{ "note": "received in the bank statement" }` gives `"status": "succeeded"`, `"info": "Payment approved"` and starts the plan; `POST /payments/:id/reject` with a `reason` gives `failed`. Both are written to the security audit. Nobody has to watch a list: your team is told when the receipt arrives, and the customer when you decide ([3.2](#32-receipts-and-the-trial-setup-21k)).
 
 **Step 6. Refunds.** The admin refunds part of the payment (the `Idempotency-Key` is mandatory here too):
 
@@ -321,7 +321,7 @@ So `POST /me/payments/:id/cancel` can answer `succeeded` or `unknown`: the scree
 
 **Config** (`PAYMENTS`, all live; full table in [the configuration reference](../CONFIGURATION.md)): `DEFAULT_PROVIDER`, `DEFAULT_CURRENCY` (`USD`), `RETURN_URL`, `CANCEL_URL`, `TIMEOUT_MS` (15000), `RECONCILE_AFTER_MINUTES` (30), `PENDING_EXPIRE_HOURS` (72), `PROOF_MAX_MB` (5; `GET /app/capabilities` gives it to the web as `billing.proof_max_bytes`, with the accepted kinds in `billing.proof_types`), `WEBHOOK_RATE_LIMIT`, `RECEIPTS` (`EMAIL`, `PREFIX`, the data of the `SELLER` and the `FONTS` of the PDF) and `PROVIDERS.<NAME>.*`. Secrets come from environment variables, `TENSHI_PAYMENTS_<NAME>_<KEY>`.
 
-**Routes.** Customer, with a JWT: `GET /me/payments`, `GET /me/payments/:id`, `POST /me/payments/:id/confirm`, `/cancel`, `/proof`, `GET /me/payments/:id/proofs/:proofId/file`, `GET /me/receipts`, `/me/receipts/get?id=`, `/me/receipts/pdf?id=`. Admin, with `payment.get_all`, `payment.get_by_id`, `payment.update`: `GET /payments`, `GET /payments/:id`, `/payments/:id/receipt`, `/payments/:id/receipt/pdf`, `POST /payments/:id/refund`, `/approve`, `/reject`, `/refunds/:refundId/resolve`. Public: `POST /payments/webhooks/:provider`, and (only with the fake provider on) the checkout pages `GET /payments/fake/checkout`, `/embedded`, `/3ds` and `POST /payments/fake/checkout/:payment/:result`. A payment of another user answers `404`. `GET /payments` and `GET /payments/:id` also say who paid: `organization` (`{ id, name }`, `null` in single mode) and `payer` (`{ id, name, email }`, `null` when the account does not exist any more). The customer's own routes do not carry them.
+**Routes.** Customer, with a JWT: `GET /me/payments` (the payments of the person, also the ones made for several companies: `organization_id` says which), `GET /me/payments/:id`, `POST /me/payments/:id/confirm`, `/cancel`, `/proof`, `GET /me/payments/:id/proofs/:proofId/file`, `GET /me/receipts`, `/me/receipts/get?id=`, `/me/receipts/pdf?id=`. Admin, with `payment.get_all`, `payment.get_by_id`, `payment.update`: `GET /payments`, `GET /payments/:id`, `/payments/:id/receipt`, `/payments/:id/receipt/pdf`, `POST /payments/:id/refund`, `/approve`, `/reject`, `/refunds/:refundId/resolve`. Public: `POST /payments/webhooks/:provider`, and (only with the fake provider on) the checkout pages `GET /payments/fake/checkout`, `/embedded`, `/3ds` and `POST /payments/fake/checkout/:payment/:result`. A payment of another user answers `404`. `GET /payments` and `GET /payments/:id` also say who paid: `organization` (`{ id, name }`, `null` in single mode) and `payer` (`{ id, name, email }`, `null` when the account does not exist any more). The customer's own routes do not carry them.
 
 ### The provider APIs this code follows
 
@@ -342,6 +342,28 @@ What no test can prove without an account of the provider (a sandbox run of each
 **Where it is read.** `GET /me/receipts` (a page, newest first), `GET /me/receipts/get?id=` and `GET /me/receipts/pdf?id=` for the owner (in multi-tenant mode the organization, with `organization.billing`: a member without it gets `403`, and another organization gets `404`). `GET /payments/:id/receipt` and `/pdf` are the platform's, with the permission of the payments. The PDF is made with `pdfkit` (a regular dependency; the file is produced in memory, nothing is written to disk), in the language of the payer when it was issued (one of the five of [Languages](i18n.md)), with `ñ`, accents, `ã`, `¿`, `¡` and `€`; a character the standard font cannot print is shown as `?`. Chinese and Japanese need a font file of yours, `PAYMENTS.RECEIPTS.FONTS`; without it the PDF comes in the default language and the sale goes on ([how to set it](i18n.md#the-receipt-pdf-in-chinese-and-japanese)). The answer is `application/pdf` with `Content-Disposition: attachment; filename="<number>.pdf"`. A logo can be added with `PAYMENTS.RECEIPTS.SELLER.LOGO_PATH` (PNG or JPEG; a file that cannot be read is ignored, the receipt never fails because of it). The tests read the text back out of the PDF.
 
 **The email.** With `PAYMENTS.RECEIPTS.EMAIL` on (default), the event `receipt.issued` (audited) makes the subscriber `payments:receipt-email` send `paymentReceiptEmail` with the PDF attached to the person who paid and, when it is another address, to the billing email of the owner. It runs **after the commit** and **an email that fails is logged and never fails the payment**. With the setting off no email is sent and the receipt is still there.
+
+**Who is told about a payment (3.1.27).** Two notices go to **your team**: the super admins and the platform roles with `payment.update`, in the app and by email, with a button that opens the payment (`EMAIL.LINKS.REVIEW_PAYMENT`). Two go to the **customer**: the person who paid and who pays in the company.
+
+| When | Notice | Who |
+|---|---|---|
+| a customer uploaded the receipt of a transfer (event `payment.proof_uploaded`; only the first one of each payment) | `TRANSFER_TO_REVIEW` | your team |
+| the transfer was approved | `TRANSFER_APPROVED`: in the app; by email only when no receipt goes by email, so nobody reads the same thing twice | the customer |
+| the transfer was rejected | `TRANSFER_REJECTED`: with the `reason` you wrote and what to do now. A transfer that only expired sends nothing | the customer |
+| money came in, or went back, in a way no rule can settle (event `payment.needs_attention`) | `PAYMENT_NEEDS_ATTENTION`: what happened and what to decide | your team |
+
+The `reason` of `payment.needs_attention` says which case it is:
+
+| `reason` | What happened | What to do |
+|---|---|---|
+| `wrong_amount` | the provider says another amount was paid; nothing was delivered | check it there and refund it |
+| `paid_less` | a change of plan counted money that was refunded while it waited to be paid | decide whether to ask for the difference |
+| `kept_as_credit` | it was charged, but what it bought could no longer be given; the money stayed as a credit of the customer | ask them whether they prefer it back |
+| `no_credit` | the same, and the money has nowhere to stay | refund it at the provider |
+| `refund_spent` | it was refunded, but part of that money had already paid something else | decide whether to charge that part |
+| `refund_failed` | the provider did not accept the refund: the customer is still waiting | refund it again |
+
+A **dispute** (the customer asked the bank for the money back) has no notice in Tenshi: your provider sends it, and it is answered in its dashboard. Keep its emails on, with an address somebody reads. All the notices of your SaaS: [the complete list](notifications-and-email.md#which-notices-does-your-saas-send-3127).
 
 **Privacy.** The export of the account includes the receipts the user paid. On erase a receipt stays (the accounting of a business usually has to be kept): in single mode the buyer inside the snapshot is removed and the owner becomes the anonymous id; in multi-tenant mode the buyer is the company, so it stays, and only the person who paid is forgotten. See [Privacy](privacy.md).
 

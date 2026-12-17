@@ -79,7 +79,7 @@ export default class CreditController extends ActionController {
         return new Map(rows.map(row => [row.code, textIn(row, language).name]));
     }
 
-    /** GET /me/credits -> { owner, balance, reserved, available, expiring_soon } */
+    /** GET /me/credits -> { owner, balance, reserved, available, total, expiring_soon } */
     async myCredits(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
             const owner = this.ownerOf(viewer.userId);
@@ -111,7 +111,7 @@ export default class CreditController extends ActionController {
         });
     }
 
-    /** 2.1p.2: POST /examples/credits/export: the sample of spendCredits("export_pdf") (the charge is reserved before this runs). */
+    /** 2.1p.2: POST /examples/credits/product-description: the sample of spendCredits("product_description") (the charge is reserved before this runs). */
     async actionExample(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ httpExec }) => {
             const spend = reqHandler.getResponse().locals.creditSpend as { action: string; credits: number } | undefined;

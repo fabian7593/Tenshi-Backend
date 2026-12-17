@@ -51,7 +51,7 @@ const apiKey = config.SERVER.SECRET_API_KEY;
 const PASSWORD = 'Valid#Pass1';
 const emailOf = (who: string) => `${run}-${who}@example.com`;
 const PEOPLE = ['ana', 'poor'];
-const CLIENT_TOOLS = ['ai_chat', 'ai_get_conversation', 'rag_ask', 'rag_documents', 'rag_search'];
+const CLIENT_TOOLS = ['ai_chat', 'ai_get_conversation', 'rag_ask', 'rag_documents', 'rag_search', 'report_query'];
 
 describeWithDb('e2e: Tenshi as an MCP server (single mode) and the allowlist of external MCP servers', () => {
     let app: Express;
@@ -157,13 +157,14 @@ describeWithDb('e2e: Tenshi as an MCP server (single mode) and the allowlist of 
         expect(client.body.data.tools.map((tool: any) => tool.name)).toEqual(CLIENT_TOOLS);
         expect(client.body.data.prompts.map((prompt: any) => prompt.name)).toEqual(['ai.task_extractor']);
         const admin = await api().get('/mcp/tools').set(as('admin'));
-        expect(admin.body.data.tools.map((tool: any) => tool.name)).toEqual(['ai_chat', 'ai_get_conversation', 'audit_search', 'rag_ask', 'rag_documents', 'rag_search']);
+        expect(admin.body.data.tools.map((tool: any) => tool.name)).toEqual(['ai_chat', 'ai_get_conversation', 'audit_search', 'rag_ask', 'rag_documents', 'rag_search', 'report_query']);
 
         const listed = await rpc(mcpTokens.ana, 'tools/list');
         expect(listed.status).toBe(200);
         expect(listed.body.result.tools.map((tool: any) => tool.name)).toEqual(CLIENT_TOOLS);
         const chat = listed.body.result.tools.find((tool: any) => tool.name === 'ai_chat');
-        expect(chat.inputSchema).toEqual(expect.objectContaining({ type: 'object', required: ['message'], additionalProperties: false }));
+        expect(chat.inputSchema).toEqual(expect.objectContaining({ type: 'object', additionalProperties: false }));
+        expect(chat.inputSchema.properties.message).toEqual(expect.objectContaining({ type: 'string' }));
         expect(chat.inputSchema.properties.stream).toBeUndefined();
         expect((await rpc(mcpTokens.admin, 'tools/list')).body.result.tools.map((tool: any) => tool.name)).toContain('audit_search');
         // A scoped token: only its tools
@@ -242,7 +243,9 @@ describeWithDb('e2e: Tenshi as an MCP server (single mode) and the allowlist of 
         expect(scope.error.code).toBe(-32003);
         expect((await auditOf('mcp.tool_denied')).map(item => JSON.parse(item.changes!).reason)).toEqual(['permission', 'scope']);
         expect((await call(mcpTokens.ana, 'ai_chat', { message: 'x', stream: true })).error.message).toContain('$.stream: is not allowed');
-        expect((await call(mcpTokens.ana, 'ai_chat', {})).error.message).toContain('$.message: is required');
+        // 3.1.24: a message or a task: the route says what is missing
+        const empty = await call(mcpTokens.ana, 'ai_chat', {});
+        expect([empty.result.isError, empty.result.content[0].text]).toEqual([true, expect.stringMatching(/^The route answered 400/)]);
         expect((await call(mcpTokens.ana, 'no_such_tool', {})).error.message).toBe('Unknown tool: no_such_tool');
         const admin = await call(mcpTokens.admin, 'audit_search', { size: 1, action: 'mcp.tool_denied' });
         expect(admin.result.isError).toBeUndefined();

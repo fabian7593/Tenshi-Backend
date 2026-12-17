@@ -14,6 +14,7 @@ import { autoPayService, registerAutoPay } from "@TenshiJS/credits/AutoPay";
 import { CreditAutoPay } from "@TenshiJS/entity/CreditAutoPay";
 import { registerAutoPayNotices } from "@TenshiJS/builtin/notification/subscribers/AutoPayNotices";
 import { registerCreditCapNotices } from "@TenshiJS/builtin/notification/subscribers/CreditCapNotices";
+import { registerCreditNotices } from "@TenshiJS/builtin/notification/subscribers/CreditNotices";
 import { creditCaps } from "@TenshiJS/credits/CreditCaps";
 import { CreditCap } from "@TenshiJS/entity/CreditCap";
 import { DatabaseCreditMeter } from "@TenshiJS/credits/DatabaseCreditMeter";
@@ -83,6 +84,8 @@ export const creditsModule = defineModule({
         registerAutoPayNotices(bus);
         // 3.1.5: a monthly cap that refused a call (the person; the cap of the wallet also tells who pays)
         registerCreditCapNotices(bus);
+        // 3.1.27: the credits of a company ran out, and the ones somebody bought expire soon (the people who pay)
+        registerCreditNotices(bus);
     },
     // Every AI call goes through the meter, and a payment of a pack gives its credits. A run of
     // agents pauses before the call that would pass the percent of the credits of the period

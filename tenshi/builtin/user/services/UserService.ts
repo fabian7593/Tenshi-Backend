@@ -48,8 +48,12 @@ export interface UserScope {
 /** The generic events of the entity (entity.created / updated / deleted, the audit writes them). */
 export type EntityNotifier = Pick<IGenericService, "notifyCreated" | "notifyUpdated" | "notifyDeleted">;
 
-/** Fields a user can never change on their own account (only someone of a higher level can). */
+/**
+ * Fields a user can never change on their own account with this route: the privileges (only someone of a higher level can), and the email
+ * and the password, which have their own routes that ask for the current password (POST /me/email, POST /me/password).
+ */
 const PRIVILEGED_FIELDS = [
+    "email", "password",
     "role_code", "account_status", "is_active_from_email", "fail_login_number", "is_deleted",
     "forgot_password_token", "active_register_token", "verified_at", "locked_until", "sessions_valid_after",
     "two_factor_enabled", "two_factor_type", "two_factor_secret", "two_factor_last_step", "has_password",
@@ -163,6 +167,7 @@ export class UserService {
         if (passwordChanged) {
             await eventBus.publish("user.password_changed", { userId: String(user.id), via: "profile", context });
         }
+        await this.noticeAccess(changed.before, user, passwordChanged);
         return user;
     }
 
@@ -185,6 +190,16 @@ export class UserService {
         await this.notifier.notifyCreated?.(reqHandler, user);
         await this.noticeCreatedByAdmin(user);
         return user;
+    }
+
+    /**
+     * 3.1.27: an admin changed how the person signs in: they are told at the address they had, the one that is surely theirs. Security
+     * emails, so they do not depend on the preferences of the person.
+     */
+    private async noticeAccess(before: User, after: User, passwordChanged: boolean): Promise<void> {
+        const receiver = { email: before.email, language: after.language, first_name: after.first_name, last_name: after.last_name };
+        if (before.email !== after.email) await sendAccountEmail(receiver, ConstTemplate.EMAIL_CHANGED_EMAIL, { newEmail: after.email });
+        if (passwordChanged) await sendAccountEmail(receiver, ConstTemplate.PASSWORD_CHANGED_EMAIL);
     }
 
     /**

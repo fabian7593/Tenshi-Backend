@@ -1,5 +1,5 @@
 import { chunkText } from '@TenshiJS/ai/rag/TextChunker';
-import { extractCitations, GROUNDED_ANSWER_PROMPT, groundedQuestion } from '@TenshiJS/ai/rag/GroundedPrompt';
+import { extractCitations, GROUNDED_ANSWER_PROMPT, groundedQuestion, withoutMisplacedCitations } from '@TenshiJS/ai/rag/GroundedPrompt';
 import { prompts } from '@TenshiJS/ai/prompts/PromptRegistry';
 import { cosineSimilarity, keywordTerms, reciprocalRankFusion, termCoverage, wordsOf } from '@TenshiJS/ai/rag/Retrieval';
 import { RagHit, scopeKeyOf } from '@TenshiJS/ai/rag/RagTypes';
@@ -94,5 +94,13 @@ describe('retrieval helpers', () => {
         expect(user.endsWith('Question: How long?')).toBe(true);
         expect(extractCitations('A [2], B [1][2], C [9] and [0].', 2)).toEqual([2, 1]);
         expect(extractCitations('no citations', 3)).toEqual([]);
+        // 3.1.23: what a tool of the app said is not in the files, whatever the model cites
+        const policy = 'Los productos sellados se devuelven en 7 días con el recibo.';
+        const members = '[{"first_name":"Marco","last_name":"Rojas","role":"administrador"}]';
+        expect(withoutMisplacedCitations('Marco Rojas es administrador [1].\nLos productos sellados se devuelven en 7 días [1].', [policy], [members]))
+            .toBe('Marco Rojas es administrador.\nLos productos sellados se devuelven en 7 días [1].');
+        // A number without a source, or with nothing of the source before it, goes too
+        expect(withoutMisplacedCitations('Administrador [1]: [admin] [2]', [policy], [members])).toBe('Administrador: [admin]');
+        expect(withoutMisplacedCitations('Marco Rojas es administrador [1].', [policy], [])).toBe('Marco Rojas es administrador [1].');
     });
 });

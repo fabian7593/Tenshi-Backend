@@ -182,4 +182,24 @@ describeWithDb('e2e: clear login, resend confirmation and optional confirmation'
             expect((await login(emailOf('noconfirm'))).status).toBe(200);
         });
     });
+
+    it('one password tried on many accounts is stopped by address, and locks none of them (SERVER.SIGN_IN_RATE_LIMIT)', async () => {
+        const before = config.SERVER.SIGN_IN_RATE_LIMIT;
+        // What the template says, not only the test: the general limit is wide, so this one must be on
+        expect(before.MAX_REQUESTS).toBeLessThanOrEqual(60);
+        config.SERVER.SIGN_IN_RATE_LIMIT = { ENABLED: true, MAX_REQUESTS: 3, WINDOW_SECONDS: 60 };
+        resetRateLimitForTests();
+        try {
+            const statuses: number[] = [];
+            for (let i = 0; i < 4; i++) statuses.push((await login(emailOf(`spray${i}`), 'Summer#2026')).status);
+            expect(statuses).toEqual([401, 401, 401, 429]);
+            // The other doors of the same kind share the budget; the rest of the app does not
+            expect((await api().post('/forgot_password').set('x-api-key', apiKey).send({ email: emailOf('spray0') })).status).toBe(429);
+            expect((await resend(emailOf('spray0'))).status).toBe(429);
+            expect((await api().get('/auth/password-policy').set('x-api-key', apiKey)).status).toBe(200);
+        } finally {
+            config.SERVER.SIGN_IN_RATE_LIMIT = before;
+            resetRateLimitForTests();
+        }
+    });
 });

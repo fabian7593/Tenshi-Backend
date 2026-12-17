@@ -324,6 +324,25 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
         expect(recoverUnknown.body.info).toBe(known.body.info);
     });
 
+    it('a suspended account cannot open itself again: no new link, and the one from before is refused', async () => {
+        const users = (await Database.getInstance()).getRepository(User);
+        const recover = () => api().post('/auth/recover_user').set('x-api-key', apiKey).send({ email: emailOf('bob') });
+        expect((await recover()).status).toBe(200);
+        const before = (await users.findOneByOrFail({ email: emailOf('bob') })).active_register_token as string;
+        expect(before).toBeTruthy();
+        await users.update({ email: emailOf('bob') }, { account_status: 'suspended' as any });
+        try {
+            const emails = sentEmails.length;
+            // The same answer, so nobody learns that the account is suspended
+            expect((await recover()).status).toBe(200);
+            expect(sentEmails.length).toBe(emails);
+            expect((await api().get(`/confirmation_register/${before}`).set('Accept', 'application/json')).status).toBe(401);
+            expect((await users.findOneByOrFail({ email: emailOf('bob') })).account_status).toBe('suspended');
+        } finally {
+            await users.update({ email: emailOf('bob') }, { account_status: 'active' as any, active_register_token: null as any });
+        }
+    });
+
     it('resets the password once, with the password policy, and closes the old sessions', async () => {
         const token = linkToken('verify_forgot_password', emailOf('alice'));
         const oldAccess = tokens.alice.access;

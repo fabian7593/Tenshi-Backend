@@ -124,11 +124,11 @@ describe('the same rule in the plans, the packs and the actions', () => {
     });
 
     it('the history names the charge of an action in the language of the person; anything else stays as it was written', () => {
-        const names = new Map([['export_pdf', 'Exportar a PDF']]);
-        const row = (extra: object): any => ({ id: 1, type: 'consume', amount: -5, balance_after: 5, reserved_after: 0, reason: 'Export to PDF', reference: 'action:export_pdf', ...extra });
-        expect(entryToResponse(row({}), names).reason).toBe('Exportar a PDF');
-        expect(entryToResponse(row({})).reason).toBe('Export to PDF');
-        expect(entryToResponse(row({ reference: 'action:other' }), names).reason).toBe('Export to PDF');
+        const names = new Map([['product_description', 'Escribir la descripción de un producto']]);
+        const row = (extra: object): any => ({ id: 1, type: 'consume', amount: -5, balance_after: 5, reserved_after: 0, reason: 'Write a product description', reference: 'action:product_description', ...extra });
+        expect(entryToResponse(row({}), names).reason).toBe('Escribir la descripción de un producto');
+        expect(entryToResponse(row({})).reason).toBe('Write a product description');
+        expect(entryToResponse(row({ reference: 'action:other' }), names).reason).toBe('Write a product description');
         expect(entryToResponse(row({ type: 'adjust', reason: 'goodwill', reference: null }), names).reason).toBe('goodwill');
     });
 
