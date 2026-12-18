@@ -82,7 +82,6 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 | --- | --- |
 | [Tenshi-Backend](https://github.com/fabian7593/Tenshi-Backend) | This repository: the API, the modules, the generator and the skills |
 | [Tenshi-Frontend](https://github.com/fabian7593/Tenshi-Frontend) | The app: Next.js, React and Tailwind, every screen, in five languages |
-| [Tenshi-Website](https://github.com/fabian7593/Tenshi-Website) | The site: the docs of both repositories, the course, the roadmap and the videos |
 
 ## License
 [Apache-2.0](LICENSE). Contributions are welcome: see [CONTRIBUTING](CONTRIBUTING.md) (commits are signed off with the DCO, no CLA) and the [Code of Conduct](CODE_OF_CONDUCT.md). To report a vulnerability, privately through GitHub: [SECURITY](SECURITY.md).

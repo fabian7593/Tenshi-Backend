@@ -82,7 +82,6 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 | --- | --- |
 | [Tenshi-Backend](https://github.com/fabian7593/Tenshi-Backend) | Este repositorio: la API, los módulos, el generador y los skills |
 | [Tenshi-Frontend](https://github.com/fabian7593/Tenshi-Frontend) | La app: Next.js, React y Tailwind, todas las pantallas, en cinco idiomas |
-| [Tenshi-Website](https://github.com/fabian7593/Tenshi-Website) | El sitio: la documentación de los dos repositorios, el curso, el roadmap y los videos |
 
 ## Licencia
 [Apache-2.0](LICENSE). Las contribuciones son bienvenidas: mira [CONTRIBUTING](CONTRIBUTING.md) (los commits se firman con el DCO, sin CLA) y el [Código de Conducta](CODE_OF_CONDUCT.md). Para reportar una vulnerabilidad, en privado por GitHub: [SECURITY](SECURITY.md).
