@@ -16,7 +16,7 @@ El Model Context Protocol (MCP) permite que un cliente de IA llame a las herrami
 - **Servidor sin estado** (sin `Mcp-Session-Id`; GET y DELETE responden 405), válido según la especificación y amigable con los clústeres.
 - **Servidores MCP externos** (el lado cliente): sus definiciones quedan **congeladas al sincronizar** y las revisa un administrador, para defenderse del «rug pull» y del envenenamiento de las descripciones de las herramientas. Una lista de permitidos («allow-list») de la plataforma y una protección SSRF cuidan la conexión.
 - `mcp.use_tools` es solo para administradores por defecto; `mcp.connect` va al rol client (sus herramientas son solo lo que su rol ya permite por REST).
-- Solo se exponen los prompts declarados (`mcpPrompts`): publicar todos los prompts de sistema sería una fuga de prompts (LLM07). Las auditorías registran los **nombres** de los argumentos, nunca los valores.
+- Solo se exponen los prompts declarados (`mcpPrompts`): publicar todos los prompts de sistema sería una fuga de prompts (LLM08). Las auditorías registran los **nombres** de los argumentos, nunca los valores.
 
 ## Alternativas consideradas
 

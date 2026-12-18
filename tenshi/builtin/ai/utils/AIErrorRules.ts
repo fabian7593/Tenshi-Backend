@@ -27,6 +27,7 @@ import { REASON_PROVIDER_RATE_LIMITED, creditCapData, insufficientCreditsData } 
                              cap refused it, data is { reason: "credit_cap", cap, source, limit, used, resets_at }
         model_blocked 503 (3.1.2: the model is blocked to keep the margin until the platform fixes it)
         model_not_in_plan 403 (3.1.4: the plan does not include the model or its level; a better plan does)
+        model_not_fit 503 (3.2.5: no model of the level passed the exam of the chat; the platform examines another one)
         guardrail 422 (a guardrail refused it, e.g. a prompt injection; nothing was sent)
 
     F1, the runs of agents (AgentRunError): not_found 404, invalid and unknown_agent 400, not_paused
@@ -71,6 +72,7 @@ const STATUS_BY_CODE: Record<AIErrorCode, string> = {
     insufficient_credits: ConstStatusJson.PAYMENT_REQUIRED,
     model_blocked: ConstStatusJson.SERVICE_UNAVAILABLE,
     model_not_in_plan: ConstStatusJson.FORBIDDEN,
+    model_not_fit: ConstStatusJson.SERVICE_UNAVAILABLE,
     guardrail: ConstStatusJson.UNPROCESSABLE_ENTITY,
 };
 

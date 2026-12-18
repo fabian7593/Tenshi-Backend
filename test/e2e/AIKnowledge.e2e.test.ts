@@ -159,6 +159,8 @@ describeWithDb('e2e 3.1.19 multi-tenant: what the AI may use (the sources, the g
         expect((await chat('member', { sources: false })).status).toBe(403);
 
         last = null;
+        // 3.2.5: the view says there are no files, so the chat warns before the question
+        expect((await view('member')).files).toBe(0);
         const answer = await chat('member', {});
         expect(answer.status).toBe(200);
         // The company has no files: nothing was searched and nothing found, so no model and nothing stored
@@ -200,11 +202,11 @@ describeWithDb('e2e 3.1.19 multi-tenant: what the AI may use (the sources, the g
         expect(kept.citations[0]).toEqual(expect.objectContaining({ web: true, url: 'https://example.com/about' }));
         expect(kept.knowledge).toEqual(['general', 'web']);
 
-        // The web alone with nothing to cite answers that it found nothing, with what the model says
+        // The web alone with nothing to cite: 3.2.5, an answer without a citation is not given as a fact (OWASP LLM07)
         reply = 'Nothing about it.';
         const uncited = await chat('member', { web: true, sources: false, general: false });
         expect(uncited.status).toBe(200);
-        expect(uncited.body.data).toEqual(expect.objectContaining({ grounded: false, knowledge: ['web'] }));
+        expect(uncited.body.data).toEqual(expect.objectContaining({ grounded: false, knowledge: ['web'], answer: 'I could not confirm that in your sources.' }));
         expect(last!.system).toContain('answer it using ONLY those sources');
 
         // A search that fails answers 503: the answer never goes on without it

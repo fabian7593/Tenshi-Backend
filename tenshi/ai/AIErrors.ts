@@ -22,6 +22,7 @@ export type AIErrorCode =
     | "insufficient_credits" // The owner has not enough AI credits for the call (module credits)
     | "model_blocked"     // 3.1.2: the model is blocked to keep the margin (no price, no value of a credit, or below the minimum)
     | "model_not_in_plan" // 3.1.4: the plan of the owner does not include the model (the advanced AI, or a paid model on a free plan)
+    | "model_not_fit"     // 3.2.5: no model of the level passed the part of the chat of its exam (AI.AGENTS.EXAM.CHAT)
     | "guardrail";        // A guardrail refused the call (a prompt injection...): nothing was sent
 
 /** Codes worth trying again with another provider (AI.FALLBACK_PROFILE). */

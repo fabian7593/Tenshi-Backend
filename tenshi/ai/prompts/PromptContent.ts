@@ -44,7 +44,7 @@ export function checkedPromptKey(key: unknown): string {
 /**
  * The content checked: a template that is not empty (its variables well written), a model of at most
  * 150 characters, a temperature from 0 to 2, a schema that is an object, and no secret inside the
- * template (a model can repeat its prompt to anybody: OWASP LLM07). Throws PromptError "invalid".
+ * template (a model can repeat its prompt to anybody: OWASP LLM08). Throws PromptError "invalid".
  */
 export function checkPromptContent(content: { template?: unknown; model?: unknown; temperature?: unknown; outputSchema?: unknown }): CheckedPromptContent {
     const problems: string[] = [];

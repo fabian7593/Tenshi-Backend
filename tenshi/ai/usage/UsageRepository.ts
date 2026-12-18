@@ -120,6 +120,24 @@ export class UsageRepository extends GenericRepository {
         return labels;
     }
 
+    /**
+     * 3.2.5: the tokens of the rows of [filter] whose key of [group] is null (the platform's own use: the exams, the
+     * calls of the system), by model. What they would cost in credits is said apart: nobody is charged for them.
+     */
+    async tokensWithoutKey(filter: UsageFilter, group: UsageGroup): Promise<Array<{ provider: string; model: string; inputTokens: number; outputTokens: number }>> {
+        await this.ready();
+        const rows = await this.filtered(filter)
+            .andWhere(`${GROUP_KEY_SQL[group]} IS NULL`)
+            .select("entry.provider", "provider")
+            .addSelect("entry.model", "model")
+            .addSelect("COALESCE(SUM(entry.input_tokens), 0)", "input_tokens")
+            .addSelect("COALESCE(SUM(entry.output_tokens), 0)", "output_tokens")
+            .groupBy("entry.provider")
+            .addGroupBy("entry.model")
+            .getRawMany();
+        return rows.map(row => ({ provider: String(row.provider), model: String(row.model), inputTokens: Number(row.input_tokens), outputTokens: Number(row.output_tokens) }));
+    }
+
     /** The rows of [filter]; every value goes as a parameter. */
     private filtered(filter: UsageFilter): SelectQueryBuilder<AiUsage> {
         const query = this.getRepository().createQueryBuilder("entry").where("1 = 1");

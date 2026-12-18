@@ -27,7 +27,7 @@ import { aiKnowledgeService, Knowledge } from "@TenshiJS/builtin/ai/services/AIK
 import { ConstStatusJson } from "@TenshiJS/consts/Const";
 import { aiRulesService, RulesCall } from "@TenshiJS/builtin/ai/services/AIRulesService";
 import { CompanyRules, Stop } from "@TenshiJS/builtin/ai/utils/CompanyRules";
-import type { Language } from "@TenshiJS/i18n/Languages";
+import { isSupportedLanguage, type Language } from "@TenshiJS/i18n/Languages";
 import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
 import { AIAppLevel } from "@TenshiJS/config/ConfigManager";
 import { AgentRunService } from "@TenshiJS/ai/agents/AgentRunService";
@@ -110,6 +110,18 @@ interface Grounding {
 /** 3.1.19: how many numbered sources the model gets (files first, then the web). */
 function sourceCount(grounding: Grounding): number {
     return grounding.hits.length + grounding.web.length;
+}
+
+/**
+ * 3.2.5 (OWASP LLM07 Misinformation): with only the sources (the general knowledge off) and AI.RAG.REQUIRE_CITATIONS,
+ * an answer that cites none of them is not given as a fact: it becomes "I could not confirm that in your sources", as the
+ * answers of the RAG. A stopped answer stays as it came.
+ */
+function confirmedOnly(result: AIChatResult, grounding: Grounding, general: boolean, language: string): AIChatResult {
+    const count = sourceCount(grounding);
+    if (general || count === 0 || !config.AI.RAG.REQUIRE_CITATIONS || result.finishReason === "stopped" || result.text.trim() === "") return result;
+    if (extractCitations(result.text, count).length > 0) return result;
+    return { ...result, text: translate(isSupportedLanguage(language) ? language : "en", "ai", "chat.unconfirmedSources") };
 }
 
 /** 3.1.19: whether the question looked for sources (files or the web): only then an answer says whether it is grounded. */
@@ -604,7 +616,7 @@ export class AIChatService {
     /** 3.1.4: the profile of a chat of the level: the first of AI.TIERS[tier] the plan of the owner may use and the margins do not block (3.2.2: or the model picked). */
     private async profileFor(viewer: AIViewer, { tier, model }: AIPick): Promise<string> {
         const tiers = aiTierService();
-        return tiers.profileFor(tier, await tiers.accessOfUser(viewer.userId), model);
+        return tiers.profileFor(tier, await tiers.accessOfUser(viewer.userId), model, true);
     }
 
     /** GET /ai/tiers: the levels of AI the plan of the owner of [viewer] may use now; 3.2.2: and, only with AI.CHAT.PICKER "models", the models. */
@@ -706,6 +718,7 @@ export class AIChatService {
         result = { ...result, text: withoutFences(result.text) };
         // 3.1.21: the pieces already sent are replaced by "done" when the answer broke the rules
         const kept = await this.keepRules(viewer, ruled, result);
+        if (app === null && kept.broke === null) kept.result = confirmedOnly(kept.result, grounding, knowledge.general, ruled.call.language);
         return this.saveAndAnswer(open, question, kept.result, grounding, prepared.context, prepared.summary, kept.broke,
             { tools, unconfirmed: unconfirmed && kept.broke === null, cards: kept.broke === null ? cards : [] });
     }

@@ -195,6 +195,9 @@ function agentConfigProblems(ai: AIConfig): string[] {
     if (!(AI_EXAM_AUTO as readonly string[]).includes(exam.AUTO)) {
         problems.push(`AI.AGENTS.EXAM.AUTO must be one of ${AI_EXAM_AUTO.join(", ")} (it is "${exam.AUTO}")`);
     }
+    if (!(AI_EXAM_MODES as readonly string[]).includes(exam.CHAT.MODE)) {
+        problems.push(`AI.AGENTS.EXAM.CHAT.MODE must be one of ${AI_EXAM_MODES.join(", ")} (it is "${exam.CHAT.MODE}")`);
+    }
     return problems;
 }
 

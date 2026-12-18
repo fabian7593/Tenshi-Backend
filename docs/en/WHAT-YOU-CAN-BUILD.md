@@ -28,34 +28,31 @@ This guide is for the person who decides the business: what can be sold, to whom
 
 ## 1. Who is who
 
-This is the most important part. Almost every doubt ("who pays?", "what does this person see?") is answered here. The names are invented, and they are the same ones of the demo.
+This is the most important part. Almost every doubt ("who pays?", "what does this person see?") is answered here.
 
-| Who | In the example | What they do | Do they pay? |
+| Who | What they are | What they do | Do they pay? |
 |---|---|---|---|
 | **You** (the *super admin*) | The owner of the SaaS | Create the plans, see every company and every payment, help the customers | No. **You collect** |
-| **The owner of a company** | Lucía, owner of *Panadería Luna* | Signs up, invites her team, chooses the plan | **Yes.** She is your customer |
-| **The team** | Marco and Sofía, who work with Lucía | Work, each one with their permissions | No |
-| **The agency** | *Agencia Nube*, also Lucía's | Serves other businesses and gives each one its space | **Yes**, one plan for all its clients |
-| **The client of the agency** | *Cafe Aroma* and *Gimnasio Fuerte* | Enter only their own space. They do not see the agency nor each other | Not to you. They pay the agency, on their own |
+| **The owner of a company** | A person who signs up in your SaaS to get what it offers. They are your customer | Creates their company, chooses the plan and, if your SaaS has teams, invites their team | **Yes.** They pay you |
+| **The team** | The team of that person, each one with a role | Work in the company, each one with their permissions | No |
+| **The agency** | Only in a SaaS where one account manages several businesses | Gives each business it manages a space of its own. Those businesses do not see the agency nor each other | **Yes**, one plan for all the businesses it manages |
+
+**Not every SaaS has a team.** In a SaaS for one person, like Midjourney, the one who signs up works alone: there are only you and your customers. And there is an agency only if your SaaS is for agencies (section 2 explains each kind).
 
 Three ideas to remember:
 
-- **People sign in, never companies.** Lucía signs in with her email, and then chooses: *Panadería Luna*, *Taller Sol* or *Agencia Nube*. One account, several companies.
-- **The plan belongs to the company.** If Marco leaves, the plan and the work stay in the bakery.
-- **Each company is a closed room.** What is in *Panadería Luna* is never seen in *Taller Sol*, even if the same person has both.
+- **People sign in, never companies.** A person signs in with their email. If they have more than one company, they choose which one to enter. One account, several companies.
+- **The plan belongs to the company.** If a person of the team leaves, the plan and the work stay in the company.
+- **Each company is a closed room.** What is in one company is never seen in another, even if the same person owns both.
 
 ### Who pays whom
 
-```mermaid
-flowchart LR
-    L["Panadería Luna (Lucía)"] -->|"Pro: 7.00 a month"| Y["You"]
-    N["Agencia Nube (Lucía)"] -->|"Agency: 29.00 a month"| Y
-    C["Cafe Aroma"] -.->|"pays the agency, on its own"| N
-    G["Gimnasio Fuerte"] -.->|"pays the agency, on its own"| N
-    T["Taller Sol (Lucía)"] -.->|"Free: 0"| Y
-```
+Two examples, each with one kind of SaaS:
 
-This month you receive `7.00 + 29.00 = 36.00`, and it all comes from the same person: Lucía has two paid plans because she has two companies that pay.
+| Your SaaS | Who signs up | What you receive each month | Who pays nothing |
+|---|---|---|---|
+| **For companies with a team**, like Slack | 3 companies choose the plan Pro, at 7.00 | `3 × 7.00 = 21.00` | Their teams: the company pays for them |
+| **For agencies**, like GoHighLevel | 1 agency chooses the plan Agency, at 29.00, which covers 3 businesses | `29.00` | The 3 businesses, to you: they pay the agency, outside your SaaS |
 
 ### "2 of 3": how to read it
 
@@ -193,7 +190,7 @@ Real products that do it: Slack shows the icon of each company, Shopify uses the
 
 Tenshi speaks five languages: **English, Spanish, Portuguese (Brazil), Chinese and Japanese**. You choose which ones your SaaS uses.
 
-- **Each person reads in theirs.** It is taken from their browser when they sign up, and they can change it. In the same company, Lucía can read in Spanish and Marco in English.
+- **Each person reads in theirs.** It is taken from their browser when they sign up, and they can change it. In the same company, the owner can read in Spanish and a person of the team in English.
 - **It is not only the screens**: also the emails, the notices and the receipts.
 - **You write your names in each language.** Your plan can be "Family" in English and "Familia" in Spanish. If you do not write one, the original is shown.
 - **You can rewrite the notices.** If "Your payment failed" sounds cold, write your own text, in each language. And if you regret it, go back to the original.

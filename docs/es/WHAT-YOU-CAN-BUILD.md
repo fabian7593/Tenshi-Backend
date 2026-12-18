@@ -28,34 +28,31 @@ Esta guía es para quien decide el negocio: qué se puede vender, a quién, cóm
 
 ## 1. Quién es quién
 
-Esta es la parte más importante. Casi todas las dudas («¿quién paga?», «¿qué ve esta persona?») se contestan aquí. Los nombres son inventados, y son los mismos de la demo.
+Esta es la parte más importante. Casi todas las dudas («¿quién paga?», «¿qué ve esta persona?») se contestan aquí.
 
-| Quién | En el ejemplo | Qué hace | ¿Paga? |
+| Quién | Qué es | Qué hace | ¿Paga? |
 |---|---|---|---|
 | **Tú** (el *super admin*) | El dueño del SaaS | Creas los planes, ves todas las empresas y todos los pagos, ayudas a los clientes | No. **Cobras** |
-| **La dueña de una empresa** | Lucía, dueña de *Panadería Luna* | Se registra, invita a su equipo, elige el plan | **Sí.** Ella es tu cliente |
-| **El equipo** | Marco y Sofía, que trabajan con Lucía | Trabajan, cada uno con sus permisos | No |
-| **La agencia** | *Agencia Nube*, también de Lucía | Atiende a otros negocios y le da a cada uno su espacio | **Sí**, un plan por todos sus clientes |
-| **El cliente de la agencia** | *Cafe Aroma* y *Gimnasio Fuerte* | Entran solo a su propio espacio. No ven la agencia ni se ven entre ellos | A ti no. Le pagan a la agencia, por su cuenta |
+| **El dueño de una empresa** | Una persona que se registra en tu SaaS para obtener lo que ofrece. Es tu cliente | Crea su empresa, elige el plan y, si tu SaaS tiene equipos, invita a su equipo | **Sí.** Te paga a ti |
+| **El equipo** | El equipo de esa persona, cada uno con un rol | Trabajan en la empresa, cada uno con sus permisos | No |
+| **La agencia** | Solo en un SaaS donde una cuenta maneja varios negocios | Le da a cada negocio que maneja un espacio propio. Esos negocios no ven la agencia ni se ven entre ellos | **Sí**, un plan por todos los negocios que maneja |
+
+**No todos los SaaS tienen equipo.** En un SaaS para una persona, como Midjourney, quien se registra trabaja solo: solo estás tú y tus clientes. Y solo hay agencia si tu SaaS es para agencias (la sección 2 explica cada tipo).
 
 Tres ideas para recordar:
 
-- **Entran personas, nunca empresas.** Lucía entra con su correo y después elige: *Panadería Luna*, *Taller Sol* o *Agencia Nube*. Una cuenta, varias empresas.
-- **El plan es de la empresa.** Si Marco se va, el plan y el trabajo se quedan en la panadería.
-- **Cada empresa es un cuarto cerrado.** Lo que está en *Panadería Luna* nunca se ve en *Taller Sol*, aunque las dos sean de la misma persona.
+- **Entran personas, nunca empresas.** Una persona entra con su correo. Si tiene más de una empresa, elige a cuál entrar. Una cuenta, varias empresas.
+- **El plan es de la empresa.** Si una persona del equipo se va, el plan y el trabajo se quedan en la empresa.
+- **Cada empresa es un cuarto cerrado.** Lo que está en una empresa nunca se ve en otra, aunque las dos sean de la misma persona.
 
 ### Quién le paga a quién
 
-```mermaid
-flowchart LR
-    L["Panadería Luna (Lucía)"] -->|"Pro: 7.00 al mes"| Y["Tú"]
-    N["Agencia Nube (Lucía)"] -->|"Agencia: 29.00 al mes"| Y
-    C["Cafe Aroma"] -.->|"le paga a la agencia, por su cuenta"| N
-    G["Gimnasio Fuerte"] -.->|"le paga a la agencia, por su cuenta"| N
-    T["Taller Sol (Lucía)"] -.->|"Gratis: 0"| Y
-```
+Dos ejemplos, cada uno con un solo tipo de SaaS:
 
-Este mes recibes `7.00 + 29.00 = 36.00`, y todo viene de la misma persona: Lucía tiene dos planes de pago porque tiene dos empresas que pagan.
+| Tu SaaS | Quién se registra | Lo que recibes cada mes | Quién no paga nada |
+|---|---|---|---|
+| **Para empresas con equipo**, como Slack | 3 empresas eligen el plan Pro, de 7.00 | `3 × 7.00 = 21.00` | Sus equipos: la empresa paga por ellos |
+| **Para agencias**, como GoHighLevel | 1 agencia elige el plan Agencia, de 29.00, que cubre 3 negocios | `29.00` | Los 3 negocios, a ti: le pagan a la agencia, fuera de tu SaaS |
 
 ### «2 de 3»: cómo se lee
 
@@ -193,7 +190,7 @@ Productos reales que lo hacen: Slack muestra el ícono de cada empresa, Shopify 
 
 Tenshi habla cinco idiomas: **inglés, español, portugués (Brasil), chino y japonés**. Tú eliges cuáles usa tu SaaS.
 
-- **Cada persona lee en el suyo.** Se toma de su navegador cuando se registra, y lo puede cambiar. En la misma empresa, Lucía puede leer en español y Marco en inglés.
+- **Cada persona lee en el suyo.** Se toma de su navegador cuando se registra, y lo puede cambiar. En la misma empresa, el dueño puede leer en español y una persona del equipo en inglés.
 - **No son solo las pantallas**: también los correos, los avisos y los recibos.
 - **Tú escribes tus nombres en cada idioma.** Tu plan puede llamarse «Familia» en español y «Family» en inglés. Si no escribes uno, se muestra el original.
 - **Puedes reescribir los avisos.** Si «Tu pago falló» te suena frío, escribe tu propio texto, en cada idioma. Y si te arrepientes, vuelves al original.

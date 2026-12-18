@@ -6,7 +6,7 @@
 
 ## Contexto
 
-Los prompts de sistema eran cadenas de texto en la configuración o en el código. Cambiar uno exigía un despliegue, no había historial ni forma de volver atrás ni de comparar dos versiones, y un prompt editado directamente en la base de datos podía envenenar el modelo (OWASP LLM04, envenenamiento de datos y del modelo).
+Los prompts de sistema eran cadenas de texto en la configuración o en el código. Cambiar uno exigía un despliegue, no había historial ni forma de volver atrás ni de comparar dos versiones, y un prompt editado directamente en la base de datos podía envenenar el modelo (OWASP LLM05, envenenamiento de datos y del modelo).
 
 ## Decisión
 

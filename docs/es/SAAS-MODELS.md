@@ -39,20 +39,20 @@ Lo deciden dos preguntas, en este orden:
 
 ## 1. Quién es quién
 
-Aquí empiezan casi todas las confusiones, así que primero se fijan estos nombres. Los de la última columna son inventados: son los de la demo.
+Aquí empiezan casi todas las confusiones, así que primero se fijan estos nombres.
 
-| Quién | Qué hace | ¿Paga? | En la demo |
-|---|---|---|---|
-| **Super admin** | El dueño del SaaS: tú. Crea los planes y los precios, ve todas las empresas, todos los pagos y las métricas, y puede suspender una empresa o entrar en ella como soporte | No. **Cobra** | El administrador de la plataforma |
-| **Dueño de una empresa** | El cliente de verdad. Se registra, crea la empresa, invita al equipo y elige el plan. Puede tener varias empresas con la misma cuenta | **Sí**, por cada empresa | Lucía, dueña de *Panadería Luna* y *Taller Sol* |
-| **Dueño de una agencia** | Lo mismo, pero su empresa tiene clientes, y cada cliente recibe un espacio | **Sí**, un plan que cubre a sus clientes (o cada cliente paga: tú decides) | Lucía, dueña de *Agencia Nube* |
-| **Equipo** (administradores y miembros) | Trabaja en la empresa con el rol que le dieron | No, a menos que cree su propia empresa | Marco (administrador) y Sofía |
-| **Gente de un cliente** | Entra al espacio de su propio negocio. Nunca ve la agencia ni a los otros clientes | A ti no. Le paga a la agencia, por fuera de Tenshi (salvo que `SUB_ACCOUNT_BILLING` sea `each`) | La gente de *Cafe Aroma* |
+| Quién | Qué hace | ¿Paga? |
+|---|---|---|
+| **Super admin** | El dueño del SaaS: tú. Crea los planes y los precios, ve todas las empresas, todos los pagos y las métricas, y puede suspender una empresa o entrar en ella como soporte | No. **Cobra** |
+| **Dueño de una empresa** | Una persona que se registra en tu SaaS para obtener lo que ofrece: tu cliente. Crea la empresa, elige el plan y, si tu SaaS tiene equipos, invita al equipo. Puede tener varias empresas con la misma cuenta | **Sí**, por cada empresa |
+| **Equipo** (administradores y miembros) | El equipo de esa persona: trabaja en la empresa con el rol que le dieron. No todos los SaaS tienen equipos: en uno para una persona (el modelo `personal`) no hay nadie más | No, a menos que cree su propia empresa |
+| **Dueño de una agencia** | Solo en un SaaS donde una cuenta maneja varios negocios. Lo mismo que un dueño, pero su empresa tiene clientes, y cada cliente recibe un espacio | **Sí**, un plan que cubre a sus clientes (o cada cliente paga: tú decides) |
+| **Gente de un cliente** | Solo con agencias. Entra al espacio de su propio negocio. Nunca ve la agencia ni a los otros clientes | A ti no. Le paga a la agencia, por fuera de Tenshi (salvo que `SUB_ACCOUNT_BILLING` sea `each`) |
 
 Cuatro reglas que aclaran casi cualquier duda:
 
 1. **Nadie entra «como empresa».** Siempre entra una persona, con su correo. Después elige en qué empresa está trabajando.
-2. **El plan y los datos son de la empresa, no de la persona.** Si Marco se va, el plan y el trabajo se quedan. (En el modelo `personal` no hay empresas: ahí la persona es dueña de los dos.)
+2. **El plan y los datos son de la empresa, no de la persona.** Si una persona del equipo se va, el plan y el trabajo se quedan. (En el modelo `personal` no hay empresas: ahí la persona es dueña de los dos.)
 3. **Un espacio de cliente es una empresa que pertenece a otra.** Por dentro tiene su gente, sus datos y sus roles. El cliente no es dueño de la agencia y no la ve.
 4. **Un asiento es el lugar de una persona que puede entrar.** Compras 5 asientos y entran 5 personas. Una invitación pendiente también ocupa un asiento.
 
@@ -76,7 +76,7 @@ Una línea continua es dinero que Tenshi cobra por ti. Una línea de puntos, no.
 | Ejemplo real | Slack, Notion, GitHub | GoHighLevel |
 | Quién paga | Cada empresa paga lo suyo | La agencia paga por todos sus clientes |
 | La pantalla dice | «3 de 10 personas» | «2 de 3 espacios de cliente» (tiene 2, el plan permite 3) |
-| Lucía, en la demo | Paga Pro por *Panadería Luna*. *Taller Sol* es gratis | Paga una vez el plan Agencia, y cubre a *Cafe Aroma* y *Gimnasio Fuerte* |
+| Un ejemplo | Una empresa paga Pro. Una segunda empresa del mismo dueño paga su propio plan, o es gratis | Una agencia paga una vez el plan Agencia, y cubre a sus 3 clientes |
 
 ## 2. Los cinco modelos
 
@@ -194,7 +194,7 @@ Cuando esa persona quiere ayuda, sube al plan de equipo: los datos ya están en 
 
 - **Un espacio de cliente es una empresa completa**, con sus datos, su gente, sus roles y sus límites. Hay **un solo nivel**: un cliente no puede tener clientes.
 - **El equipo de la agencia entra por reglas, no por copias.** «El rol administrador de la agencia entra a todos los clientes como administrador» es una regla. «El rol miembro entra solo a los clientes que tiene asignados» es otra. Sacas a la persona de la agencia y sale de todos los clientes en ese momento. Desde el primer cliente, el dueño de la agencia entra a todos (`AGENCY_OWNER_ACCESS`, `"all"` por defecto).
-- **El equipo de la agencia no gasta asientos en los clientes.** Marco ocupa un asiento en *Agencia Nube* y entra a sus dos clientes sin ocupar más.
+- **El equipo de la agencia no gasta asientos en los clientes.** Una persona de la agencia ocupa un asiento en la agencia y entra a sus clientes sin ocupar más.
 - **La gente del cliente nunca ve la agencia**, ni a sus otros clientes.
 - **Un cliente se puede entregar.** El cliente pasa a ser el dueño, empieza a pagar lo suyo, y la agencia puede quedarse como colaboradora o salir.
 

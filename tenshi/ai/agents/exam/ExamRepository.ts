@@ -45,7 +45,7 @@ export class ExamRepository {
             "UPDATE ai_model_exams SET status = 'done', percent = ?, passed = ?, done = ?, total = ?, safety_failures = ?, no_tools = ?, details = ?, "
             + "input_tokens = ?, output_tokens = ?, error_message = NULL, updated_date = ?, finished_date = ? WHERE id = ?",
             [result.percent, result.passed, result.total, result.total, result.safetyFailures, result.noTools ? 1 : 0,
-             JSON.stringify({ skills: result.skills, failures: result.failures }), result.inputTokens, result.outputTokens, now, now, id]);
+             JSON.stringify({ skills: result.skills, failures: result.failures, chat: result.chat }), result.inputTokens, result.outputTokens, now, now, id]);
     }
 
     async fail(id: number, message: string): Promise<void> {

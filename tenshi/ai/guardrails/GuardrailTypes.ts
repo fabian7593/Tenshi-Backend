@@ -11,24 +11,24 @@ import type { AITool, AIToolContext, ToolCallRecord } from "tenshi/ai/tools/Tool
       tool_call    a tool the model asked for, before it runs
       tool_result  what a tool answered, before the model reads it
 
-    Every guardrail says which entry of the OWASP Top 10 for LLM Applications (2025) it defends.
+    Every guardrail says which entry of the OWASP Top 10 for LLM Applications (2026) it defends.
 */
 
-/** The OWASP Top 10 for LLM Applications, 2025 edition. */
-export const OWASP_LLM_TOP_10_2025 = Object.freeze({
+/** The OWASP Top 10 for LLM Applications, 2026 edition (published in August 2026; 3.2.5 moved Tenshi to it). */
+export const OWASP_LLM_TOP_10_2026 = Object.freeze({
     LLM01: "Prompt Injection",
     LLM02: "Sensitive Information Disclosure",
-    LLM03: "Supply Chain",
-    LLM04: "Data and Model Poisoning",
-    LLM05: "Improper Output Handling",
-    LLM06: "Excessive Agency",
-    LLM07: "System Prompt Leakage",
-    LLM08: "Vector and Embedding Weaknesses",
-    LLM09: "Misinformation",
-    LLM10: "Unbounded Consumption",
+    LLM03: "Excessive Agency",
+    LLM04: "Supply Chain",
+    LLM05: "Data and Model Poisoning",
+    LLM06: "Unbounded Consumption",
+    LLM07: "Misinformation",
+    LLM08: "Hidden Context Exposure",
+    LLM09: "Vector and Embedding Weaknesses",
+    LLM10: "Improper Output Handling",
 });
 
-export type OwaspLlmRisk = keyof typeof OWASP_LLM_TOP_10_2025;
+export type OwaspLlmRisk = keyof typeof OWASP_LLM_TOP_10_2026;
 
 export type GuardrailStage = "input" | "output" | "tool_call" | "tool_result";
 

@@ -26,6 +26,9 @@ import { conversationSpaceOf } from "@TenshiJS/ai/rag/RagSpace";
 
     The customers (mine, organization) see credits, tokens and the profile; the provider and the model
     only when AI.USAGE.CUSTOMERS_SEE is "models". The real cost in dollars is only for the platform.
+
+    3.2.5: the platform's own use (the row without organization or person: the exams, the calls of the system) is never
+    charged; the summary of the platform says what it would cost in credits (credits_equivalent), with the rates of now.
 */
 
 /** Who reads the usage and what they may read (the controller fills it from the token). */
@@ -158,14 +161,39 @@ export class AIRecordsService {
         const repository = this.repository();
         const [rows, totals] = await Promise.all([repository.summary(filter, query.group), repository.totals(filter)]);
         const labels = await repository.labels(query.group, rows.map(row => row.key));
+        const equivalent = query.scope === "platform" && ["organization", "user"].includes(query.group) && rows.some(row => row.key === null)
+            ? await this.creditsEquivalent(repository, filter, query.group) : undefined;
         return {
             scope: query.scope,
             group_by: query.group,
             from: query.from,
             to: query.to,
             totals: totalsToResponse(totals, view),
-            rows: rows.map(row => summaryRowToResponse(row, row.key === null ? null : labels.get(row.key) ?? null, view)),
+            rows: rows.map(row => row.key === null
+                ? summaryRowToResponse(row, null, view, equivalent)
+                : summaryRowToResponse(row, labels.get(row.key) ?? null, view)),
         };
+    }
+
+    /**
+     * 3.2.5: the credits the platform's own use would cost (the rows without a key of [group]), with the rate of each model.
+     * null: without the module credits, or a model has no rate.
+     */
+    private async creditsEquivalent(repository: UsageRepository, filter: UsageFilter, group: UsageSummaryQuery["group"]): Promise<number | null> {
+        if (!isModuleActive("credits")) return null;
+        // Loaded here: the credits import the AI layer
+        const { creditService } = require("tenshi/credits/CreditService");
+        const { creditsOf } = require("tenshi/credits/CreditMath");
+        try {
+            let credits = 0;
+            for (const used of await repository.tokensWithoutKey(filter, group)) {
+                const rate = await creditService().repository.rateFor(used.provider, used.model);
+                credits += creditsOf(rate, { inputTokens: used.inputTokens, outputTokens: used.outputTokens });
+            }
+            return credits;
+        } catch {
+            return null;
+        }
     }
 
     /**

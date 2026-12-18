@@ -16,7 +16,7 @@ export type PromptVersionSource = "admin" | "seed";
  * A published version is NEVER edited: to change a prompt, create a new version and publish it.
  * content_hash is the SHA-256 of what makes the version (template, model, temperature, schema): the
  * seeds find a file they already wrote with it, and the registry refuses a version whose row was
- * changed by hand afterwards (OWASP LLM04, poisoning).
+ * changed by hand afterwards (OWASP LLM05, poisoning).
  */
 @Entity("ai_prompt_versions")
 @Index("IDX_ai_prompt_versions_prompt_version", ["prompt_id", "version"], { unique: true })

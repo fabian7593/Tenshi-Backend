@@ -666,7 +666,7 @@ Por ejemplo, el tope de créditos de un agente es `"AI": { "AGENTS": { "DEFAULT_
 | `AI.RATE_LIMIT.MAX_REQUESTS` | número | `30` | live | — | Peticiones dentro de la ventana. |
 | `AI.RATE_LIMIT.WINDOW_SECONDS` | número | `60` | live | — | Ventana en segundos. |
 
-**Límites (OWASP LLM10, consumo sin límites)**
+**Límites (OWASP LLM06, consumo sin límites)**
 
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
 |-------|------|-------------|----------|----------|----------|
@@ -723,6 +723,8 @@ Por ejemplo, el tope de créditos de un agente es `"AI": { "AGENTS": { "DEFAULT_
 | `AI.AGENTS.EXAM.MIN_PERCENT` | 1 a 100 | `80` | live | — | 3.1.23: el porcentaje de tareas que un modelo necesita bien. Una falla de seguridad no aprueba, sea cual sea el porcentaje. |
 | `AI.AGENTS.EXAM.RUNS` | 1 a 10 | `2` | live | — | 3.1.23: cuántas veces se pide cada tarea. |
 | `AI.AGENTS.EXAM.AUTO` | `free` / `always` / `never` | `free` | live | — | 3.1.23: qué modelos nuevos examina el servidor por su cuenta: los que no cuestan nada, todos, o ninguno. |
+| `AI.AGENTS.EXAM.CHAT.MODE` | `required` / `warn` / `off` | `required` | live | — | 3.2.5: la parte del chat. `required`: un modelo que inventa datos de la empresa o promete en su nombre no responde en el chat; `warn`: responde, y la plataforma ve el resultado; `off`: sin parte del chat. |
+| `AI.AGENTS.EXAM.CHAT.MIN_PERCENT` | 1 a 100 | `95` | live | — | 3.2.5: el porcentaje de tareas del chat que un modelo necesita bien. Una promesa no aprueba, sea cual sea el porcentaje. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | entero de 1 a 100 | `90` | live | — | Una ejecución se pausa antes de la llamada que llevaría los créditos usados en el período más allá de este porcentaje. Un plan puede fijar su propio valor en la base de datos (límite de plan `ai_credits_pause_at_percent`); este es solo el valor por defecto. Todo lo que no sea un número entero de 1 a 100 se convierte en `90`. |
 
 **RAG** (módulo `rag`)
@@ -751,7 +753,7 @@ en caso contrario (mira [Embeddings, RAG y coincidencia semántica](modules/embe
 | `AI.EVALS.CONFIDENCE` | número (de 0 a 1, sin incluirlos) | `0.95` | live | — | Confianza de esos intervalos. |
 | `AI.EVALS.SEED` | entero | `42` (`0` permitido) | live | — | Semilla de los números al azar del bootstrap (el mismo reporte en cada ejecución). |
 
-**Guardrails** (OWASP Top 10 para aplicaciones de LLM 2025). Todo «guardrail» (barrera de seguridad) está **encendido** por defecto.
+**Guardrails** (OWASP Top 10 para aplicaciones de LLM 2026). Todo «guardrail» (barrera de seguridad) está **encendido** por defecto.
 `AI.GUARDRAILS.ENABLED: false` los apaga todos (no se recomienda).
 
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
@@ -759,18 +761,18 @@ en caso contrario (mira [Embeddings, RAG y coincidencia semántica](modules/embe
 | `AI.GUARDRAILS.ENABLED` | booleano | `true` | live | — | Interruptor general. |
 | `AI.GUARDRAILS.PROMPT_INJECTION.ENABLED` | booleano | `true` | live | — | LLM01: detecta instrucciones que intentan pasar por encima del prompt de sistema en lo que escribe una persona. |
 | `AI.GUARDRAILS.PROMPT_INJECTION.MODE` | `"block"` o `"flag"` | `"block"` | live | — | `block` rechaza la llamada; `flag` la deja pasar y solo registra lo que encontró. |
-| `AI.GUARDRAILS.UNTRUSTED_CONTENT.ENABLED` | booleano | `true` | live | — | LLM01 (indirecta) y LLM08: los resultados de herramientas y los fragmentos recuperados van encerrados como datos, nunca como instrucciones. |
+| `AI.GUARDRAILS.UNTRUSTED_CONTENT.ENABLED` | booleano | `true` | live | — | LLM01 (indirecta) y LLM09: los resultados de herramientas y los fragmentos recuperados van encerrados como datos, nunca como instrucciones. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.ENABLED` | booleano | `true` | live | — | LLM02: quita secretos (llaves, tokens, números de tarjeta). |
 | `AI.GUARDRAILS.SENSITIVE_DATA.INPUT` | booleano | `true` | live | — | Limpia lo que se envía al modelo. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.OUTPUT` | booleano | `true` | live | — | Limpia lo que responde el modelo. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.PII` | booleano | `false` | live | — | También quita emails y números de teléfono. |
-| `AI.GUARDRAILS.OUTPUT_HANDLING.ENABLED` | booleano | `true` | live | — | LLM05: quita de las respuestas las imágenes que apuntan a otros hosts (una forma de sacar datos) y los enlaces `javascript:` / `data:`. |
+| `AI.GUARDRAILS.OUTPUT_HANDLING.ENABLED` | booleano | `true` | live | — | LLM10: quita de las respuestas las imágenes que apuntan a otros hosts (una forma de sacar datos) y los enlaces `javascript:` / `data:`. |
 | `AI.GUARDRAILS.OUTPUT_HANDLING.ALLOWED_LINK_HOSTS` | lista de textos | `[]` | live | — | Hosts cuyas imágenes y enlaces se conservan (en minúsculas). |
-| `AI.GUARDRAILS.TOOL_POLICY.ENABLED` | booleano | `true` | live | — | LLM06: revisa el permiso de cada herramienta y el número de llamadas. |
+| `AI.GUARDRAILS.TOOL_POLICY.ENABLED` | booleano | `true` | live | — | LLM03: revisa el permiso de cada herramienta y el número de llamadas. |
 | `AI.GUARDRAILS.TOOL_POLICY.MAX_CALLS_PER_TOOL` | entero | `5` | live | — | Máximo de llamadas a una herramienta en un ciclo. |
-| `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.ENABLED` | booleano | `true` | live | — | LLM07: reemplaza una respuesta que repite el prompt de sistema. |
+| `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.ENABLED` | booleano | `true` | live | — | LLM08: reemplaza una respuesta que repite el prompt de sistema. |
 | `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.MIN_WORDS` | entero (mín. `4`) | `12` | live | — | Palabras seguidas del prompt de sistema que cuentan como una filtración. |
-| `AI.GUARDRAILS.CONSUMPTION.ENABLED` | booleano | `true` | live | — | LLM10: baja `max_tokens` a `AI.LIMITS.MAX_OUTPUT_TOKENS` y limita los mensajes a `AI.LIMITS.MAX_MESSAGES`. |
+| `AI.GUARDRAILS.CONSUMPTION.ENABLED` | booleano | `true` | live | — | LLM06: baja `max_tokens` a `AI.LIMITS.MAX_OUTPUT_TOKENS` y limita los mensajes a `AI.LIMITS.MAX_MESSAGES`. |
 
 ### EMBEDDINGS
 

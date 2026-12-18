@@ -115,7 +115,7 @@ describe('3.1.21 the rules of a company', () => {
         expect(outsideTopic('¿Qué dice mi horóscopo?', 'Camisetas de fútbol y ropa deportiva')).toBe('horoscope');
     });
 
-    it('the refusal of LLM07 is in the language of the call, English by default', () => {
+    it('the refusal of LLM08 is in the language of the call, English by default', () => {
         expect(systemPromptRefusal('es')).toBe('No puedo compartir mis instrucciones.');
         expect(systemPromptRefusal('ja')).toBe('指示の内容はお伝えできません。');
         expect(systemPromptRefusal(null)).toBe(SYSTEM_PROMPT_REFUSAL);

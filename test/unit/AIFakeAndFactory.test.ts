@@ -169,7 +169,7 @@ describe('AI configuration', () => {
             MAX_RETRIES: 2, MAX_CONCURRENCY: 4, PROFILES: {}, PROVIDERS: {}, PRICES: {} }));
         expect(config.AI.USAGE.PERSIST).toBe(true);
         expect(config.AI.RATE_LIMIT).toEqual({ ENABLED: true, MAX_REQUESTS: 30, WINDOW_SECONDS: 60 });
-        // MAX_OUTPUT_TOKENS and MAX_MESSAGES bound every call (guardrail consumption, OWASP LLM10)
+        // MAX_OUTPUT_TOKENS and MAX_MESSAGES bound every call (guardrail consumption, OWASP LLM06)
         expect(config.AI.LIMITS).toEqual({ MAX_INPUT_CHARS: 8000, MAX_DOCUMENT_CHARS: 200000, MAX_EMBED_TEXTS: 64, MAX_OUTPUT_TOKENS: 4096, MAX_MESSAGES: 200 });
         // HYBRID went away (the RAG is hybrid whenever the module embeddings is on); RRF_K is the k of the fusion.
         // REQUIRE_CITATIONS (an answer without a citation is not given as a fact)
@@ -178,7 +178,7 @@ describe('AI configuration', () => {
         expect(config.AI.KNOWLEDGE.DEFAULTS).toEqual({ SOURCES: { MODE: 'choice', DEFAULT: true }, GENERAL: { MODE: 'choice', DEFAULT: true }, WEB: { MODE: 'choice', DEFAULT: false },
             APP: { MODE: 'choice', DEFAULT: true, LEVEL: 'approve' } });
         // 3.1.23: the agents use the model of the chat, examined before it works in the app
-        expect(config.AI.AGENTS).toEqual(expect.objectContaining({ PROFILE: '', MAX_TOOLS: 40, EXAM: { MODE: 'required', MIN_PERCENT: 80, RUNS: 2, AUTO: 'free' } }));
+        expect(config.AI.AGENTS).toEqual(expect.objectContaining({ PROFILE: '', MAX_TOOLS: 40, EXAM: { MODE: 'required', MIN_PERCENT: 80, RUNS: 2, AUTO: 'free', CHAT: { MODE: 'required', MIN_PERCENT: 95 } } }));
         expect(config.AI.WEB).toEqual({
             PROVIDER: 'none', PROFILE: '', BASE_URL: '', RESULTS: 4, TIMEOUT_MS: 8000, MAX_QUERY_CHARS: 300, MAX_SNIPPET_CHARS: 500,
             USD_PER_SEARCH: 0.01, CONTACT: '',

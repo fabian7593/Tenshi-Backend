@@ -477,7 +477,7 @@ export class RagService {
         const prompt = await prompts.get(GROUNDED_ANSWER_PROMPT).render({}, { userId: context.userId ?? null });
         const result = await chat.chat(prompt.toRequest(groundedQuestion(question, found.hits), { temperature: 0 }), prompt.context(context));
         const cited = extractCitations(result.text, found.hits.length);
-        // OWASP LLM09: an answer that cites no source is not given as a fact (AI.RAG.REQUIRE_CITATIONS)
+        // OWASP LLM07: an answer that cites no source is not given as a fact (AI.RAG.REQUIRE_CITATIONS)
         const answer = cited.length === 0 && this.settings().REQUIRE_CITATIONS ? UNCONFIRMED_ANSWER : result.text;
         return {
             answer,

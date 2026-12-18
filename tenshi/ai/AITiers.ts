@@ -72,7 +72,7 @@ export const BOUGHT_LOTS = "purchase";
  * Why a level cannot be used: its plan, every model of it paused by the margins, or no profile in AI.TIERS. 3.1.14:
  * "needs_pack" = a free plan that could use it with the credits it bought, and it has none free.
  */
-export type TierBlock = "not_in_plan" | "paused" | "not_configured" | "needs_pack";
+export type TierBlock = "not_in_plan" | "paused" | "not_configured" | "needs_pack" | "not_fit";
 
 /** 3.2.2: a model a person may pick (AI.CHAT.PICKER "models"). */
 export interface PickableModel {
@@ -156,8 +156,8 @@ export class AITierService {
      * has no model of it; "model_blocked" (503) when every model it may use is paused. 3.1.14: AICreditsError (402)
      * when a free plan could use one with the credits it bought and has none free.
      */
-    async profileFor(tier: AITier, access: TierAccess, model: string | null = null): Promise<string> {
-        return this.firstUsable(tier, access, model === null ? this.ai.TIERS?.[tier] ?? [] : [model]);
+    async profileFor(tier: AITier, access: TierAccess, model: string | null = null, chat: boolean = false): Promise<string> {
+        return this.firstUsable(tier, access, model === null ? this.ai.TIERS?.[tier] ?? [] : [model], chat);
     }
 
     /** 3.2.2: the level of the model [id] a person picked: the first one of AI.TIERS that lists it (null: it is not of the list). */
@@ -174,7 +174,11 @@ export class AITierService {
         return own === "" ? this.profileFor(tier, access, model) : this.firstUsable(tier, access, [own]);
     }
 
-    private async firstUsable(tier: AITier, access: TierAccess, names: string[]): Promise<string> {
+    /**
+     * The first profile of [names] that [access] may use now. 3.2.5, [chat]: for an answer of the chat, a model that did not
+     * pass the part of the chat of its exam is skipped (AI.AGENTS.EXAM.CHAT.MODE "required").
+     */
+    private async firstUsable(tier: AITier, access: TierAccess, names: string[], chat: boolean = false): Promise<string> {
         if (tier === "advanced" && !access.advanced) {
             throw new AIError("model_not_in_plan", access.freeOnly
                 ? "The advanced AI is for the paid plans: change the plan to use it."
@@ -183,6 +187,7 @@ export class AITierService {
         if (names.length === 0) throw new AIError("model_not_in_plan", `The ${tier} AI is not offered (AI.TIERS.${tier} is empty).`);
         let paused = false;
         let needsPack = false;
+        let unfit = false;
         for (const name of names) {
             const profile = resolveAIProfile(this.ai, name);
             const refusal = modelRefusal(this.ai, access, profile.provider, profile.model);
@@ -192,8 +197,13 @@ export class AITierService {
                 paused = true;
                 continue;
             }
+            if (chat && !(await chatAllowed(profile.provider, profile.model))) {
+                unfit = true;
+                continue;
+            }
             return name;
         }
+        if (unfit && !paused) throw new AIError("model_not_fit", `No model of the ${tier} AI passed the exam of the chat: the platform has to examine another one (GET /ai/exams).`);
         if (paused) throw new AIError("model_blocked", `Every model of the ${tier} AI is paused to keep the margin: the platform has to check their prices.`);
         if (needsPack) throw new AICreditsError(`On a free plan the ${tier} AI is paid with the credits bought in a pack, and none are left: buy a pack (GET /me/credits/packs).`);
         throw new AIError("model_not_in_plan", `The ${tier} AI has no model that costs nothing, and a free plan only uses those: change the plan to use it.`);
@@ -233,13 +243,20 @@ export class AITierService {
 
     /** Why a call of [tier] (of [model], when one was picked) would find no model for [access]; null when it would. */
     private async blockOf(tier: AITier, access: TierAccess, model: string | null = null): Promise<TierBlock | null> {
-        return this.profileFor(tier, access, model).then(() => null, (error: unknown) => {
+        return this.profileFor(tier, access, model, true).then(() => null, (error: unknown) => {
             if (error instanceof AIError && error.code === "model_blocked") return "paused" as const;
+            if (error instanceof AIError && error.code === "model_not_fit") return "not_fit" as const;
             if (error instanceof AIError && error.code === "model_not_in_plan") return "not_in_plan" as const;
             if (error instanceof AICreditsError) return "needs_pack" as const;
             throw error;
         });
     }
+}
+
+/** 3.2.5: whether a model may answer in the chat (its exam; read late, the exam imports this file). */
+function chatAllowed(provider: string, model: string): Promise<boolean> {
+    const { agentModelService } = require("tenshi/ai/agents/exam/AgentModels");
+    return agentModelService().chatAllowed(provider, model);
 }
 
 let service: AITierService | null = null;

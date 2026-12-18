@@ -81,7 +81,7 @@ describe('the content of a version', () => {
         expect(problems({ template: 'x', outputSchema: [] })).toEqual([expect.stringContaining('output_schema')]);
         expect(problems({ template: 'x', outputSchema: { description: 'no type' } })).toEqual([expect.stringContaining('output_schema')]);
         expect(problems({ template: '{{a}} {{{a}}}' })).toEqual([expect.stringContaining('written as')]);
-        // OWASP LLM07: a model can repeat its prompt, so a prompt never holds a secret
+        // OWASP LLM08: a model can repeat its prompt, so a prompt never holds a secret
         const key = ['sk', 'proj', 'A1b2C3d4E5f6G7h8I9j0K1l2'].join('-');
         expect(problems({ template: `Use the key ${key}` })).toEqual([expect.stringContaining('holds a secret (api_key)')]);
     });
@@ -106,7 +106,7 @@ describe('the content of a version', () => {
         expect(parseJsonColumn(null)).toBeNull();
     });
 
-    it('a row whose content does not match its hash is not intact (OWASP LLM04)', () => {
+    it('a row whose content does not match its hash is not intact (OWASP LLM05)', () => {
         const row = Object.assign(new AiPromptVersion(), {
             id: 1, version: 2, template: 'Hello', variables: '[]', model: null, temperature: null, output_schema: null, status: 'published',
             content_hash: promptContentHash({ template: 'Hello', model: null, temperature: null, outputSchema: null }),

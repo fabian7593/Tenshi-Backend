@@ -33,6 +33,7 @@
     "tasks.ask-files.fields.topic.placeholder": "Shipping costs",
     "chat.notAnswered": "I could not answer this. Ask it again.",
     "chat.noCredits": "I could not answer this: the AI credits ran out.",
+    "chat.unconfirmedSources": "I could not confirm that in your sources.",
     "runs.failed.ai_unavailable": "The AI did not answer. Try again in a moment.",
     "runs.failed.model_not_available": "The AI model of this task is not available now.",
     "runs.failed.too_long": "It was too long for the AI model. Try with a shorter text.",

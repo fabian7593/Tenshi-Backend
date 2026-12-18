@@ -1,5 +1,5 @@
 /*
-    OWASP LLM03, supply chain: a design rule more than a step, so it is checked by tests
+    OWASP LLM04, supply chain: a design rule more than a step, so it is checked by tests
     (test/unit/OwaspLlmTop10.test.ts) over the files of the project:
 
       - every package of package-lock.json is pinned: an exact version, downloaded from the npm registry

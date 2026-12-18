@@ -1,6 +1,6 @@
 /*
     Secrets and personal data inside a text (OWASP LLM02 "Sensitive Information Disclosure"
-    and LLM07 "System Prompt Leakage"). The guardrail sensitive_data removes them from what is sent to
+    and LLM08 "Hidden Context Exposure"). The guardrail sensitive_data removes them from what is sent to
     a model and from what a model answers; the registry of prompts refuses a template that holds one
     (a model can repeat its prompt).
 

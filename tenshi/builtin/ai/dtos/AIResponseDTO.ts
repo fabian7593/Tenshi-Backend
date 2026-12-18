@@ -374,9 +374,12 @@ export function totalsToResponse(totals: UsageTotals, view: UsageView) {
     };
 }
 
-/** One group of GET /ai/usage/summary: its key, a readable label when it has one, and its totals. */
-export function summaryRowToResponse(row: UsageSummaryRow, label: string | null, view: UsageView) {
-    return { key: row.key, label, ...totalsToResponse(row, view) };
+/**
+ * One group of GET /ai/usage/summary: its key, a readable label when it has one, and its totals. 3.2.5, [equivalent]: the
+ * row of the platform's own use (key null, scope platform) says what it would cost in credits, though nobody pays them.
+ */
+export function summaryRowToResponse(row: UsageSummaryRow, label: string | null, view: UsageView, equivalent?: number | null) {
+    return { key: row.key, label, ...totalsToResponse(row, view), ...(equivalent === undefined ? {} : { credits_equivalent: equivalent }) };
 }
 
 const roundTo = (value: number, decimals: number) => Math.round(value * 10 ** decimals) / 10 ** decimals;

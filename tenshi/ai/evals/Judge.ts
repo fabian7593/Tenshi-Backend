@@ -9,7 +9,7 @@ import { escapeUntrusted, PromptError } from "tenshi/ai/prompts/PromptTemplate";
     VERIFIES them: every quote must be in the answer. A verdict whose evidence is not in the answer is
     sent back once with the quotes that were not found; if it still invents them, the verdict does not
     count (score 0, verified false). So a judge cannot pass an answer by describing what it does not say
-    (OWASP LLM09, misinformation of the judge itself). An empty answer scores 0 without asking a model.
+    (OWASP LLM07, misinformation of the judge itself). An empty answer scores 0 without asking a model.
 */
 
 /** The prompt of the judge in the registry. */

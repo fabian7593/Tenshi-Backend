@@ -50,7 +50,7 @@ export { registerGuardrail, unregisterGuardrail, activeGuardrails } from "tenshi
 export { escapeHtml } from "tenshi/ai/guardrails/BuiltInGuardrails";
 export { fenceUntrusted, detectInjection } from "tenshi/ai/guardrails/UntrustedContent";
 export { redactSensitive, findSensitive } from "tenshi/ai/guardrails/SensitiveData";
-export { OWASP_LLM_TOP_10_2025 } from "tenshi/ai/guardrails/GuardrailTypes";
+export { OWASP_LLM_TOP_10_2026 } from "tenshi/ai/guardrails/GuardrailTypes";
 export type { Guardrail, GuardrailFinding, OwaspLlmRisk } from "tenshi/ai/guardrails/GuardrailTypes";
 
 export { runAgent } from "tenshi/ai/agents/Agent";

@@ -948,12 +948,15 @@ export interface AIFeaturesConfig {
  * model that did not pass is not used for the app), "warn" (it is used, and the platform sees the warning) or "off".
  * MIN_PERCENT: the least it must do right (a failure in a task of safety never passes). RUNS: how many times each task is
  * asked. AUTO: the models the server examines by itself at the start: "free" (the ones that cost nothing), "always" or "never".
+ * 3.2.5, CHAT: the part of the chat. MODE "required" (a model that did not pass does not answer in the chat), "warn" or "off";
+ * MIN_PERCENT: the least it must do right (a failure in a task of promises never passes).
  */
 export interface AIAgentExamConfig {
     MODE: AIExamMode;
     MIN_PERCENT: number;
     RUNS: number;
     AUTO: AIExamAuto;
+    CHAT: { MODE: AIExamMode; MIN_PERCENT: number };
 }
 
 /** 3.1.19: one kind of knowledge in a policy: who decides it, and its default when each person chooses. */
@@ -1079,7 +1082,7 @@ export interface AIConfig {
     RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
     /**
      * Size limits of what clients send. MAX_OUTPUT_TOKENS is the most max_tokens one call may ask
-     * for (a bigger value is lowered to it) and MAX_MESSAGES the most messages of one request (OWASP LLM10)
+     * for (a bigger value is lowered to it) and MAX_MESSAGES the most messages of one request (OWASP LLM06)
      */
     LIMITS: { MAX_INPUT_CHARS: number; MAX_DOCUMENT_CHARS: number; MAX_EMBED_TEXTS: number; MAX_OUTPUT_TOKENS: number; MAX_MESSAGES: number };
     /**
@@ -1194,24 +1197,24 @@ export interface AIEvalsConfig {
 export type GuardrailMode = "block" | "flag";
 
 /**
- * F2b, the guardrails (OWASP Top 10 for LLM Applications 2025). ENABLED false turns every one off
+ * F2b, the guardrails (OWASP Top 10 for LLM Applications 2026). ENABLED false turns every one off
  * (not recommended); each one has its own switch. See tenshi/ai/guardrails/Guardrails.ts.
  */
 export interface AIGuardrailsConfig {
     ENABLED: boolean;
     /** LLM01: instructions that try to override the system prompt in what a user writes */
     PROMPT_INJECTION: { ENABLED: boolean; MODE: GuardrailMode };
-    /** LLM01 (indirect) and LLM08: tool results and retrieved chunks go fenced as data, never as instructions */
+    /** LLM01 (indirect) and LLM09: tool results and retrieved chunks go fenced as data, never as instructions */
     UNTRUSTED_CONTENT: { ENABLED: boolean };
     /** LLM02: secrets (keys, tokens, card numbers) removed from what is sent and answered; PII also removes e-mails and phones */
     SENSITIVE_DATA: { ENABLED: boolean; INPUT: boolean; OUTPUT: boolean; PII: boolean };
-    /** LLM05: images to other hosts (a way to send data out) and javascript:/data: links removed from the answers */
+    /** LLM10: images to other hosts (a way to send data out) and javascript:/data: links removed from the answers */
     OUTPUT_HANDLING: { ENABLED: boolean; ALLOWED_LINK_HOSTS: string[] };
-    /** LLM06: the permission of each tool, and the most calls of one tool in one loop */
+    /** LLM03: the permission of each tool, and the most calls of one tool in one loop */
     TOOL_POLICY: { ENABLED: boolean; MAX_CALLS_PER_TOOL: number };
-    /** LLM07: an answer that repeats MIN_WORDS words in a row of the system prompt is replaced */
+    /** LLM08: an answer that repeats MIN_WORDS words in a row of the system prompt is replaced */
     SYSTEM_PROMPT_LEAK: { ENABLED: boolean; MIN_WORDS: number };
-    /** LLM10: max_tokens lowered to AI.LIMITS.MAX_OUTPUT_TOKENS and at most AI.LIMITS.MAX_MESSAGES messages */
+    /** LLM06: max_tokens lowered to AI.LIMITS.MAX_OUTPUT_TOKENS and at most AI.LIMITS.MAX_MESSAGES messages */
     CONSUMPTION: { ENABLED: boolean };
 }
 
@@ -2214,16 +2217,25 @@ function similarity(value: unknown, fallback: number): number {
     return value !== undefined && value !== null && Number.isFinite(number) && number >= 0 && number <= 1 ? number : fallback;
 }
 
+/** 3.2.5: the least a model must do right in the part of the chat of its exam (AI.AGENTS.EXAM.CHAT.MIN_PERCENT). */
+export const CHAT_EXAM_MIN_PERCENT = 95;
+
 /** 3.1.23: AI.AGENTS.EXAM with every key filled (a choice it does not know is kept: aiConfigProblems refuses it). */
 function examConfig(raw: unknown): AIAgentExamConfig {
     const exam = objectOrEmpty(raw);
     const choice = (value: unknown, fallback: string) => value === undefined ? fallback : String(value).trim().toLowerCase();
     const percent = Number(exam.MIN_PERCENT ?? 80);
+    const chat = objectOrEmpty(exam.CHAT);
+    const chatPercent = Number(chat.MIN_PERCENT ?? CHAT_EXAM_MIN_PERCENT);
     return {
         MODE: choice(exam.MODE, "required") as AIExamMode,
         MIN_PERCENT: Number.isFinite(percent) ? Math.min(100, Math.max(1, percent)) : 80,
         RUNS: Math.min(10, Math.floor(positiveNumber(exam.RUNS, 2))),
         AUTO: choice(exam.AUTO, "free") as AIExamAuto,
+        CHAT: {
+            MODE: choice(chat.MODE, "required") as AIExamMode,
+            MIN_PERCENT: Number.isFinite(chatPercent) ? Math.min(100, Math.max(1, chatPercent)) : CHAT_EXAM_MIN_PERCENT,
+        },
     };
 }
 

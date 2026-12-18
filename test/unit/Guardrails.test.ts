@@ -40,7 +40,7 @@ describe('the steps and their switches', () => {
         expect(activeGuardrails(call)).toEqual([]);
         config.AI.GUARDRAILS = normalizeGuardrailsConfig({ PROMPT_INJECTION: { ENABLED: 'false' }, CONSUMPTION: { ENABLED: false } });
         expect(activeGuardrails(call).map(guard => guard.name)).toEqual(['sensitive_data', 'untrusted_content', 'system_prompt_leak', 'output_handling', 'tool_policy']);
-        expect(risksWithSteps()).toEqual(['LLM01', 'LLM02', 'LLM05', 'LLM06', 'LLM07', 'LLM08', 'LLM10']);
+        expect(risksWithSteps()).toEqual(['LLM01', 'LLM02', 'LLM03', 'LLM06', 'LLM08', 'LLM09', 'LLM10']);
     });
 
     it('the configuration: bad values take the safe defaults', () => {
@@ -55,9 +55,9 @@ describe('the steps and their switches', () => {
 
     it('a guardrail of the application runs after the built-in ones at every stage', async () => {
         const custom: Guardrail = {
-            name: 'custom', risks: ['LLM05'], isOn: () => true,
+            name: 'custom', risks: ['LLM10'], isOn: () => true,
             input: (request, context) => {
-                context.findings.push({ guard: 'custom', risk: 'LLM05', stage: 'input', action: 'flagged', detail: 'seen' });
+                context.findings.push({ guard: 'custom', risk: 'LLM10', stage: 'input', action: 'flagged', detail: 'seen' });
                 return { ...request, system: 'changed' };
             },
             output: (result) => ({ ...result, text: result.text.toUpperCase() }),

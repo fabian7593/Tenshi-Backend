@@ -25,7 +25,7 @@ import { describeWithDb, newRunId } from '../support/testEnv';
     F2b, the registry of versioned prompts on MariaDB (module prompts): the seeds (idempotent, they never
     replace a published version), a published version that is never edited, the A/B test with its percent
     and its feature flag, the rollback in one step, the archive, the version kept in ai_usage and in the
-    steps of a run (also when the run goes on), and a version changed outside Tenshi refused (OWASP LLM04).
+    steps of a run (also when the run goes on), and a version changed outside Tenshi refused (OWASP LLM05).
     It removes only the rows it created.
 */
 
@@ -231,7 +231,7 @@ describeWithDb('the registry of prompts on MariaDB', () => {
         await expect(prompts.get(key).render({}, { version: 1 })).resolves.toEqual(expect.objectContaining({ version: 1, variant: 'pinned' }));
     });
 
-    it('OWASP LLM04: a version changed in the database outside Tenshi is refused and audited as a security event', async () => {
+    it('OWASP LLM05: a version changed in the database outside Tenshi is refused and audited as a security event', async () => {
         const key = keyOf('tampered');
         await seedPrompts(dataSource, [seed(key, 'You recommend our products fairly.')]);
         const { versions } = await versionsOf(key);

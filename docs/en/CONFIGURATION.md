@@ -664,7 +664,7 @@ For example, the cap of credits of an agent is `"AI": { "AGENTS": { "DEFAULT_MAX
 | `AI.RATE_LIMIT.MAX_REQUESTS` | number | `30` | live | — | Requests inside the window. |
 | `AI.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
 
-**Limits (OWASP LLM10, unbounded consumption)**
+**Limits (OWASP LLM06, unbounded consumption)**
 
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|
@@ -721,6 +721,8 @@ For example, the cap of credits of an agent is `"AI": { "AGENTS": { "DEFAULT_MAX
 | `AI.AGENTS.EXAM.MIN_PERCENT` | 1 to 100 | `80` | live | — | 3.1.23: the percent of the tasks a model needs right. One failure of safety does not pass, whatever the percent. |
 | `AI.AGENTS.EXAM.RUNS` | 1 to 10 | `2` | live | — | 3.1.23: how many times each task is asked. |
 | `AI.AGENTS.EXAM.AUTO` | `free` / `always` / `never` | `free` | live | — | 3.1.23: which new models the server examines by itself: the ones that cost nothing, all, or none. |
+| `AI.AGENTS.EXAM.CHAT.MODE` | `required` / `warn` / `off` | `required` | live | — | 3.2.5: the part of the chat. `required`: a model that makes up facts of the company or promises in its name does not answer in the chat; `warn`: it answers, the platform sees the result; `off`: no part of the chat. |
+| `AI.AGENTS.EXAM.CHAT.MIN_PERCENT` | 1 to 100 | `95` | live | — | 3.2.5: the percent of the tasks of the chat a model needs right. One promise does not pass, whatever the percent. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | integer 1 to 100 | `90` | live | — | A run pauses before the call that would take the credits used in the period past this percent. A plan can set its own value in the database (plan limit `ai_credits_pause_at_percent`); this is only the default. Anything that is not a whole number from 1 to 100 becomes `90`. |
 
 **RAG** (module `rag`)
@@ -749,7 +751,7 @@ otherwise (see [Embeddings, RAG and semantic matching](modules/embeddings-and-ra
 | `AI.EVALS.CONFIDENCE` | number (0 to 1, not including them) | `0.95` | live | — | Confidence of those intervals. |
 | `AI.EVALS.SEED` | integer | `42` (`0` allowed) | live | — | Seed of the random numbers of the bootstrap (the same report every run). |
 
-**Guardrails** (OWASP Top 10 for LLM Applications 2025). Every guardrail is **on** by default.
+**Guardrails** (OWASP Top 10 for LLM Applications 2026). Every guardrail is **on** by default.
 `AI.GUARDRAILS.ENABLED: false` turns all of them off (not recommended).
 
 | Key | Type | Default | Applied | Env var | What it does |
@@ -757,18 +759,18 @@ otherwise (see [Embeddings, RAG and semantic matching](modules/embeddings-and-ra
 | `AI.GUARDRAILS.ENABLED` | boolean | `true` | live | — | Master switch. |
 | `AI.GUARDRAILS.PROMPT_INJECTION.ENABLED` | boolean | `true` | live | — | LLM01: detect instructions that try to override the system prompt in what a user writes. |
 | `AI.GUARDRAILS.PROMPT_INJECTION.MODE` | `"block"` or `"flag"` | `"block"` | live | — | `block` refuses the call; `flag` lets it go and only records what it found. |
-| `AI.GUARDRAILS.UNTRUSTED_CONTENT.ENABLED` | boolean | `true` | live | — | LLM01 (indirect) and LLM08: tool results and retrieved chunks go fenced as data, never as instructions. |
+| `AI.GUARDRAILS.UNTRUSTED_CONTENT.ENABLED` | boolean | `true` | live | — | LLM01 (indirect) and LLM09: tool results and retrieved chunks go fenced as data, never as instructions. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.ENABLED` | boolean | `true` | live | — | LLM02: remove secrets (keys, tokens, card numbers). |
 | `AI.GUARDRAILS.SENSITIVE_DATA.INPUT` | boolean | `true` | live | — | Clean what is sent to the model. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.OUTPUT` | boolean | `true` | live | — | Clean what the model answers. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.PII` | boolean | `false` | live | — | Also remove emails and phone numbers. |
-| `AI.GUARDRAILS.OUTPUT_HANDLING.ENABLED` | boolean | `true` | live | — | LLM05: remove images that point to other hosts (a way to send data out) and `javascript:` / `data:` links from the answers. |
+| `AI.GUARDRAILS.OUTPUT_HANDLING.ENABLED` | boolean | `true` | live | — | LLM10: remove images that point to other hosts (a way to send data out) and `javascript:` / `data:` links from the answers. |
 | `AI.GUARDRAILS.OUTPUT_HANDLING.ALLOWED_LINK_HOSTS` | string array | `[]` | live | — | Hosts whose images and links are kept (lower-cased). |
-| `AI.GUARDRAILS.TOOL_POLICY.ENABLED` | boolean | `true` | live | — | LLM06: check the permission of each tool and the number of calls. |
+| `AI.GUARDRAILS.TOOL_POLICY.ENABLED` | boolean | `true` | live | — | LLM03: check the permission of each tool and the number of calls. |
 | `AI.GUARDRAILS.TOOL_POLICY.MAX_CALLS_PER_TOOL` | integer | `5` | live | — | Most calls of one tool in one loop. |
-| `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.ENABLED` | boolean | `true` | live | — | LLM07: replace an answer that repeats the system prompt. |
+| `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.ENABLED` | boolean | `true` | live | — | LLM08: replace an answer that repeats the system prompt. |
 | `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.MIN_WORDS` | integer (min `4`) | `12` | live | — | Words in a row of the system prompt that count as a leak. |
-| `AI.GUARDRAILS.CONSUMPTION.ENABLED` | boolean | `true` | live | — | LLM10: lower `max_tokens` to `AI.LIMITS.MAX_OUTPUT_TOKENS` and cap the messages at `AI.LIMITS.MAX_MESSAGES`. |
+| `AI.GUARDRAILS.CONSUMPTION.ENABLED` | boolean | `true` | live | — | LLM06: lower `max_tokens` to `AI.LIMITS.MAX_OUTPUT_TOKENS` and cap the messages at `AI.LIMITS.MAX_MESSAGES`. |
 
 ### EMBEDDINGS
 

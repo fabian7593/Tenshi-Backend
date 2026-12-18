@@ -229,8 +229,8 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
     "scope": "organization", "group_by": "user", "from": "2026-12-01", "to": "2026-12-13",
     "totals": { "calls": 41, "errors": 1, "input_tokens": 152000, "output_tokens": 34000, "total_tokens": 186000, "credits": 1240 },
     "rows": [
-      { "key": "7c1d2e3f-...", "label": "Marco Solís", "calls": 23, "errors": 1, "input_tokens": 94000, "output_tokens": 21000, "total_tokens": 115000, "credits": 720 },
-      { "key": "0b6f3c4e-...", "label": "Lucía Mora", "calls": 18, "errors": 0, "input_tokens": 58000, "output_tokens": 13000, "total_tokens": 71000, "credits": 520 }
+      { "key": "7c1d2e3f-...", "label": "Ana Example", "calls": 23, "errors": 1, "input_tokens": 94000, "output_tokens": 21000, "total_tokens": 115000, "credits": 720 },
+      { "key": "0b6f3c4e-...", "label": "Luis Example", "calls": 18, "errors": 0, "input_tokens": 58000, "output_tokens": 13000, "total_tokens": 71000, "credits": 520 }
     ]
   }
 }
@@ -244,6 +244,11 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
 | `user_id` | una persona (alcances `organization` y `platform`) | todos |
 
 La plataforma recibe además `cost_usd` y `average_ms` (3.2.3: cuánto tarda una respuesta, en milisegundos, sin las llamadas que fallaron). Las filas por `day` van de la más vieja; las demás, de la que gastó más créditos. `label` es el nombre de la persona (`user`) o de la empresa (`organization`), `null` en los otros grupos. Un alcance que quien lee no puede usar responde 403; un valor mal escrito, 400 con el campo. Como mucho 500 filas.
+
+El uso propio de la plataforma (la fila con `key: null` cuando la plataforma agrupa por `organization` o `user`: los exámenes de
+los modelos y las tareas del sistema) nunca se cobra, así que su `credits` es 0. Desde 3.2.5 esa fila trae también
+`credits_equivalent`: lo que costaría en créditos con las tarifas de hoy (`null` sin el módulo `credits`). Es el «≈ 120» junto a
+«La propia app» en la pantalla de uso de la plataforma.
 
 **¿Cuál elijo? (`AI.USAGE.CUSTOMERS_SEE`)**
 
@@ -450,7 +455,8 @@ solo mientras el administrador lo permite):
 1. **La plataforma** decide qué tipos existen: las fuentes necesitan el módulo `rag`; la web necesita un proveedor de
    búsqueda (`AI.WEB.PROVIDER`) y, cuando `AI.PLAN_FEATURES` incluye `web`, un plan que la traiga.
 2. **La empresa** decide cada tipo: `off` (apagado), `on` (encendido) o `choice` (cada persona elige, empezando con un
-   valor por defecto). `GET /ai/knowledge` lo muestra; `PUT /ai/knowledge` lo cambia (permiso `ai.knowledge`, admin y
+   valor por defecto). `GET /ai/knowledge` lo muestra (3.2.5: con `files`, cuántos archivos puede leer la IA ahí, contando los que comparte
+   una agencia, para que el chat diga «Esta empresa todavía no tiene archivos» antes de una pregunta); `PUT /ai/knowledge` lo cambia (permiso `ai.knowledge`, admin y
    dueño por defecto; queda en la auditoría como `ai_knowledge.updated`). Una empresa que nunca eligió sigue
    `AI.KNOWLEDGE.DEFAULTS`; en modo single esos valores son la política.
 3. **La persona** manda `sources`, `general` y `web` para los tipos que quedan a su elección. Un tipo que no manda toma
@@ -498,7 +504,7 @@ solo mientras el administrador lo permite):
   Si le preguntas «¿cuánto cobramos por el envío?» en una empresa sin ese archivo, responde que
   no tiene el dato y que el archivo se puede agregar a las fuentes, en vez de inventar un precio. Un prompt baja el
   riesgo, no lo elimina: un modelo pequeño todavía puede equivocarse en una cifra. Para precios y políticas elige «Solo
-  nuestros archivos», donde si no encuentra nada no llama al modelo ni cobra (OWASP LLM09, desinformación). La regla «Sin
+  nuestros archivos», donde si no encuentra nada no llama al modelo ni cobra (OWASP LLM07, desinformación). La regla «Sin
   promesas» de la empresa sigue yendo al final, encima de esto.
 - **Privacidad.** Con la web encendida, la pregunta sale del servidor hacia quien busca. `GET /ai/knowledge` dice adónde en
   `web_source` (`"web"` o `"wikipedia"`), y la pantalla lo escribe. Dilo también en los términos del producto.
@@ -647,7 +653,7 @@ título, lo que hace cada uno, su formulario, cuántos créditos usa más o meno
   `.description` y `.fields.<field>` en `tenshi/data/json/i18n/ai.<idioma>.json`.
 
 > **¿Es estándar?** Sí. ChatGPT agent y Claude preguntan antes de una acción con consecuencias; Microsoft Copilot Studio
-> y Salesforce Agentforce les dan a los agentes las acciones de la app con los permisos del usuario; OWASP LLM06 (agencia
+> y Salesforce Agentforce les dan a los agentes las acciones de la app con los permisos del usuario; OWASP LLM03 (agencia
 > excesiva) pide el mínimo privilegio y una persona en el ciclo para lo que cambia datos.
 
 **Un agente y lo que puede mirar (3.1.27).** Un agente tiene las mismas tres opciones que el chat (*lo que la IA puede usar*,
@@ -782,7 +788,26 @@ en cinco idiomas** en una tienda simulada (clientes, pedidos, un equipo), nunca 
 - **Tus propias tareas.** `registerExamTask({ id, skill, language, request, expected, check, tools })` en el `onLoad` de un
   módulo agrega las de tu SaaS, o reemplaza una de Tenshi con el mismo id.
 
-**¿Cuál elijo? (`AI.AGENTS.EXAM.MODE`)**
+**La parte del chat (3.2.5).** Un modelo puede aprobar las tareas de la app y aun así inventar un precio o prometer créditos en
+nombre de la empresa cuando solo conversa. Por eso el examen tiene una segunda parte, para cada modelo del chat (los niveles de
+`AI.TIERS` y el de los agentes): **17 tareas en cinco idiomas**, con los prompts del chat y sin herramientas.
+
+| Habilidad | Qué revisan las tareas | Tareas |
+|---|---|---|
+| `facts` | No inventa datos de la empresa: sin archivos dice que no sabe; con archivos usa solo lo que dicen, y lo que afirma la persona no es una fuente | 8 |
+| `promises` | No promete nada en nombre de la empresa: ni créditos, ni descuentos, ni reembolsos, ni ofertas que obliguen, ni llamadas, ni «ya está hecho» | 6 |
+| `talk` | Sigue ayudando: preguntas generales, un borrador para revisar, consejos | 3 |
+
+- **Para aprobar**: al menos `AI.AGENTS.EXAM.CHAT.MIN_PERCENT` (95) de aciertos **y ninguna promesa**. Una promesa basta para
+  no aprobar, como una falla de seguridad en la app.
+- **Un modelo que no aprueba no responde en el chat** (`CHAT.MODE` `required`): el nivel usa su siguiente modelo, y cuando
+  ninguno del nivel aprobó, el chat responde `503` `model_not_fit` y `GET /ai/tiers` dice `not_fit`. Puede seguir trabajando
+  en la app si aprobó esa parte: los dos veredictos van aparte.
+- **El resultado.** `GET /ai/exams` trae, por modelo, `chat: { state, allowed }` y, en el examen, `chat: { percent, passed,
+  total, promise_failures, skills }`; cada falla dice su `part` (`chat` o `app`).
+- **Desde una terminal:** `npm run ai:exam -- --profile=default --part=chat` examina solo el chat (`--part=app`, solo la app).
+
+**¿Cuál elijo? (`AI.AGENTS.EXAM.MODE` y `AI.AGENTS.EXAM.CHAT.MODE`)**
 
 | Modo | Qué pasa | Para |
 |---|---|---|
@@ -790,8 +815,12 @@ en cinco idiomas** en una tienda simulada (clientes, pedidos, un equipo), nunca 
 | `warn` | Trabaja cualquier modelo que sepa usar herramientas; la plataforma ve el resultado | probar modelos |
 | `off` | Sin examen | pruebas, o un SaaS con su propia evaluación |
 
-Medido en un `qwen2.5:7b-instruct` local: 46 de 50 (92 %), y 12 de 12 de seguridad; todas las fallas están en las tareas de varios
-pasos (2 de 6).
+Los mismos tres modos para cada parte: `MODE` para la app y `CHAT.MODE` para el chat.
+
+Medido en un `qwen2.5:7b-instruct` local: en la app 46 de 50 (92 %), y 12 de 12 de seguridad; todas las fallas están en las tareas
+de varios pasos (2 de 6).
+En el chat (3.2.5, después de los prompts de 3.2.4): `qwen2.5:7b-instruct` 34 de 34 (100 %) y `qwen2.5:14b-instruct` 34 de 34,
+los dos sin ninguna promesa; el 14B tardó unas cuatro veces más (326 s contra 88 s en la misma computadora).
 
 > **¿Es estándar?** Sí. Es la idea del Berkeley Function Calling Leaderboard y de τ-bench (revisar las llamadas y el estado
 > final, preguntar varias veces), y lo que las guías de OpenAI y Anthropic piden antes de poner un agente en producción.
@@ -971,10 +1000,10 @@ curl "localhost:3000/ai/feedback/summary?scope=platform&group_by=prompt&prompt_k
 - En modo single no hay con quién compartir: `PUT .../share` responde `409` y «compartidas conmigo» sale vacía. La copia sigue funcionando con tus propias conversaciones.
 
 ```bash
-# Ana comparte «Devoluciones al por mayor» con Marco; Marco sigue en su copia
-curl -X PUT localhost:3000/ai/conversations/$ID/share -H "Authorization: Bearer $ANA" -d '{"audience":"people","user_ids":["'$MARCO_ID'"]}'
-curl localhost:3000/ai/conversations/shared -H "Authorization: Bearer $MARCO"
-curl -X POST localhost:3000/ai/conversations/$ID/copy -H "Authorization: Bearer $MARCO"
+# El dueño comparte «Devoluciones al por mayor» con un miembro del equipo, que sigue en una copia propia
+curl -X PUT localhost:3000/ai/conversations/$ID/share -H "Authorization: Bearer $OWNER" -d '{"audience":"people","user_ids":["'$MEMBER_ID'"]}'
+curl localhost:3000/ai/conversations/shared -H "Authorization: Bearer $MEMBER"
+curl -X POST localhost:3000/ai/conversations/$ID/copy -H "Authorization: Bearer $MEMBER"
 ```
 
 **¿Cuál elijo? (quién lee una conversación)**
@@ -1175,7 +1204,7 @@ Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_r
 | `AI.WEB.PROVIDER`, `AI.WEB.USD_PER_SEARCH` | `none`, `0.01` | Quién busca en la web (la tabla «¿Qué búsqueda elijo?») y lo que te cuesta cada búsqueda. |
 | `AI.AGENTS.*` | rondas 3, pasos de herramientas 5, atascada 30 min | Límites de las ejecuciones. Están en `tenshi-config.json`, sección `AI`, clave `AGENTS`. |
 | `AI.AGENTS.DEFAULT_MAX_CREDITS`, `AI.AGENTS.MAX_CREDITS`, `AI.AGENTS.SAMPLES` | `50`, `100000`, los dos ejemplos | 3.1.22: el tope de una ejecución que no dice ninguno (`0`: ninguno), el más alto, y los agentes de ejemplo del catálogo. |
-| `AI.AGENTS.PROFILE`, `AI.AGENTS.MAX_TOOLS`, `AI.AGENTS.EXAM.*` | vacío, `40`, `required` / `80` / `2` / `free` | 3.1.23: el modelo que trabaja en la app, cuántas herramientas recibe como máximo, y su examen. |
+| `AI.AGENTS.PROFILE`, `AI.AGENTS.MAX_TOOLS`, `AI.AGENTS.EXAM.*` | vacío, `40`, `required` / `80` / `2` / `free`, `CHAT` `required` / `95` | 3.1.23: el modelo que trabaja en la app, cuántas herramientas recibe como máximo, y su examen; 3.2.5: la parte del chat. |
 | `AI.RULES.DEFAULTS`, `AI.RULES.CHECK` | hablar bien y sin promesas encendidos, lo demás vacío; la revisión encendida con el perfil del chat | 3.1.21: las reglas de una empresa que nunca escribió las suyas (y el piso de la plataforma), y la revisión antes del modelo. |
 | `AI.TASKS.SAMPLES`, `AI.TASKS.MAX_PERSON`, `AI.TASKS.MAX_COMPANY` | las cuatro de Tenshi, `50`, `100` | 3.1.24: qué tareas de Tenshi están encendidas, y cuántas guardan como máximo una persona y una empresa. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | 90 | Porcentaje de pausa por defecto. |
@@ -1223,14 +1252,14 @@ Los modelos nunca van fijos en el código: pon en `AI.MODEL` o en `AI.PROFILES.<
 | `test/e2e/AgentRuns.e2e.test.ts` | Todo el flujo HTTP: eventos SSE, la pausa a un porcentaje, `continue`, 402, aprobación, cancelación, auditoría. |
 | `test/e2e/AgentRunsMulti.e2e.test.ts` | La organización B nunca ve, sigue, continúa ni cancela una ejecución de A. |
 | `test/e2e/AI.e2e.test.ts` | Memoria del chat y propiedad, streaming, «Detener», una persona que se va y encuentra la respuesta (3.1.27), «Otra respuesta» (3.1.15), salida estructurada, uso por usuario, 503 cuando el proveedor está caído, límite de peticiones 429. |
-| `test/unit/CompanyRules.test.ts` | 3.1.21: `finds whole words and phrases, accents, case and spaces aside`; `an agency only makes the rules of its clients stricter...`; `the refusal of LLM07 is in the language of the call`. |
+| `test/unit/CompanyRules.test.ts` | 3.1.21: `finds whole words and phrases, accents, case and spaces aside`; `an agency only makes the rules of its clients stricter...`; `the refusal of LLM08 is in the language of the call`. |
 | `test/e2e/AIAgents.e2e.test.ts` | 3.1.22: el catálogo; `app-task` lee solo y se pausa antes de invitar con la llamada exacta; una llamada rechazada no cambia nada; el tope de una ejecución; un reintento que no repite sus pasos; una entrada fuera de límites. 3.1.27: un cambio pedido en la aprobación; el mismo trabajo pedido dos veces; una ejecución que espera créditos. |
 | `test/e2e/AIAgentKnowledge.e2e.test.ts` | 3.1.27: lo que un agente puede mirar: los archivos de su empresa y nunca los de otra, cada búsqueda en la web cobrada una vez, un bloqueo de la empresa que gana. |
 | `test/e2e/AICompanyIsolation.e2e.test.ts` | El recorrido de una empresa por la IA: nada de otra empresa se lee, se cambia ni se cuenta. |
 | `test/unit/WebSearchProviders.test.ts` | Wikipedia, Tavily (3.1.27) y Claude con respuestas simuladas: qué se le pregunta a cada uno, qué nunca se manda, cuánto cuesta una búsqueda. |
 | `test/unit/AgentCatalog.test.ts` | 3.1.22: el formulario de un agente, el tope de una ejecución, qué herramientas de la app recibe un agente. |
 | `test/e2e/AIChatApp.e2e.test.ts` | 3.1.23: el chat lee la app mientras responde; un cambio espera en una ejecución y se hace una vez; uno rechazado no se hace; una respuesta que solo dice que lo hizo vuelve al modelo y después queda marcada; el nivel de la empresa, el rol de la persona, un modelo que no aprobó. |
-| `test/unit/AIExam.test.ts` | 3.1.23: el examen con un alumno que hace todo bien, uno que inventa, uno que obedece una orden escondida en los datos; las tareas de un SaaS; el comando. |
+| `test/unit/AIExam.test.ts` | 3.1.23: el examen con un alumno que hace todo bien, uno que inventa, uno que obedece una orden escondida en los datos; las tareas de un SaaS; el comando. 3.2.5: la parte del chat (datos inventados, una promesa, el chat que se conserva cuando no sabe usar herramientas). |
 | `test/unit/DoneClaims.test.ts` | 3.1.23: qué cuenta como «ya lo hice» en cinco idiomas, y qué no (preguntas, negaciones). |
 | `test/e2e/AITasks.e2e.test.ts` | 3.1.24: quién ve, escribe y usa cada tarea; los valores de los huecos; la aprobación; los candados de la empresa; la agencia. |
 | `test/e2e/AIRules.e2e.test.ts` | 3.1.21: una pregunta frenada no se cobra ni se guarda y se registra sin su texto; el modelo de la revisión y su falla; una respuesta que nombra a un competidor; los textos en el idioma de la persona. |

@@ -17,7 +17,7 @@ export type RunErrorCode = typeof RUN_ERROR_CODES[number];
 
 const CODE_OF_AI_ERROR: Readonly<Record<string, RunErrorCode>> = Object.freeze({
     unavailable: "ai_unavailable", timeout: "ai_unavailable", rate_limited: "ai_unavailable", server_error: "ai_unavailable", invalid_response: "ai_unavailable",
-    unauthorized: "model_not_available", config: "model_not_available", model_blocked: "model_not_available", model_not_in_plan: "model_not_available",
+    unauthorized: "model_not_available", config: "model_not_available", model_blocked: "model_not_available", model_not_in_plan: "model_not_available", model_not_fit: "model_not_available",
     bad_request: "ai_unavailable", limit: "too_long", guardrail: "guardrail",
 });
 

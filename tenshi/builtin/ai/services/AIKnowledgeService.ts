@@ -3,6 +3,8 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { AI_APP_LEVELS, AIAppLevel, AIKnowledgeKind, AIKnowledgeMode, AI_KNOWLEDGE_KINDS, AI_KNOWLEDGE_MODES } from "@TenshiJS/config/ConfigManager";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import { ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag/RagSpace";
+import { ragService } from "@TenshiJS/ai/rag/RagService";
+import { sharingAgencyOfRequest, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess";
 import { isAIPieceOn, pieceState } from "@TenshiJS/ai/AIFeatures";
 import { aiTierService, AITier } from "@TenshiJS/ai/AITiers";
 import { RunKnowledge, RunKnowledgeKind } from "@TenshiJS/ai/agents/RunKnowledge";
@@ -152,6 +154,18 @@ export class AIKnowledgeService {
         return organizationId === null ? null : `${ORGANIZATION_SPACE_PREFIX}${organizationId}`;
     }
 
+    /**
+     * 3.2.5: the files of the space of [userId] and the ones its agency shares with it (read in the agency, only the shared
+     * ones). 0 without the module rag.
+     */
+    private async fileCount(userId: string): Promise<number> {
+        if (!isModuleActive("rag")) return 0;
+        const own = await ragService().countInSpace(spaceOfUser(userId));
+        const agencyId = await sharingAgencyOfRequest();
+        if (agencyId === null) return own;
+        return own + (await ragService().listShared(agencyId, { collection: null, status: null }, 1, 1)).total;
+    }
+
     private async row(space: string): Promise<PolicyRow | null> {
         const ds = await Database.getInstance();
         const rows: PolicyRow[] = await ds.query(
@@ -206,8 +220,9 @@ export class AIKnowledgeService {
      * available and why not, locked (I may not change it) and value (what the chat uses when I send nothing).
      */
     async view(viewer: AIViewer) {
-        const [{ policy, row }, unavailable, webCredits, canEdit, { tiers }] = await Promise.all([
-            this.policy(), this.unavailable(viewer.userId), this.webCredits(), this.mayEdit(viewer), aiAppService().availability(viewer.userId)]);
+        const [{ policy, row }, unavailable, webCredits, canEdit, { tiers }, files] = await Promise.all([
+            this.policy(), this.unavailable(viewer.userId), this.webCredits(), this.mayEdit(viewer), aiAppService().availability(viewer.userId),
+            this.fileCount(viewer.userId)]);
         const kinds = Object.fromEntries(AI_KNOWLEDGE_KINDS.map(kind => {
             const reason = unavailable[kind];
             const rule = policy[kind];
@@ -229,6 +244,8 @@ export class AIKnowledgeService {
             custom: row !== null,
             can_edit: canEdit,
             web_credits: webCredits,
+            // 3.2.5: how many files the AI may read here (the company's and the ones its agency shares); 0: the chat says there are none
+            files,
             // 3.1.26: where a search looks, so the person knows what to expect and where the question goes (null: there is none)
             web_source: config.AI.WEB.PROVIDER === "none" ? null : config.AI.WEB.PROVIDER === "wikipedia" ? "wikipedia" : "web",
             updated_by: await this.authorOf(row?.updated_by ?? null),

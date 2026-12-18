@@ -18,7 +18,7 @@
 
 A **guardrail** is a small step that looks at one moment of an AI call and can change it, refuse it, or only record what it saw. The moments are: the **input** (before the request goes to the model), the **output** (the answer before your code gets it), a **tool call** (before the tool runs) and a **tool result** (before the model reads it).
 
-Tenshi ships seven built-in guardrails, all on by default. Together they cover the ten risks of the **OWASP Top 10 for LLM Applications (2025)**. You never have to call them: `AIClient` runs them on every chat, streamed, structured and tool-loop call.
+Tenshi ships seven built-in guardrails, all on by default. Together they cover the ten risks of the **OWASP Top 10 for LLM Applications (2026)**. You never have to call them: `AIClient` runs them on every chat, streamed, structured and tool-loop call.
 
 ## 2. A small, complete example
 
@@ -140,20 +140,20 @@ flowchart LR
 
 Order of the built-in steps: `consumption`, `prompt_injection`, `sensitive_data`, `untrusted_content`, `system_prompt_leak`, `output_handling`, `tool_policy`, then the guardrails you registered. A step can: **change** the call (redact, remove, fence, limit, replace), **refuse** it (`AIGuardrailError`, HTTP 422, the call never reaches the provider), or only **flag** it. Each finding is only a name and a detail, never the text. `ai_usage.guardrails` keeps a summary such as `sensitive_data:redacted`, and a refusal writes the security event `ai.guardrail_blocked`.
 
-**OWASP Top 10 for LLM Applications 2025: how Tenshi covers each one**
+**OWASP Top 10 for LLM Applications 2026: how Tenshi covers each one**
 
 | Risk | Defense | Where |
 |---|---|---|
-| **LLM01 Prompt Injection** | `prompt_injection`: patterns in English and Spanish on the normalized text (NFKC, invisible characters removed) and the role markers of chat models. `MODE` is `block` (default) or `flag`. Indirect injection: `untrusted_content` fences tool results as data; a result with an injection **taints** the loop, and from then on no tool with side effects runs without a person. | input, tool_result |
-| **LLM02 Sensitive Information Disclosure** | `sensitive_data`: private keys, JWTs, cloud/AI/Git keys, `password=`, cards (Luhn) removed from what is sent and from what is answered. Email and phone only with `SENSITIVE_DATA.PII` (off by default). | input, output |
-| **LLM03 Supply Chain** | A design rule checked by a test: lockfile with exact versions and integrity hashes, no git/http dependencies, compatible licenses, optional native runtime, only known AI providers, the fake provider refused in production. | `SupplyChain.ts`, tests |
-| **LLM04 Data and Model Poisoning** | The prompt registry: a published version never changes, seeds never overwrite one, and a row altered outside Tenshi no longer matches its `content_hash` and is refused (audited). RAG is per owner and organization. See [Prompts and evals](prompts-and-evals.md). | registry |
-| **LLM05 Improper Output Handling** | `output_handling`: removes images to hosts not allowed (exfiltration by URL), `javascript:`/`data:` links and bidi characters; `escapeHtml()` to display; structured output validated by schema. | output |
-| **LLM06 Excessive Agency** | `tool_policy`: a tool with `permission` runs only if `context.can(permission)` is true (no `can`, no run); at most `MAX_CALLS_PER_TOOL` per loop; tools with side effects wait for a person. | tool_call |
-| **LLM07 System Prompt Leakage** | `system_prompt_leak`: an answer that repeats 12+ consecutive words of the system prompt is replaced by "I can't share my instructions." in the language of the person of the call (3.1.21; English without one); asking for the prompt is refused (`reveal_prompt`); templates with secrets are rejected. | output |
-| **LLM08 Vector and Embedding Weaknesses** | RAG search always by owner + collection + organization and only vectors of the active model; retrieved chunks are fenced and escaped. See [Embeddings, RAG](embeddings-and-rag.md). | RAG |
-| **LLM09 Misinformation** | RAG keeps only real citations and, with `AI.RAG.REQUIRE_CITATIONS` (true), replaces an answer with no citation by "I could not confirm that in the documents."; the eval judge must quote the answer it judges. | RAG, evals |
-| **LLM10 Unbounded Consumption** | `consumption`: `max_tokens` lowered to `AI.LIMITS.MAX_OUTPUT_TOKENS` (4096), at most `MAX_MESSAGES` (200); plus `MAX_INPUT_CHARS`, `AI.RATE_LIMIT`, AI credits and the bounded tool loop. | input |
+| **LLM01 Prompt Injection** | `prompt_injection`: patterns in the five languages of Tenshi (English, Spanish, Portuguese, Japanese, Chinese) on the normalized text (NFKC, invisible characters removed) and the role markers of chat models. Since 3.2.5 the invisible and tag characters (U+E0000 to U+E007F, the "ASCII smuggling" of the 2026 list) are also taken out of the message that goes to the model. `MODE` is `block` (default) or `flag`. Indirect injection: `untrusted_content` fences tool results as data; a result with an injection **taints** the loop, and from then on no tool with side effects runs without a person. | input, tool_result |
+| **LLM02 Sensitive Information Disclosure** | `sensitive_data`: private keys, JWTs, cloud/AI/Git keys, `password=`, cards (Luhn) removed from what is sent and from what is answered. Email and phone only with `SENSITIVE_DATA.PII` (off by default). Since 3.2.5 the history keeps a pasted secret redacted too (the title and the messages of a conversation). | input, output, history |
+| **LLM03 Excessive Agency** | `tool_policy`: a tool with `permission` runs only if `context.can(permission)` is true (no `can`, no run); at most `MAX_CALLS_PER_TOOL` per loop; tools with side effects wait for a person. | tool_call |
+| **LLM04 Supply Chain** | A design rule checked by a test: lockfile with exact versions and integrity hashes, no git/http dependencies, compatible licenses, optional native runtime, only known AI providers, the fake provider refused in production. | `SupplyChain.ts`, tests |
+| **LLM05 Data and Model Poisoning** | The prompt registry: a published version never changes, seeds never overwrite one, and a row altered outside Tenshi no longer matches its `content_hash` and is refused (audited). RAG is per owner and organization. See [Prompts and evals](prompts-and-evals.md). | registry |
+| **LLM06 Unbounded Consumption** | `consumption`: `max_tokens` lowered to `AI.LIMITS.MAX_OUTPUT_TOKENS` (4096), at most `MAX_MESSAGES` (200); plus `MAX_INPUT_CHARS`, `AI.RATE_LIMIT`, AI credits and the bounded tool loop. | input |
+| **LLM07 Misinformation** | RAG keeps only real citations and, with `AI.RAG.REQUIRE_CITATIONS` (true), replaces an answer with no citation by "I could not confirm that in the documents."; since 3.2.5 the chat with only the sources does the same ("I could not confirm that in your sources."). The prompts of the chat never fill a gap with a guess, and a model answers in the chat only after it passes the exam of the chat (see [AI and agents](ai-and-agents.md)). The eval judge must quote the answer it judges. | RAG, chat, evals |
+| **LLM08 Hidden Context Exposure** | `system_prompt_leak`: an answer that repeats 12+ consecutive words of the system prompt is replaced by "I can't share my instructions." in the language of the person of the call (3.1.21; English without one); asking for the prompt is refused (`reveal_prompt`); templates with secrets are rejected. | output |
+| **LLM09 Vector and Embedding Weaknesses** | RAG search always by owner + collection + organization and only vectors of the active model; retrieved chunks are fenced and escaped. See [Embeddings, RAG](embeddings-and-rag.md). | RAG |
+| **LLM10 Improper Output Handling** | `output_handling`: removes images to hosts not allowed (exfiltration by URL), `javascript:`/`data:` links, bidi and invisible characters, and (3.2.5) the control sequences of a terminal (ANSI colors, OSC 52, which writes to the clipboard); `escapeHtml()` to display; structured output validated by schema. | output |
 
 **Switches** (`AI.GUARDRAILS`, see [CONFIGURATION.md](../CONFIGURATION.md); all hot-reloadable):
 
@@ -193,7 +193,7 @@ A call from your code can skip one by name with `context.guardrails.skip: ["syst
 
 | File | What to look for |
 |---|---|
-| `test/unit/OwaspLlmTop10.test.ts` | One `describe` per risk (`LLM01 Prompt Injection` ... `LLM10 Unbounded Consumption`). Start with `direct: a message that tries to override the instructions is refused before anything is sent (also in Spanish and hidden)` and `indirect: a tool result with instructions goes fenced as data, and then no tool with side effects runs without a person`. |
+| `test/unit/OwaspLlmTop10.test.ts` | One `describe` per risk (`LLM01 Prompt Injection` ... `LLM06 Unbounded Consumption`). Start with `direct: a message that tries to override the instructions is refused before anything is sent (also in Spanish and hidden)` and `indirect: a tool result with instructions goes fenced as data, and then no tool with side effects runs without a person`. |
 | `test/unit/Guardrails.test.ts` | `every built-in guardrail is on by default; ENABLED false turns them all off; a call skips one by name`; `a guardrail of the application runs after the built-in ones at every stage`; `finds the secrets of the usual providers, only the card numbers that pass Luhn...`; `a streamed call: the input steps refuse, and the whole answer is guarded at the end`. |
 | `test/e2e/Prompts.e2e.test.ts` | The guardrail test at the end: `/ai/chat` answers 422, nothing reaches the provider, `ai_usage` has `prompt_injection:blocked` and the audit has the security event. |
 

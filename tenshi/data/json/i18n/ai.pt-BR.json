@@ -33,6 +33,7 @@
     "tasks.ask-files.fields.topic.placeholder": "Custos de envio",
     "chat.notAnswered": "Não consegui responder. Pergunte de novo.",
     "chat.noCredits": "Não consegui responder: os créditos de IA acabaram.",
+    "chat.unconfirmedSources": "Não consegui confirmar isso nas suas fontes.",
     "runs.failed.ai_unavailable": "A IA não respondeu. Tente de novo em um momento.",
     "runs.failed.model_not_available": "O modelo de IA desta tarefa não está disponível agora.",
     "runs.failed.too_long": "Era longo demais para o modelo de IA. Tente com um texto mais curto.",

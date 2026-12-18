@@ -33,6 +33,7 @@
     "tasks.ask-files.fields.topic.placeholder": "运费",
     "chat.notAnswered": "我没能回答这个问题。请再问一次。",
     "chat.noCredits": "我没能回答这个问题：AI 点数已用完。",
+    "chat.unconfirmedSources": "我无法在你的资料中确认这一点。",
     "runs.failed.ai_unavailable": "AI 没有响应。请稍后再试。",
     "runs.failed.model_not_available": "此任务的 AI 模型目前不可用。",
     "runs.failed.too_long": "对 AI 模型来说太长了。请用较短的文本再试。",

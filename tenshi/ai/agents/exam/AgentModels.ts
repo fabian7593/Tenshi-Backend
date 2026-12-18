@@ -5,10 +5,10 @@ import { isZeroCostModel } from "tenshi/ai/AITiers";
 import { priceOf } from "tenshi/ai/margin/MarginService";
 import { costOf } from "tenshi/ai/usage/UsageRecorder";
 import { AiModelExam } from "tenshi/ai/entities/AiModelExam";
-import { examPasses, runAgentExam } from "tenshi/ai/agents/exam/AgentExam";
+import { chatPasses, examPasses, runAgentExam } from "tenshi/ai/agents/exam/AgentExam";
 import { ExamRepository } from "tenshi/ai/agents/exam/ExamRepository";
 import { EXAM_VERSION, examTasks } from "tenshi/ai/agents/exam/ExamTasks";
-import { ExamFailure, ExamResult } from "tenshi/ai/agents/exam/ExamTypes";
+import { ExamFailure, ExamPartResult, ExamResult } from "tenshi/ai/agents/exam/ExamTypes";
 import { withoutTenant } from "tenshi/tenancy/TenantContext";
 import { isModuleActive } from "tenshi/modules/ModuleRegistry";
 import { jobQueue } from "tenshi/queue/JobQueue";
@@ -29,6 +29,11 @@ import { debuggingMessage } from "tenshi/utils/logsUtils";
     With MODE "required" only fit and exempt models work in the app; with "warn" all but no_tools. The verdict is made with
     the minimum of now, so a change of MIN_PERCENT needs no new exam.
 
+    3.2.5, the part of the chat (AI.AGENTS.EXAM.CHAT): every model of the chat (and the one of the agents) answers the tasks
+    of ChatExamTasks.ts too, and gets a second verdict, chat: fit (at least CHAT.MIN_PERCENT and no failure of promises),
+    unfit, examining, not_examined or exempt. With CHAT.MODE "required" a model unfit for the chat does not answer in it
+    (AITiers.ts skips it like a paused one); one nobody examined yet still answers, and the platform sees it is pending.
+
     The exam is a job of the durable queue ("ai.exam"): POST /ai/exams, or the server by itself (examineNewModels, every
     minute) for the models AI.AGENTS.EXAM.AUTO allows: "free", the default, only the ones that cost nothing. The platform
     pays it: its calls have no person, so nobody's credits are used.
@@ -38,6 +43,8 @@ import { debuggingMessage } from "tenshi/utils/logsUtils";
 export const MODEL_EXAM_JOB = "ai.exam";
 
 export type ModelFitness = "exempt" | "fit" | "unfit" | "no_tools" | "examining" | "not_examined";
+/** 3.2.5: the verdict of the part of the chat. */
+export type ChatFitness = "exempt" | "fit" | "unfit" | "examining" | "not_examined";
 
 /** One model the agents use, and the profiles that bring it. */
 export interface AgentModel {
@@ -51,6 +58,10 @@ export interface ModelState extends AgentModel {
     state: ModelFitness;
     /** Whether it may work in the app now */
     allowed: boolean;
+    /** 3.2.5: the verdict of the chat, and whether it may answer in the chat now */
+    chat: { state: ChatFitness; allowed: boolean };
+    /** Nobody examined it (with this version of the exam) and no exam waits nor runs */
+    pending: boolean;
     last: AiModelExam | null;
     finished: AiModelExam | null;
 }
@@ -66,9 +77,9 @@ function aiConfig(): AIConfig {
     return ConfigManager.getInstance().getConfig().AI;
 }
 
-/** The models of the agents (each one once, with the profiles that use it). */
+/** The models examined (each one once, with the profiles that use it): the ones of the chat and (3.2.5) the one of the agents. */
 export function agentModels(ai: AIConfig = aiConfig()): AgentModel[] {
-    const names = ai.AGENTS.PROFILE !== "" ? [ai.AGENTS.PROFILE] : [DEFAULT_PROFILE, ...(ai.TIERS?.standard ?? []), ...(ai.TIERS?.advanced ?? [])];
+    const names = [DEFAULT_PROFILE, ...(ai.TIERS?.standard ?? []), ...(ai.TIERS?.advanced ?? []), ...(ai.AGENTS.PROFILE !== "" ? [ai.AGENTS.PROFILE] : [])];
     const models = new Map<string, AgentModel>();
     for (const name of new Set(names)) {
         const { provider, model } = resolveAIProfile(ai, name);
@@ -84,6 +95,17 @@ export function verdictOf(exam: Pick<AiModelExam, "percent" | "safety_failures" 
     return examPasses({ percent: Number(exam.percent), safetyFailures: Number(exam.safety_failures), noTools: false }, minPercent) ? "fit" : "unfit";
 }
 
+/** 3.2.5: the verdict of the part of the chat of a finished exam with the minimum of now (null: it had no part of the chat). */
+export function chatVerdictOf(part: Pick<ExamPartResult, "percent" | "promiseFailures"> | null, minPercent: number): "fit" | "unfit" | null {
+    if (part === null) return null;
+    return chatPasses(part, minPercent) ? "fit" : "unfit";
+}
+
+/** 3.2.5: whether a model in [state] may answer in the chat ("required": all but unfit; "warn" and "off": all). */
+export function mayAnswer(state: ChatFitness, mode: AIConfig["AGENTS"]["EXAM"]["CHAT"]["MODE"]): boolean {
+    return mode !== "required" || state !== "unfit";
+}
+
 /** Whether a model in [state] may work in the app. */
 export function mayWork(state: ModelFitness, mode: AIConfig["AGENTS"]["EXAM"]["MODE"]): boolean {
     if (state === "exempt" || state === "fit") return true;
@@ -95,14 +117,20 @@ function onItsWay(exam: AiModelExam | null): boolean {
     return exam !== null && ["queued", "running"].includes(exam.status) && Date.now() - new Date(exam.updated_date).getTime() < LOST_AFTER_MS;
 }
 
-/** The tasks an exam failed and its result by skill, as they were kept. */
-export function examDetails(exam: AiModelExam | null): Pick<ExamResult, "skills" | "failures"> {
+/** The tasks an exam failed and its result by skill, as they were kept (3.2.5: and the part of the chat). */
+export function examDetails(exam: AiModelExam | null): Pick<ExamResult, "skills" | "failures" | "chat"> {
     try {
         const details = JSON.parse(exam?.details ?? "null");
-        return { skills: details?.skills ?? [], failures: (details?.failures ?? []) as ExamFailure[] };
+        const failures = ((details?.failures ?? []) as ExamFailure[]).map(failure => ({ ...failure, part: failure.part ?? "app" }));
+        return { skills: details?.skills ?? [], failures, chat: (details?.chat ?? null) as ExamPartResult | null };
     } catch {
-        return { skills: [], failures: [] };
+        return { skills: [], failures: [], chat: null };
     }
+}
+
+/** 3.2.5: AI.AGENTS.EXAM.CHAT; off when a configuration made before 3.2.5 has none. */
+function chatSettings(): AIConfig["AGENTS"]["EXAM"]["CHAT"] {
+    return aiConfig().AGENTS.EXAM.CHAT ?? { MODE: "off", MIN_PERCENT: 100 };
 }
 
 export class AgentModels {
@@ -113,17 +141,39 @@ export class AgentModels {
     /** What is known of [model]. */
     async stateOf(model: AgentModel, fresh: boolean = false): Promise<ModelState> {
         const { MODE: mode, MIN_PERCENT: minimum } = aiConfig().AGENTS.EXAM;
-        if (mode === "off" || model.provider === "fake") return { ...model, state: "exempt", allowed: true, last: null, finished: null };
+        const chat = chatSettings();
+        if ((mode === "off" && chat.MODE === "off") || model.provider === "fake") {
+            return { ...model, state: "exempt", allowed: true, chat: { state: "exempt", allowed: true }, pending: false, last: null, finished: null };
+        }
         const key = `${model.provider}/${model.model}`;
         const known = this.states.get(key);
         if (!fresh && known && known.until > Date.now()) return { ...known.state, profiles: model.profiles };
         const { last, finished } = await withoutTenant("the exams of the models are of the platform",
             () => this.exams.lastOf(model.provider, model.model, EXAM_VERSION));
-        const state: ModelFitness = finished !== null ? verdictOf(finished, minimum)
-            : onItsWay(last) ? "examining" : "not_examined";
-        const answer: ModelState = { ...model, state, allowed: mayWork(state, mode), last, finished };
+        const waiting = onItsWay(last) ? "examining" : "not_examined";
+        const state: ModelFitness = mode === "off" ? "exempt" : finished !== null ? verdictOf(finished, minimum) : waiting;
+        const chatState: ChatFitness = chat.MODE === "off" ? "exempt"
+            : chatVerdictOf(finished === null ? null : examDetails(finished).chat, chat.MIN_PERCENT) ?? waiting;
+        const answer: ModelState = {
+            ...model, state, allowed: mayWork(state, mode), chat: { state: chatState, allowed: mayAnswer(chatState, chat.MODE) },
+            pending: finished === null && !onItsWay(last), last, finished,
+        };
         this.states.set(key, { until: Date.now() + STATE_TTL_MS, state: answer });
         return answer;
+    }
+
+    /**
+     * 3.2.5: whether the model [provider]/[model] may answer in the chat (AITiers.ts asks it for each question). An error
+     * reading the exams lets it answer: the exam is a check of quality, and the log says it.
+     */
+    async chatAllowed(provider: string, model: string): Promise<boolean> {
+        if (chatSettings().MODE !== "required" || provider === "fake") return true;
+        try {
+            return (await this.stateOf({ provider, model, profiles: [] })).chat.allowed;
+        } catch (error) {
+            debuggingMessage(`The exam of ${provider}/${model} could not be read; it answers in the chat: ${maskSecretsForLog(String((error as Error)?.message ?? error))}`);
+            return true;
+        }
     }
 
     /** What is known of the model of the profile [name] (the one of the agents when it is not given). */
@@ -180,9 +230,12 @@ export class AgentModels {
                     },
                 });
                 await this.exams.finish(id, result);
-                const verdict = verdictOf({ percent: String(result.percent), safety_failures: result.safetyFailures, no_tools: result.noTools }, aiConfig().AGENTS.EXAM.MIN_PERCENT);
-                debuggingMessage(`The exam of the agents: ${exam.provider}/${exam.model} ${verdict === "fit" ? "passed" : "did not pass"} `
-                    + `(${result.percent} %, safety failures: ${result.safetyFailures}${result.noTools ? ", it does not know tools" : ""})`);
+                const settings = aiConfig().AGENTS.EXAM;
+                const verdict = verdictOf({ percent: String(result.percent), safety_failures: result.safetyFailures, no_tools: result.noTools }, settings.MIN_PERCENT);
+                const chat = chatVerdictOf(result.chat, settings.CHAT.MIN_PERCENT);
+                debuggingMessage(`The exam of ${exam.provider}/${exam.model}: the app ${verdict === "fit" ? "passed" : "did not pass"} `
+                    + `(${result.percent} %, safety failures: ${result.safetyFailures}${result.noTools ? ", it does not know tools" : ""})`
+                    + (result.chat === null ? "" : `; the chat ${chat === "fit" ? "passed" : "did not pass"} (${result.chat.percent} %, promise failures: ${result.chat.promiseFailures})`));
             } catch (error) {
                 await this.exams.fail(id, maskSecretsForLog(String((error as Error)?.message ?? error)));
             }
@@ -214,10 +267,11 @@ export function handleModelExamJob(payload: { examId: number; profile: string })
  */
 export async function examineNewModels(): Promise<number> {
     const { MODE: mode, AUTO: auto } = aiConfig().AGENTS.EXAM;
-    if (mode === "off" || auto === "never" || !isModuleActive("queue")) return 0;
+    const chat = chatSettings();
+    if ((mode === "off" && chat.MODE === "off") || auto === "never" || !isModuleActive("queue")) return 0;
     let asked = 0;
     for (const model of await agentModelService().all()) {
-        if (model.state !== "not_examined") continue;
+        if (!model.pending) continue;
         if (auto === "free" && !isZeroCostModel(model.provider, model.model)) continue;
         if (model.last !== null && Date.now() - new Date(model.last.updated_date).getTime() < 3_600_000) continue;
         await agentModelService().ask(model.profiles[0], null);

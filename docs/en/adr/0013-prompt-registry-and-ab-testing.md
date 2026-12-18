@@ -4,7 +4,7 @@
 
 ## Context
 
-System prompts were strings in the configuration or in code. Changing one needed a deploy, there was no history, no way to roll back, no way to compare two versions, and a prompt edited directly in the database could poison the model (OWASP LLM04, data and model poisoning).
+System prompts were strings in the configuration or in code. Changing one needed a deploy, there was no history, no way to roll back, no way to compare two versions, and a prompt edited directly in the database could poison the model (OWASP LLM05, data and model poisoning).
 
 ## Decision
 

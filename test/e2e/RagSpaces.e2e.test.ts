@@ -210,5 +210,10 @@ describeWithDb('e2e 3.1.8 multi-tenant: the sources of each space, their version
         // Another company is no client of the agency: nothing found, no model (3.1.23: without the app, where it could look too)
         expect((await api().post('/ai/chat').set(as('bOwner')).send({ message: 'What does the zircon style guide say?', sources: true, general: false, app: false })).body.data.finish_reason)
             .toBe('no_sources');
+        // 3.2.5: what the chat says before a question: the files the AI may read (the agency's shared one counts; none in B)
+        const files = async (who: string) => (await api().get('/ai/knowledge').set(as(who))).body.data.files;
+        expect(await files('wsOwner')).toBeGreaterThanOrEqual(1);
+        expect(await files('agOwner')).toBeGreaterThanOrEqual(1);
+        expect(await files('bOwner')).toBe(0);
     });
 });

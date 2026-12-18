@@ -39,20 +39,20 @@ Not sure? Take the simplest one that covers your **first ten customers**, or let
 
 ## 1. Who is who
 
-Most mistakes start here, so fix these names first. The names in the last column are invented: they are the ones of the demo.
+Most mistakes start here, so fix these names first.
 
-| Who | What they do | Do they pay? | In the demo |
-|---|---|---|---|
-| **Super admin** | The owner of the SaaS: you. Creates the plans and the prices, sees every company, every payment and the metrics, can suspend a company or enter it as support | No. **They collect** | The administrator of the platform |
-| **Owner of a company** | The real customer. Signs up, creates the company, invites the team, chooses the plan. Can own several companies with the same account | **Yes**, for each company | Lucía, owner of *Panadería Luna* and *Taller Sol* |
-| **Owner of an agency** | The same, but the company has clients, and each client gets a workspace | **Yes**, one plan that covers its clients (or each client pays: you decide) | Lucía, owner of *Agencia Nube* |
-| **Team** (admins and members) | Work in the company with the role they were given | No, unless they create a company of their own | Marco (admin) and Sofía |
-| **People of a client** | Sign in to the workspace of their own business. They never see the agency, nor the other clients | Not to you. They pay the agency, outside Tenshi (unless `SUB_ACCOUNT_BILLING` is `each`) | The people of *Cafe Aroma* |
+| Who | What they do | Do they pay? |
+|---|---|---|
+| **Super admin** | The owner of the SaaS: you. Creates the plans and the prices, sees every company, every payment and the metrics, can suspend a company or enter it as support | No. **They collect** |
+| **Owner of a company** | A person who signs up in your SaaS to get what it offers: your customer. Creates the company, chooses the plan and, if your SaaS has teams, invites the team. Can own several companies with the same account | **Yes**, for each company |
+| **Team** (admins and members) | The team of that person: they work in the company with the role they were given. Not every SaaS has teams: in one for one person (the `personal` model) there is nobody else | No, unless they create a company of their own |
+| **Owner of an agency** | Only in a SaaS where one account manages several businesses. The same as an owner, but the company has clients, and each client gets a workspace | **Yes**, one plan that covers its clients (or each client pays: you decide) |
+| **People of a client** | Only with agencies. Sign in to the workspace of their own business. They never see the agency, nor the other clients | Not to you. They pay the agency, outside Tenshi (unless `SUB_ACCOUNT_BILLING` is `each`) |
 
 Four rules that clear almost every doubt:
 
 1. **Nobody signs in "as a company".** A person always signs in, with their email. Then they choose which company they are working in.
-2. **The company owns the plan and the data, not the person.** If Marco leaves, the plan and the work stay. (In the `personal` model there are no companies: there, the person owns both.)
+2. **The company owns the plan and the data, not the person.** If a person of the team leaves, the plan and the work stay. (In the `personal` model there are no companies: there, the person owns both.)
 3. **A client workspace is a company that belongs to another one.** Inside it there are people, data and roles of its own. The client is not the owner of the agency and cannot see it.
 4. **A seat is the place of one person who can enter.** Buy 5 seats, and 5 people enter. A pending invitation also holds a seat.
 
@@ -76,7 +76,7 @@ A full line is money that Tenshi collects for you. A dotted line is not.
 | Real example | Slack, Notion, GitHub | GoHighLevel |
 | Who pays | Each company pays for itself | The agency pays for all its clients |
 | The screen says | "3 of 10 people" | "2 of 3 client workspaces" (it has 2, the plan allows 3) |
-| Lucía, in the demo | Pays Pro for *Panadería Luna*. *Taller Sol* is free | Pays the Agency plan once, and it covers *Cafe Aroma* and *Gimnasio Fuerte* |
+| An example | A company pays Pro. A second company of the same owner pays its own plan, or is free | An agency pays the Agency plan once, and it covers its 3 clients |
 
 ## 2. The five models
 
@@ -194,7 +194,7 @@ When that person wants help, they move up to the team plan: the data is already 
 
 - **A client workspace is a whole company**, with its data, its people, its roles and its limits. There is **one level**: a client cannot have clients.
 - **The team of the agency enters by rules, not by copies.** "The admin role of the agency enters every client as admin" is one rule. "The member role enters only the clients assigned to that person" is another. Take the person out of the agency, and they are out of every client at once. From the first client, the owner of the agency enters all of them (`AGENCY_OWNER_ACCESS`, `"all"` by default).
-- **The team of the agency does not use seats in the clients.** Marco takes one seat in *Agencia Nube* and enters its two clients without taking more.
+- **The team of the agency does not use seats in the clients.** A person of the agency takes one seat in the agency and enters its clients without taking more.
 - **The people of the client never see the agency**, nor its other clients.
 - **A client can be handed over.** The client becomes the owner, starts paying for itself, and the agency can stay as a collaborator or leave.
 

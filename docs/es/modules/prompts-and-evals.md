@@ -222,7 +222,7 @@ const answer = await ai.chat(prompt.toRequest(userMessage), prompt.context({ pur
 5. **Plantillas.** `{{x}}` escapa (`& < >` como entidades, sin caracteres invisibles o de control, sin marcadores de rol) porque puede ser texto del usuario; `{{{x}}}` es crudo, para valores que controla tu código. Una variable que falta es un error que la nombra; los valores de más se ignoran. Una plantilla con algo que parece un secreto se rechaza.
 6. **A/B.** `PUT /prompts/:key/experiment { version, percent }` o `{ version, flag }` (la segmentación de un feature flag: roles, usuarios, planes). El usuario (o la ejecución) es el sujeto de un hash estable, así que la misma persona siempre ve la misma versión. `DELETE /prompts/:key/experiment` lo termina. Activar o hacer rollback también lo termina. Sin usuario ni ejecución, la llamada decide sola.
 7. **Rollback** es un solo paso: la versión anterior pasa a ser la activa y `previous_version` se limpia, así que dos rollbacks seguidos no traen de vuelta la versión mala.
-8. **Hash de integridad.** Cada versión tiene `content_hash` (SHA-256 del contenido). Si una fila se editó directamente en la base de datos, su hash ya no coincide: el registro la rechaza (falla cerrado, «fail closed») y escribe el evento de seguridad `ai_prompt.integrity_failed`, en lugar de enviar un prompt envenenado (OWASP LLM04, ver [Guardrails](guardrails.md)).
+8. **Hash de integridad.** Cada versión tiene `content_hash` (SHA-256 del contenido). Si una fila se editó directamente en la base de datos, su hash ya no coincide: el registro la rechaza (falla cerrado, «fail closed») y escribe el evento de seguridad `ai_prompt.integrity_failed`, en lugar de enviar un prompt envenenado (OWASP LLM05, ver [Guardrails](guardrails.md)).
 
 **Evals** (`tenshi/ai/evals`):
 
@@ -242,7 +242,7 @@ const answer = await ai.chat(prompt.toRequest(userMessage), prompt.context({ pur
 - **Archivos en git, versiones en la base de datos.** Los desarrolladores cambian un archivo y se usa después del arranque; los admins cambian el comportamiento en vivo sin desplegar. Si un admin publicó el suyo, el archivo queda como borrador en lugar de sobrescribirlo.
 - **Datasets como archivos.** Viven junto al código que verifican, funcionan en CI sin base de datos, y el reporte lleva el SHA-256 del archivo, así que sabes qué datos se midieron.
 - **Intervalos, no números sueltos.** Con 10 casos, 60 % y 100 % podrían ser suerte. El intervalo y `min_cases` evitan declarar un ganador a partir de ruido.
-- **El juez debe citar.** Un juez que puede decir cualquier cosa es en sí mismo una fuente de desinformación (OWASP LLM09).
+- **El juez debe citar.** Un juez que puede decir cualquier cosa es en sí mismo una fuente de desinformación (OWASP LLM07).
 - **Costo aceptado:** los evals con un modelo real cuestan tokens (corren por `AIClient` y su contabilidad), y los datasets pequeños dan intervalos anchos.
 
 ## 5. Qué protege
@@ -258,9 +258,9 @@ const answer = await ai.chat(prompt.toRequest(userMessage), prompt.context({ pur
 
 | Archivo | Qué buscar |
 |---|---|
-| `test/unit/Prompts.test.ts` | `finds the variables, escaped {{x}} and raw {{{x}}}`; `render: a missing variable is an error that names it`; `a row whose content does not match its hash is not intact (OWASP LLM04)`; `describe: A/B: which users get the version B`. |
+| `test/unit/Prompts.test.ts` | `finds the variables, escaped {{x}} and raw {{{x}}}`; `render: a missing variable is an error that names it`; `a row whose content does not match its hash is not intact (OWASP LLM05)`; `describe: A/B: which users get the version B`. |
 | `test/unit/PromptsParts.test.ts` | Los lectores de las rutas de admin y los archivos con modelo y temperatura. |
-| `test/integration/Prompts.test.ts` | `the seeds are idempotent and never replace a published version`; `a published version is never edited; a draft is...`; `A/B: a percent of the users gets the version B, always the same; a flag; and the rollback in one step`; `OWASP LLM04: a version changed in the database outside Tenshi is refused and audited as a security event`; `a step of a run records the version of its prompt, and a step that goes on keeps it`. |
+| `test/integration/Prompts.test.ts` | `the seeds are idempotent and never replace a published version`; `a published version is never edited; a draft is...`; `A/B: a percent of the users gets the version B, always the same; a flag; and the rollback in one step`; `OWASP LLM05: a version changed in the database outside Tenshi is refused and audited as a security event`; `a step of a run records the version of its prompt, and a step that goes on keeps it`. |
 | `test/e2e/Prompts.e2e.test.ts` | `an admin creates a prompt and its draft, publishes it, and a published version is never edited`; `A/B test, activate, rollback, archive and render`; `the module turned off answers 404...`. |
 | `test/unit/Evals.test.ts` | `describe: statistics` (bootstrap con semilla, AUC); `fewer scored cases than min_cases: "insufficient_data", never a pass`; `describe: the judge` (`a verdict with invented quotes gets one more chance...`); `describe: comparison of two versions`; `the CI mode fails when a metric is below its threshold...`. |
 

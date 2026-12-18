@@ -74,7 +74,7 @@ export interface AIToolContext {
     language?: string | null;
     /** Guardrails this call of the code skips by name (an eval that must see the raw answer); use it rarely */
     guardrails?: { skip?: string[] };
-    /** Whether the user of the call has a permission (the tools with a permission need it: OWASP LLM06) */
+    /** Whether the user of the call has a permission (the tools with a permission need it: OWASP LLM03) */
     can?: (permission: string) => boolean | Promise<boolean>;
     /**
      * 3.1.18: the most characters of the whole request of this call, instead of AI.LIMITS.MAX_INPUT_CHARS. Only for a
@@ -114,7 +114,7 @@ export interface ToolLoopState {
     last: AIChatResult | null;
     /**
      * A tool result had an injection inside (guardrail untrusted_content): from then on every tool
-     * with side effects waits for a person, even when an approval hook would let it run (OWASP LLM01/LLM06)
+     * with side effects waits for a person, even when an approval hook would let it run (OWASP LLM01/LLM03)
      */
     tainted?: boolean;
     /** 3.1.23: the model was told that its answer said something nobody did (only once) */
@@ -335,7 +335,7 @@ async function runOneTool(call: AIToolCall, tool: AITool | undefined, context: A
     if (problems.length > 0) {
         return done("invalid_arguments", `ERROR: invalid arguments: ${problems.join("; ")}`);
     }
-    // The permission of the tool and the calls of one tool (guardrail tool_policy, OWASP LLM06)
+    // The permission of the tool and the calls of one tool (guardrail tool_policy, OWASP LLM03)
     const { refusal } = await guardToolCall(call, tool, context, state.toolCalls);
     if (refusal !== null) {
         return done("refused", refusal);

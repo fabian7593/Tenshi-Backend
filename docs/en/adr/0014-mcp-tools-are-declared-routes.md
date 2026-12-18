@@ -14,7 +14,7 @@ The Model Context Protocol (MCP) lets an AI client call tools of a server. Tensh
 - **Stateless server** (no `Mcp-Session-Id`; GET and DELETE answer 405), valid by the specification and friendly to clusters.
 - **External MCP servers** (the client side) have definitions **frozen at sync time** and reviewed by an admin, to defend from "rug pull" and tool-description poisoning. A platform allow-list and an SSRF guard protect the connection.
 - `mcp.use_tools` is admin-only by default; `mcp.connect` goes to the client role (its tools are only what its role already allows by REST).
-- Only declared prompts are exposed (`mcpPrompts`): publishing every system prompt would be a prompt-leak (LLM07). Audits record argument **names**, never values.
+- Only declared prompts are exposed (`mcpPrompts`): publishing every system prompt would be a prompt-leak (LLM08). Audits record argument **names**, never values.
 
 ## Alternatives considered
 

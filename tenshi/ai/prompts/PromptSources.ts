@@ -22,7 +22,7 @@ import { PromptError } from "tenshi/ai/prompts/PromptTemplate";
 
     The database source keeps what it read in the cache namespace "prompts" for AI.PROMPTS.CACHE_SECONDS
     (a change of the admin clears it in every process: invalidatePromptCache). It checks the hash of
-    every version it gives (OWASP LLM04): a row changed by hand outside Tenshi is refused, audited as a
+    every version it gives (OWASP LLM05): a row changed by hand outside Tenshi is refused, audited as a
     security event, and the call fails instead of using a poisoned prompt.
 */
 
@@ -65,7 +65,7 @@ async function intact(key: string, version: StoredPromptVersion): Promise<Stored
             action: "ai_prompt.integrity_failed", entity: "ai_prompt_version", entityId: version.id, security: true, context: systemContext(),
             changes: { key, version: version.version, reason: "the content does not match its hash: the row was changed outside Tenshi" },
         });
-        debuggingMessage(`The prompt ${key} v${version.version} was changed outside Tenshi: it is refused (OWASP LLM04)`);
+        debuggingMessage(`The prompt ${key} v${version.version} was changed outside Tenshi: it is refused (OWASP LLM05)`);
     }
     throw new PromptError("integrity", `The version ${version.version} of the prompt "${key}" was changed outside Tenshi and is refused: publish a new version`);
 }

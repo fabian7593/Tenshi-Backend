@@ -33,6 +33,7 @@
     "tasks.ask-files.fields.topic.placeholder": "送料",
     "chat.notAnswered": "回答できませんでした。もう一度質問してください。",
     "chat.noCredits": "回答できませんでした。AIクレジットがなくなりました。",
+    "chat.unconfirmedSources": "ソースでそれを確認できませんでした。",
     "runs.failed.ai_unavailable": "AIが応答しませんでした。少し待ってからもう一度お試しください。",
     "runs.failed.model_not_available": "このタスクのAIモデルは現在利用できません。",
     "runs.failed.too_long": "AIモデルには長すぎました。短い文章でお試しください。",

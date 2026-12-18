@@ -169,6 +169,23 @@ describe('What a plan may use', () => {
         expect((await tiers.tiersFor(accessOfPlan(plan('free', []))))[0]).toEqual({ tier: 'standard', available: false, reason: 'needs_pack' });
         expect(await tiers.profileFor('standard', { ...accessOfPlan(plan('free', [])), boughtCredits: 10 })).toBe('cheap');
     });
+
+    it('3.2.5: for the chat, a model that did not pass the part of the chat of its exam is skipped; none left, 503 model_not_fit', async () => {
+        useAI();
+        config.MODULES.credits = false;
+        const tiers = new AITierService();
+        const starter = accessOfPlan(plan('starter', [price(900)]));
+        const exams = require('@TenshiJS/ai/agents/exam/AgentModels');
+        const fit = jest.spyOn(exams.agentModelService(), 'chatAllowed').mockImplementation(async (...args: unknown[]) => args[1] !== 'claude-haiku');
+        // The chat skips claude-haiku (unfit): the local model answers; the app and the agents still pick the first one
+        expect(await tiers.profileFor('standard', starter, null, true)).toBe('default');
+        expect(await tiers.profileFor('standard', starter)).toBe('cheap');
+        // No fit model in the level: 503 model_not_fit, and the level says why
+        useAI({ TIERS: { standard: ['cheap'], advanced: [] } });
+        await expect(tiers.profileFor('standard', starter, null, true)).rejects.toMatchObject({ code: 'model_not_fit' });
+        expect((await tiers.tiersFor(starter))[0]).toEqual({ tier: 'standard', available: false, reason: 'not_fit' });
+        fit.mockRestore();
+    });
 });
 
 describe('The margin of each plan counts the models it may reach', () => {

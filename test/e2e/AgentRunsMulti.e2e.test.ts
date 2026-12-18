@@ -185,6 +185,15 @@ describeWithDb('e2e F1 multi-tenant: the runs of agents belong to the organizati
         const platform = await api().get('/ai/usage/summary?scope=platform&group_by=organization').set(as('root'));
         expect(platform.status).toBe(200);
         expect(platform.body.data.rows).toEqual(expect.arrayContaining([expect.objectContaining({ key: orgs.A, label: `Org A ${run}`, cost_usd: expect.any(Number) })]));
+        // 3.2.5: the platform's own use (an exam: no organization, no person) is never charged, but says what it would cost
+        await ds.getRepository(AiUsage).save({ user_id: null, organization_id: null, purpose: 'agent:exam', operation: 'chat', provider: 'fake',
+            model: `exam-${run}`, profile: 'default', input_tokens: 1_000_000, output_tokens: 100_000, total_tokens: 1_100_000, cost_usd: 0, credits: 0,
+            latency_ms: 1, status: 'ok' });
+        const own = (await api().get('/ai/usage/summary?scope=platform&group_by=organization').set(as('root'))).body.data.rows
+            .find((row: any) => row.key === null);
+        expect(own).toEqual(expect.objectContaining({ label: null, credits_equivalent: expect.any(Number) }));
+        expect(own.credits_equivalent).toBeGreaterThan(0);
+        expect(platform.body.data.rows.filter((row: any) => row.key !== null).every((row: any) => !('credits_equivalent' in row))).toBe(true);
 
         // A plain member of A uses the AI but does not see the usage of the whole organization
         await ds.query("INSERT INTO organization_members (organization_id, user_id, role_code, status, added_by) VALUES (?, ?, ?, 'active', ?)",

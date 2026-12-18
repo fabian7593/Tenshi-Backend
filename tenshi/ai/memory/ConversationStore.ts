@@ -7,6 +7,8 @@ import { AIMessage, AIUsage } from "tenshi/ai/AITypes";
 import { AiConversation } from "tenshi/ai/entities/AiConversation";
 import { queueConversationIndexing, removeConversationVectors, SEARCHED_KINDS } from "tenshi/ai/search/ConversationIndex";
 import { AiMessage, AiMessageKind } from "tenshi/ai/entities/AiMessage";
+import ConfigManager from "tenshi/config/ConfigManager";
+import { redactSensitive } from "tenshi/ai/guardrails/SensitiveData";
 
 /*
     Chat memory: conversations (ai_conversations) and their messages (ai_messages), per user.
@@ -21,7 +23,17 @@ import { AiMessage, AiMessageKind } from "tenshi/ai/entities/AiMessage";
     answers (of a run that was closed, or of a chat the person stopped: 3.1.6) are history for a model
     (history()); the rest is what the user sees (messagesOf()). 3.1.15: an answer the person asked again
     ("Another answer") stays as "replaced": neither history nor shown, only in the export of the account.
+
+    3.2.5 (OWASP LLM02): with the guardrail sensitive_data on, a secret somebody pasted (a key, a token, a card number,
+    and with PII the e-mails and phones) is kept as [REDACTED:<kind>]: in the history, in the title and in the search.
 */
+
+/** [text] as it is kept: without the secrets the guardrail sensitive_data removes. */
+export function keptText(text: string): string {
+    const guard = ConfigManager.getInstance().getConfig().AI.GUARDRAILS;
+    if (!guard.ENABLED || !guard.SENSITIVE_DATA.ENABLED) return text;
+    return redactSensitive(text, { pii: guard.SENSITIVE_DATA.PII }).text;
+}
 
 /** Who is reading: the user of the token, and whether it is the super admin. */
 export interface AIViewer {
@@ -139,7 +151,7 @@ export class ConversationStore {
         const conversation = Object.assign(new AiConversation(), {
             id,
             user_id: userId,
-            title: firstMessage.replace(/\s+/g, " ").trim().slice(0, 200) || "Conversation",
+            title: keptText(firstMessage).replace(/\s+/g, " ").trim().slice(0, 200) || "Conversation",
             profile: profile.slice(0, 50),
         });
         return this.conversations.add(conversation);
@@ -195,7 +207,7 @@ export class ConversationStore {
                 role: entry.role,
                 kind: entry.kind ?? "message",
                 run_id: entry.runId ?? null,
-                content: entry.content,
+                content: keptText(entry.content),
                 input_tokens: entry.usage?.inputTokens ?? 0,
                 output_tokens: entry.usage?.outputTokens ?? 0,
                 model: entry.model ? entry.model.slice(0, 150) : null,

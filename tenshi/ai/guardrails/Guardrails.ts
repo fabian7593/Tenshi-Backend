@@ -11,29 +11,35 @@ import { Guardrail, GuardrailContext, GuardrailFinding, OwaspLlmRisk } from "ten
     tool steps. A call of the code can skip one by name (context.guardrails.skip: an eval that must see
     the raw answer); an application adds its own with registerGuardrail().
 
-    How each entry of the OWASP Top 10 for LLM Applications (2025) is covered:
+    How each entry of the OWASP Top 10 for LLM Applications (2026) is covered:
 
-      LLM01 Prompt Injection                prompt_injection (input, direct) and untrusted_content (tool
-                                            results and RAG sources fenced as data; a flagged result makes
-                                            every tool with side effects wait for a person)
-      LLM02 Sensitive Information Disclosure sensitive_data (input and output)
-      LLM03 Supply Chain                    a design rule: the lockfile pins every package with its hash
+      LLM01 Prompt Injection                prompt_injection (input, direct, in five languages, invisible
+                                            and tag characters removed) and untrusted_content (tool results
+                                            and RAG sources fenced as data; a flagged result makes every
+                                            tool with side effects wait for a person)
+      LLM02 Sensitive Information Disclosure sensitive_data (input and output) and the history: a secret
+                                            somebody pasted is kept redacted (ConversationStore.keptText)
+      LLM03 Excessive Agency                tool_policy (permission of the tool, calls per tool) and the
+                                            approval of a person for tools with side effects
+      LLM04 Supply Chain                    a design rule: the lockfile pins every package with its hash
                                             from the npm registry, the licenses are allowed, the heavy
                                             native packages are optional peers, only known AI providers
                                             (test/unit/OwaspLlmTop10.test.ts checks it; SupplyChain.ts)
-      LLM04 Data and Model Poisoning        the registry of prompts: a published version never changes,
+      LLM05 Data and Model Poisoning        the registry of prompts: a published version never changes,
                                             the seeds never replace one, and a version whose row was
                                             changed outside Tenshi is refused (its hash)
-      LLM05 Improper Output Handling        output_handling (output) and structured output validated
-      LLM06 Excessive Agency                tool_policy (permission of the tool, calls per tool) and the
-                                            approval of a person for tools with side effects
-      LLM07 System Prompt Leakage           system_prompt_leak (output) and no secrets in prompts
-      LLM08 Vector and Embedding Weaknesses the RAG: every search keeps to its owner, collection and
-                                            organization, vectors of one model only, sources fenced
-      LLM09 Misinformation                  the RAG answers only with real citations (AI.RAG.REQUIRE_CITATIONS)
-                                            and the evals' judge must quote the answer it judges
-      LLM10 Unbounded Consumption           consumption (max tokens, messages), AI.LIMITS, AI.RATE_LIMIT,
+      LLM06 Unbounded Consumption           consumption (max tokens, messages), AI.LIMITS, AI.RATE_LIMIT,
                                             the credits and the bounded tool loop
+      LLM07 Misinformation                  the RAG and the chat with only the sources answer only with real
+                                            citations (AI.RAG.REQUIRE_CITATIONS), the prompts of the chat
+                                            never fill a gap with a guess, the exam of the chat, and the
+                                            evals' judge must quote the answer it judges
+      LLM08 Hidden Context Exposure         system_prompt_leak (output) and no secrets in prompts
+      LLM09 Vector and Embedding Weaknesses the RAG: every search keeps to its owner, collection and
+                                            organization, vectors of one model only, sources fenced
+      LLM10 Improper Output Handling        output_handling (output: hosts, links, bidi and invisible
+                                            characters, terminal control sequences) and structured output
+                                            validated
 */
 
 /** The guardrails an application added (after the ones of Tenshi). */

@@ -9,7 +9,7 @@ import { hostOf, WebResult } from "tenshi/ai/web/WebSearch";
 
     The instructions are the prompt "rag.answer" of the registry (tenshi/ai/prompts/seeds); this
     file writes the user message. Every source goes fenced as data (<untrusted_data>, escaped): a
-    document cannot close its fence nor pass for an instruction (OWASP LLM01 indirect and LLM08).
+    document cannot close its fence nor pass for an instruction (OWASP LLM01 indirect and LLM09).
 */
 
 /** The prompt of the registry with the instructions of a grounded answer. */

@@ -122,6 +122,9 @@ const REVIEWED: Record<string, Record<string, string>> = {
     'tenshi/builtin/organization/repositories/OrganizationRepositories.ts': {
         "assignments": "column names from the fixed list BRANDING_COLUMNS through quoteIdentifier (never the keys of the request); the values go as parameters",
     },
+    'tenshi/ai/usage/UsageRepository.ts': {
+        'GROUP_KEY_SQL[group]': '3.2.5: one of the fixed column names of the constant GROUP_KEY_SQL, by the typed group the service checked; the dates and the filters go as parameters',
+    },
     'tenshi/tenancy/BillingOwnerMove.ts': {
         "t.sql": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
         "t.target": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
