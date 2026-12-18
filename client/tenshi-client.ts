@@ -1457,7 +1457,7 @@ export class TenshiClient {
     }
 
     /** Chat with the assistant, with the memory of a conversation */
-    postAiChat(options: { body: { message: string; task: { id: string; values: Record<string, unknown> }; conversation_id: string; new_conversation_id: string; stream: boolean; tier: string; sources: boolean; general: boolean; web: boolean; app: boolean } }): Promise<ApiEnvelope<unknown>> {
+    postAiChat(options: { body: { message: string; task: { id: string; values: Record<string, unknown> }; conversation_id: string; new_conversation_id: string; stream: boolean; tier: string; model: string; sources: boolean; general: boolean; web: boolean; app: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/chat", options);
     }
 
@@ -1542,7 +1542,7 @@ export class TenshiClient {
     }
 
     /** Another answer to the last question of one of my conversations */
-    postAiConversationsByIdRegenerate(options: { params: { id: string }; body: { stream: boolean; tier: string; sources: boolean; general: boolean; web: boolean; app: boolean } }): Promise<ApiEnvelope<unknown>> {
+    postAiConversationsByIdRegenerate(options: { params: { id: string }; body: { stream: boolean; tier: string; model: string; sources: boolean; general: boolean; web: boolean; app: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/regenerate", options);
     }
 
@@ -1562,8 +1562,13 @@ export class TenshiClient {
     }
 
     /** Summarize the older messages of one of my conversations and go on */
-    postAiConversationsByIdSummarize(options: { params: { id: string }; body: { tier: string } }): Promise<ApiEnvelope<unknown>> {
+    postAiConversationsByIdSummarize(options: { params: { id: string }; body: { tier: string; model: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/summarize", options);
+    }
+
+    /** The members of my organization, by name, to choose who reads a conversation */
+    getAiConversationsPeople(options?: { query?: { q?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/people", options);
     }
 
     /** The conversations of others shared with me, the last shared first */
@@ -2329,6 +2334,16 @@ export class TenshiClient {
     /** Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization) */
     postMeInvitationsByIdAccept(options: { params: { id: string } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
         return this.request<ApiEnvelope<OrganizationInvitationAccepted>>("POST", "/me/invitations/{id}/accept", options);
+    }
+
+    /** The notices I receive, by topic */
+    getMeNotices(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/me/notices");
+    }
+
+    /** Choose which notices I receive (only the topics and channels sent change) */
+    putMeNotices(options: { body: { topics: Record<string, unknown> } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/me/notices", options);
     }
 
     /** POST /me/organization */

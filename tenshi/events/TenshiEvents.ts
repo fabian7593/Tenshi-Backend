@@ -261,6 +261,8 @@ export interface TenshiEventMap {
     "credits.auto_pay_failed": AutoPayFailedPayload;
     // 3.1.5: a monthly cap of the credits refused a call (the person is told; the cap of the wallet also tells who pays)
     "credits.cap_reached": CreditCapReachedPayload;
+    // 3.2.3: somebody shared a conversation of the AI with chosen people (only the ones added now; never for "the whole organization")
+    "ai.conversation_shared": { conversationId: string; title: string; organizationId: string; ownerId: string; people: string[]; context: EventContext };
     // 3.1.27: a wallet had not enough credits for a call (once, until credits come in again); and credits it bought expire soon (once per lot)
     "credits.exhausted": CreditsExhaustedPayload;
     "credits.expiring": { walletId: number; ownerType: string; ownerId: string; organizationId: string | null; credits: number; /** The first date of them */ expiresAt: string;

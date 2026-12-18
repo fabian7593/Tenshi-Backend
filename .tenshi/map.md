@@ -15,7 +15,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | roles | core | - | 11 | 3 |
 | organizations | optional, on by default | - | 65 | 7 |
 | udc | optional, on by default | - | 10 | 1 |
-| notification | optional, on by default | - | 18 | 2 |
+| notification | optional, on by default | - | 20 | 2 |
 | logs | core | - | 2 | 1 |
 | email | optional, on by default | - | 6 | 0 |
 | document | optional, on by default | - | 9 | 1 |
@@ -32,7 +32,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
 | prompts | optional | - | 13 | 2 |
-| ai | optional | - | 58 | 10 |
+| ai | optional | - | 59 | 10 |
 | rag | optional | queue | 12 | 3 |
 | reports | optional | - | 10 | 1 |
 | schedules | optional | queue | 8 | 2 |
@@ -292,12 +292,15 @@ Notifications and the notifications of each user
 
 - folder: `tenshi/builtin/notification`
 - module: NotificationModule.ts
-- routers: NotificationRoutes.ts, UserNotificationRoutes.ts
-- controllers: NotificationController.ts, UserNotificationController.ts
+- routers: NoticeChoiceRoutes.ts, NotificationRoutes.ts, UserNotificationRoutes.ts
+- controllers: NoticeChoiceController.ts, NotificationController.ts, UserNotificationController.ts
+- services: NoticeChoiceService.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: ai.model_blocked, ai.provider_refused, credits.auto_pay_failed, credits.cap_reached, credits.exhausted, credits.expiring, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.failed, payment.needs_attention, payment.proof_uploaded, payment.refunded, payment.succeeded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.expiring, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.renewing_soon, subscription.resumed, subscription.trial_ending, user.registered
+- events: ai.conversation_shared, ai.model_blocked, ai.provider_refused, credits.auto_pay_failed, credits.cap_reached, credits.exhausted, credits.expiring, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.failed, payment.needs_attention, payment.proof_uploaded, payment.refunded, payment.succeeded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.expiring, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.renewing_soon, subscription.resumed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
+  - GET /me/notices [login]
+  - PUT /me/notices [login]
   - POST /Notification/add [notification.create]
   - DELETE /Notification/delete [notification.delete]
   - PUT /Notification/edit [notification.update]
@@ -631,7 +634,7 @@ Vector support of MariaDB 11.7+ (the vectors of the module embeddings and of the
 - controllers: AIController.ts
 - services: AIAppService.ts, AIAttachmentsService.ts, AIBasicService.ts, AIChatContext.ts, AIChatService.ts, AIExamService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIKnowledgeService.ts, AIRecordsService.ts, AIRulesService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts, AITaskService.ts, RunRulesHooks.ts
 - tests: test/unit/AIModule.test.ts, test/e2e/AI.e2e.test.ts
-- events: ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started
+- events: ai.conversation_shared, ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started
 - tables: ai_chunks
 - routes: -
 
@@ -703,7 +706,7 @@ Chat, structured output, embeddings, agents and RAG
 - controllers: AIController.ts
 - services: AIAppService.ts, AIAttachmentsService.ts, AIBasicService.ts, AIChatContext.ts, AIChatService.ts, AIExamService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIKnowledgeService.ts, AIRecordsService.ts, AIRulesService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts, AITaskService.ts, RunRulesHooks.ts
 - tests: test/unit/AIModule.test.ts, test/e2e/AI.e2e.test.ts
-- events: ai.guardrail_blocked, ai_conversation.shared, ai_instructions.updated, ai_knowledge.updated, ai_model.exam_started, ai_rules.updated, ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started, ai_task.created, ai_task.deleted, ai_task.updated
+- events: ai.conversation_shared, ai.guardrail_blocked, ai_conversation.shared, ai_instructions.updated, ai_knowledge.updated, ai_model.exam_started, ai_rules.updated, ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started, ai_task.created, ai_task.deleted, ai_task.updated
 - tables: ai_conversation_shares, ai_conversations, ai_feedback, ai_instructions, ai_messages, ai_model_exams, ai_run_steps, ai_runs, ai_tasks, ai_usage
 - routes (who may call them):
   - GET /ai/agents [role:AI]
@@ -729,6 +732,7 @@ Chat, structured output, embeddings, agents and RAG
   - PUT /ai/conversations/{id}/share [role:AI]
   - POST /ai/conversations/{id}/stop [role:AI]
   - POST /ai/conversations/{id}/summarize [role:AI]
+  - GET /ai/conversations/people [role:AI]
   - GET /ai/conversations/shared [role:AI]
   - POST /ai/embed [role:AI]
   - GET /ai/exams [role:AI]

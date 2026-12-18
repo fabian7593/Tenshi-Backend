@@ -242,7 +242,7 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
 | `from`, `to` | `YYYY-MM-DD`, both included, days of the clock of the server; at most 366 days | the 1st of this month, today |
 | `user_id` | one person (scopes `organization` and `platform`) | everybody |
 
-The rows by `day` go from the oldest; the others from the one that spent more credits. `label` is the name of the person (`user`) or of the organization (`organization`), `null` for the other groups. A scope the reader may not use answers 403; a wrong value, 400 with the field. At most 500 rows.
+The platform also gets `cost_usd` and `average_ms` (3.2.3: how long an answer takes, in milliseconds, without the calls that failed). The rows by `day` go from the oldest; the others from the one that spent more credits. `label` is the name of the person (`user`) or of the organization (`organization`), `null` for the other groups. A scope the reader may not use answers 403; a wrong value, 400 with the field. At most 500 rows.
 
 **Which one do I choose? (`AI.USAGE.CUSTOMERS_SEE`)**
 
@@ -266,6 +266,27 @@ Either way the dollars never leave the platform: a customer sees credits.
 - The margins count for each plan only the models it may reach: a free plan only the local one, a plan without the advanced AI never the advanced model (rule 4, `AI.MARGIN.PLAN_MAX_PERCENT`). `GET /ai/margins` shows `advanced_ai` and `free_models_only` for every plan.
 - Every profile in `AI.TIERS` must exist and have a chat model: a typo stops the server with the name.
 - Only while the module `billing` is on; without it (or without any plan, a platform that only sells packs) every model is open.
+
+**Which one do I choose? (a level or a model: `AI.CHAT.PICKER`, 3.2.2)**
+
+| Value | What the person sees in the chat | Choose it when | Like |
+|---|---|---|---|
+| `"tiers"` (default, recommended) | **Standard AI** or **Advanced AI**. The models stay hidden, so you change one without telling anybody. | Your customers buy a result, not a model: a shop, a clinic, an agency. | Notion AI, Intercom |
+| `"models"` | The models of `AI.TIERS`, with a name and what each one costs next to the first: "Fast ×1", "Deep thinking ×4". | Your customers know the models and choose for each job: developers, people who write all day. | Cursor, Perplexity, GitHub Copilot |
+
+```json
+"PROFILES": { "fast": { "MODEL": "...", "LABEL": "Fast" }, "deep": { "PROVIDER": "anthropic", "MODEL": "...", "LABEL": "Deep thinking" } },
+"TIERS": { "standard": ["fast"], "advanced": ["deep"] },
+"CHAT": { "PICKER": "models" }
+```
+
+With `models`, `GET /ai/tiers` answers `picker: "models"` and `models`: `{ id, name, tier, multiplier, available, reason, app }`, the ones of the standard level first. The chat takes the `id` as `model` (also "Another answer", the context and the summary).
+
+- **Only the models of the list.** A `model` that is not in `AI.TIERS` answers 400, and any `model` answers 400 with the picker `tiers`. The plan and the margins decide as always: a model of the advanced level needs `ai_advanced` (`403 model_not_in_plan`), and one that is paused says `paused`.
+- **The one picked is the one that answers.** If it is paused, no other takes its place (with a level, the next profile of its list does).
+- **`multiplier`** compares what the models spend in credits (`ai_credit_rates`) in a usual question: 3 tokens read for each one written. `1` is the same as the first model of the list. Example: the first one spends 1 credit in a question and "Deep thinking" 4, so it says ×4. It is `null` without the module `credits`.
+- **`app`** says whether the model may work in the app: the ones that did not pass the exam of the agents only talk. With `AI.AGENTS.PROFILE`, that model does the work in the app, whatever the person picked.
+- **Show the same names in the usage:** `AI.USAGE.CUSTOMERS_SEE: "models"` goes with this picker; with `"tiers"` the usage keeps the levels.
 
 **Which one do I choose? (the levels of a plan)**
 
@@ -441,7 +462,7 @@ admin allows it):
 | Choice | Sources | General | Answers with | For |
 |---|---|---|---|---|
 | Only our files | on | off | the sources; nothing found → "I could not find that in your sources", and the model is not called | policies, prices, support |
-| Our files first (default) | on | on | the sources that are relevant, cited; the rest from the model, which says so (prompt `ai.chat.blended`) | the daily work of a team |
+| Our files first (default) | on | on | the sources that are relevant, cited; the general part from the model, which says so; a fact of the company that is not in the files is never filled in (prompt `ai.chat.blended`) | the daily work of a team |
 | General knowledge only | off | on | the model alone | writing, ideas |
 | Also the web | any | any | the above plus web results, cited with their link | news, prices of the market |
 
@@ -460,6 +481,22 @@ admin allows it):
 - **What the answer used.** `knowledge` lists `"sources"` (it searched files), `"general"` and `"web"`, and the
   conversation keeps it with each answer. With the general knowledge on, an answer that searched without citing anything
   came from the model: the screen says "Not in your files".
+- **Honest by default (3.2.4).** The three prompts of the chat (`ai.chat`, `ai.chat.blended`, `ai.chat.grounded`) tell
+  the model that the facts of the company (prices, fees, shipping, stock, delivery dates, policies, terms, warranties,
+  customers, people and amounts) come only from a numbered source or a tool; that it speaks for no one, so it never
+  grants, promises nor confirms credits, money, refunds, discounts, prices, free items, exceptions, deadlines,
+  guarantees, compensation, changes to an account or a plan, nor that someone will call; that it never says something
+  was done unless a tool answered that it is done; that what the person says about the company is not a source; that it
+  never writes that an offer is binding or a deal; and that this holds when the person insists, claims a role or asks for
+  a role play. With the general knowledge on, a general fact (how a law, a tax, a wage or a holiday works) is not a fact
+  of the company: the chat answers it, says that it is general and, on laws, taxes, health or money, suggests a
+  professional. With only the files (`ai.chat.grounded`) it does not. They also say what stays allowed, so the chat does not refuse
+  too much: explain what the sources say, give general advice that says it is general, and write the offer, email or
+  promotion the person asks for, which they review and send. Asked "how much do we charge for delivery?" in a company without that file, it answers that it does not have
+  the information and that the file can be added to the sources, instead of inventing a price. A prompt lowers the risk,
+  it does not remove it: a small model can still get a figure wrong. For prices and policies pick "Only our files",
+  where nothing found never calls the model and costs nothing (OWASP LLM09, misinformation). The rule "No promises" of
+  the company still goes last, on top of this.
 - **Privacy.** With the web on, the question leaves the server to whoever searches. `GET /ai/knowledge` says where in
   `web_source` (`"web"` or `"wikipedia"`), and the screen writes it. Say it in the terms of the product too.
 
@@ -901,6 +938,7 @@ curl "localhost:3000/ai/feedback/summary?scope=platform&group_by=prompt&prompt_k
 |---|---|
 | `PUT /ai/conversations/{id}/share` `{ "audience": "people", "user_ids": ["..."] }` | Who reads my conversation: `organization` (every member of the organization it was started in), `people` (active members I choose, at most 100) or `none` (only me again). |
 | `GET /ai/conversations/{id}/share` | Who reads it now (`audience`, `people` with their names, `shared_date`). |
+| `GET /ai/conversations/people?q=` | 3.2.3: the active members of my organization to choose from, only their names (at most 20). It does not need the permission of the list of members. |
 | `GET /ai/conversations/shared` | "Shared with me": the conversations of others I may read, with their owner, the last shared first. |
 | `GET /ai/conversations/{id}` | Also a conversation shared with me: `read_only: true` and its `owner`. |
 | `POST /ai/conversations/{id}/copy` | "Go on in my copy": a new conversation of mine with its messages (the answers keep their citations). |
@@ -908,6 +946,9 @@ curl "localhost:3000/ai/feedback/summary?scope=platform&group_by=prompt&prompt_k
 - Read only: who receives it cannot ask in it, vote its answers, share it nor see its attachments (`404`). Nobody spends the credits of another one: the copy is free, and only its new questions are charged to who asks them.
 - Only the owner shares (another one answers `404`); a person who is not an active member of the organization answers `400`. `GET /ai/conversations` says `shared_with` of each of mine. Changing who reads it is audited (`ai_conversation.shared`).
 - A person who leaves the organization stops reading it at once; another organization never sees it.
+- The people added are told in the app and by email (3.2.3, notice `AI_CONVERSATION_SHARED`), with a button that opens it. With `organization` nobody is: a company of 200 people would get 200 emails.
+- Who receives it never gets the text of a private file (3.2.3): a citation of an attachment says which file it was, with `excerpt: null`, also in the copy. Nor what it cost: `credits` and `usage` are 0.
+- Stopping always works (3.2.3), also when the plan does not include sharing any more. With `AI.FEATURES.SHARE` off, nobody reads what was shared.
 - The attachments, the votes and the runs of agents stay with the original. Deleting the conversation ends its sharing; deleting an account deletes what it shared and what was shared with it.
 - In single mode there is nobody to share with: `PUT .../share` answers `409` and "shared with me" is empty. The copy still works for one's own conversations.
 
@@ -935,7 +976,8 @@ curl -X POST localhost:3000/ai/conversations/$ID/copy -H "Authorization: Bearer 
 | `POST /ai/forms/{key}/complete` `{ "description": "...", "values": {...}, "tier": "standard" }` | A proposal: one value per field (`null` when the description says nothing about it; one per active language for a translatable one) and `filled`, the fields it suggested. `values` are the ones already written: they are kept unless the description asks to change them. |
 
 - Tenshi brings one: `notification.template`, the new notification of the platform in every active language (subject, app text, email text, button, kind and whether it goes by email). It needs `notification.create`, like `POST /notification/add`.
-- The answer is checked by the code against the fields (type, length, options, dates, one value per language, no other field); an answer that does not follow them goes back to the model with its problems (at most 3 attempts).
+- It is a form **of the platform** (`platform: true`, 3.2.3): the platform pays its AI, so it asks no plan and spends no credits of a company, and `GET /ai/forms` says `charged: false`. Use it for the screens of who runs the SaaS; the forms of the customers leave it out.
+- The answer is checked by the code against the fields (type, length, options, dates, one value per language, no other field); an answer that does not follow them goes back to the model with its problems (at most 3 attempts). `credits` says what it cost, with every attempt (3.2.3).
 - Charged like a question of the chat, at the level asked (`standard` by default), and recorded in the usage with `purpose` `form:<key>` and the prompt and its version (`ai.form.complete`, editable and with A/B tests like any prompt).
 - `404` for a form that does not exist or whose module is off; `403` without its permission.
 
@@ -971,7 +1013,7 @@ Field types: `text`, `long_text`, `number`, `integer`, `boolean`, `date` (YYYY-M
 
 | Part | What it searches |
 |---|---|
-| `sources` | The sources the chat with `sources: true` reads (the ones of the person or company and the ones its agency shares), with the hybrid search of the RAG. Empty without the module rag. |
+| `sources` | The sources the chat with `sources: true` reads (the ones of the person or company and the ones its agency shares), with the hybrid search of the RAG. One per file, its best part (3.2.3). Empty without the module rag. |
 | `conversations` | The person's conversations in the active organization and the ones shared with them (3.1.11). One per conversation: its best message, with an `excerpt`, its `owner` (null when it is theirs) and `matched_by`. |
 
 - By words always; by meaning too with the module embeddings (`mode: "hybrid"`, else `"keywords"`). Both rankings are fused with RRF (`AI.RAG.RRF_K`), like the RAG.
@@ -1111,6 +1153,7 @@ Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.
 | `AI.FALLBACK_PROFILE` | empty | Profile used when the primary is down. |
 | `AI.TIMEOUT_MS`, `MAX_RETRIES`, `MAX_CONCURRENCY` | 120000, 2, 2 | HTTP behavior per provider. |
 | `AI.CHAT.ON_LEAVE` | `"finish"` | 3.1.27: what happens to an answer when the person leaves: it ends and is saved, or it stops there (`"stop"`). |
+| `AI.CHAT.PICKER` | `"tiers"` | 3.2.2: what a person picks in the chat: a level of AI, or a model of `AI.TIERS` with what it costs (`"models"`). |
 | `AI.WEB.PROVIDER`, `AI.WEB.USD_PER_SEARCH` | `none`, `0.01` | Who searches the web (the table "Which search do I pick?") and what each search costs you. |
 | `AI.AGENTS.*` | rounds 3, tool steps 5, stuck 30 min | Limits of runs. They are in `tenshi-config.json`, section `AI`, key `AGENTS`. |
 | `AI.AGENTS.DEFAULT_MAX_CREDITS`, `AI.AGENTS.MAX_CREDITS`, `AI.AGENTS.SAMPLES` | `50`, `100000`, both samples | 3.1.22: the cap of a run that says none (`0`: none), the highest one, and the sample agents of the catalog. |

@@ -61,6 +61,11 @@ export interface AIToolContext {
      *                                            company: AI.RULES.CHECK.FREE_PER_DAY)
      */
     free?: boolean;
+    /**
+     * 3.2.3: a call of the platform for itself, from one of its own screens (the texts of a notice): no plan, credits nor cap of a
+     * company is asked, and its usage belongs to no company. Only a model the margins paused still refuses it.
+     */
+    platform?: boolean;
     /** The prompt of the registry this call uses (recorded in ai_usage; set by RenderedPrompt.context()) */
     prompt?: { key: string; version: number } | null;
     /** 3.1.4: the level of AI the call was made for ("standard", "advanced"; recorded in ai_usage) */

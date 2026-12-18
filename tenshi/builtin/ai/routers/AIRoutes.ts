@@ -1,3 +1,4 @@
+import type { NextFunction } from "express";
 import { config } from "@TenshiJS/index";
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
@@ -5,6 +6,9 @@ import AIController from "@TenshiJS/builtin/ai/controllers/AIController";
 import { AI_PIECES, AIPiece, aiPieceGate } from "@TenshiJS/ai/AIFeatures";
 // 3.1.19: the credit action of a search of the web is declared with the routes, before the start seeds the prices
 import "@TenshiJS/builtin/ai/services/AIKnowledgeService";
+
+/** How many searches a person may do for each question AI.RATE_LIMIT allows. */
+const SEARCH_LIMIT_TIMES = 4;
 
 /** Permission module of the AI routes. */
 export const AI_MODULE = "AI";
@@ -120,13 +124,13 @@ const CONTEXT_EXAMPLE = {
  *   POST /ai/chat              { message, conversation_id?, stream?, tier? }   chat with memory (3.1.4: tier standard or advanced)
  *                              (3.1.24: or { task: { id, values } })
  *   GET  /ai/features                                                    3.1.14: the pieces of the AI I find (on, off, not_in_plan)
- *   GET  /ai/context?tier=                                               3.1.27: how full the model is for a new chat
+ *   GET  /ai/context?tier=&model=                                             3.1.27: how full the model is for a new chat
  *   GET  /ai/knowledge                                                   3.1.19: what the AI may use here (sources, general, web, app)
  *   PUT  /ai/knowledge         { sources, general, web, app }            3.1.19: the policy of the company (ai.knowledge)
  *   GET  /ai/tasks                                                       3.1.24: the tasks I may use with one click
  *   POST /ai/tasks             { scope, title, text, ... }               3.1.24: save one: mine, or of the company (ai.tasks)
  *   PUT|DELETE /ai/tasks/:id                                             3.1.24: change it or delete it
- *   GET  /ai/tiers                                                       3.1.4: the levels of AI my plan may use now
+ *   GET  /ai/tiers                                                       3.1.4: the levels of AI my plan may use now (3.2.2: or the models)
  *   POST /ai/structured        { text }                                  a task as validated JSON
  *   GET  /ai/search?q=&limit=                                            3.1.13: sources and conversations about q (by meaning)
  *   GET  /ai/forms                                                       3.1.12: the forms I may fill with AI
@@ -142,11 +146,12 @@ const CONTEXT_EXAMPLE = {
  *   GET  /ai/conversations/:id                                           a conversation and its messages (3.1.10: with my votes;
  *                                                                        3.1.11: or one shared with me, read only)
  *   GET  /ai/conversations/shared                                        3.1.11: the conversations of others shared with me
+ *   GET  /ai/conversations/people                                        3.2.3: the members of my organization, by name, to share with
  *   GET|PUT /ai/conversations/:id/share                                  3.1.11: who reads my conversation (organization, people)
  *   POST /ai/conversations/:id/copy                                      3.1.11: go on in my own copy
  *   POST /ai/conversations/:id/regenerate { stream?, tier?, sources? }   3.1.15: "Another answer" to the last question
  *   POST /ai/conversations/:id/stop                                       3.1.27: stops the answer being written in it
- *   GET  /ai/conversations/:id/context?tier=                             3.1.18: how full the context of the model is
+ *   GET  /ai/conversations/:id/context?tier=&model=                      3.1.18: how full the context of the model is
  *   POST /ai/conversations/:id/summarize { tier? }                       3.1.18: "Summarize and go on" by hand
  *   PUT|DELETE /ai/conversations/:id/messages/:messageId/feedback        3.1.10: useful or not (reason, comment), or take it back
  *   GET  /ai/feedback/options                                            3.1.10: the reasons of a "not useful"
@@ -184,6 +189,8 @@ class AIRoutes extends GenericRoutes {
         // use a model (ask, write, embed, search by meaning, an agent, a summary, a file read for the sources); the reads and
         // the settings have the global SERVER.RATE_LIMIT, so moving around the screens of the AI never spends it
         const limit = routeRateLimit("ai", () => config.AI.RATE_LIMIT);
+        // 3.2.3: the search of Ctrl+K asks while the person writes, so it has its own count, wider, and never leaves them without the chat
+        const searchLimit = routeRateLimit("ai_search", () => ({ ...config.AI.RATE_LIMIT, MAX_REQUESTS: config.AI.RATE_LIMIT.MAX_REQUESTS * SEARCH_LIMIT_TIMES }));
         // 3.1.14: each piece answers 404 while it is off (AI.FEATURES) and 403 when the plan must include it and does not
         const gate = Object.fromEntries(AI_PIECES.map(piece => [piece, aiPieceGate(piece)])) as Record<AIPiece, ReturnType<typeof aiPieceGate>>;
 
@@ -227,6 +234,7 @@ class AIRoutes extends GenericRoutes {
                 new_conversation_id: { type: "string", description: "3.1.27: a UUID of the client for the new conversation (without conversation_id), so it can show it before the answer" },
                 stream: { type: "boolean", description: "true: the answer comes in pieces (Server-Sent Events)" },
                 tier: { type: "string", enum: ["standard", "advanced"], description: "3.1.4: the level of AI (default standard); advanced needs a plan that includes it (403 model_not_in_plan)" },
+                model: { type: "string", description: "3.2.2, only with AI.CHAT.PICKER \"models\": the model the person picked (an id of GET /ai/tiers), instead of the level; any other answers 400" },
                 sources: { type: "boolean", description: "3.1.9: read the sources of my space too (3.1.19: default of the company; needs the module rag)" },
                 general: { type: "boolean", description: "3.1.19: the model may answer with what it knows (default of the company)" },
                 web: { type: "boolean", description: "3.1.19: search the web too (default of the company; needs a search provider and costs ai.web_search)" },
@@ -264,10 +272,14 @@ class AIRoutes extends GenericRoutes {
                 + "not_in_plan (the plan does not include it, or a free plan has no model of it that costs nothing), paused (every model of it "
                 + "is paused to keep the margin), not_configured (AI.TIERS has no profile for it) or needs_pack (3.1.14: a free plan could use it "
                 + "with the credits bought in a pack, and none are left). In multi-tenant mode, the plan of the "
-                + "active organization. The models are never shown.",
+                + "active organization. 3.2.2: picker says what a person picks (AI.CHAT.PICKER): tiers (models is null: the models are never shown) "
+                + "or models, the models of AI.TIERS: id (what the chat takes as model), name, the level it is of, multiplier (what it costs next to "
+                + "the first one: 1 = the same, 4 = four times; null when it cannot be known), available with its reason, and app (it may work in the app).",
             responseExample: {
                 plan: "pro",
                 tiers: [{ tier: "standard", available: true, reason: null }, { tier: "advanced", available: false, reason: "not_in_plan" }],
+                picker: "tiers",
+                models: null,
             },
         });
 
@@ -291,7 +303,7 @@ class AIRoutes extends GenericRoutes {
         });
 
         // 3.1.13: the search by meaning (the section of Ctrl+K)
-        this.router.get(`${base}/search`, limit, gate.search, (req: Request, res: Response) =>
+        this.router.get(`${base}/search`, searchLimit, gate.search, (req: Request, res: Response) =>
             controller().search(this.handler(req, res, "aiSearch")));
         this.describe("get", `${base}/search`, {
             summary: "The sources and the conversations I may read that are about a query, even in other words",
@@ -299,7 +311,7 @@ class AIRoutes extends GenericRoutes {
                 + "the ones my agency shares; none without the module rag). conversations: mine in the active organization and the ones "
                 + "shared with me, by their words and, with the module embeddings, by meaning (mode hybrid; else keywords); one per "
                 + "conversation, its best message. It never calls a chat model: with the local embeddings it costs nothing. To ask, "
-                + "POST /ai/chat with sources: true.",
+                + "POST /ai/chat with sources: true. 3.2.3: its limit of requests is its own, four times AI.RATE_LIMIT.",
             query: {
                 q: { type: "string", minLength: 1, maxLength: 300, description: "What to look for, in your words" },
                 limit: { type: "integer", minimum: 1, maximum: 20, description: "The most of each kind (5 by default)" },
@@ -314,20 +326,23 @@ class AIRoutes extends GenericRoutes {
         });
 
         // 3.1.12: "Complete with AI" in the forms registered in the server (tenshi/ai/forms/AIForms.ts)
-        this.router.get(`${base}/forms`, gate.complete, (req: Request, res: Response) =>
+        // 3.2.3: the service looks at the plan, because the forms of the platform do not need one
+        const forms = aiPieceGate("complete", false);
+        this.router.get(`${base}/forms`, forms, (req: Request, res: Response) =>
             controller().forms(this.handler(req, res, "aiForms")));
         this.describe("get", `${base}/forms`, {
             summary: "The forms I may fill with AI",
             description: "3.1.12: the forms registered in the server whose module is on and whose permission I have (the one of the route that "
-                + "saves it). Each one says its fields (type, translatable, options, max_length) and the active languages of the translatable ones.",
+                + "saves it). Each one says its fields (type, translatable, options, max_length) and the active languages of the translatable ones. "
+                + "3.2.3: charged says whether it spends the credits of who fills it: a form of the platform does not, and needs no plan.",
             responseExample: [{
                 key: "notification.template", module: "notification", description: "A notification sent to the users of the application",
                 fields: [{ name: "subject", type: "text", translatable: true, max_length: 100 }, { name: "notification_message", type: "long_text", translatable: true, max_length: 800 }],
-                languages: ["en", "es", "pt-BR", "zh-CN", "ja"],
+                charged: false, languages: ["en", "es", "pt-BR", "zh-CN", "ja"],
             }],
         });
 
-        this.router.post(`${base}/forms/:id/complete`, limit, gate.complete, (req: Request, res: Response) =>
+        this.router.post(`${base}/forms/:id/complete`, limit, forms, (req: Request, res: Response) =>
             controller().completeForm(this.handler(req, res, "aiCompleteForm")));
         this.describe("post", `${base}/forms/:id/complete`, {
             summary: "A proposal of the AI for a form, from what I describe (it never saves)",
@@ -335,7 +350,7 @@ class AIRoutes extends GenericRoutes {
                 + "says nothing about it; one per active language for a translatable one), validated against the fields; filled says which "
                 + "ones it suggested. Accept or discard each one and save with the usual route of the form. values: what is already written "
                 + "(kept unless the description asks to change it). Charged like a question of the chat, at the level asked. 404 for a form "
-                + "that does not exist or whose module is off; 403 without its permission.",
+                + "that does not exist or whose module is off; 403 without its permission. 3.2.3: a form of the platform (charged: false) needs no plan and costs 0.",
             body: {
                 type: "object", required: ["description"], properties: {
                     description: { type: "string", minLength: 1, maxLength: 4000, description: "What the form should say, in your words" },
@@ -348,7 +363,7 @@ class AIRoutes extends GenericRoutes {
                 form: "notification.template",
                 proposal: { subject: { en: "Scheduled maintenance on Saturday", es: "Mantenimiento programado el sábado" }, action_text: null },
                 filled: ["subject"], languages: ["en", "es"], attempts: 1,
-                usage: { input_tokens: 412, output_tokens: 96, total_tokens: 508 }, model: "llama3.1", provider: "ollama",
+                usage: { input_tokens: 412, output_tokens: 96, total_tokens: 508 }, credits: 0, model: "llama3.1", provider: "ollama",
                 prompt: { key: "ai.form.complete", version: 1 },
             },
         });
@@ -446,6 +461,18 @@ class AIRoutes extends GenericRoutes {
             paged: true,
         });
 
+        // 3.2.3: before /conversations/:id, so "people" is not read as an id
+        this.router.get(`${base}/conversations/people`, gate.share, (req: Request, res: Response) =>
+            controller().sharePeople(this.handler(req, res, "aiSharePeople")));
+        this.describe("get", `${base}/conversations/people`, {
+            summary: "The members of my organization, by name, to choose who reads a conversation",
+            description: "3.2.3: the active members of the active organization except me, at most 20, in the order of their names. Only id and name (the email "
+                + "of who has no name): the list of members, with the roles and the emails, is GET /organization_member/get_all and needs its "
+                + "own permission. Empty in single mode.",
+            query: { q: { type: "string", maxLength: 100, description: "Words of the name" } },
+            responseExample: [{ id: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", name: "Marco Solís" }],
+        });
+
         this.router.get(`${base}/conversations/:id`, gate.chat, (req: Request, res: Response) =>
             controller().getConversation(this.handler(req, res, "aiGetConversation")));
         this.describe("get", `${base}/conversations/:id`, {
@@ -455,7 +482,9 @@ class AIRoutes extends GenericRoutes {
                 + "3.1.15: credits of each answer. 3.1.16: usage of each answer (input_tokens: what the model read, the question with the "
                 + "history and the instructions; output_tokens: what it wrote), 0 for a question. 3.1.23: unconfirmed (it says that it changed something and nothing was) and tools of each answer (the ones of the app it "
                 + "used) and runs: the runs of its messages as they are now, so a change that waits for my approval can be drawn (empty in a shared one). "
-                + "3.1.25: cards of each answer, as in POST /ai/chat (empty in a shared one).",
+                + "3.1.25: cards of each answer, as in POST /ai/chat (empty in a shared one). 3.2.3: in a shared one credits and usage are 0, the "
+                + "excerpt of a citation of an attachment is null (the files are only of its owner) and owner may have null in id and name (somebody of the "
+                + "agency, in the workspace of its client). With AI.FEATURES.SHARE off nobody reads the one of another person.",
         });
 
         this.router.get(`${base}/conversations/:id/share`, gate.share, (req: Request, res: Response) =>
@@ -467,14 +496,17 @@ class AIRoutes extends GenericRoutes {
                                shared_date: "2026-12-13T15:04:05.000Z" },
         });
 
-        this.router.put(`${base}/conversations/:id/share`, gate.share, (req: Request, res: Response) =>
+        // 3.2.3: stopping needs neither the piece on nor the plan: what was shared with them can always be taken back
+        this.router.put(`${base}/conversations/:id/share`, (req: Request, res: Response, next: NextFunction) =>
+            (req.body?.audience === "none" ? gate.chat : gate.share)(req, res, next), (req: Request, res: Response) =>
             controller().putShare(this.handler(req, res, "aiPutShare")));
         this.describe("put", `${base}/conversations/:id/share`, {
             summary: "Share one of my conversations inside the organization, read only, or stop sharing it",
             description: "3.1.11: audience organization (every member of the organization it was started in), people (user_ids: active "
                 + "members, at most 100) or none (only me). Who receives it reads it and goes on in their own copy: nobody writes in it nor "
                 + "spends my credits. 409 in single mode (there is nobody to share with). The attachments are not shared. Audited "
-                + "(ai_conversation.shared) when it changes.",
+                + "(ai_conversation.shared) when it changes. 3.2.3: none works also when the plan does not include sharing any more; the people "
+                + "added get the notice AI_CONVERSATION_SHARED (nobody does with organization).",
             body: {
                 type: "object", required: ["audience"], properties: {
                     audience: { type: "string", enum: ["none", "organization", "people"] },
@@ -507,6 +539,7 @@ class AIRoutes extends GenericRoutes {
             body: { type: "object", properties: {
                 stream: { type: "boolean", description: "true: the answer comes in pieces (Server-Sent Events)" },
                 tier: { type: "string", enum: ["standard", "advanced"], description: "The level of AI (default standard)" },
+                model: { type: "string", description: "3.2.2, only with AI.CHAT.PICKER \"models\": the model the person picked (an id of GET /ai/tiers), instead of the level; any other answers 400" },
                 sources: { type: "boolean", description: "Read the sources of my space too (3.1.19: default of the company; needs the module rag)" },
                 general: { type: "boolean", description: "3.1.19: the model may answer with what it knows (default of the company)" },
                 web: { type: "boolean", description: "3.1.19: search the web too (default of the company)" },
@@ -539,7 +572,7 @@ class AIRoutes extends GenericRoutes {
             controller().conversationContext(this.handler(req, res, "aiConversationContext")));
         this.describe("get", `${base}/conversations/:id/context`, {
             summary: "How full the context of the model is for one of my conversations",
-            description: "3.1.18: the window of the model of the level (tier, default standard), what is kept for the answer, and what fills the "
+            description: "3.1.18: the window of the model of the level (tier, default standard; 3.2.2: or of the model picked), what is kept for the answer, and what fills the "
                 + "rest (the system prompt, the instructions, the summary and the messages since it), in tokens (estimated) and in percent. "
                 + "Every message since the summary goes to the model: none is dropped without a word. summarizable: the messages a summary "
                 + "would take in now (the last AI.CHAT.CONTEXT.KEEP_MESSAGES always stay); summary_credits_estimate: about what it would cost. "
@@ -556,6 +589,7 @@ class AIRoutes extends GenericRoutes {
                 + "answer (credits). 409 when there is nothing to summarize yet; 402 when the credits are used up. Only the owner.",
             body: { type: "object", properties: {
                 tier: { type: "string", enum: ["standard", "advanced"], description: "The level of AI that writes it (default standard)" },
+                model: { type: "string", description: "3.2.2, only with AI.CHAT.PICKER \"models\": the model the person picked (an id of GET /ai/tiers), instead of the level; any other answers 400" },
             } },
             example: { tier: "standard" },
             responseExample: { until_message_id: 806, credits: 2, context: { ...CONTEXT_EXAMPLE, used: 1490, percent: 21, summarizable: 0,
@@ -974,7 +1008,7 @@ class AIRoutes extends GenericRoutes {
             description: "scope=mine (default) is my own usage (in multi-tenant mode, in the active organization); scope=organization is "
                 + "every person of the active organization and needs the permission ai.usage_organization; scope=platform is every "
                 + "organization and only for the super admin. The customers see credits, tokens and the profile; the provider and the "
-                + "model only when AI.USAGE.CUSTOMERS_SEE is \"models\" (group_by=model answers 403 otherwise); cost_usd only for the platform. "
+                + "model only when AI.USAGE.CUSTOMERS_SEE is \"models\" (group_by=model answers 403 otherwise); cost_usd and average_ms (3.2.3: how long an answer takes, without the calls that failed) only for the platform. "
                 + "The days are those of the clock of the server (UTC on a server in UTC). Without dates the period is this month until today, "
                 + "and it is at most 366 days. group_by=prompt (3.1.10, the platform only) compares the versions of the prompts "
                 + "(with GET /ai/feedback/summary, how useful each one was). Added in 3.1.1.",

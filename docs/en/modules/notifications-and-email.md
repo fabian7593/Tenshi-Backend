@@ -400,11 +400,26 @@ How to read the tables:
 | When | Who gets it | Email | In the app | Code | Setting | Your text |
 |---|---|---|---|---|---|---|
 | a scheduled task finished, waits for an approval or failed | the person who made it | only if they asked for it in that task | yes | `SCHEDULE_DONE`, `SCHEDULE_WAITING`, `SCHEDULE_FAILED` | the person, in each task | yes |
+| somebody shared a conversation of the AI with them (3.2.3) | each person added by name; nobody when it is for the whole company | yes | yes | `AI_CONVERSATION_SHARED` | the person, in their notices | yes |
 | a scheduled task was turned off after failing several times in a row | the person who made it | only if they asked for it | yes | `SCHEDULE_OFF` | `SCHEDULES.MAX_FAILURES` (3) | yes |
 
 **Emails you send yourself** are not in the tables: `newsEmail` (your news, the only kind with an unsubscribe link), `notificationEmail` (a message from your screen or your code), and two that wait for code of yours: `recoveryCodesRegeneratedEmail` and `dataExportReadyEmail`.
 
-**Can a person turn one off?** The notices that have a **code** (in capital letters), yes, one by one and by channel, with `PUT /me/preferences`: `{ "notification_channels": { "SUBSCRIPTION_CHANGED": ["in_app"] } }` keeps that one only in the bell, and the key `"*"` is "all the others". The emails of **account and security**, the invitation, the receipt and `ORGANIZATION_OWNER_BEFORE` (your company was handed over), **no**. A notice of yours can do the same with `always: true`. The reason: if somebody gets into an account, the first thing they do is silence the warnings. It is what banks and the big services do. The only thing that stops them is an address that bounced, because writing to it again hurts the reputation of your domain.
+**Can a person turn one off?** Yes, by **topic** and channel (3.2.1). `GET /me/notices` answers the topics that may reach that person, with their names in their language, and `PUT /me/notices` with `{ "topics": { "payments": { "email": false } } }` stops the emails about payments. `fixed: true` is a channel nobody can turn off: everything about money, access or the platform always stays in the bell.
+
+| Topic | What it has | Fixed |
+|---|---|---|
+| `security` | the emails of account and security | email |
+| `payments`, `plan` | who pays: charges, transfers, refunds; the life of the plan | the bell |
+| `credits` | the AI credits that run out, expire or reach a limit | the bell |
+| `companies` | access given, paused or taken away; a company that closes or changes hands; its domain | the bell |
+| `schedules` | the scheduled tasks of the person | nothing |
+| `platform_payments`, `platform_ai` | the people of the platform: a receipt to review, a model that was turned off | the bell |
+| `messages` | `WELCOME`, your own notifications and every code without a topic | nothing |
+
+A code can still be set apart with `PUT /me/preferences`: `{ "notification_channels": { "SUBSCRIPTION_CHANGED": [] } }` stops the email of that one only. The order is the code, its topic (`"topic.plan"`) and `"*"`, "all the others". **Your own topic**, so the notices of your module do not hide among the messages: `declareNoticeTopic({ key: "orders", codes: ["ORDER_SHIPPED"], channels: ["email", "in_app"], fixed: [], audience: "everyone", texts: { en: { name: "Orders", description: "When an order ships." } } })` (`tenshi/preferences/NoticeTopics.ts`), when the module loads.
+
+Nobody can turn off the emails of **account and security**, the invitation, the receipt and `ORGANIZATION_OWNER_BEFORE` (your company was handed over). A notice of yours can do the same with `always: true`. The reason: if somebody gets into an account, the first thing they do is silence the warnings. It is what banks and the big services do. The only thing that stops them is an address that bounced, because writing to it again hurts the reputation of your domain.
 
 **What is not announced, and why.** A notice nobody needs teaches people to ignore the one that matters.
 

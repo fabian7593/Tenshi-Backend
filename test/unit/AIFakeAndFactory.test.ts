@@ -184,7 +184,7 @@ describe('AI configuration', () => {
             USD_PER_SEARCH: 0.01, CONTACT: '',
         });
         // The chat: its attachments and (3.1.18) the context of a conversation, against the window of each profile
-        expect(config.AI.CHAT).toEqual({ MAX_ATTACHMENTS: 5, ON_LEAVE: "finish", CONTEXT: { AUTO_SUMMARY: true, SUMMARY_AT: 80, KEEP_MESSAGES: 4, SUMMARY_MAX_TOKENS: 600 } });
+        expect(config.AI.CHAT).toEqual({ MAX_ATTACHMENTS: 5, ON_LEAVE: "finish", PICKER: "tiers", CONTEXT: { AUTO_SUMMARY: true, SUMMARY_AT: 80, KEEP_MESSAGES: 4, SUMMARY_MAX_TOKENS: 600 } });
         expect(config.AI.CONTEXT_TOKENS).toBe(8192);
         expect(config.AI.PROMPTS).toEqual({ SEED_DIRS: ['src/prompts'], CACHE_SECONDS: 30 });
         expect(config.AI.EVALS).toEqual({ DIR: 'evals', MIN_CASES: 10, BOOTSTRAP_SAMPLES: 1000, CONFIDENCE: 0.95, SEED: 42 });

@@ -1,13 +1,15 @@
 # Build your SaaS and sell it: from zero to the first sale
 
 > Español: [versión en español](../es/BUILD-AND-SELL.md)
-> **Level:** beginner  ·  **Reading time:** 30 min
+> **Level:** beginner  ·  **Reading time:** 45 min
 
 You have an idea and you want to sell it. This guide says **which options to choose for your case**, in which order to do the work, what the owner of the platform does on the first day, and what to check before you charge real money.
 
 It decides and orders. It does not repeat the other guides: each step links to the one with the detail.
 
-> **If you are an AI agent** and the person asks "how do I build a SaaS for X with Tenshi", "which configuration do I need", "which plans do I offer" or "how do I sell it": ask the four questions of [section 1](#1-four-questions-decide-almost-everything) (only the ones they have not answered), recommend **one** configuration with its reason, taking the closest example of [section 4](#4-four-complete-examples), and follow the order of [section 2](#2-the-order-of-the-work). The skill `tenshi-advisor` (`.claude/skills/tenshi-advisor/SKILL.md`) does exactly this.
+> **If you are an AI agent** and the person asks "how do I build a SaaS for X with Tenshi", "which configuration do I need", "which plans do I offer" or "how do I sell it": ask the four questions of [section 1](#1-four-questions-decide-almost-everything) (only the ones they have not answered), recommend **one** configuration with its reason and the known product it looks like ([section 3](#3-choose-the-shape)), taking the closest example of [section 4](#4-four-complete-examples), and follow the order of [section 2](#2-the-order-of-the-work). The skill `tenshi-advisor` (`.claude/skills/tenshi-advisor/SKILL.md`) does exactly this.
+
+**The blocks that start with "Example, like..."** show a known product that already took the same decision: what it does, why it works, and how to get it in Tenshi. None of them uses Tenshi. Each fact comes from the site of that company, in December 2026, and it can change: open the link.
 
 ## Contents
 
@@ -32,6 +34,17 @@ It decides and orders. It does not repeat the other guides: each step links to t
 | 2 | **What grows when a customer grows?** Projects, people, clients, invoices a month | The limit that separates one plan from the next ([section 6](#6-plans-and-prices)) |
 | 3 | **Does it use AI?** And does each use cost you money | The credits and the models ([section 8](#8-the-ai-without-losing-money)) |
 | 4 | **In which country is your business registered, and how do your customers pay?** | The payment provider ([section 7](#7-getting-paid)) |
+
+**Example: how known products answer them.**
+
+| # | Three different answers |
+|---|---|
+| 1 | [Habitify](https://habitify.me/pricing): one person. [Slack](https://slack.com/help/articles/218915077-Slacks-Fair-Billing-Policy): a company with its team. [HighLevel](https://www.gohighlevel.com/pricing): an agency, and its clients sign in too |
+| 2 | Slack: the people. [Metricool](https://metricool.com/pricing/): the brands. [Alegra](https://www.alegra.com/costarica/precios/) in Costa Rica: the invoices of each month |
+| 3 | [GitHub Copilot](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing): yes, and each plan brings credits. [DuckDuckGo](https://duckduckgo.com/duckduckgo-help-pages/duckai): yes, small models for everybody and the big ones for who subscribes. [Mullvad](https://mullvad.net/en/pricing), a VPN: no, it only sells time |
+| 4 | [Freshdesk](https://www.freshworks.com/freshdesk/pricing/): only with a card. [Slack](https://slack.com/help/articles/360002038947-Supported-payment-methods): with a card, and the big customers of a year by invoice. Mullvad: card, PayPal, bank transfer and even cash |
+
+**Why it works for them.** Each one charges for something its customer already counts. Nobody has to ask which plan they need.
 
 **You do not know yet?** Start with this. It is the smallest thing you can sell, and nothing in it has to be thrown away later:
 
@@ -58,6 +71,23 @@ Each step has a skill that asks and writes for you, and a command that does the 
 | 9 | Check everything | `tenshi-verify` | `npm run tenshi config check` | No problems |
 | 10 | Go live | | [section 10](#10-going-live-the-checklist) | You buy your own plan with a real card, and refund it |
 
+**The same ten steps in one example.** *Tukan Desk* is invented for this guide: a help desk where small companies answer the messages of their customers. It is the configuration of [4.2](#42-a-tool-for-companies-with-ai).
+
+| Step | In Tukan Desk |
+|---|---|
+| 1 | The owner installs it on their computer and signs in as super admin |
+| 2 | The shape is `team`: a dental clinic pays, and its three receptionists sign in |
+| 3 | The inbox is built. Each project is one inbox, and on Free the third one is refused |
+| 4 | Free, Team (29.00) and Business (79.00), by month and by year, and a pack of 1,000 credits |
+| 5 | Stripe with test keys: a pretend clinic buys Team, and its receipt arrives |
+| 6 | The AI drafts each answer: a cheap model in Team, and a bigger one in Business with its own rate |
+| 7 | English and Spanish: a clinic in Mexico gets its emails in Spanish |
+| 8 | The module `oauth` is turned on, so people can sign in with Google |
+| 9 | The check finds an address without `https`. The owner fixes it and runs it again |
+| 10 | The owner buys Team with a real card, refunds it, and sends the link to five clinics |
+
+> **Example, like Buffer.** Before it had a product, its founder published one page with the idea and another with the plans, to see if anybody chose one. Then he built it, and the first customer paid four days after the launch ([the story](https://buffer.com/resources/idea-to-paying-customers-in-7-weeks-how-we-did-it/)). It works because you learn if people would pay before you build everything. In Tenshi: do steps 1, 2 and 4, show the pricing page, and then build step 3.
+
 The screens (the pricing page, the checkout, the platform area) come from **Tenshi Web**, another repository with its own skills. It reads the plans, the providers and the languages from the backend, so a change here shows there.
 
 Every `npm run tenshi config set` and every `plans -- apply` takes `--dry-run`: it shows what would change and writes nothing. Use it first, always. On Windows, run the commands of this guide in Git Bash: PowerShell takes the quotes out of the values and splits the lists.
@@ -78,6 +108,72 @@ The shape says who owns the account and who pays. It is the most important choic
 **Which one do I choose?** The simplest one that covers your first ten customers. Between `agency` and a table of brands there is one question: does somebody from that brand sign in? If not, the table is half the work.
 
 Real products of each shape, with what is good and bad about each, are in [SaaS models](SAAS-MODELS.md#2-the-five-models).
+
+### 3.1 One person: `personal`
+
+> **Example, like Midjourney.** One person makes images with AI.
+>
+> - **Who pays and who signs in:** the same person, with one subscription.
+> - **Inside the account:** their images, and the time of use of the month.
+> - **How it charges:** by month, or by year for 20 % less ([plans](https://docs.midjourney.com/hc/en-us/articles/27870484040333-Comparing-Midjourney-Plans)). Each plan brings an amount of fast time. When it runs out, they [buy more hours](https://docs.midjourney.com/hc/en-us/articles/33570952624141-Purchasing-Extra-Fast-Time).
+> - **Why it fits:** nobody shares the work, so there is nobody to invite and nothing to explain.
+> - **In Tenshi:** the shape `personal`, a price by month and one by year, credits in the plan and a pack.
+
+### 3.2 A company and its team: `team`
+
+> **Example, like Slack.** The people of a company talk to each other.
+>
+> - **Who pays and who signs in:** the company pays, and each worker signs in with their own email.
+> - **Inside the account:** the channels, the messages and the files of that company.
+> - **How it charges:** for each person who uses it. Who joins in the middle of the month pays only the days left ([how it counts them](https://slack.com/help/articles/218915077-Slacks-Fair-Billing-Policy)).
+> - **Why it fits:** the work belongs to the company. A person leaves, and the messages stay.
+> - **In Tenshi:** the shape `team` and a price with `"per_seat": true`, which charges the days left in the same way. One difference: Slack gives a credit for who stops using it, and in Tenshi the company itself lowers its seats.
+
+> **Example, like Basecamp.** The same shape, charged by size: each package brings a number of people and of projects, and there is no price for each person ([packages](https://basecamp.com/pricing)). It works because the customer knows the bill before it arrives. In Tenshi: the limits `members` and `projects` in each plan, as in [4.2](#42-a-tool-for-companies-with-ai).
+
+### 3.3 A team, and one person alone too: `team-solo`
+
+> **Example, like Canva.** People design alone or with their team.
+>
+> - **Who pays and who signs in:** in Canva Pro, one person. In Canva Business, a team, and each one with their own account.
+> - **Inside the account:** the designs, and the colors and logos of the brand.
+> - **How it charges:** a free plan, a price for one person, and a price for each person of a team ([the plans compared](https://www.canva.com/learn/canva-pro-vs-canva-enterprise/)).
+> - **Why it fits:** somebody starts alone and then takes it to their work. You sell to both with one product.
+> - **In Tenshi:** the shape `team-solo`, with one plan that has `members: 1` and another for the team. When that person wants help they only change the plan: their data does not move.
+
+### 3.4 One account with many companies inside: `agency`, or `team` with a table
+
+This is the customer who pays **one account and has many companies or brands inside**: an agency with its clients, an accountant with the businesses they keep, a person with four shops. Known products give different answers to two questions: does the client sign in, and what is charged.
+
+| Product | What lives inside the account | Does the client sign in? | What it charges for | In Tenshi |
+|---|---|---|---|---|
+| [HighLevel](https://www.gohighlevel.com/pricing) | A sub-account for each client | Yes, only to theirs | A number in the plan: three in the first one, no limit in the bigger ones | `agency`, with the limit `client_workspaces` |
+| [AgencyAnalytics](https://agencyanalytics.com/pricing) | The reports of each client | Yes, to a portal with the brand of the agency | **Each client**, every month. The people are free | `agency`, with plans by number of clients |
+| [QuickBooks Online](https://quickbooks.intuit.com/learn-support/en-us/help-article/payroll-subscriptions/add-clients-quickbooks-online-accountant/L6OvGOw2L_US_en_US), for accountants | The books of each business | Yes, each business to its own books | The accountant pays for the client, or the client pays its own | `agency`, with `TENANCY.SUB_ACCOUNT_BILLING` in `parent` or in `each` |
+| [Metricool](https://metricool.com/pricing/) | A brand with its social networks | Only if it is invited, with the [role Client](https://help.metricool.com/roles-and-permissions-in-metricool-rhljq) of the bigger plans | A number in the plan: the brands | `team`, with the limit `brands` |
+| [Zernio](https://zernio.com/pricing) | A profile for each brand, with its social accounts | It does not need to | **Each social account** that is connected | `team`, with the limit `social_accounts` |
+
+> **Example, like HighLevel (`agency`).** A marketing agency runs the sales of its clients.
+>
+> - **Who pays and who signs in:** the agency pays one subscription. Its team enters the clients, and a person can be given [only one of them](https://help.gohighlevel.com/support/solutions/articles/48000982600-user-access).
+> - **Inside the account:** a sub-account for each client, with its contacts and its people.
+> - **How it charges:** by the plan. Then the agency charges its clients [what it decides](https://help.gohighlevel.com/support/solutions/articles/155000002095-rebilling-wallets-faqs), and the bigger plans show them the logo of the agency.
+> - **Why it fits:** one sale brings many clients, and an agency does not leave easily, because its clients work there.
+> - **In Tenshi:** the shape `agency` with `TENANCY.SUB_ACCOUNT_BILLING=parent`, the limit `client_workspaces` in each plan and the feature `white_label` in the bigger ones ([4.3](#43-an-agency-that-manages-clients)). What the client pays the agency stays outside Tenshi.
+
+> **Example, like Zernio (`team` with a table).** A platform to publish on many social networks.
+>
+> - **Who pays and who signs in:** one workspace pays, and its team signs in. A person can be [limited to some profiles](https://docs.zernio.com/security), but is still somebody of that team, not a client with a space of their own.
+> - **Inside the account:** one [profile](https://docs.zernio.com/glossary) for each brand or each customer. The client opens a link, connects their social account and has nothing else to do.
+> - **How it charges:** for each connected account, and each one costs less when there are more. There are no plans and no price for each person.
+> - **Why it fits:** what grows is the accounts, not the people.
+> - **In Tenshi:** the shape `team`, a table of brands, and the limits `brands` and `social_accounts`. Tenshi has no price for each account or for each client: sell steps, for example 10, 50 and 200 accounts.
+
+**Which one do I choose?** If somebody of each company signs in to see only theirs, `agency`. If not, the table. And the agency pays for all (`parent`), unless the one who really buys from you is each client (`each`). The day the clients of a table want to sign in, you can turn `agency` on.
+
+### 3.5 A tool for your own company: `personal`, with `basic`
+
+> **Example, like Basecamp in its first days.** A studio of web design built it to organize its own projects. Its clients saw it and wanted it too, so the studio finished it and sold it. About a year later it earned more than the design ([the story](https://basecamp.com/about)). It works because you use it every day before anybody pays. In Tenshi: start with the shortcut `basic`, and [change the shape](PRODUCT-SHAPES.md#9-change-the-shape-later) the day you sell it.
 
 ## 4. Four complete examples
 
@@ -128,6 +224,8 @@ npm run tenshi config set -- PLANS.TRIAL_PAYMENT_METHOD=end PAYMENTS.DEFAULT_PRO
 | Pro | 6.00 | 33.00 (5.50 a month) | 60.00 (5.00 a month) | 100 |
 
 **Why.** A free customer costs you almost nothing and tells others, so the free plan does the selling, and the 14 days of trial let people feel Pro. There is one paid plan, so nobody has to compare. The limit is a number the person feels on the fourth habit. There is no "unlimited": 100 is more than anybody needs, and it protects you from abuse.
+
+> **Example, like Habitify.** Its free plan follows 3 habits, and the paid one has no limit ([prices](https://habitify.me/pricing)). It works because the person finds the limit at the moment they want more. **Where it differs:** Habitify also sells one payment for life. Here there is a price of 6 months in its place, because a customer for life costs you money every year.
 
 ### 4.2 A tool for companies, with AI
 
@@ -188,6 +286,8 @@ npm run tenshi config set -- AI.MODEL=cheap-model AI.TIERS.advanced=smart,defaul
 | Business | 79.00 | 790.00 | 30 | 500 | 5,000 | Standard and advanced, and the agents |
 
 **Why.** Two people on Free can see that it works, and the third one makes the company pay. The plans go by size, so the customer knows the bill before it arrives. The credits pass the margin rule also in the yearly price ([the arithmetic](#82-how-many-credits-a-plan-can-give)). The Free plan gives no credits because both models cost you money. With a local model, add `"credits": { "ai": 100 }` to Free and that model to `AI.TIERS.standard`.
+
+> **Example, like Freshdesk.** A help desk with 14 days of trial that charges for each person who answers. Its AI is paid apart: the assistant has a price for each person, and the automatic answers are sold in packs ([prices](https://www.freshworks.com/freshdesk/pricing/)). **Where it differs:** here the plans go by size, as in Basecamp, and the credits come inside. A small company sees one number. To charge like Freshdesk, use `"per_seat": true`.
 
 **One more step for the big model.** It costs three times more, so it needs its own rate: 750 credits for each million input tokens and 3,750 for each million output tokens, on the screen `/platform/credit-rates` (or `POST /ai_credit_rate/add`). Until you write it, Tenshi keeps that model **blocked**, because with the default rate it would leave no margin.
 
@@ -258,6 +358,8 @@ The models, their prices and the levels of AI are set as in [4.2](#42-a-tool-for
 
 **Why.** An agency counts its clients, so it knows its plan at a glance, and each client costs it less when it grows (9.67, 7.90, 6.63). There is no free plan: each agency brings many people, so you give a trial. A product without a free plan still needs a **default plan**, because whoever has no subscription is on it: here it is hidden and gives nothing.
 
+> **Example, like HighLevel.** Three clients in the first plan, 14 days of trial, no free plan, and the first plan by year costs ten months ([prices](https://www.gohighlevel.com/pricing)). **Where it differs:** from its second plan, HighLevel does not limit the clients. Here every plan has a number, because each client uses files and AI that you pay.
+
 **Three things to know.**
 
 - Without the limit `client_workspaces` a plan allows **no** client at all.
@@ -311,6 +413,8 @@ npm run tenshi config set -- PAYMENTS.PROVIDERS.MANUAL.METHODS.SINPE_MOVIL.ENABL
 
 **Why.** Approving a transfer takes a person a few minutes. With prepaid prices you do it once or twice a year for each customer, not twelve times. Nothing renews by itself: `PLANS.EXPIRY_NOTICE_DAYS` (7) days before the end, the customer is told to pay again. Paying early loses nothing: the new months start when the old ones end. There is no trial with a card, because a transfer saves no card.
 
+> **Example, like Alegra.** Invoices for small companies of Latin America. Its plans go by invoices a month and by people: in Costa Rica, 10 invoices and 1 person in the first one, 50 and 3 in the second ([plans](https://www.alegra.com/costarica/precios/)). **Where it differs:** Alegra [charges a saved card](https://ayuda.alegra.com/col/como-pagar-tu-plan) by itself. Here the customer pays months ahead by transfer, as in Mullvad ([6.2](#62-the-ways-of-paying)).
+
 When you have more customers, turn on a card provider **next to** the manual one. Each customer chooses, and nobody has to change.
 
 ## 5. The super admin
@@ -341,6 +445,8 @@ Use an email that your business controls, not one you will also use to try the p
 
 **What it does not do.** It does not read the data of a company without leaving a trace: it enters as support, with a reason, only to read (`TENANCY.SUPPORT_ACCESS` is `"read"`), and the company sees who entered. And no screen shows or changes a key or a secret: they are only in the `.env` of the server.
 
+> **Example, like Zendesk.** Its support team enters the account of a customer only if the customer allows it. It comes turned off, and the customer chooses for how long: a day, a week, a month or more ([how](https://support.zendesk.com/hc/en-us/articles/4408824477082-Granting-Zendesk-temporary-access-to-assume-your-account)). It works because people trust who asks first. In Tenshi: `TENANCY.SUPPORT_ACCESS` in `"read"`, or in `"off"` if you promise that nobody enters.
+
 ### The first day
 
 - [ ] Sign in and **change the password** you wrote in the installer.
@@ -350,6 +456,10 @@ Use an email that your business controls, not one you will also use to try the p
 - [ ] Write who sells, for the receipts: `PAYMENTS.RECEIPTS.SELLER.LEGAL_NAME`, `.TAX_ID`, `.ADDRESS` and `.EMAIL`.
 - [ ] Apply your `plans.json` and look at the pricing page without signing in.
 - [ ] **Buy as a customer**: another account, the test provider, the cheapest plan. Find that payment in `/platform/payments` and refund it.
+
+> **Example, like Google Workspace.** Its advice to every company: more than one super admin, each one a different person, with two-step sign-in, and another account for the daily work ([the page](https://knowledge.workspace.google.com/admin/users/security-best-practices-for-administrator-accounts?hl=en)). It works because one lost telephone does not close the company. In Tenshi: the second account and `TWO_FACTOR.REQUIRED_ROLES`, in the list above.
+
+> **Example, like Stripe.** It has a role only to refund: that person sees the payments and gives the money back, but does not see the balance, the keys or the settings ([roles](https://docs.stripe.com/get-started/account/teams/roles)). It works because a mistake, or a stolen password, does little harm. In Tenshi: the small role of the list above.
 
 More: [roles and permissions](modules/roles-and-permissions.md), [support visits](modules/multi-tenant.md), [the configuration of the account](CONFIGURATION.md#super_admin).
 
@@ -367,20 +477,30 @@ Change **one limit** that the customer understands, not ten. For the rest use `f
 | Each customer costs you money from the first day, or brings a whole team | A trial of 14 days |
 | Both are true | Both: the trial ends and the customer stays on Free |
 
+> **Example, like Todoist.** Three plans. Free has 5 personal projects, Pro has 300, and Business is for teams and charges for each person ([prices](https://www.todoist.com/pricing)). It works because one number explains the difference. In Tenshi: the same limit, `projects`, with another number in each plan.
+
+> **Example, like Slack and like Shopify.** Slack has both things: a trial of the paid plan without a card, and at the end the company goes back to Free ([how](https://slack.com/help/articles/202878523-Try-a-paid-Slack-plan-for-free)). Shopify has no free plan: a few days of trial, also without a card, and then you pay ([prices](https://www.shopify.com/pricing)). Slack spreads from person to person, so a free customer brings others. A shop that sells can already pay. In Tenshi: `trial_days` in the price, and a default plan that is Free or hidden.
+
 ### 6.2 The ways of paying
 
 A plan can have several prices. The pricing page groups them, and the customer chooses how often to pay.
 
-| The customer pays | In `plans.json` | Use it when |
-|---|---|---|
-| Every month | `"type": "recurring", "interval": "month"` | Always: it is the easiest yes |
-| Every 3 or 6 months | `"type": "recurring", "interval": "month", "interval_count": 6` | Your customers think in quarters or in seasons |
-| Every year | `"type": "recurring", "interval": "year"` | Always, next to the monthly one, with a discount |
-| Several months in one payment, without renewing | `"type": "prepaid", "interval": "month", "period_count": 6` | Bank transfer, or customers who do not want automatic charges |
-| Once, forever | `"type": "lifetime"` | A launch offer with few places. That customer costs you money every year. It cannot give credits of a paid AI model |
-| For each person | `"per_seat": true` in a recurring or prepaid price | Every new person gets value from it. It needs companies and `TENANCY.SEATS` |
+| The customer pays | In `plans.json` | Use it when | Like |
+|---|---|---|---|
+| Every month | `"type": "recurring", "interval": "month"` | Always: it is the easiest yes | [Todoist](https://www.todoist.com/pricing) |
+| Every 3 or 6 months | `"type": "recurring", "interval": "month", "interval_count": 6` | Your customers think in quarters or in seasons | [Babbel](https://support.babbel.com/hc/en-us/articles/205600328-Timing-of-subscription-payments) |
+| Every year | `"type": "recurring", "interval": "year"` | Always, next to the monthly one, with a discount | Todoist |
+| Several months in one payment, without renewing | `"type": "prepaid", "interval": "month", "period_count": 6` | Bank transfer, or customers who do not want automatic charges | [Mullvad](https://mullvad.net/en/pricing) |
+| Once, forever | `"type": "lifetime"` | A launch offer with few places. That customer costs you money every year. It cannot give credits of a paid AI model | [Plex](https://www.plex.tv/blog/new-lifetime-plex-pass-pricing/) |
+| For each person | `"per_seat": true` in a recurring or prepaid price | Every new person gets value from it. It needs companies and `TENANCY.SEATS` | [Slack](https://slack.com/help/articles/218915077-Slacks-Fair-Billing-Policy) |
 
 **Which one do I choose?** By month and by year. Two prices cover almost everybody, and it is the standard of the industry. Add 6 months only if your customers ask for it.
+
+> **Example, like Babbel.** It teaches languages and sells periods of several months. Six months are charged whole at the start, and they renew by themselves ([how it charges](https://support.babbel.com/hc/en-us/articles/205600328-Timing-of-subscription-payments)). It works because learning takes months, not days. In Tenshi: `"interval_count": 6`.
+
+> **Example, like Mullvad.** It sells time: you pay, and the months are added to your account. New customers have no automatic renewal, and the reason is [to keep less data](https://mullvad.net/en/blog/were-removing-the-option-to-create-new-subscriptions). Nothing has to be charged again, so a bank transfer works as well as a card. In Tenshi: a `prepaid` price.
+
+> **Example, like Plex.** It sells by month, by year and for life. In July 2026 the payment for life went up from [249.99 USD](https://www.plex.tv/blog/important-2025-plex-updates/) to [749.99](https://www.plex.tv/blog/new-lifetime-plex-pass-pricing/). The lesson: who paid once does not pay again, and the product still costs money. In Tenshi: `lifetime` only for a launch, with few places.
 
 Someone who already pays keeps the price they have. When you change it, the old price is archived and only new customers see the new one. The detail is in [Billing 3.14](modules/billing.md#314-the-plans-in-a-file-plans-apply-and-plans-export-21u) and [per person in 3.12](modules/billing.md#312-per-seat-billing-21r).
 
@@ -406,6 +526,12 @@ How much to take off, with a plan of 10.00 a month:
 
 **Which one do I choose?** For "pay ahead and it costs less", always a **price**, never a coupon forever. For a campaign, a coupon with `"duration": "once"`, an end date (`expires_at`) and one use for each customer (`"max_per_owner": 1`). To give a whole plan for free to a partner, neither: the platform gives it in `/platform/subscriptions`.
 
+> **Example, like DuckDuckGo: a price.** Its subscription costs 9.99 USD a month or 99.99 a year in the United States, in December 2026: twelve months for the price of ten ([prices](https://duckduckgo.com/duckduckgo-help-pages/get-duckduckgo/how-much-does-duckduckgo-cost)). Everybody sees it, and there is no code to look for. In Tenshi: one more price of the same plan, with `"interval": "year"`.
+
+> **Example, like Squarespace: a coupon.** Its codes lower only the first payment. The renewals have the normal price ([the rule](https://support.squarespace.com/hc/en-us/articles/206566697-Redeem-an-offer-code-for-Squarespace)). It works because the code helps to decide today and does not cost you every year. In Tenshi: a coupon with `"duration": "once"`.
+
+> **Example, like Canva: a plan for free.** It gives its paid tools to nonprofit organizations, for a team of up to 50 people ([the program](https://www.canva.com/help/canva-for-nonprofits/)). It is not a code that anybody can copy: each request is checked. In Tenshi: a complimentary plan, in `/platform/subscriptions`.
+
 With a price of 6 or 12 months, the credits of the AI still arrive **each month**.
 
 ### 6.4 Write it and see it
@@ -428,6 +554,10 @@ It is all or nothing, and the second run says "Nothing to change". A plan that w
 | **Fake** | Your computer | It charges nothing. The server does not start in production with it |
 
 **Which one do I choose?** One that charges cards and renews by itself, and the manual one next to it if your customers ask for it. Each provider has a fee: look at it before you fix a price under 5.00.
+
+> **Example, like Freshdesk.** Only cards, not even PayPal ([what it accepts](https://www.freshworks.com/freshdesk/pricing/)). It works because one method that renews by itself is less to look after. In Tenshi: one provider turned on, and nothing more until somebody asks.
+
+> **Example, like Slack.** A card for everybody. An invoice, paid by check or deposit, only for who pays the whole year and has many people ([the rules](https://slack.com/help/articles/360002038947-Supported-payment-methods)). It works because each payment by hand takes the time of a person, so it has to be a big one. In Tenshi: Stripe, and the manual provider next to it with a `prepaid` price of 12 months.
 
 **The detail that people forget with Stripe.** It only renews by itself when the Tenshi price knows its twin at Stripe. Create there one price for each price of yours, with the same amount and the same period, and write its id in `plans.json`:
 
@@ -463,6 +593,10 @@ The AI is the only part that costs you money **each time** somebody uses it. Ten
 
 **Which one do I choose?** Both. The local model in `AI.TIERS.standard` for the free plan, and a paid one for who pays. If you do not have a server for a local model, only the paid one, and a Free plan without credits. Before you let a model work inside your app, measure it: `npm run ai:exam -- --profile=<name>`.
 
+> **Example, like JetBrains.** In its free AI plan, the models of the cloud have a small amount a month, and the ones that run on your own computer (with Ollama, for example) are not counted ([how](https://youtrack.jetbrains.com/articles/SUPPORT-A-1903/How-to-use-JetBrains-AI-Assistant-with-local-models-for-free)). It works because the free customer costs almost nothing. In Tenshi: the local model in the standard level.
+
+> **Example, like DuckDuckGo.** Its chat has small models for free, bigger ones for who subscribes, and the biggest in the highest plan ([the models](https://duckduckgo.com/duckduckgo-help-pages/duckai)). The customer buys a level, so the models can change without touching the price. In Tenshi: `AI.TIERS` and the feature `ai_advanced` in the paid plan.
+
 ### 8.2 How many credits a plan can give
 
 Two rules, and both are checked by the server, also in `plans -- apply`:
@@ -494,22 +628,26 @@ As a guide for your customers: with a cheap model a question spends about 1 cred
 
 **What the rule does not see.** The **coupons**: with 30 % off, a plan that was at 35 % is at 50 %, and near 65 % off the AI alone eats the whole price. The fee of the payment provider and your server are not in it either. Leave room.
 
+> **Example, like GitHub Copilot.** A short question and a work of hours could cost the customer the same. In June 2026 it changed to credits that count the tokens and the price of each model, to charge what is really used ([why](https://blog.github.com/news-insights/company-news/github-copilot-is-moving-to-usage-based-billing/)). Each plan brings its credits a month, and a big model spends more. In Tenshi: the rate of each model and the two rules of above do this from the first day.
+
 ### 8.3 Who pays, and what happens at the end
 
-| Decision | Recommended | Key |
-|---|---|---|
-| Credits in the plan, packs, or both | Both: the plan for the normal use, packs for the rest | `credits` in the plan and `credit_packs` |
-| The credits run out | A pack, or a pack bought by itself | `CREDITS.AUTO_TOP_UP.ENABLED=true` (the default) |
-| Use now and pay at the end of the month | No, until your customers are companies with a card on file | `CREDITS.OVERAGE.ENABLED=false` (the default) |
-| What is left at the end of the month | It is lost. The credits of a pack last 12 months | `CREDITS.ROLLOVER=false`, `CREDITS.PACK_EXPIRY_MONTHS=12` |
-| AI in the trial | A small budget in dollars: with 1.00, a trial gives 250 credits of the example model | `CREDITS.TRIAL_AI_BUDGET_USD=1` (the default 0 gives no paid AI) |
-| A free customer who buys a pack | They may use the paid models with those credits | `AI.FREE_PLAN_PAID_MODELS=packs` (the default) |
+| Decision | Recommended | Key | Like |
+|---|---|---|---|
+| Credits in the plan, packs, or both | Both: the plan for the normal use, packs for the rest | `credits` in the plan and `credit_packs` | [Midjourney](https://docs.midjourney.com/hc/en-us/articles/33570952624141-Purchasing-Extra-Fast-Time): time in the plan, and more hours apart |
+| The credits run out | A pack, or a pack bought by itself | `CREDITS.AUTO_TOP_UP.ENABLED=true` (the default) | [The API of OpenAI](https://help.openai.com/en/articles/8264644-setting-up-and-managing-prepaid-api-billing): it buys more under the balance you choose, with a limit a month |
+| Use now and pay at the end of the month | No, until your customers are companies with a card on file | `CREDITS.OVERAGE.ENABLED=false` (the default) | [GitHub Copilot](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing): only up to the budget that the customer writes |
+| What is left at the end of the month | It is lost. The credits of a pack last 12 months | `CREDITS.ROLLOVER=false`, `CREDITS.PACK_EXPIRY_MONTHS=12` | GitHub Copilot loses what is left. [JetBrains](https://www.jetbrains.com/help/ai-assistant/licensing-and-subscriptions.html) keeps 12 months what you buy |
+| AI in the trial | A small budget in dollars: with 1.00, a trial gives 250 credits of the example model | `CREDITS.TRIAL_AI_BUDGET_USD=1` (the default 0 gives no paid AI) | [Freshdesk](https://www.freshworks.com/freshdesk/pricing/): 500 free sessions of its AI, once for each account |
+| A free customer who buys a pack | They may use the paid models with those credits | `AI.FREE_PLAN_PAID_MODELS=packs` (the default) | JetBrains does the opposite: on its free plan nobody buys credits. In Tenshi that is close to `never` |
 
 ### 8.4 The search of the web
 
 By default the AI does not search the web (`AI.WEB.PROVIDER=none`). `wikipedia` is free and needs no key, only a contact in `AI.WEB.CONTACT`; it has no news and no prices. A paid search finds today's answers, and each search costs you money. Its price in credits is the action `ai.web_search`, and while that price does not cover the cost, the search stays off.
 
 **Which one do I choose?** `wikipedia` or nothing to start. A paid one when your customers ask about things of today. The table of every search is in [AI and agents](modules/ai-and-agents.md).
+
+> **Example, like the API of Claude.** Each search is charged apart from the tokens: 10 USD for each 1,000 searches in December 2026 ([prices](https://platform.claude.com/docs/en/about-claude/pricing#web-search-tool)). And what it finds is also read by the model, which counts as more tokens. That is why it needs a price of its own. In Tenshi: give `ai.web_search` at least what `GET /ai/margins` says.
 
 Look at `GET /ai/margins` (or `/platform/ai`) after every change. The details are in [AI credits](modules/credits.md).
 
@@ -523,6 +661,10 @@ npm run tenshi email preview
 ```
 
 The names of your plans, packs and actions go in each language with `translations` in `plans.json`. The second command writes all the emails to a folder so you can read them. See [Languages](modules/i18n.md).
+
+> **Example, like Basecamp.** Its screens are only in English, and people write in them in any language ([its help](https://5.basecamp-help.com/article/1166-using-basecamp-in-other-languages)). It works because one language done well is better than five by halves. In Tenshi: `PREFERENCES.LANGUAGES=en`, and the others the day you can answer in them.
+
+> **Example, like Alegra.** It speaks Spanish, and each country has its own page, with its plans and its prices: [Costa Rica](https://www.alegra.com/costarica/precios/), [Mexico](https://www.alegra.com/mexico/precios/) and more. It works because the rules of the invoices and the money change from one country to another, although the language is the same. In Tenshi: `PREFERENCES.LANGUAGES=es`, and one price for each currency.
 
 ## 10. Going live: the checklist
 
@@ -540,6 +682,8 @@ Do it in this order. The technical detail of each line is in [Deployment](DEPLOY
 
 - [ ] `EMAIL.PROVIDER` is `resend`, `brevo` or `smtp` (not `log`), and your domain is verified there: without that, the emails end up in spam.
 - [ ] You received the sign-up email, the password email and a receipt in a real mailbox.
+
+> **Example, like GitLab in 2017.** Somebody deleted the main database by mistake. The daily copies were failing, and the emails that said so were rejected, so nobody knew. It came back from a copy made six hours before, and what was written in between was lost ([its own report](https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/)). That is why this list asks you to **restore** a copy and to **receive** an email, not only to set them up.
 
 **The money**
 
@@ -561,7 +705,11 @@ npm run tenshi config set -- --env=prod PAYMENTS.PROVIDERS.FAKE.ENABLED=false PA
 - [ ] **The refunds are written down** before the first customer asks: how many days, all or a part, and what happens with a yearly price. You give them in `/platform/payments`. The refund of a transfer is only recorded: you send the money back yourself.
 - [ ] An email where people ask for help, and somebody who reads it.
 
+> **Example, like 37signals, the company of Basecamp.** Its refund policy is a public page with cases: when it gives back everything, when a part, and what happens with a product paid by the year ([the page](https://37signals.com/policies/refund)). It works because the customer buys without fear and nobody argues later. In Tenshi: write yours, link it from `/terms`, and refund all or a part in `/platform/payments`.
+
 **The first sale.** Give five people you know a link to the pricing page and look at where each one stops. Fix that, and then announce it.
+
+> **Example, like Basecamp.** The first people who wanted it were the clients who already saw it working in their own projects ([the story](https://basecamp.com/about)). It works because who knows you forgives what is missing and tells you the truth. In Tenshi: a complimentary plan of one month for those five, in exchange for a call.
 
 ## 11. After the launch
 
@@ -581,6 +729,14 @@ And once in a while:
 - **Prices.** Raise them for the new customers when nobody says it is expensive. Who already pays keeps theirs.
 - **The AI prices**, every 90 days: `AI.MARGIN.PRICE_REVIEW_DAYS` marks the old ones.
 - **A plan nobody buys.** Archive it: one choice less.
+
+> **Example, like Buffer.** It publishes its numbers for everybody, also the income of the month ([its page](https://buffer.com/open)). And it decided to count who leaves on the day they cancel, not when the paid month ends, although the number looks worse ([why](https://buffer.com/resources/lower-mrr-arr/)). It works because bad news seen early can still be fixed. In Tenshi: `/platform/metrics`, every week.
+
+> **Example, like Stripe.** When a customer cancels, its page can ask why, with a short list: too expensive, something is missing, I found another ([how](https://docs.stripe.com/customer-management/cancellation-page)). One click is easier to answer than a survey. In Tenshi: the question already comes in the cancellation, and the metrics count the answers.
+
+> **Example, like Canva.** It promised to tell its customers at least 60 days before a change of price ([the promise](https://www.canva.com/newsroom/news/pricing-promise/)). And it closed its plan Teams to new customers, but who had it keeps it at their price ([how](https://www.canva.com/help/about-canva-teams/)). It works because who arrived first does not feel punished. In Tenshi: archiving a plan or a price does the second part. The notice is yours to write.
+
+> **Example, like Cursor: what not to do.** In June 2025 it changed how it charges the AI, because the new models spend much more in a long task. It explained it badly, said so, and gave back the charges nobody expected ([its post](https://cursor.com/blog/june-2025-pricing)). In Tenshi: update `AI.PRICES`, and tell your customers in `/platform/notification` **before** a credit buys less.
 
 The definition of each number is in [Billing 3.8](modules/billing.md#38-what-phase-21o-added-to-billing-business-metrics).
 

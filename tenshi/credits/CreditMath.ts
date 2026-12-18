@@ -25,6 +25,20 @@ export function creditsOf(rate: CreditRate, usage: Pick<AIUsage, "inputTokens" |
     return Number((total + 999_999n) / 1_000_000n);
 }
 
+/** The tokens a model reads for each one it writes in a usual question (the conversation and the sources go in every time). */
+const READ_PER_WRITTEN = 3;
+
+/**
+ * 3.2.2: how many times [rate] costs what [base] costs, for a usual question: 1 = the same, 4 = four times as much. With one
+ * decimal under 10 and none above; null when [base] is free, so there is nothing to compare with.
+ */
+export function relativeCost(rate: CreditRate, base: CreditRate): number | null {
+    const blend = ({ inputPerMillion, outputPerMillion }: CreditRate) => inputPerMillion * READ_PER_WRITTEN + outputPerMillion;
+    if (blend(base) <= 0) return null;
+    const times = blend(rate) / blend(base);
+    return times >= 10 ? Math.round(times) : Math.round(times * 10) / 10;
+}
+
 /**
  * The credits of a pack a refund takes back (the rule, see tenshi/credits/CreditService.ts): the
  * share of the pack that the refund is of the payment, rounded UP (a full refund takes the whole

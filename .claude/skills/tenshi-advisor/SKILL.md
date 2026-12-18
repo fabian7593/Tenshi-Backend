@@ -6,7 +6,7 @@ description: The entry door to build a SaaS with Tenshi and sell it. Use when th
 # Advise: which configuration, and how to sell it
 
 Follow the conventions of Tenshi (docs/en/CONVENTIONS.md). The guide is `docs/en/BUILD-AND-SELL.md` (`docs/es/` for a Spanish
-speaker): read section 4 (the closest example) and the section of what they ask, not the whole file. You decide and order; the
+speaker): read section 3 (the known products), section 4 (the closest example) and the section of what they ask, not the whole file. You decide and order; the
 other skills ask the detail and write.
 
 ## Rules (always)
@@ -28,14 +28,16 @@ other skills ask the detail and write.
    - **Does it use AI?** And who pays each use.
    - **In which country is the business registered, and how do its customers pay?** Card, PayPal, bank transfer.
 3. **Recommend ONE configuration**, in a table of one screen: the choice, the reason in a few words, and what it costs to change later.
+   **Name the closest known product**, why it works for it and where their case differs. Take it from the blocks "Example, like..." of
+   the guide; any other product, only after you check its own site.
 
-   | Their case | Recommend |
-   |---|---|
-   | One person, pays alone | shape `personal`; Free and Pro by month and by year (guide 4.1) |
-   | A company and its team | shape `team`; plans by size with `members`, AI credits if it has AI (guide 4.2) |
-   | An agency, and its clients sign in | shape `agency`, the agency pays; plans by `client_workspaces` (guide 4.3) |
-   | Customers pay by bank transfer | `manual` and `prepaid` prices of 6 and 12 months (guide 4.4) |
-   | Many brands, and nobody from them signs in | shape `team`, a table of theirs and a limit `brands` |
+   | Their case | Recommend | Like |
+   |---|---|---|
+   | One person, pays alone | shape `personal`; Free and Pro by month and by year (guide 4.1) | Habitify, Midjourney |
+   | A company and its team | shape `team`; plans by size with `members`, AI credits if it has AI (guide 4.2) | Basecamp (by size), Slack (per person) |
+   | An agency, and its clients sign in | shape `agency`, the agency pays; plans by `client_workspaces` (guide 4.3) | HighLevel |
+   | Customers pay by bank transfer | `manual` and `prepaid` prices of 6 and 12 months (guide 4.4) | Mullvad |
+   | Many brands, and nobody from them signs in | shape `team`, a table of theirs and a limit `brands` (guide 3.4) | Zernio, Metricool |
 
    With it, say:
    - **Plans:** two or three, a monthly and a yearly price with two months free, 14 days of trial without a card. A discount for

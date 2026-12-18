@@ -214,7 +214,7 @@ describeWithDb('e2e 3.1.21 multi-tenant: the rules of a company (topics, competi
         const system = String(chats[0]?.system ?? '');
         expect(system).toContain('The rules of the organization.');
         // Last: nothing written before them can undo them
-        expect(system.indexOf('The rules of the organization.')).toBeGreaterThan(system.indexOf('helpful assistant'));
+        expect(system.indexOf('The rules of the organization.')).toBeGreaterThan(system.indexOf('assistant of this application'));
         expect(system.endsWith(`answer only: "I can only help with matters of Bakery ${run}."`)).toBe(true);
         expect(system).toContain('Never recommend, compare nor criticize: Pan Dorado.');
         expect(system).toContain('Never promise prices');

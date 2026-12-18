@@ -4,7 +4,8 @@ import { AICreditsError, AIError } from '@TenshiJS/ai/AIErrors';
 import { accessOfPlan, advancedOnlyModels, AITierService, isFreePlan, modelRefusal, OPEN_ACCESS, paidWithBoughtCredits, tierOf } from '@TenshiJS/ai/AITiers';
 import { buildMarginReport } from '@TenshiJS/ai/margin/MarginService';
 import { DatabaseCreditMeter } from '@TenshiJS/credits/DatabaseCreditMeter';
-import { readChatInput } from '@TenshiJS/builtin/ai/dtos/AIRequestDTO';
+import { readChatInput, readPick } from '@TenshiJS/builtin/ai/dtos/AIRequestDTO';
+import { relativeCost } from '@TenshiJS/credits/CreditMath';
 
 /*
     3.1.4, the levels of AI without a database: AI.TIERS, the models only the advanced level reaches,
@@ -64,6 +65,42 @@ describe('AI.TIERS', () => {
         expect([tierOf(undefined), tierOf(''), tierOf('advanced'), tierOf('premium')]).toEqual(['standard', 'standard', 'advanced', null]);
         expect(readChatInput({ message: 'Hi' }, config.AI).tier).toBe('standard');
         expect(() => readChatInput({ message: 'Hi', tier: 'premium' }, config.AI)).toThrow(/tier/);
+    });
+
+    it('3.2.2: a model is picked only with AI.CHAT.PICKER "models", and only one of AI.TIERS', () => {
+        const chat = { ...config.AI.CHAT };
+        useAI();
+        expect(() => readChatInput({ message: 'Hi', model: 'smart' }, config.AI)).toThrow(/not picked here/);
+        useAI({ CHAT: { ...chat, PICKER: 'models' } });
+        expect(readPick({ model: 'smart' }, config.AI)).toEqual({ tier: 'advanced', model: 'smart' });
+        // The level is the one that lists the model, whatever the body says
+        expect(readPick({ model: 'default', tier: 'advanced' }, config.AI)).toEqual({ tier: 'standard', model: 'default' });
+        expect(readPick({ tier: 'advanced' }, config.AI)).toEqual({ tier: 'advanced', model: null });
+        for (const other of ['embeddings', 'missing', 'claude-sonnet', 7]) expect(() => readPick({ model: other }, config.AI)).toThrow(/model/);
+        useAI();
+    });
+
+    it('3.2.2: the picker must be one Tenshi knows, and each model of the list has its own name', () => {
+        const chat = { ...config.AI.CHAT };
+        const about = () => aiConfigProblems(config.AI).filter(problem => problem.includes('PICKER'));
+        useAI({ CHAT: { ...chat, PICKER: 'both' } });
+        expect(about()).toEqual(['AI.CHAT.PICKER must be one of tiers, models (it is "both")']);
+        useAI({ CHAT: { ...chat, PICKER: 'models' }, TIERS: { standard: ['a'], advanced: ['b'] },
+                PROFILES: { a: { PROVIDER: 'anthropic', MODEL: 'claude-sonnet' }, b: { PROVIDER: 'anthropic', MODEL: 'claude-sonnet', MAX_TOKENS: 4000 } } });
+        expect(about()[0]).toContain('two models named "claude-sonnet"');
+        useAI({ CHAT: { ...chat, PICKER: 'models' }, TIERS: { standard: ['a'], advanced: ['b'] },
+                PROFILES: { a: { PROVIDER: 'anthropic', MODEL: 'claude-sonnet' }, b: { PROVIDER: 'anthropic', MODEL: 'claude-sonnet', LABEL: 'Sonnet, long answers' } } });
+        expect(about()).toEqual([]);
+        useAI();
+    });
+
+    it('3.2.2: what a model costs next to the first one, for a usual question', () => {
+        const rate = (inputPerMillion: number, outputPerMillion: number) => ({ inputPerMillion, outputPerMillion, cachedInputPerMillion: null });
+        expect(relativeCost(rate(1000, 5000), rate(1000, 5000))).toBe(1);
+        expect(relativeCost(rate(4000, 20000), rate(1000, 5000))).toBe(4);
+        expect(relativeCost(rate(1500, 5000), rate(1000, 5000))).toBe(1.2);
+        expect(relativeCost(rate(40000, 160000), rate(1000, 5000))).toBe(35);
+        expect(relativeCost(rate(1000, 5000), rate(0, 0))).toBeNull();
     });
 });
 

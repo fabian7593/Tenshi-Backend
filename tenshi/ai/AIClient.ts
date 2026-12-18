@@ -76,6 +76,8 @@ export interface StructuredResult<T> {
     attempts: number;
     /** Tokens of every attempt */
     usage: AIUsage;
+    /** 3.2.3: the AI credits of every attempt (0 when nothing was charged) */
+    credits: number;
 }
 
 export class AIClient {
@@ -175,6 +177,7 @@ export class AIClient {
         const system = [request.system ?? "", structuredInstructions(schema)].filter(part => part !== "").join("\n\n");
         let messages: AIMessage[] = [...request.messages];
         let usage = emptyUsage();
+        let credits = 0;
         let problems: string[] = [];
 
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -183,10 +186,11 @@ export class AIClient {
                 responseFormat: { type: "json", schema, name: options.schemaName ?? "answer" },
             }, context);
             usage = addUsage(usage, result.usage);
+            credits += result.credits ?? 0;
 
             const parsed = parseStructuredAnswer<T>(result.text, schema);
             if (parsed.ok) {
-                return { value: parsed.value, result, attempts: attempt, usage };
+                return { value: parsed.value, result, attempts: attempt, usage, credits };
             }
             problems = parsed.problems;
             messages = [...messages, { role: "assistant", content: result.text }, { role: "user", content: retryInstructions(problems) }];
@@ -318,7 +322,8 @@ export class AIClient {
             const id = await this.recorder.record({
                 userId: context.userId ?? null,
                 // The organization of the request (multi-tenant); null in single mode and inside withoutTenant()
-                organizationId: currentOrganizationId(),
+                // 3.2.3: and for a call of the platform for itself
+                organizationId: context.platform === true ? null : currentOrganizationId(),
                 purpose: context.purpose,
                 operation,
                 profile: this.profile,

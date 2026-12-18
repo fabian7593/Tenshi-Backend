@@ -7,7 +7,7 @@ import { AIChatRequest, AIChatResult, emptyUsage } from "@TenshiJS/ai/AITypes";
 import { prompts } from "@TenshiJS/ai/prompts/PromptRegistry";
 import { AIViewer, ConversationStore, LastExchange, UsedTool } from "@TenshiJS/ai/memory/ConversationStore";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
-import { ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import { AIPick, ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { chatCitationToResponse, runToResponse, summaryOf, toolsToResponse, usageToResponse, webCitationToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { aiTierService, AITier } from "@TenshiJS/ai/AITiers";
@@ -170,6 +170,11 @@ interface Question {
 }
 
 /** The title of a new conversation: its first question, or the task with its values ("Invite a person: ana@example.com"). */
+/** 3.2.2: what the AI of [input] is: its level, and the model of it the person picked. */
+function pickOf(input: ChatInput): AIPick {
+    return { tier: input.tier, model: input.model ?? null };
+}
+
 function titleOf(question: Question): string {
     if (question.task === null) return question.message;
     const values = question.task.values.map(item => item.value).join(", ");
@@ -244,7 +249,7 @@ export class AIChatService {
 
     /** 3.1.19: what [input] uses: resolved by the controller (it charges the web first), or now. */
     private async knowledgeOf(viewer: AIViewer, input: ChatInput): Promise<Knowledge> {
-        return input.knowledge ?? aiKnowledgeService().resolve(viewer, input.use, input.tier);
+        return input.knowledge ?? aiKnowledgeService().resolve(viewer, input.use, input.tier, input.model ?? null);
     }
 
     /**
@@ -252,13 +257,13 @@ export class AIChatService {
      * The tools and how to use them fill half the room of the model at most, so the conversation keeps the other half: a
      * model with a small window gets the tools closest to the question, and with room for none it only talks.
      */
-    private async appOf(viewer: AIViewer, knowledge: Knowledge, tier: AITier, message: string, language: Language): Promise<AppAccess | null> {
+    private async appOf(viewer: AIViewer, knowledge: Knowledge, { tier, model }: AIPick, message: string, language: Language): Promise<AppAccess | null> {
         if (!knowledge.app) return null;
         const { policy } = await aiKnowledgeService().policy();
         const tools = await aiAppService().toolsFor(viewer.userId, policy.app.level, message);
         if (tools.length === 0) return null;
         const tiers = aiTierService();
-        const profile = await tiers.agentProfileFor(tier, await tiers.accessOfUser(viewer.userId));
+        const profile = await tiers.agentProfileFor(tier, await tiers.accessOfUser(viewer.userId), model);
         const howTo = estimateTextTokens(await aiAppService().systemBlock(viewer, language, knowledge.general));
         const fitting = await aiAppService().fitting(tools, message, Math.floor(this.context().roomOf(profile).room / 2) - howTo);
         return fitting.length === 0 ? null : { profile, level: policy.app.level, tools: fitting };
@@ -369,9 +374,9 @@ export class AIChatService {
      * it, its summary and about what summarizing it now would cost. 3.1.27, GET /ai/context ([id] null): the same for a
      * chat not started yet, so the person sees what is left from the beginning.
      */
-    async contextOf(viewer: AIViewer, id: string | null, tier: AITier) {
+    async contextOf(viewer: AIViewer, id: string | null, pick: AIPick) {
         const conversation = id === null ? null : await this.ownConversation(viewer, id);
-        const profile = await this.profileFor(viewer, tier);
+        const profile = await this.profileFor(viewer, pick);
         const prompt = await prompts.get(CHAT_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
         // 3.1.21: the rules of the company go with every question, as the instructions
         const rules = await aiRulesService().systemBlock(await aiRulesService().effective(), await languageOfUser(viewer.userId));
@@ -380,7 +385,7 @@ export class AIChatService {
         const settings = config.AI.CHAT.CONTEXT;
         return {
             conversation_id: conversation?.id ?? null,
-            tier,
+            tier: pick.tier,
             window: measure.window,
             reserved: measure.reserved,
             room: measure.room,
@@ -397,10 +402,10 @@ export class AIChatService {
     }
 
     /** 3.1.18, POST /ai/conversations/:id/summarize: "Summarize and go on" by hand; answers what it cost and the context after it. */
-    async summarizeConversation(viewer: AIViewer, id: string, tier: AITier) {
+    async summarizeConversation(viewer: AIViewer, id: string, pick: AIPick) {
         const conversation = await this.ownConversation(viewer, id);
-        const made = await this.context().summarize(viewer, conversation, await this.profileFor(viewer, tier), tier);
-        return { ...made, context: await this.contextOf(viewer, id, tier) };
+        const made = await this.context().summarize(viewer, conversation, await this.profileFor(viewer, pick), pick.tier);
+        return { ...made, context: await this.contextOf(viewer, id, pick) };
     }
 
     /**
@@ -596,17 +601,20 @@ export class AIChatService {
         return { result: { ...result, text: await aiRulesService().messageOf(ruled.rules, ruled.call.language), toolCalls: [] }, broke };
     }
 
-    /** 3.1.4: the profile of a chat of [tier]: the first of AI.TIERS[tier] the plan of the owner may use and the margins do not block. */
-    private async profileFor(viewer: AIViewer, tier: AITier): Promise<string> {
+    /** 3.1.4: the profile of a chat of the level: the first of AI.TIERS[tier] the plan of the owner may use and the margins do not block (3.2.2: or the model picked). */
+    private async profileFor(viewer: AIViewer, { tier, model }: AIPick): Promise<string> {
         const tiers = aiTierService();
-        return tiers.profileFor(tier, await tiers.accessOfUser(viewer.userId));
+        return tiers.profileFor(tier, await tiers.accessOfUser(viewer.userId), model);
     }
 
-    /** GET /ai/tiers: the levels of AI the plan of the owner of [viewer] may use now (never the models). */
+    /** GET /ai/tiers: the levels of AI the plan of the owner of [viewer] may use now; 3.2.2: and, only with AI.CHAT.PICKER "models", the models. */
     async tiers(viewer: AIViewer) {
         const service = aiTierService();
         const access = await service.accessOfUser(viewer.userId);
-        return { plan: access.plan, tiers: await service.tiersFor(access) };
+        const picker = config.AI.CHAT.PICKER;
+        const models = picker !== "models" ? null : await Promise.all((await service.modelsFor(access)).map(async model =>
+            ({ ...model, app: await aiAppService().worksWith(viewer.userId, model.tier, model.id) })));
+        return { plan: access.plan, tiers: await service.tiersFor(access), picker, models };
     }
 
     async send(viewer: AIViewer, input: ChatInput) {
@@ -624,7 +632,7 @@ export class AIChatService {
     private async answerTo(viewer: AIViewer, input: ChatInput, live: ChatLive | null) {
         const conversation = await this.existingConversation(viewer, input);
         const question = await this.questionOf(conversation, input);
-        const profile = await this.profileFor(viewer, input.tier);
+        const profile = await this.profileFor(viewer, pickOf(input));
         const open = await this.questions.open({
             userId: viewer.userId, isNew: conversation === null, message: question.replaces === null ? question.message : null, task: question.task,
             conversation: conversation ?? { id: input.newId ?? randomUUID(), title: titleOf(question), profile }, once: input.once === true,
@@ -670,7 +678,7 @@ export class AIChatService {
         question = { ...question, rulesCredits: checked.credits };
         ruled.checked = checked.checked;
         const grounding = await this.groundingFor(viewer, conversation?.id ?? null, knowledge, question.message, stop);
-        const app = await this.appOf(viewer, knowledge, input.tier, question.message, ruled.call.language);
+        const app = await this.appOf(viewer, knowledge, pickOf(input), question.message, ruled.call.language);
         // Nothing found (with the general knowledge and the app off): no piece is sent, only "done" with this answer
         if (!knowledge.general && sourceCount(grounding) === 0 && app === null) return this.nothingFound(conversation, grounding, question);
         const usedProfile = app?.profile ?? profile;

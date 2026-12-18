@@ -13,6 +13,7 @@ export function notificationTemplateForm(types: string[] = ConfigManager.getInst
         key: "notification.template",
         module: "notification",
         permission: "notification.create",
+        platform: true,
         description: "A notification of the application to its users: the subject, the text in the app, the text of the email and the text "
             + "of its button. Clear and short, in the tone of a product that respects its users.",
         fields: [

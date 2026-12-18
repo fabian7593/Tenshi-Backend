@@ -401,11 +401,26 @@ Cómo leer las tablas:
 | Cuándo | Quién lo recibe | Correo | En la app | Código | Ajuste | Tu texto |
 |---|---|---|---|---|---|---|
 | una tarea programada terminó, espera una aprobación o falló | la persona que la creó | solo si lo pidió en esa tarea | sí | `SCHEDULE_DONE`, `SCHEDULE_WAITING`, `SCHEDULE_FAILED` | la persona, en cada tarea | sí |
+| alguien compartió con ella una conversación de la IA (3.2.3) | cada persona agregada por su nombre; nadie cuando es para toda la empresa | sí | sí | `AI_CONVERSATION_SHARED` | la persona, en sus avisos | sí |
 | una tarea programada se apagó después de fallar varias veces seguidas | la persona que la creó | solo si lo pidió | sí | `SCHEDULE_OFF` | `SCHEDULES.MAX_FAILURES` (3) | sí |
 
 **Los correos que envías tú** no están en las tablas: `newsEmail` (tus novedades, el único con enlace de baja), `notificationEmail` (un mensaje desde tu pantalla o tu código), y dos que esperan código tuyo: `recoveryCodesRegeneratedEmail` y `dataExportReadyEmail`.
 
-**¿Una persona puede apagar alguno?** Los avisos que tienen **código** (en mayúsculas), sí, uno por uno y por canal, con `PUT /me/preferences`: `{ "notification_channels": { "SUBSCRIPTION_CHANGED": ["in_app"] } }` deja ese solo en la campana, y la clave `"*"` es «todos los demás». Los correos de **cuenta y seguridad**, la invitación, el recibo y `ORGANIZATION_OWNER_BEFORE` (tu empresa pasó a otra persona), **no**. Un aviso tuyo puede hacer lo mismo con `always: true`. La razón: si alguien entra a una cuenta, lo primero que hace es callar las advertencias. Es lo que hacen los bancos y los servicios grandes. Lo único que los detiene es una dirección que rebotó, porque escribirle otra vez daña la reputación de tu dominio.
+**¿Una persona puede apagar alguno?** Sí, por **tema** y canal (3.2.1). `GET /me/notices` responde los temas que le pueden llegar a esa persona, con sus nombres en su idioma, y `PUT /me/notices` con `{ "topics": { "payments": { "email": false } } }` detiene los correos de pagos. `fixed: true` es un canal que nadie puede apagar: todo lo que es de dinero, de accesos o de la plataforma se queda siempre en la campana.
+
+| Tema | Qué tiene | Fijo |
+|---|---|---|
+| `security` | los correos de cuenta y seguridad | correo |
+| `payments`, `plan` | quien paga: cobros, transferencias, reembolsos; la vida del plan | la campana |
+| `credits` | los créditos de IA que se acaban, vencen o llegan a un tope | la campana |
+| `companies` | acceso dado, en pausa o quitado; una empresa que cierra o cambia de dueño; su dominio | la campana |
+| `schedules` | las tareas programadas de la persona | nada |
+| `platform_payments`, `platform_ai` | la gente de la plataforma: un comprobante por revisar, un modelo que se apagó | la campana |
+| `messages` | `WELCOME`, tus propias notificaciones y todo código sin tema | nada |
+
+Un código se puede apartar con `PUT /me/preferences`: `{ "notification_channels": { "SUBSCRIPTION_CHANGED": [] } }` detiene solo el correo de ese. El orden es el código, su tema (`"topic.plan"`) y `"*"`, «todos los demás». **Tu propio tema**, para que los avisos de tu módulo no se escondan entre los mensajes: `declareNoticeTopic({ key: "orders", codes: ["ORDER_SHIPPED"], channels: ["email", "in_app"], fixed: [], audience: "everyone", texts: { en: { name: "Orders", description: "When an order ships." } } })` (`tenshi/preferences/NoticeTopics.ts`), cuando el módulo carga.
+
+Nadie puede apagar los correos de **cuenta y seguridad**, la invitación, el recibo y `ORGANIZATION_OWNER_BEFORE` (tu empresa pasó a otra persona). Un aviso tuyo puede hacer lo mismo con `always: true`. La razón: si alguien entra a una cuenta, lo primero que hace es callar las advertencias. Es lo que hacen los bancos y los servicios grandes. Lo único que los detiene es una dirección que rebotó, porque escribirle otra vez daña la reputación de tu dominio.
 
 **Qué no se avisa, y por qué.** Un aviso que nadie necesita le enseña a la gente a ignorar el que importa.
 

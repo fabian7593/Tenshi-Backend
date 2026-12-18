@@ -59,7 +59,9 @@ export class AIRecordsService {
         const answers = messages.filter(message => message.role === "assistant").map(message => Number(message.id));
         // 3.1.23: its runs as they are now, so the screen draws the change that waits for an approval (only for who asked for them)
         const runs = await new RunRepository().ofUser(viewer.userId, [...new Set(messages.flatMap(message => message.run_id ?? []))]);
-        return conversationToResponse(conversation, messages, await this.feedback().ofMessages(viewer.userId, answers), shared?.owner ?? null, runs);
+        // 3.2.3: the super admin reads the ones of others, and only reads them too
+        const owner = shared?.owner ?? (String(conversation.user_id) === viewer.userId ? null : await this.shares().ownerOf(conversation));
+        return conversationToResponse(conversation, messages, await this.feedback().ofMessages(viewer.userId, answers), owner, runs);
     }
 
     /** 3.1.7: a page of my conversations, the last used first ([q]: a text in the title). Always mine, also for the super admin. */

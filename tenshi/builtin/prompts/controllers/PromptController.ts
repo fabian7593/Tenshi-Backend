@@ -45,8 +45,8 @@ export default class PromptController extends ActionController {
     /** GET /prompts/:key: the prompt with all its versions */
     async get(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_BY_ID, async ({ httpExec }) => {
-            const { prompt, versions } = await this.admin.get(keyParam(reqHandler.getRequest()));
-            return httpExec.successAction(promptDetailToResponse(prompt, versions), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+            const { prompt, versions, names } = await this.admin.get(keyParam(reqHandler.getRequest()));
+            return httpExec.successAction(promptDetailToResponse(prompt, versions, names), ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
 
@@ -155,8 +155,8 @@ export default class PromptController extends ActionController {
 
     /** The prompt [key] with its versions as the answer of a change. */
     private async detail(httpExec: HttpAction, key: string, message: string): Promise<any> {
-        const { prompt, versions } = await this.admin.get(key);
-        return httpExec.successAction(promptDetailToResponse(prompt, versions), message);
+        const { prompt, versions, names } = await this.admin.get(key);
+        return httpExec.successAction(promptDetailToResponse(prompt, versions, names), message);
     }
 
     protected answerError(reqHandler: RequestHandler, error: unknown): any {

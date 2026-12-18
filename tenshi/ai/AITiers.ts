@@ -1,7 +1,7 @@
 import ConfigManager, { AIConfig } from "tenshi/config/ConfigManager";
 export { advancedOnlyModels } from "tenshi/ai/AIConfig";
 import { AICreditsError, AIError } from "tenshi/ai/AIErrors";
-import { advancedOnlyModels, isLocalProvider, resolveAIProfile } from "tenshi/ai/AIConfig";
+import { advancedOnlyModels, isLocalProvider, modelLabelOf, resolveAIProfile } from "tenshi/ai/AIConfig";
 import { isFree } from "tenshi/ai/margin/MarginMath";
 import { getMarginService, priceOf } from "tenshi/ai/margin/MarginService";
 import { isModuleActive } from "tenshi/modules/ModuleRegistry";
@@ -11,6 +11,7 @@ import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { currentOrganizationId } from "tenshi/tenancy/TenantContext";
 import { creditService } from "tenshi/credits/CreditService";
 import { organizationOwner, userOwner } from "tenshi/credits/CreditOwner";
+import { relativeCost } from "tenshi/credits/CreditMath";
 import type { CatalogPlan } from "tenshi/billing/PlanCatalog";
 
 /*
@@ -35,6 +36,10 @@ import type { CatalogPlan } from "tenshi/billing/PlanCatalog";
     The meter of the credits (tenshi/credits/DatabaseCreditMeter.ts) checks the last two on every call
     (AIError "model_not_in_plan", 403); the margins (MarginService) count for each plan only the
     models it may reach (rule 4, AI.MARGIN.PLAN_MAX_PERCENT).
+
+    3.2.2, AI.CHAT.PICKER "models": the person picks one of the models of AI.TIERS instead of a level, each with what it
+    costs next to the first one (x1, x4). The same checks: a model is of the first level that lists it, and the plan, the
+    margins and the bought credits say whether it may be used. No other model takes the place of the one picked.
 */
 
 export const AI_TIERS = ["standard", "advanced"] as const;
@@ -68,6 +73,18 @@ export const BOUGHT_LOTS = "purchase";
  * "needs_pack" = a free plan that could use it with the credits it bought, and it has none free.
  */
 export type TierBlock = "not_in_plan" | "paused" | "not_configured" | "needs_pack";
+
+/** 3.2.2: a model a person may pick (AI.CHAT.PICKER "models"). */
+export interface PickableModel {
+    /** Its profile of AI.PROFILES: what the chat sends as "model" */
+    id: string;
+    name: string;
+    tier: AITier;
+    /** What it costs next to the first model of the list (1 = the same); null when it cannot be known (no credits, or the first one is free) */
+    multiplier: number | null;
+    available: boolean;
+    reason: TierBlock | null;
+}
 
 const modelKey = (provider: string, model: string) => `${provider}/${model}`;
 
@@ -139,17 +156,22 @@ export class AITierService {
      * has no model of it; "model_blocked" (503) when every model it may use is paused. 3.1.14: AICreditsError (402)
      * when a free plan could use one with the credits it bought and has none free.
      */
-    async profileFor(tier: AITier, access: TierAccess): Promise<string> {
-        return this.firstUsable(tier, access, this.ai.TIERS?.[tier] ?? []);
+    async profileFor(tier: AITier, access: TierAccess, model: string | null = null): Promise<string> {
+        return this.firstUsable(tier, access, model === null ? this.ai.TIERS?.[tier] ?? [] : [model]);
+    }
+
+    /** 3.2.2: the level of the model [id] a person picked: the first one of AI.TIERS that lists it (null: it is not of the list). */
+    tierOfModel(id: string): AITier | null {
+        return AI_TIERS.find(tier => (this.ai.TIERS?.[tier] ?? []).includes(id)) ?? null;
     }
 
     /**
      * 3.1.23: the profile of a call of [tier] that uses the app: AI.AGENTS.PROFILE when the SaaS set one (with the same
      * checks of plan, margin and bought credits), else the one of the chat.
      */
-    async agentProfileFor(tier: AITier, access: TierAccess): Promise<string> {
+    async agentProfileFor(tier: AITier, access: TierAccess, model: string | null = null): Promise<string> {
         const own = this.ai.AGENTS.PROFILE;
-        return own === "" ? this.profileFor(tier, access) : this.firstUsable(tier, access, [own]);
+        return own === "" ? this.profileFor(tier, access, model) : this.firstUsable(tier, access, [own]);
     }
 
     private async firstUsable(tier: AITier, access: TierAccess, names: string[]): Promise<string> {
@@ -185,15 +207,38 @@ export class AITierService {
                 answer.push({ tier, available: false, reason: "not_configured" });
                 continue;
             }
-            const reason = await this.profileFor(tier, access).then(() => null, (error: unknown) => {
-                if (error instanceof AIError && error.code === "model_blocked") return "paused" as const;
-                if (error instanceof AIError && error.code === "model_not_in_plan") return "not_in_plan" as const;
-                if (error instanceof AICreditsError) return "needs_pack" as const;
-                throw error;
-            });
+            const reason = await this.blockOf(tier, access);
             answer.push({ tier, available: reason === null, reason });
         }
         return answer;
+    }
+
+    /** 3.2.2: the models of AI.TIERS a person picks from, the ones of the standard level first, in the order of the configuration. */
+    async modelsFor(access: TierAccess): Promise<PickableModel[]> {
+        const ids = [...new Set(AI_TIERS.flatMap(tier => this.ai.TIERS?.[tier] ?? []))];
+        const credits = isModuleActive("credits") ? creditService().repository : null;
+        const rates = await Promise.all(ids.map(async id => {
+            const profile = resolveAIProfile(this.ai, id);
+            return credits === null ? null : credits.rateFor(profile.provider, profile.model);
+        }));
+        const models: PickableModel[] = [];
+        for (const [index, id] of ids.entries()) {
+            const tier = this.tierOfModel(id) ?? "standard";
+            const reason = await this.blockOf(tier, access, id);
+            const [first, own] = [rates[0], rates[index]];
+            models.push({ id, name: modelLabelOf(this.ai, id), tier, multiplier: first && own ? relativeCost(own, first) : null, available: reason === null, reason });
+        }
+        return models;
+    }
+
+    /** Why a call of [tier] (of [model], when one was picked) would find no model for [access]; null when it would. */
+    private async blockOf(tier: AITier, access: TierAccess, model: string | null = null): Promise<TierBlock | null> {
+        return this.profileFor(tier, access, model).then(() => null, (error: unknown) => {
+            if (error instanceof AIError && error.code === "model_blocked") return "paused" as const;
+            if (error instanceof AIError && error.code === "model_not_in_plan") return "not_in_plan" as const;
+            if (error instanceof AICreditsError) return "needs_pack" as const;
+            throw error;
+        });
     }
 }
 

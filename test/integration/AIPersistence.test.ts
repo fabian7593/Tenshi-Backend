@@ -74,7 +74,7 @@ describeWithDb('AI persistence on MariaDB: usage accounting, run traces and chat
         const usage = new UsageRepository();
         const ofAlice = { userId: alice, organizationId: null };
         expect(await usage.totals(ofAlice)).toEqual({ calls: 3, errors: 1, inputTokens: 10 + rows[2].input_tokens, outputTokens: 5,
-                                                      totalTokens: 15 + rows[2].total_tokens, credits: 0, costUsd: 0.02 });
+                                                      totalTokens: 15 + rows[2].total_tokens, credits: 0, costUsd: 0.02, averageMs: expect.any(Number) });
         const page = await usage.page(ofAlice, 1, 2);
         expect(page.total).toBe(3);
         expect(page.rows.map(r => r.id)).toEqual([rows[2].id, rows[1].id]);

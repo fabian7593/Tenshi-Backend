@@ -296,7 +296,7 @@ describe('the judge', () => {
         const fake = new FakeProvider({ replies: [reply, reply] });
         // A version of the prompt without minItems could let it through: the code checks it anyway
         const client = clientWith(fake).client;
-        jest.spyOn(client, 'structured').mockImplementation(async () => ({ value: JSON.parse(reply), result: { text: reply } as any, attempts: 1, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
+        jest.spyOn(client, 'structured').mockImplementation(async () => ({ value: JSON.parse(reply), result: { text: reply } as any, attempts: 1, credits: 0, usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }));
         const verdict = await judgeAnswer('Some answer', { rubric: 'r', client, context, attempts: 1 });
         expect(verdict).toEqual(expect.objectContaining({ score: 0, verified: false, problems: ['not in the answer: (no quote)'] }));
     });

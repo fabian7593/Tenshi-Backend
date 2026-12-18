@@ -2,7 +2,7 @@ import { AIConfig, AI_RULES_HARMFUL } from "@TenshiJS/config/ConfigManager";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { USAGE_GROUPS, UsageGroup } from "@TenshiJS/ai/usage/UsageRepository";
 import { FEEDBACK_GROUPS, FeedbackGroup } from "@TenshiJS/ai/feedback/FeedbackRepository";
-import { AI_TIERS, AITier, tierOf } from "@TenshiJS/ai/AITiers";
+import { AI_TIERS, AITier, aiTierService, tierOf } from "@TenshiJS/ai/AITiers";
 import type { Knowledge, KnowledgeRequest } from "@TenshiJS/builtin/ai/services/AIKnowledgeService";
 import type { RulesInput } from "@TenshiJS/builtin/ai/services/AIRulesService";
 import type { EventContext } from "@TenshiJS/events/TenshiEvents";
@@ -27,6 +27,8 @@ export interface ChatInput {
     stream: boolean;
     /** 3.1.4: the level of AI ("standard" when the body does not say) */
     tier: AITier;
+    /** 3.2.2: the model the person picked (AI.CHAT.PICKER "models": a profile of AI.TIERS); null or missing = the one of the level */
+    model?: string | null;
     /**
      * 3.1.19: what the person asks to use: the sources of my space (the attachments of the conversation are always
      * read), the general knowledge of the model, the web and (3.1.23) the app; null when not sent (the default of the company)
@@ -122,7 +124,7 @@ export function readChatInput(body: any, ai: AIConfig): ChatInput {
         task,
         conversationId: conversationId === "" ? null : conversationId,
         stream: body?.stream === true,
-        tier: readTier(body),
+        ...readPick(body, ai),
         use: readKnowledgeRequest(body),
         knowledge: null,
         webCredits: 0,
@@ -131,15 +133,15 @@ export function readChatInput(body: any, ai: AIConfig): ChatInput {
 }
 
 /**
- * 3.1.15: POST /ai/conversations/:id/regenerate { stream?, tier?, sources?, general?, web? }, "Another answer": the last question of the
+ * 3.1.15: POST /ai/conversations/:id/regenerate { stream?, tier?, model?, sources?, general?, web? }, "Another answer": the last question of the
  * conversation [conversationId] again. It has no message: the question is the one already asked.
  */
-export function readRegenerateInput(body: any, conversationId: string): ChatInput {
+export function readRegenerateInput(body: any, conversationId: string, ai: AIConfig): ChatInput {
     return {
         message: "",
         conversationId,
         stream: body?.stream === true,
-        tier: readTier(body),
+        ...readPick(body, ai),
         use: readKnowledgeRequest(body),
         knowledge: null,
         webCredits: 0,
@@ -183,6 +185,27 @@ export function readTier(body: any): AITier {
     const tier = tierOf(body?.tier);
     if (tier === null) throw AIRequestError.invalid(`"tier" must be one of ${AI_TIERS.join(", ")}`, "tier", "invalid", { allowed: AI_TIERS.join(", ") });
     return tier;
+}
+
+/** 3.2.2: what the AI of a question of the chat is: a level, and the model of it the person picked (null: the one of the level). */
+export interface AIPick {
+    tier: AITier;
+    model: string | null;
+}
+
+/**
+ * 3.2.2: the level or the model of a question. A model may only be picked with AI.CHAT.PICKER "models", and only one of
+ * AI.TIERS: a name of any other profile never reaches a model (its level is the one that lists it, whatever "tier" says).
+ */
+export function readPick(body: any, ai: AIConfig): AIPick {
+    const model = optionalText(body, "model", 100, "");
+    if (model === "") return { tier: readTier(body), model: null };
+    const tier = ai.CHAT.PICKER === "models" ? aiTierService().tierOfModel(model) : null;
+    if (tier === null) {
+        throw AIRequestError.invalid(ai.CHAT.PICKER === "models" ? `"model" must be one of the models of GET /ai/tiers`
+            : `The model is not picked here (AI.CHAT.PICKER is "tiers"): send "tier"`, "model", "invalid");
+    }
+    return { tier, model };
 }
 
 export function readEmbedInput(body: any, ai: AIConfig): EmbedInput {

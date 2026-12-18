@@ -2,10 +2,16 @@ import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { AIViewer, ConversationStore, HISTORY_KINDS } from "@TenshiJS/ai/memory/ConversationStore";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
+import { likePattern } from "@TenshiJS/generics/ListQuery";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
+import { eventBus } from "@TenshiJS/events/EventBus";
+import { EventContext } from "@TenshiJS/events/TenshiEvents";
+import { systemContext } from "@TenshiJS/events/EventContext";
+import { isAIPieceOn } from "@TenshiJS/ai/AIFeatures";
+import { agencyPeopleAmong } from "@TenshiJS/builtin/organization/services/AgencyPrivacy";
 import { ShareInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
-import { conversationRowToResponse, toolsToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { conversationRowToResponse, readableCitations, toolsToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 
 /*
@@ -21,10 +27,18 @@ import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
     are files of the conversation of their owner. Sharing needs an organization (multi-tenant mode): in single
     mode there is nobody to share with (409). A person who leaves the organization stops reading it at once (the
     organization of the request must be the one of the conversation).
+
+    3.2.3: who receives it never gets the text of the attachments (the excerpt of their citations is null, also in the
+    copy), what it cost, nor the name of a person of the agency in a client workspace. Stopping is always possible, also
+    when the plan does not include sharing any more; with AI.FEATURES.SHARE off nobody reads what was shared. The people
+    chosen are told (the event ai.conversation_shared), the whole organization is not.
 */
 
 /** The most people one conversation is shared with. */
 export const SHARE_MAX_PEOPLE = 100;
+
+/** How many people GET /ai/conversations/people answers at most. */
+export const SHARE_PEOPLE_FOUND = 20;
 
 /** Who reads a conversation besides its owner. */
 export const SHARE_AUDIENCES = ["none", "organization", "people"] as const;
@@ -33,6 +47,9 @@ export type ShareAudience = typeof SHARE_AUDIENCES[number];
 /** A person as the sharing shows them: the full name, else the email. */
 interface PersonRow { id: string; first_name: string | null; last_name: string | null; email: string }
 const nameOf = (person: PersonRow) => `${person.first_name ?? ""} ${person.last_name ?? ""}`.trim() || person.email;
+
+/** Who shares a conversation; both null for somebody whose name is not said. */
+export interface SharedOwner { id: string | null; name: string | null }
 
 export class AIShareService {
     private conversations: ConversationStore | null = null;
@@ -47,7 +64,7 @@ export class AIShareService {
      * PUT /ai/conversations/:id/share { audience, user_ids? }: who reads my conversation from now on. "people" needs
      * active members of its organization (not me); "none" stops sharing. Returns the new state and whether it changed.
      */
-    async share(viewer: AIViewer, id: string, input: ShareInput) {
+    async share(viewer: AIViewer, id: string, input: ShareInput, context: EventContext | null = null) {
         const conversation = await this.own(viewer, id);
         const organizationId = this.organizationOf(conversation);
         const people = input.audience === "people" ? await this.membersAmong(organizationId, input.userIds.filter(userId => userId !== viewer.userId)) : [];
@@ -66,7 +83,32 @@ export class AIShareService {
         });
         const after = await this.stateOf(Object.assign(new AiConversation(), conversation, { shared_with: input.audience }));
         const changed = before.audience !== after.audience || before.people.map(person => person.id).sort().join() !== after.people.map(person => person.id).sort().join();
+        const known = new Set(before.people.map(person => person.id));
+        const added = after.people.map(person => person.id).filter(person => !known.has(person));
+        if (added.length > 0) {
+            await eventBus.publish("ai.conversation_shared", {
+                conversationId: conversation.id, title: conversation.title, organizationId, ownerId: viewer.userId, people: added, context: context ?? systemContext(),
+            });
+        }
         return { ...after, changed };
+    }
+
+    /**
+     * 3.2.3, GET /ai/conversations/people: the active members of my organization whose name has [q], to choose who reads
+     * a conversation. Only their names: the list of members, with the emails and the roles, needs organization.member_read.
+     */
+    async people(viewer: AIViewer, q: string | null) {
+        const organizationId = currentOrganizationId();
+        if (!isMultiTenant() || organizationId === null) return [];
+        // "marco so" finds Marco Solís, also written with the last name first; who has no name, by their email
+        const like = likePattern((q ?? "").trim().replace(/\s+/g, " "));
+        const rows: PersonRow[] = await (await Database.getInstance()).query(
+            "SELECT u.id, u.first_name, u.last_name, u.email FROM organization_members m INNER JOIN users u ON u.id = m.user_id "
+            + "WHERE m.organization_id = ? AND m.status = 'active' AND m.is_deleted = 0 AND u.id <> ? AND (CONCAT_WS(' ', u.first_name, u.last_name) LIKE ? "
+            + "OR CONCAT_WS(' ', u.last_name, u.first_name) LIKE ? OR (TRIM(CONCAT_WS(' ', u.first_name, u.last_name)) = '' AND u.email LIKE ?)) "
+            + "ORDER BY u.first_name ASC, u.last_name ASC, u.id ASC LIMIT ?",
+            [organizationId, viewer.userId, like, like, like, SHARE_PEOPLE_FOUND]);
+        return rows.map(row => ({ id: String(row.id), name: nameOf(row) }));
     }
 
     /** GET /ai/conversations/shared: the conversations of others shared with me in this organization, the last shared first. */
@@ -88,10 +130,11 @@ export class AIShareService {
             + "AND s.user_id = ?))) ORDER BY c.shared_date DESC, c.id ASC LIMIT ? OFFSET ?",
             [...params, size, (page - 1) * size]);
         const total = Number(counted?.total ?? 0);
+        const agency = await agencyPeopleAmong(organizationId, rows.map((row: any) => row.owner_id === null ? null : String(row.owner_id)));
         return {
             data: rows.map((row: any) => ({
                 id: row.id, title: row.title, shared_with: row.shared_with, shared_date: row.shared_date, created_date: row.created_date, updated_date: row.updated_date,
-                owner: { id: row.owner_id === null ? null : String(row.owner_id), name: row.owner_id === null ? null : nameOf(row) },
+                owner: row.owner_id === null || agency.has(String(row.owner_id)) ? { id: null, name: null } : { id: String(row.owner_id), name: nameOf(row) },
             })),
             pagination: { total, page, size, total_pages: Math.ceil(total / size) },
         };
@@ -101,9 +144,9 @@ export class AIShareService {
      * A conversation of another person that [viewer] may read because it is shared with them (null otherwise), with
      * its owner. GET /ai/conversations/:id reads it when it is not mine.
      */
-    async sharedOf(viewer: AIViewer, id: string): Promise<{ conversation: AiConversation; owner: { id: string; name: string } } | null> {
+    async sharedOf(viewer: AIViewer, id: string): Promise<{ conversation: AiConversation; owner: SharedOwner } | null> {
         const organizationId = currentOrganizationId();
-        if (!isMultiTenant() || organizationId === null || typeof id !== "string" || id.trim() === "") return null;
+        if (!isMultiTenant() || organizationId === null || typeof id !== "string" || id.trim() === "" || !isAIPieceOn("share")) return null;
         const ds = await Database.getInstance();
         const [row] = await ds.query(
             "SELECT c.id FROM ai_conversations c WHERE c.id = ? AND c.tenant_id = ? AND c.user_id <> ? AND c.is_deleted = 0 AND (c.shared_with = 'organization' OR "
@@ -112,8 +155,15 @@ export class AIShareService {
         if (!row) return null;
         const conversation = await this.store().findOwned(id, { ...viewer, isAdmin: true });
         if (conversation === null) return null;
-        const [owner] = await ds.query("SELECT id, first_name, last_name, email FROM users WHERE id = ?", [conversation.user_id]);
-        return { conversation, owner: { id: conversation.user_id, name: owner ? nameOf(owner) : "" } };
+        return { conversation, owner: await this.ownerOf(conversation) };
+    }
+
+    /** Who a conversation belongs to, for who reads the one of another person (nobody: a person of the agency, in the workspace of its client). */
+    async ownerOf(conversation: AiConversation): Promise<SharedOwner> {
+        const id = String(conversation.user_id);
+        if ((await agencyPeopleAmong(conversation.tenant_id, [id])).size > 0) return { id: null, name: null };
+        const [owner] = await (await Database.getInstance()).query("SELECT id, first_name, last_name, email FROM users WHERE id = ?", [id]);
+        return { id, name: owner ? nameOf(owner) : null };
     }
 
     /**
@@ -136,7 +186,7 @@ export class AIShareService {
             content: message.content,
             usage: { inputTokens: message.input_tokens, outputTokens: message.output_tokens, totalTokens: message.input_tokens + message.output_tokens },
             model: message.model,
-            citations: message.citations ? JSON.parse(message.citations) : null,
+            citations: message.citations ? readableCitations(JSON.parse(message.citations), own !== null) : null,
             provider: message.provider,
             tier: message.tier,
             prompt: message.prompt_key !== null && message.prompt_version !== null ? { key: message.prompt_key, version: message.prompt_version } : null,
@@ -158,8 +208,10 @@ export class AIShareService {
         const audience = (SHARE_AUDIENCES as readonly string[]).includes(conversation.shared_with) ? conversation.shared_with as ShareAudience : "none";
         const ds = await Database.getInstance();
         const people: PersonRow[] = audience === "people"
+            // 3.2.3: only the ones still active in the organization: who left reads nothing, and one more change would be refused with them
             ? await ds.query("SELECT u.id, u.first_name, u.last_name, u.email FROM ai_conversation_shares s INNER JOIN users u ON u.id = s.user_id "
-                + "WHERE s.conversation_id = ? ORDER BY s.id", [conversation.id])
+                + "INNER JOIN organization_members m ON m.user_id = u.id AND m.organization_id = ? AND m.status = 'active' AND m.is_deleted = 0 "
+                + "WHERE s.conversation_id = ? ORDER BY s.id", [conversation.tenant_id, conversation.id])
             : [];
         const [row] = await ds.query("SELECT shared_date FROM ai_conversations WHERE id = ?", [conversation.id]);
         return {

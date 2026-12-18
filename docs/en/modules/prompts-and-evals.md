@@ -71,6 +71,7 @@ The second call answers (the draft):
 | `variables` | Found in the template. `raw: true` for `{{{x}}}`. |
 | `output_schema` | Optional JSON Schema when the prompt must answer JSON. |
 | `content_hash` | SHA-256 of the content: the integrity check (section 3). |
+| `created_by_name`, `published_by_name` | Only in `GET /prompts/:key` (3.2.3): who wrote it and who published it, by name. `null` for Tenshi itself or an account without a name. |
 
 **Step 2: publish it.** `POST /prompts/support.reply/versions/1/publish` makes it the active version (`"active_version": 1`, `"previous_version": null`). From now on it is frozen. Trying to change it:
 

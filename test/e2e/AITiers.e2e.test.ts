@@ -87,7 +87,7 @@ describeWithDb('e2e: the levels of AI of the plans (standard and advanced)', () 
 
     it('a plan without the advanced AI: standard uses the cheap model, advanced answers 403', async () => {
         expect(await tiers('starter')).toEqual({ plan: plans.starter.code, tiers: [
-            { tier: 'standard', available: true, reason: null }, { tier: 'advanced', available: false, reason: 'not_in_plan' }] });
+            { tier: 'standard', available: true, reason: null }, { tier: 'advanced', available: false, reason: 'not_in_plan' }], picker: 'tiers', models: null });
         const standard = await chat('starter', {});
         expect({ status: standard.status, model: standard.body.data?.model }).toEqual({ status: 200, model: 'fake-cheap' });
         expect(reasonOf(await chat('starter', { tier: 'advanced' }))).toEqual({ status: 403, reason: 'model_not_in_plan' });
@@ -106,6 +106,33 @@ describeWithDb('e2e: the levels of AI of the plans (standard and advanced)', () 
         expect(JSON.stringify(summary.body.data)).toMatch(/advanced/);
     });
 
+    it('3.2.2: with the picker "models" a person picks one of the list, and the plan still decides', async () => {
+        // A model that is not picked here: nothing is asked to it
+        expect(reasonOf(await chat('pro', { model: 'big' })).status).toBe(400);
+        const before = config.AI;
+        config.AI = { ...before, CHAT: { ...before.CHAT, PICKER: 'models' } };
+        try {
+            const pro = await tiers('pro');
+            expect(pro.picker).toBe('models');
+            expect(pro.models.map((model: any) => [model.id, model.name, model.tier, model.available])).toEqual([
+                ['cheap', 'fake-cheap', 'standard', true], ['default', 'fake-local', 'standard', true], ['big', 'fake-big', 'advanced', true]]);
+            expect(pro.models[0].multiplier).toBe(1);
+            expect((await chat('pro', { model: 'big' })).body.data.model).toBe('fake-big');
+            // The second model of a level: never the first one in its place
+            expect((await chat('pro', { model: 'default' })).body.data.model).toBe('fake-local');
+            expect((await chat('pro', {})).body.data.model).toBe('fake-cheap');
+            // Another profile of the configuration is not a model to pick
+            expect(reasonOf(await chat('pro', { model: 'embeddings' })).status).toBe(400);
+            const starter = (await tiers('starter')).models.find((model: any) => model.id === 'big');
+            expect(starter).toEqual(expect.objectContaining({ available: false, reason: 'not_in_plan' }));
+            expect(reasonOf(await chat('starter', { model: 'big' }))).toEqual({ status: 403, reason: 'model_not_in_plan' });
+            const context = await world.api().get('/ai/context?model=big').set(world.as('starter'));
+            expect(context.status).toBe(403);
+        } finally {
+            config.AI = before;
+        }
+    });
+
     it('a model the margins pause is skipped: the next profile of the level answers', async () => {
         // The cheap model now costs more than a credit brings: paused
         config.AI.PRICES['fake-cheap'] = { INPUT_PER_MILLION: 100, OUTPUT_PER_MILLION: 100, SINCE: '2026-12-01' };
@@ -121,7 +148,7 @@ describeWithDb('e2e: the levels of AI of the plans (standard and advanced)', () 
     it('a free plan only uses the model that costs nothing; the margins count only that model for its credits', async () => {
         config.AI.FREE_PLAN_PAID_MODELS = 'never';
         expect(await tiers('free')).toEqual({ plan: plans.free.code, tiers: [
-            { tier: 'standard', available: true, reason: null }, { tier: 'advanced', available: false, reason: 'not_in_plan' }] });
+            { tier: 'standard', available: true, reason: null }, { tier: 'advanced', available: false, reason: 'not_in_plan' }], picker: 'tiers', models: null });
         expect((await chat('free', {})).body.data.model).toBe('fake-local');
         expect(reasonOf(await chat('free', { tier: 'advanced' }))).toEqual({ status: 403, reason: 'model_not_in_plan' });
         // A feature that names the paid profile itself is refused by the meter too

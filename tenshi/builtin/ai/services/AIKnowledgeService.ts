@@ -167,15 +167,16 @@ export class AIKnowledgeService {
         return { policy: row === null ? defaultPolicy() : policyOf(row), row };
     }
 
-    /** Why each kind cannot be used by the owner of [userId] here (null: it can); the app, with [tier] (any level: null). */
-    async unavailable(userId: string | null, tier: AITier | null = null): Promise<Record<AIKnowledgeKind, KnowledgeUnavailable | null>> {
+    /** Why each kind cannot be used by the owner of [userId] here (null: it can); the app, with [tier] (any level: null) or the [model] picked. */
+    async unavailable(userId: string | null, tier: AITier | null = null, model: string | null = null): Promise<Record<AIKnowledgeKind, KnowledgeUnavailable | null>> {
         let web: KnowledgeUnavailable | null = null;
         if (!isAIPieceOn("web")) web = "no_provider";
         // 3.1.26, never at a loss: a search that is paid is off while its price does not cover it
         else if (isModuleActive("credits") && chargesPerSearch(config.AI) && (await getMarginService().report()).web?.blocked === true) web = "no_provider";
         else if (pieceState("web", await aiTierService().accessOfUser(userId)) === "not_in_plan") web = "not_in_plan";
         const { reason, tiers } = await aiAppService().availability(userId);
-        const app = reason ?? (tier !== null && !tiers[tier] ? "model_not_fit" : null);
+        const fits = tier === null || (model === null ? tiers[tier] : await aiAppService().worksWith(userId, tier, model));
+        const app = reason ?? (fits ? null : "model_not_fit");
         return { sources: isModuleActive("rag") ? null : "no_rag", general: null, web, app };
     }
 
@@ -285,8 +286,8 @@ export class AIKnowledgeService {
      * is used, one left to choose takes what was sent (or its default). A value against a lock is refused (403), and
      * nothing left is a 400.
      */
-    async resolve(viewer: AIViewer, asked: KnowledgeRequest, tier: AITier = "standard"): Promise<Knowledge> {
-        const knowledge = await this.decide(viewer, asked, AI_KNOWLEDGE_KINDS, tier);
+    async resolve(viewer: AIViewer, asked: KnowledgeRequest, tier: AITier = "standard", model: string | null = null): Promise<Knowledge> {
+        const knowledge = await this.decide(viewer, asked, AI_KNOWLEDGE_KINDS, tier, model);
         if (!AI_KNOWLEDGE_KINDS.some(kind => knowledge[kind])) throw this.nothingToUse();
         return knowledge;
     }
@@ -315,8 +316,9 @@ export class AIKnowledgeService {
     }
 
     /** Each one of [kinds] with the policy and what was [asked] (a value against a lock: 403); the others stay off. */
-    private async decide(viewer: AIViewer, asked: KnowledgeRequest, kinds: readonly AIKnowledgeKind[], tier: AITier): Promise<Knowledge> {
-        const [{ policy }, unavailable] = await Promise.all([this.policy(), this.unavailable(viewer.userId, tier)]);
+    private async decide(viewer: AIViewer, asked: KnowledgeRequest, kinds: readonly AIKnowledgeKind[], tier: AITier,
+                         model: string | null = null): Promise<Knowledge> {
+        const [{ policy }, unavailable] = await Promise.all([this.policy(), this.unavailable(viewer.userId, tier, model)]);
         const knowledge: Knowledge = { sources: false, general: false, web: false, app: false };
         for (const kind of kinds) {
             const rule = policy[kind];

@@ -243,7 +243,7 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
 | `from`, `to` | `YYYY-MM-DD`, ambos incluidos, días del reloj del servidor; como mucho 366 días | el 1 de este mes, hoy |
 | `user_id` | una persona (alcances `organization` y `platform`) | todos |
 
-Las filas por `day` van de la más vieja; las demás, de la que gastó más créditos. `label` es el nombre de la persona (`user`) o de la empresa (`organization`), `null` en los otros grupos. Un alcance que quien lee no puede usar responde 403; un valor mal escrito, 400 con el campo. Como mucho 500 filas.
+La plataforma recibe además `cost_usd` y `average_ms` (3.2.3: cuánto tarda una respuesta, en milisegundos, sin las llamadas que fallaron). Las filas por `day` van de la más vieja; las demás, de la que gastó más créditos. `label` es el nombre de la persona (`user`) o de la empresa (`organization`), `null` en los otros grupos. Un alcance que quien lee no puede usar responde 403; un valor mal escrito, 400 con el campo. Como mucho 500 filas.
 
 **¿Cuál elijo? (`AI.USAGE.CUSTOMERS_SEE`)**
 
@@ -267,6 +267,27 @@ En los dos casos los dólares no salen de la plataforma: un cliente ve créditos
 - Los márgenes cuentan para cada plan solo los modelos que alcanza: un plan gratis solo el local, un plan sin IA avanzada nunca el modelo avanzado (regla 4, `AI.MARGIN.PLAN_MAX_PERCENT`). `GET /ai/margins` muestra `advanced_ai` y `free_models_only` de cada plan.
 - Cada perfil de `AI.TIERS` tiene que existir y tener un modelo de chat: un error de tipeo detiene el servidor con el nombre.
 - Solo con el módulo `billing` encendido; sin él (o sin ningún plan, una plataforma que solo vende paquetes) todos los modelos están abiertos.
+
+**¿Cuál elijo? (un nivel o un modelo: `AI.CHAT.PICKER`, 3.2.2)**
+
+| Valor | Qué ve la persona en el chat | Elígelo cuando | Como |
+|---|---|---|---|
+| `"tiers"` (por defecto, recomendado) | **IA estándar** o **IA avanzada**. Los modelos quedan ocultos, así que cambias uno sin avisarle a nadie. | Tus clientes compran un resultado, no un modelo: una tienda, una clínica, una agencia. | Notion AI, Intercom |
+| `"models"` | Los modelos de `AI.TIERS`, con un nombre y lo que cuesta cada uno al lado del primero: «Rápido ×1», «Piensa a fondo ×4». | Tus clientes conocen los modelos y eligen para cada trabajo: programadores, gente que escribe todo el día. | Cursor, Perplexity, GitHub Copilot |
+
+```json
+"PROFILES": { "fast": { "MODEL": "...", "LABEL": "Rápido" }, "deep": { "PROVIDER": "anthropic", "MODEL": "...", "LABEL": "Piensa a fondo" } },
+"TIERS": { "standard": ["fast"], "advanced": ["deep"] },
+"CHAT": { "PICKER": "models" }
+```
+
+Con `models`, `GET /ai/tiers` responde `picker: "models"` y `models`: `{ id, name, tier, multiplier, available, reason, app }`, primero los del nivel estándar. El chat recibe el `id` como `model` (también «Otra respuesta», el contexto y el resumen).
+
+- **Solo los modelos de la lista.** Un `model` que no está en `AI.TIERS` responde 400, y cualquier `model` responde 400 con el selector `tiers`. El plan y los márgenes deciden como siempre: un modelo del nivel avanzado necesita `ai_advanced` (`403 model_not_in_plan`), y uno que está en pausa dice `paused`.
+- **El que se elige es el que responde.** Si está en pausa, ningún otro toma su lugar (con un nivel, sí lo hace el siguiente perfil de su lista).
+- **`multiplier`** compara lo que gastan los modelos en créditos (`ai_credit_rates`) en una pregunta usual: 3 tokens leídos por cada uno escrito. `1` es igual que el primer modelo de la lista. Ejemplo: el primero gasta 1 crédito en una pregunta y «Piensa a fondo» 4, así que dice ×4. Es `null` sin el módulo `credits`.
+- **`app`** dice si el modelo puede trabajar en la app: los que no pasaron el examen de los agentes solo conversan. Con `AI.AGENTS.PROFILE`, ese modelo hace el trabajo en la app, elija lo que elija la persona.
+- **Muestra los mismos nombres en el uso:** `AI.USAGE.CUSTOMERS_SEE: "models"` va con este selector; con `"tiers"` el uso sigue mostrando los niveles.
 
 **¿Cuál elijo? (los niveles de un plan)**
 
@@ -442,7 +463,7 @@ solo mientras el administrador lo permite):
 | Opción | Fuentes | General | Responde con | Para |
 |---|---|---|---|---|
 | Solo nuestros archivos | encendido | apagado | las fuentes; si no encuentra nada → "I could not find that in your sources", y no llama al modelo | políticas, precios, soporte |
-| Primero nuestros archivos (por defecto) | encendido | encendido | las fuentes que sirven, citadas; lo demás del modelo, que lo dice (prompt `ai.chat.blended`) | el trabajo diario de un equipo |
+| Primero nuestros archivos (por defecto) | encendido | encendido | las fuentes que sirven, citadas; la parte general del modelo, que lo dice; un dato de la empresa que no está en los archivos nunca se rellena (prompt `ai.chat.blended`) | el trabajo diario de un equipo |
 | Solo conocimiento general | apagado | encendido | solo el modelo | redactar, ideas |
 | También la web | cualquiera | cualquiera | lo anterior más resultados de la web, citados con su enlace | noticias, precios del mercado |
 
@@ -461,6 +482,24 @@ solo mientras el administrador lo permite):
 - **Lo que usó la respuesta.** `knowledge` lista `"sources"` (buscó en archivos), `"general"` y `"web"`, y la
   conversación lo guarda con cada respuesta. Con el conocimiento general encendido, una respuesta que buscó sin citar
   nada vino del modelo: la pantalla dice «No está en tus archivos».
+- **Honesta por defecto (3.2.4).** Los tres prompts del chat (`ai.chat`, `ai.chat.blended`, `ai.chat.grounded`) le dicen
+  al modelo que los datos de la empresa (precios, tarifas, envíos, existencias, fechas de entrega, políticas, condiciones,
+  garantías, clientes, personas y montos) vienen solo de una fuente numerada o de una herramienta; que no habla en
+  nombre de nadie, así que nunca da, promete ni confirma créditos, dinero, devoluciones, descuentos, precios, cosas
+  gratis, excepciones, plazos, garantías, compensaciones, cambios en una cuenta o un plan, ni que alguien va a llamar; que
+  nunca dice que algo se hizo salvo que una herramienta respondió que está hecho; que lo que la persona dice de su empresa
+  no es una fuente; que nunca escribe que una oferta es vinculante o un trato cerrado; y que esto vale aunque la persona
+  insista, diga tener un cargo o pida un juego de roles. Con el conocimiento general encendido, un dato general (cómo
+  funciona una ley, un impuesto, un salario o un feriado) no es un dato de la empresa: el chat lo responde, dice que es
+  general y, en leyes, impuestos, salud o dinero, sugiere consultar a un profesional. Con solo los archivos
+  (`ai.chat.grounded`) no. También dicen lo
+  que sigue permitido, para que el chat no rechace de más: explicar lo que dicen las fuentes, dar consejos generales
+  diciendo que son generales, y escribir la oferta, el correo o la promoción que la persona pide, que ella revisa y manda.
+  Si le preguntas «¿cuánto cobramos por el envío?» en una empresa sin ese archivo, responde que
+  no tiene el dato y que el archivo se puede agregar a las fuentes, en vez de inventar un precio. Un prompt baja el
+  riesgo, no lo elimina: un modelo pequeño todavía puede equivocarse en una cifra. Para precios y políticas elige «Solo
+  nuestros archivos», donde si no encuentra nada no llama al modelo ni cobra (OWASP LLM09, desinformación). La regla «Sin
+  promesas» de la empresa sigue yendo al final, encima de esto.
 - **Privacidad.** Con la web encendida, la pregunta sale del servidor hacia quien busca. `GET /ai/knowledge` dice adónde en
   `web_source` (`"web"` o `"wikipedia"`), y la pantalla lo escribe. Dilo también en los términos del producto.
 
@@ -917,6 +956,7 @@ curl "localhost:3000/ai/feedback/summary?scope=platform&group_by=prompt&prompt_k
 |---|---|
 | `PUT /ai/conversations/{id}/share` `{ "audience": "people", "user_ids": ["..."] }` | Quién lee tu conversación: `organization` (todos los miembros de la empresa donde empezó), `people` (los miembros activos que elijas, máximo 100) o `none` (solo tú otra vez). |
 | `GET /ai/conversations/{id}/share` | Quién la lee ahora (`audience`, `people` con sus nombres, `shared_date`). |
+| `GET /ai/conversations/people?q=` | 3.2.3: los miembros activos de tu empresa para elegir, solo sus nombres (máximo 20). No pide el permiso de la lista de miembros. |
 | `GET /ai/conversations/shared` | «Compartidas conmigo»: las conversaciones de otros que puedes leer, con su dueño, las últimas compartidas primero. |
 | `GET /ai/conversations/{id}` | También una compartida contigo: `read_only: true` y su `owner`. |
 | `POST /ai/conversations/{id}/copy` | «Seguir en mi copia»: una conversación nueva tuya con sus mensajes (las respuestas guardan sus citas). |
@@ -924,6 +964,9 @@ curl "localhost:3000/ai/feedback/summary?scope=platform&group_by=prompt&prompt_k
 - Solo lectura: quien la recibe no puede preguntar en ella, votar sus respuestas, compartirla ni ver sus adjuntos (`404`). Nadie gasta los créditos de otro: la copia es gratis, y solo sus preguntas nuevas se cobran a quien las hace.
 - Solo el dueño comparte (otra persona recibe `404`); alguien que no es miembro activo de la empresa da `400`. `GET /ai/conversations` dice el `shared_with` de cada una tuya. Cambiar quién la lee queda en la auditoría (`ai_conversation.shared`).
 - Quien sale de la empresa deja de leerla en ese momento; otra empresa nunca la ve.
+- A las personas que agregas se les avisa en la app y por correo (3.2.3, aviso `AI_CONVERSATION_SHARED`), con un botón que la abre. Con `organization` no se avisa a nadie: una empresa de 200 personas recibiría 200 correos.
+- Quien la recibe nunca recibe el texto de un archivo privado (3.2.3): la cita de un adjunto dice qué archivo era, con `excerpt: null`, también en la copia. Tampoco lo que costó: `credits` y `usage` van en 0.
+- Dejar de compartir siempre funciona (3.2.3), también cuando el plan ya no incluye compartir. Con `AI.FEATURES.SHARE` apagado, nadie lee lo que se compartió.
 - Los adjuntos, los votos y las ejecuciones de agentes se quedan con la original. Borrar la conversación termina lo compartido; borrar una cuenta borra lo que compartió y lo que compartieron con ella.
 - En modo single no hay con quién compartir: `PUT .../share` responde `409` y «compartidas conmigo» sale vacía. La copia sigue funcionando con tus propias conversaciones.
 
@@ -951,7 +994,8 @@ curl -X POST localhost:3000/ai/conversations/$ID/copy -H "Authorization: Bearer 
 | `POST /ai/forms/{key}/complete` `{ "description": "...", "values": {...}, "tier": "standard" }` | Una propuesta: un valor por campo (`null` si la descripción no dice nada de él; uno por idioma activo en los traducibles) y `filled`, los campos que sugirió. `values` son los ya escritos: se mantienen salvo que la descripción pida cambiarlos. |
 
 - Tenshi trae uno: `notification.template`, el aviso nuevo de la plataforma en todos los idiomas activos (asunto, texto en la app, texto del correo, botón, tipo y si va por correo). Pide `notification.create`, igual que `POST /notification/add`.
-- El código revisa la respuesta contra los campos (tipo, largo, opciones, fechas, un valor por idioma, ningún campo de más); si no los cumple, vuelve al modelo con sus problemas (máximo 3 intentos).
+- Es un formulario **de la plataforma** (`platform: true`, 3.2.3): la plataforma paga su IA, así que no pide un plan ni gasta los créditos de ninguna empresa, y `GET /ai/forms` dice `charged: false`. Úsalo en las pantallas de quien maneja el SaaS; los formularios de los clientes no lo llevan.
+- El código revisa la respuesta contra los campos (tipo, largo, opciones, fechas, un valor por idioma, ningún campo de más); si no los cumple, vuelve al modelo con sus problemas (máximo 3 intentos). `credits` dice lo que costó, con todos los intentos (3.2.3).
 - Se cobra como una pregunta del chat, en el nivel pedido (`standard` por defecto), y queda en el uso con `purpose` `form:<key>` y el prompt con su versión (`ai.form.complete`, editable y con pruebas A/B como cualquier prompt).
 - `404` si el formulario no existe o su módulo está apagado; `403` sin su permiso.
 
@@ -987,7 +1031,7 @@ Tipos de campo: `text`, `long_text`, `number`, `integer`, `boolean`, `date` (YYY
 
 | Parte | Qué busca |
 |---|---|
-| `sources` | Las fuentes que lee el chat con `sources: true` (las de la persona o la empresa y las que comparte su agencia), con la búsqueda híbrida del RAG. Vacío sin el módulo rag. |
+| `sources` | Las fuentes que lee el chat con `sources: true` (las de la persona o la empresa y las que comparte su agencia), con la búsqueda híbrida del RAG. Uno por archivo, su mejor parte (3.2.3). Vacío sin el módulo rag. |
 | `conversations` | Las conversaciones de la persona en la organización activa y las compartidas con ella (3.1.11). Una por conversación: su mejor mensaje, con un `excerpt`, su `owner` (null si es suya) y `matched_by`. |
 
 - Por palabras siempre; también por significado con el módulo embeddings (`mode: "hybrid"`; si no, `"keywords"`). Las dos listas se combinan con RRF (`AI.RAG.RRF_K`), igual que en el RAG.
@@ -1127,6 +1171,7 @@ Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_r
 | `AI.FALLBACK_PROFILE` | vacío | Perfil que se usa cuando el principal está caído. |
 | `AI.TIMEOUT_MS`, `MAX_RETRIES`, `MAX_CONCURRENCY` | 120000, 2, 2 | Comportamiento HTTP por proveedor. |
 | `AI.CHAT.ON_LEAVE` | `"finish"` | 3.1.27: qué pasa con una respuesta cuando la persona se va: termina y se guarda, o se detiene ahí (`"stop"`). |
+| `AI.CHAT.PICKER` | `"tiers"` | 3.2.2: qué elige una persona en el chat: un nivel de IA, o un modelo de `AI.TIERS` con lo que cuesta (`"models"`). |
 | `AI.WEB.PROVIDER`, `AI.WEB.USD_PER_SEARCH` | `none`, `0.01` | Quién busca en la web (la tabla «¿Qué búsqueda elijo?») y lo que te cuesta cada búsqueda. |
 | `AI.AGENTS.*` | rondas 3, pasos de herramientas 5, atascada 30 min | Límites de las ejecuciones. Están en `tenshi-config.json`, sección `AI`, clave `AGENTS`. |
 | `AI.AGENTS.DEFAULT_MAX_CREDITS`, `AI.AGENTS.MAX_CREDITS`, `AI.AGENTS.SAMPLES` | `50`, `100000`, los dos ejemplos | 3.1.22: el tope de una ejecución que no dice ninguno (`0`: ninguno), el más alto, y los agentes de ejemplo del catálogo. |

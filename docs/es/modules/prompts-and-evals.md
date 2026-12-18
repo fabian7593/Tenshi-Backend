@@ -72,6 +72,7 @@ La segunda llamada responde (el borrador):
 | `variables` | Las que se encuentran en la plantilla. `raw: true` para `{{{x}}}`. |
 | `output_schema` | JSON Schema opcional cuando el prompt debe responder JSON. |
 | `content_hash` | SHA-256 del contenido: la comprobación de integridad (sección 3). |
+| `created_by_name`, `published_by_name` | Solo en `GET /prompts/:key` (3.2.3): quién la escribió y quién la publicó, por su nombre. `null` para Tenshi mismo o una cuenta sin nombre. |
 
 **Paso 2: publícala.** `POST /prompts/support.reply/versions/1/publish` la convierte en la versión activa (`"active_version": 1`, `"previous_version": null`). Desde ese momento queda congelada. Si intentas cambiarla:
 

@@ -21,7 +21,7 @@ to charge it, `docs/en/SAAS-MODELS.md` (4.8). Plans and packs are the skill `ten
 
 ## Steps
 
-1. **See what there is:** `npm run tenshi config get -- MODULES AI.FEATURES AI.PLAN_FEATURES AI.KNOWLEDGE AI.WEB AI.RULES AI.FREE_PLAN_PAID_MODELS AI.TIERS CREDITS`.
+1. **See what there is:** `npm run tenshi config get -- MODULES AI.FEATURES AI.PLAN_FEATURES AI.KNOWLEDGE AI.WEB AI.RULES AI.FREE_PLAN_PAID_MODELS AI.TIERS AI.CHAT CREDITS`.
 2. **Ask, in this order.** If the first answer is "no" or "later", stop after writing it.
    1. **Does the project use AI?** "No" or "later": `MODULES.ai=false` (and `rag`, `embeddings`, `vector`, `prompts`).
    2. **What does the AI do?** Recommend all (they cost nothing while unused): the chat (`AI.FEATURES.CHAT`, with
@@ -30,15 +30,16 @@ to charge it, `docs/en/SAAS-MODELS.md` (4.8). Plans and packs are the skill `ten
    3. **What may the AI use?** The default of a new company (`AI.KNOWLEDGE.DEFAULTS.<SOURCES|GENERAL|WEB|APP>`): `MODE`
       `off`, `on` or `choice`, and `DEFAULT`. Recommend `choice`, on but the web. The web (`AI.WEB.PROVIDER`)
       sends the question out: say so. `tavily` (the whole web, free up to a limit), `claude` (the whole web, paid) or `wikipedia`
-      (free, no news). The app (`AI.KNOWLEDGE.DEFAULTS.APP.LEVEL`): `read`, or `approve` (recommended).
+      (free). The app (`AI.KNOWLEDGE.DEFAULTS.APP.LEVEL`): `read`, or `approve` (recommended).
    4. **Which model works in the app?** `AI.AGENTS.PROFILE`: empty (the one of the chat) or a stronger profile. Run
       `npm run ai:exam -- --profile=<name>` and show the result: under `AI.AGENTS.EXAM.MIN_PERCENT` (80) it only talks.
    5. **The rules of the AI?** `AI.RULES.DEFAULTS`, for a company that never wrote its own. Recommend the defaults. Its
       `FORBIDDEN_TOPICS` and `BLOCKED_WORDS` apply in every company. `AI.RULES.CHECK.PROFILE` picks the model that checks.
    6. **Which models?** A list per level (`AI.TIERS`, standard and advanced): the local model (Ollama), OpenAI, Anthropic or
-      Gemini, several in order. Recommend the local one in standard, a paid one in advanced; each paid one needs its price.
+      Gemini, several in order. Recommend the local one in standard, a paid one in advanced (with its price).
       The window of each model (`AI.CONTEXT_TOKENS`) sets when a long conversation is summarized.
-   7. **The names of the levels:** «IA estándar» and «IA avanzada»; the advanced one is the plan feature `ai_advanced`.
+   7. **What does a person pick in the chat?** `AI.CHAT.PICKER`: `tiers` (recommended: «IA estándar» or «IA avanzada») or
+      `models` (with what each costs: ×1, ×4); then a `LABEL` per profile. Advanced = the plan feature `ai_advanced`.
    8. **Which pieces must a plan include?** `AI.PLAN_FEATURES` (the plan features `ai_<piece>`). With paid plans recommend
       `["agents","complete","share"]`; `[]` = every plan gets all.
    9. **Who pays the AI?** The credits of the plan, packs apart, or both (recommended). `MODULES.credits=true`.
@@ -47,15 +48,15 @@ to charge it, `docs/en/SAAS-MODELS.md` (4.8). Plans and packs are the skill `ten
    11. **Is what is left kept?** `CREDITS.ROLLOVER` and the months a pack lasts (`CREDITS.PACK_EXPIRY_MONTHS`).
    12. **A free plan with packs: the paid models?** `AI.FREE_PLAN_PAID_MODELS`: `packs` (recommended) or `never`.
    13. **Does the trial bring AI?** Only the free models (`CREDITS.TRIAL_AI_BUDGET_USD=0`, recommended) or a budget in dollars.
-   14. **Never at a loss:** `AI.MARGIN.MIN_PERCENT` and `AI.MARGIN.PLAN_MAX_PERCENT`. Recommend the defaults.
-   15. **Caps:** `CREDITS.CAPS.ENABLED=true` lets each owner cap the company, a role or one person, on their screen.
+   14. **Never at a loss:** `AI.MARGIN.MIN_PERCENT` and `AI.MARGIN.PLAN_MAX_PERCENT`. The defaults.
+   15. **Caps:** `CREDITS.CAPS.ENABLED=true` lets each owner cap the company, a role or a person.
    16. **Sources by plan:** the limits `rag.documents` and `rag.storage_mb` (skill `tenshi-billing-setup`).
-   17. **Privacy:** everything in the server (local model, local embeddings) or the texts may go to the providers.
+   17. **Privacy:** everything in the server (local model and embeddings) or the texts may go to the providers.
 3. **Show the proposal as a table** (question, answer, keys and values) and ask for a clear yes.
 4. **Write it** with `--dry-run` first, then without it:
    `npm run tenshi config set -- AI.FEATURES.AGENTS=true AI.PLAN_FEATURES=["agents","complete","share"] --dry-run`.
    Then `npm run tenshi config check`: no warning about the AI may stay.
-5. **Finish** with the skill `tenshi-verify`. The switches apply without a restart. Say what is left:
+5. **Finish** with the skill `tenshi-verify`. The switches apply without a restart. Left:
    - the plans with `ai_advanced` and `ai_<piece>`, their credits and the packs: skill `tenshi-billing-setup`;
    - the keys of the paid providers in `.env`, written by the user;
    - the screens read `GET /ai/features` and hide what is off: the skills of the web project.

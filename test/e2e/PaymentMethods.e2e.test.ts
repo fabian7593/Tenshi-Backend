@@ -128,13 +128,13 @@ describeWithDb('e2e: saved payment methods (principal and backup), the backup th
         expect(same.body.data.id).toBe(first.body.data.id);
         expect((await list('adds')).body.data.methods.map((method: any) => method.id)).toEqual([first.body.data.id]);
 
-        // A card kept with its ref only (a checkout before 2.1x): the list asks the provider once and keeps its card
+        // A card kept with its ref only (a checkout before 2.1x), never one of FAKE_SETUP_CARDS: the first one may be any of them. The list asks the provider once and keeps its card
         await world.sql(`INSERT INTO payment_methods (owner_id, organization_id, user_id, provider, provider_ref, status, type, role)
-                         VALUES (?, ?, ?, 'fake', 'fake_tok_success.amex.0005', 'active', 'card', 'backup')`, [world.orgs.adds, world.orgs.adds, world.ids.adds]);
+                         VALUES (?, ?, ?, 'fake', 'fake_tok_success.amex.0009', 'active', 'card', 'backup')`, [world.orgs.adds, world.orgs.adds, world.ids.adds]);
         const listed = (await list('adds')).body.data.methods;
-        expect(listed.map((method: any) => [method.brand, method.last4, method.role])).toEqual([[query.brand, query['last-digits'], 'principal'], ['amex', '0005', 'backup']]);
-        const kept = await world.sql("SELECT brand, last4, exp_year FROM payment_methods WHERE owner_id = ? AND provider_ref = 'fake_tok_success.amex.0005'", [world.orgs.adds]);
-        expect(kept).toEqual([expect.objectContaining({ brand: 'amex', last4: '0005' })]);
+        expect(listed.map((method: any) => [method.brand, method.last4, method.role])).toEqual([[query.brand, query['last-digits'], 'principal'], ['amex', '0009', 'backup']]);
+        const kept = await world.sql("SELECT brand, last4, exp_year FROM payment_methods WHERE owner_id = ? AND provider_ref = 'fake_tok_success.amex.0009'", [world.orgs.adds]);
+        expect(kept).toEqual([expect.objectContaining({ brand: 'amex', last4: '0009' })]);
         for (const method of listed.reverse()) expect((await remove('adds', method.id)).status).toBe(200);
     });
 

@@ -109,6 +109,17 @@ export class AIAppService {
         return { reason, tiers: reason === null && !tiers.standard && !tiers.advanced ? { standard: true, advanced: false } : tiers };
     }
 
+    /** 3.2.2: whether the model [model] a person picked may work in the app (with AI.AGENTS.PROFILE, the one of the agents does it). */
+    async worksWith(userId: string | null, tier: AITier, model: string): Promise<boolean> {
+        const tiers = aiTierService();
+        const profile = await tiers.agentProfileFor(tier, await tiers.accessOfUser(userId), model).catch((error: unknown) => {
+            // It cannot be used now (its plan, a pause or no credits): the chat says why when it asks for the model
+            if (isAIError(error) || error instanceof AICreditsError) return null;
+            throw error;
+        });
+        return profile === null || (await agentModelService().ofProfile(profile)).allowed;
+    }
+
     /** The tools of the app for a question of [userId] with [level]; [request] picks the ones that fit when there are too many. */
     async toolsFor(userId: string, level: AIAppLevel, request: string): Promise<AITool[]> {
         return appToolsFor(userId, currentOrganizationId(), {

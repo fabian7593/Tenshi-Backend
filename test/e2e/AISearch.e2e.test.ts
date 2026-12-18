@@ -202,6 +202,20 @@ describeWithDb('e2e 3.1.13 multi-tenant: the search by meaning over the sources 
         expect((await search('bOwner', 'how much does delivery cost')).sources).toEqual([]);
     });
 
+    it('3.2.3: a long file is one result, its best part, and leaves room for the others', async () => {
+        const add = (source: string, text: string) => api().post('/rag/documents').set(as('ana')).send({ source, text });
+        const page = (n: number) => `Catalog page ${n}. Wedding cakes are ordered with notice, and every cake of this page has its own price. `.repeat(9);
+        expect((await add('catalog.md', [1, 2, 3, 4, 5].map(page).join('\n\n'))).status).toBe(200);
+        expect((await add('cakes-faq.md', 'Wedding cakes need two weeks of notice.')).status).toBe(200);
+        await worker.runUntilIdle();
+        const ds = await Database.getInstance();
+        const [{ chunks }] = await ds.query("SELECT COUNT(*) AS chunks FROM rag_chunks WHERE document_id = (SELECT MAX(id) FROM rag_documents WHERE source = 'catalog.md')");
+        expect(Number(chunks)).toBeGreaterThan(2);
+        const names = (await search('ana', 'wedding cakes notice', '&limit=3')).sources.map((hit: any) => hit.source);
+        expect(names.filter((name: string) => name === 'catalog.md')).toHaveLength(1);
+        expect(names).toContain('cakes-faq.md');
+    });
+
     it('refuses a search without what to look for', async () => {
         expect((await api().get('/ai/search').set(as('ana'))).status).toBe(400);
         expect((await api().get('/ai/search?q=x&limit=0').set(as('ana'))).status).toBe(400);

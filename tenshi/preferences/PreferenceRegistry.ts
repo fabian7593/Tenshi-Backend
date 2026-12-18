@@ -1,5 +1,6 @@
 import ConfigManager from "tenshi/config/ConfigManager";
 import { resolveLanguage } from "tenshi/i18n/Languages";
+import { topicKey, topicOf } from "tenshi/preferences/NoticeTopics";
 
 /*
     The preferences a user may set (GET / PUT /me/preferences), each one with its type, its allowed
@@ -16,7 +17,9 @@ import { resolveLanguage } from "tenshi/i18n/Languages";
                               users.language, so the account has one language (see tenshi/i18n/PersonLanguage.ts)
       theme                   one of PREFERENCES.THEMES (default the first one)
       notification_channels   per notification code, the channels it may use:
-                              { "WELCOME": ["in_app"], "*": ["email", "in_app"] }  ("*" = every other code)
+                              { "WELCOME": ["in_app"], "topic.payments": ["in_app"], "*": ["email", "in_app"] }
+                              (a code; then its topic, NoticeTopics.ts; then "*", every other one). The channels a topic
+                              has fixed are always on, whatever is stored.
 */
 
 export type PreferenceType = "enum" | "boolean" | "string" | "channels";
@@ -135,8 +138,10 @@ export function registerPreference(definition: PreferenceDefinition): void {
     preferenceRegistry.register(definition);
 }
 
-/** Whether the channels preference [channels] lets [code] use [channel]. */
+/** Whether the channels preference [channels] lets [code] use [channel]: what the person chose for the code, else for its topic, else for all of them. */
 export function channelAllowed(channels: Record<string, string[]> | null | undefined, code: string, channel: string): boolean {
-    const list = channels?.[code] ?? channels?.["*"];
+    const topic = topicOf(code);
+    if ((topic.fixed as readonly string[]).includes(channel)) return true;
+    const list = channels?.[code] ?? channels?.[topicKey(topic)] ?? channels?.["*"];
     return list === undefined ? true : list.includes(channel);
 }

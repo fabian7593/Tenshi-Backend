@@ -106,7 +106,9 @@ export class EmbeddingIndex {
         const models = await this.models.getRepository().find({ order: { id: "DESC" }, take: 20 });
         return {
             provider: embedder.provider, model: embedder.modelKey, sendsTextOutside: embedder.sendsTextOutside,
-            active, percent: progressOf(active), vectors: await this.vectors.countOf(embedder.modelKey), models,
+            active, percent: progressOf(active), models,
+            // 3.2.3: the index is of the whole platform, also for who has a company open
+            vectors: await withoutTenant("embeddings: count the vectors of every organization", () => this.vectors.countOf(embedder.modelKey)),
         };
     }
 

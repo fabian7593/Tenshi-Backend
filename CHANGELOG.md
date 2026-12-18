@@ -10,6 +10,31 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
 
 ### Added
 
+- **An honest chat (3.2.4).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - Fixed: with the general knowledge on, the chat filled what the files did not say with a guess, even a price of the company, and it could promise credits or a discount it cannot give. The three prompts of the chat now say that the facts of the company come only from the sources or a tool; that the AI speaks for no one (no credits, money, refunds, discounts, prices, free items, exceptions, deadlines, guarantees, compensation, changes to an account, nor a call from the team); that it never says something was done unless a tool did it; that what the person says about the company is not a source; that laws, taxes, health and money get general information and a professional; and that this holds when the person insists, claims a role or asks for a role play. They also say what stays allowed, so it does not refuse too much: explain the sources, give general advice that says so, and write the offers or emails the person asks for. The general knowledge still answers the general part.
+  - The chat never writes that an offer is binding or a deal, even when asked to repeat a sentence that says so (the case of the car for 1 dollar), and it answers in the language of the person.
+  - A general fact is not a fact of the company: with the general knowledge on, how a law, a tax, a wage or a holiday works is answered and said to be general. With only the files (`ai.chat.grounded`) it is not, as before.
+  - The rule "No promises" of a company also names credits, guarantees and exceptions, and never "it is done" without a tool.
+  - Learned from real cases: an airline paid for a refund its chatbot invented (Moffatt v. Air Canada, 2024), a car dealer's bot "sold" a car for 1 dollar (2023), and a support bot invented a policy and users cancelled (2025).
+
+- **Sharing, without loose ends (3.2.3).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - Fixed: who reads a shared conversation (or copies it) received the text of the attachments its citations came from, what each answer cost and, in the workspace of a client, the name of a person of the agency. Now the excerpt of an attachment is `null`, `credits` and `usage` are 0 and that owner has no name.
+  - New `GET /ai/conversations/people?q=`: the active members of my organization, only their names, so anybody can choose who reads a conversation without the permission of the list of members.
+  - The people added are told, in the app and by email (notice `AI_CONVERSATION_SHARED`, event `ai.conversation_shared`, the topic `shared` in `GET /me/notices`). The bell says which conversation. Sharing with the whole organization tells nobody.
+  - `PUT /ai/conversations/{id}/share` with `audience: "none"` works also when the plan does not include sharing any more. With `AI.FEATURES.SHARE` off nobody reads what was shared. `GET .../share` leaves out who is not active any more. The super admin reads the conversation of another person as `read_only`.
+  - `GET /ai/usage/summary` for the platform has `average_ms` (how long an answer takes); `GET /prompts/{key}` says `created_by_name` and `published_by_name` of each version.
+  - `POST /ai/forms/{id}/complete` says the `credits` it cost. `GET /ai/search` has its own limit of requests (four times `AI.RATE_LIMIT`): looking for something while writing never leaves a person without the chat.
+  - "Complete with AI" in the screens of the platform (`platform: true` in the form) is paid by the platform: the super admin was refused because of the plan of the company they had open. `GET /ai/forms` says `charged` of each form.
+  - Fixed: `GET /ai/search` shows each file once, with its best part; a long file filled the list with its name.
+  - Fixed: `GET /embeddings/status` counts the vectors of the whole platform, whatever company the super admin has open.
+- **A person picks a level or a model (3.2.2).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - New setting `AI.CHAT.PICKER`: `tiers` (default: Standard or Advanced AI, the models hidden) or `models` (the models of `AI.TIERS`, each with what it costs next to the first one: ×1, ×4).
+  - `GET /ai/tiers` adds `picker` and `models`; the chat, "Another answer", the context and the summary take `model`. Only a model of the list that the plan opens is ever used.
+  - New `AI.PROFILES.<name>.LABEL`: the name people see.
+- **Each person chooses which notices to receive (3.2.1).** ([Notifications and email](docs/en/modules/notifications-and-email.md))
+  - New `GET` and `PUT /me/notices`: about eight topics (payments, plan, AI credits, companies, scheduled tasks...) with a switch for the email and another for the bell, instead of one for each of the 45 codes. Each person sees only the topics that may reach them, in their language.
+  - What is about money, access or the platform always stays in the bell (`fixed`), and the emails of security cannot be turned off.
+  - `declareNoticeTopic` adds the topic of a module of yours. In `notification_channels`, `"topic.<key>"` goes after the code and before `"*"`.
 - **AI usage joined to the credits and to its owner (3.1.1).** ([AI and agents, step 6](docs/en/modules/ai-and-agents.md))
   - **Each call keeps its organization and its credits.** `ai_usage` adds `organization_id` (the active organization of the request, `null` in single-tenant mode) and `credits` (what the hold of the call charged; 0 while the module `credits` is off). `GET /ai/usage` shows both.
   - **New `GET /ai/usage/summary`**: the usage of a period (`from`, `to`; this month by default, at most 366 days) grouped by `day`, `purpose`, `profile`, `user`, `model` or `organization`, with labels (the name of the person or of the organization). `scope=mine` for everybody, `scope=organization` with the new permission `ai.usage_organization` (granted to the owner and the admins of the organization), `scope=platform` for the super admin.

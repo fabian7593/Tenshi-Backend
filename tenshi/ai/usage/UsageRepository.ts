@@ -14,6 +14,8 @@ export interface UsageTotals {
     /** The credits charged (module credits) */
     credits: number;
     costUsd: number;
+    /** 3.2.3: how long an answer took, on average, in milliseconds (the calls that failed do not count) */
+    averageMs: number;
 }
 
 /**
@@ -136,7 +138,8 @@ export class UsageRepository extends GenericRepository {
             .addSelect("COALESCE(SUM(entry.output_tokens), 0)", "output_tokens")
             .addSelect("COALESCE(SUM(entry.total_tokens), 0)", "total_tokens")
             .addSelect("COALESCE(SUM(entry.credits), 0)", "credits")
-            .addSelect("COALESCE(SUM(entry.cost_usd), 0)", "cost_usd");
+            .addSelect("COALESCE(SUM(entry.cost_usd), 0)", "cost_usd")
+            .addSelect("COALESCE(AVG(CASE WHEN entry.status <> 'error' THEN entry.latency_ms END), 0)", "average_ms");
     }
 }
 
@@ -150,5 +153,6 @@ function totalsOf(row: Record<string, unknown> | undefined): UsageTotals {
         totalTokens: Number(row?.total_tokens ?? 0),
         credits: Number(row?.credits ?? 0),
         costUsd: Number(row?.cost_usd ?? 0),
+        averageMs: Math.round(Number(row?.average_ms ?? 0)),
     };
 }

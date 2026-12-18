@@ -4,6 +4,7 @@ import { Notification } from "@TenshiJS/entity/Notification";
 import { UserNotification } from "@TenshiJS/entity/UserNotification";
 import NotificationRoutes from "@TenshiJS/builtin/notification/routers/NotificationRoutes";
 import UserNotificationRoutes from "@TenshiJS/builtin/notification/routers/UserNotificationRoutes";
+import NoticeChoiceRoutes from "@TenshiJS/builtin/notification/routers/NoticeChoiceRoutes";
 import { registerWelcomeNotification } from "@TenshiJS/builtin/notification/subscribers/WelcomeNotificationSubscriber";
 import { registerOrganizationClosingNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationClosingNotices";
 import { registerOrganizationSuspensionNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationSuspensionNotices";
@@ -16,6 +17,7 @@ import { registerTransferNotices } from "@TenshiJS/builtin/notification/subscrib
 import { registerPaymentAttentionNotices } from "@TenshiJS/builtin/notification/subscribers/PaymentAttentionNotices";
 import { registerAiProviderNotices } from "@TenshiJS/builtin/notification/subscribers/AiProviderNotices";
 import { registerOrganizationAccessNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationAccessNotices";
+import { registerConversationSharedNotices } from "@TenshiJS/builtin/notification/subscribers/ConversationSharedNotices";
 import { seedSystemNotices } from "@TenshiJS/builtin/notification/utils/NoticeTexts";
 import { notificationPrivacyHandler } from "@TenshiJS/builtin/notification/privacy/NotificationPrivacy";
 import { registerNotificationForms } from "@TenshiJS/builtin/notification/utils/NotificationTemplateForm";
@@ -26,7 +28,7 @@ export const notificationModule = defineModule({
     version: "2.0.0",
     description: "Notifications and the notifications of each user",
     enabledByDefault: true,
-    routes: () => [new NotificationRoutes(), new UserNotificationRoutes()],
+    routes: () => [new NotificationRoutes(), new UserNotificationRoutes(), new NoticeChoiceRoutes()],
     entities: [Notification, UserNotification],
     migrations: [coreModuleMigrationsDir("notification")],
     // The welcome notification of every new user (when a notification WELCOME exists)
@@ -48,6 +50,8 @@ export const notificationModule = defineModule({
         registerAiProviderNotices(bus);
         // 3.1.27: a company is yours now, or somebody gave you, paused or took away your access to it
         registerOrganizationAccessNotices(bus);
+        // 3.2.3: somebody shared a conversation of the AI with you
+        registerConversationSharedNotices(bus);
     },
     // 2.1r.2: the text of each notice in each active language, for the owner of the SaaS to read and change (see NoticeTexts.ts)
     seed: (dataSource) => seedSystemNotices(dataSource),

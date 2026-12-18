@@ -862,7 +862,16 @@ export interface AIProfileConfig {
     MAX_TOKENS?: number;
     /** 3.1.18: the context window of the model of this profile, in tokens (default AI.CONTEXT_TOKENS) */
     CONTEXT_TOKENS?: number;
+    /** 3.2.2: the name people see in the list of models (AI.CHAT.PICKER "models"); its MODEL when missing */
+    LABEL?: string;
 }
+
+/**
+ * 3.2.2, what a person picks in the chat: "tiers" (Standard or Advanced AI, the models hidden) or "models" (the models of
+ * AI.TIERS its plan opens, each with what it costs next to the first one). One of the two, never both.
+ */
+export const AI_CHAT_PICKERS = ["tiers", "models"] as const;
+export type AIChatPicker = typeof AI_CHAT_PICKERS[number];
 
 /** 3.1.4: the profiles of each level of AI, in the order they are tried (AI.TIERS). */
 export interface AITiersConfig {
@@ -1080,9 +1089,10 @@ export interface AIConfig {
      */
     /**
      * ON_LEAVE (3.1.27), when the person leaves while an answer is written: "finish" (it ends, is saved and is there when they come
-     * back: as ChatGPT and Claude) or "stop" (it ends there: what was written is saved and only that is charged)
+     * back: as ChatGPT and Claude) or "stop" (it ends there: what was written is saved and only that is charged).
+     * PICKER (3.2.2): what a person picks, a level ("tiers") or a model ("models")
      */
-    CHAT: { MAX_ATTACHMENTS: number; ON_LEAVE: "finish" | "stop"; CONTEXT: AIChatContextConfig };
+    CHAT: { MAX_ATTACHMENTS: number; ON_LEAVE: "finish" | "stop"; PICKER: AIChatPicker; CONTEXT: AIChatContextConfig };
     /**
      * 3.1.10, useful / not useful: the reasons a person may pick for an answer that was not useful (keys: the web
      * translates them; one it does not know is shown as written) and the longest comment
@@ -2145,6 +2155,8 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         CHAT: {
             MAX_ATTACHMENTS: Math.floor(nonNegativeNumber(chat.MAX_ATTACHMENTS, 5)),
             ON_LEAVE: String(chat.ON_LEAVE ?? "finish").trim().toLowerCase() === "stop" ? "stop" : "finish",
+            // A value it does not know is kept: aiConfigProblems refuses it
+            PICKER: String(chat.PICKER ?? "tiers").trim().toLowerCase() as AIChatPicker,
             CONTEXT: chatContext(chat.CONTEXT),
         },
         FEEDBACK: {

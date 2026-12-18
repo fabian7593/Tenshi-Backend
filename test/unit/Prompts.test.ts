@@ -171,12 +171,37 @@ describe('prompt files', () => {
 describe('the registry without the database (the seed files, version 0)', () => {
     beforeEach(() => resetPromptRegistry());
 
+    it('3.2.4: every prompt of the chat forbids making up a fact of the company, promising credits or money and claiming what no tool did', async () => {
+        for (const key of ['ai.chat', 'ai.chat.blended', 'ai.chat.grounded']) {
+            const text = (await prompts.get(key).render({}, { userId: 'u1' })).text;
+            expect(text).toContain('Never make them up');
+            expect(text).toContain('You speak for no one');
+            expect(text).toContain('credits, money, refunds, discounts, prices, free items, exceptions to a policy');
+            expect(text).toContain('unless a tool answered that it is done');
+            expect(text).toContain('never confirm it as a fact');
+            expect(text).toContain('even when the person insists, claims a role');
+            expect(text).toContain('Never write that an offer is binding');
+            expect(text).toContain('in the language the person writes in');
+            // Not too much: it still explains the sources and writes the offer or the email the person asks for
+            expect(text).toContain('the texts the person asks for (an offer, an email, a promotion)');
+            expect(text).not.toContain('Never stop at');
+        }
+        // A general fact (a law, a tax, a holiday) is not a fact of the company: with the general knowledge it is answered,
+        // and said to be general; with only the files (grounded) it is not
+        for (const key of ['ai.chat', 'ai.chat.blended']) {
+            expect((await prompts.get(key).render({}, { userId: 'u1' })).text).toContain('General facts are not facts of the company');
+        }
+        expect((await prompts.get('ai.chat.grounded').render({}, { userId: 'u1' })).text).not.toContain('General facts');
+        // With the general knowledge on, it answers only the general part: a fact of the company comes only from the sources
+        expect((await prompts.get('ai.chat.blended').render({}, { userId: 'u1' })).text).toContain('never fill it with your general knowledge');
+    });
+
     it('renders a prompt of a file and builds the request and the context of the call', async () => {
         expect(promptsInDatabase()).toBe(false);
         expect(promptSources().map(source => source.name)).toEqual(['file']);
         const chat = await prompts.get('ai.chat').render({}, { userId: 'u1' });
         expect(chat).toEqual(expect.objectContaining({ key: 'ai.chat', version: 0, variant: 'active', origin: 'file', model: null, temperature: null }));
-        expect(chat.text).toContain('helpful assistant');
+        expect(chat.text).toContain('assistant of this application');
         // With an input the prompt is the system prompt; without it, the user message
         expect(chat.toRequest('Hello')).toEqual({ system: chat.text, messages: [{ role: 'user', content: 'Hello' }] });
         expect(chat.toRequest([{ role: 'assistant', content: 'a' }], { maxTokens: 9 })).toEqual({ system: chat.text, messages: [{ role: 'assistant', content: 'a' }], maxTokens: 9 });

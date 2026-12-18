@@ -124,6 +124,15 @@ function citationsOf(stored: string | null | undefined): unknown[] {
     }
 }
 
+/**
+ * 3.2.3: the citations of an answer for who reads it. The attachments of a conversation are private to its owner, so another person gets
+ * which file was cited and never its text.
+ */
+export function readableCitations<T>(citations: T[], mine: boolean): T[] {
+    if (mine) return citations;
+    return citations.map(citation => (citation as any)?.attachment === true ? { ...citation, excerpt: null } : citation);
+}
+
 /** 3.1.23: a tool of the app an answer used, and how it ended ("ok", "failed"...). */
 export interface ToolUse {
     name: string;
@@ -226,7 +235,9 @@ function taskOf(value: string | null): TaskUsed | null {
  * [runs], the runs of its messages as they are now (a change that waits for an approval), only for its owner.
  */
 export function conversationToResponse(conversation: AiConversation, messages: AiMessage[], feedback: Map<number, AiFeedback> = new Map(),
-                                       sharedBy: { id: string; name: string } | null = null, runs: AiRun[] = []) {
+                                       sharedBy: { id: string | null; name: string | null } | null = null, runs: AiRun[] = []) {
+    // 3.2.3: what it cost and the text of the attachments are only for its owner
+    const mine = sharedBy === null;
     return {
         id: conversation.id,
         title: conversation.title,
@@ -249,15 +260,15 @@ export function conversationToResponse(conversation: AiConversation, messages: A
             content: message.content,
             model: message.model,
             // 3.1.15: the AI credits the answer was charged (0 for a question)
-            credits: Number(message.credits ?? 0),
+            credits: mine ? Number(message.credits ?? 0) : 0,
             // 3.1.16: what the model read and wrote for an answer, so a screen can say why it cost that (0 for a question)
             usage: {
-                input_tokens: Number(message.input_tokens ?? 0),
-                output_tokens: Number(message.output_tokens ?? 0),
-                total_tokens: Number(message.input_tokens ?? 0) + Number(message.output_tokens ?? 0),
+                input_tokens: mine ? Number(message.input_tokens ?? 0) : 0,
+                output_tokens: mine ? Number(message.output_tokens ?? 0) : 0,
+                total_tokens: mine ? Number(message.input_tokens ?? 0) + Number(message.output_tokens ?? 0) : 0,
             },
             // 3.1.9: the citations of an answer that read sources or attachments (3.1.19: or the web)
-            citations: citationsOf(message.citations),
+            citations: readableCitations(citationsOf(message.citations), mine),
             // 3.1.19: what the answer used ("sources", "general", "web"); null for a question, or an answer before 3.1.19
             knowledge: knowledgeOf(message.knowledge),
             // 3.1.23: the tools of the app it used
@@ -265,7 +276,7 @@ export function conversationToResponse(conversation: AiConversation, messages: A
             unconfirmed: Boolean(Number(message.unconfirmed ?? 0)),
             // 3.1.25: what the screen draws under it (the query of a report); for another person, nothing: it would be answered with
             // the permissions of who looks, next to words written with the ones of the owner
-            cards: sharedBy === null ? cardsOf(message.cards) : [],
+            cards: mine ? cardsOf(message.cards) : [],
             // 3.1.24: the task a question came from ({ id, title, values: [{ label, value }] }); null when the person wrote it
             task: taskOf(message.task),
             feedback: feedback.has(Number(message.id)) ? feedbackToResponse(feedback.get(Number(message.id))!) : null,
@@ -358,7 +369,8 @@ export function totalsToResponse(totals: UsageTotals, view: UsageView) {
         output_tokens: totals.outputTokens,
         total_tokens: totals.totalTokens,
         credits: totals.credits,
-        ...(view.cost ? { cost_usd: totals.costUsd } : {}),
+        // 3.2.3: how long an answer takes, for who runs the platform
+        ...(view.cost ? { cost_usd: totals.costUsd, average_ms: totals.averageMs } : {}),
     };
 }
 

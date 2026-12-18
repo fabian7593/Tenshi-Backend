@@ -5,6 +5,7 @@ import { autoPayFailedNotice } from "@TenshiJS/builtin/notification/subscribers/
 import { capReachedNotice } from "@TenshiJS/builtin/notification/subscribers/CreditCapNotices";
 import { creditsExhaustedNotice, creditsExpiringNotice } from "@TenshiJS/builtin/notification/subscribers/CreditNotices";
 import { accessNotice, ownerBeforeNotice, ownerNowNotice } from "@TenshiJS/builtin/notification/subscribers/OrganizationAccessNotices";
+import { conversationSharedNotice } from "@TenshiJS/builtin/notification/subscribers/ConversationSharedNotices";
 import { paymentAttentionNotice } from "@TenshiJS/builtin/notification/subscribers/PaymentAttentionNotices";
 import {
     backupChargedNotice, paymentFailedNotice, planEndsSoonNotice, planRenewsSoonNotice, renewalDueNotice, trialEndingNotice,
@@ -39,11 +40,13 @@ export interface NoticeLinks {
     brand: string;
     reviewPayment: string;
     credits: string;
+    conversation: string;
 }
 
 const EXAMPLE_LINKS: NoticeLinks = Object.freeze({
     billing: "https://example.com/billing", plans: "https://example.com/billing/plans", companies: "https://example.com/account/companies", brand: "https://example.com/org/brand",
     reviewPayment: "https://example.com/platform/payments/1", credits: "https://example.com/credits",
+    conversation: "https://example.com/ai/chat/1",
 });
 
 const TIME_ZONE = "UTC";
@@ -91,6 +94,7 @@ export function noticePreviews(links: NoticeLinks = EXAMPLE_LINKS): NoticePrevie
         { id: "notice-ai-model-blocked", notice: modelBlockedNotice("anthropic", "claude-opus-5-5", "below_margin", 12) },
         { id: "notice-ai-provider-refused", notice: providerRefusedNotice("anthropic", "key", 401) },
         { id: "notice-ai-provider-balance", notice: providerRefusedNotice("openai", "balance", 429) },
+        { id: "notice-ai-conversation-shared", notice: conversationSharedNotice("Ana Rojas", "Wholesale returns", "1", "org-1", links.conversation) },
         { id: "notice-organization-owner-now", notice: ownerNowNotice("Acme Studio", "Ana Rojas", "org-1", links.companies) },
         { id: "notice-organization-owner-before", notice: ownerBeforeNotice("Acme Studio", "Ana Rojas", "org-1", links.companies) },
         { id: "notice-organization-access-added", notice: accessNotice("ADDED", "Acme Studio", "org-1", links.companies) },

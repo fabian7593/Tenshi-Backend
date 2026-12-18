@@ -11,7 +11,7 @@ import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import {
     readAttachmentInput, readChatInput, readContinueInput, readRegenerateInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
-    readFormCompleteInput, readInstructionsInput, readNewConversationTitle, readSearchQuery, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput, readTier,
+    readFormCompleteInput, readInstructionsInput, readNewConversationTitle, readSearchQuery, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput, readPick,
     readRulesInput, readStoppedQuery,
 } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIFeedbackService } from "@TenshiJS/builtin/ai/services/AIFeedbackService";
@@ -134,7 +134,7 @@ export default class AIController extends GenericController {
 
     /** GET /ai/context?tier=: 3.1.27, how full the model is for a chat not started yet */
     async newContext(reqHandler: RequestHandler): Promise<any> {
-        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => this.chatService.contextOf(viewer, null, readTier(reqHandler.getRequest().query)));
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => this.chatService.contextOf(viewer, null, readPick(reqHandler.getRequest().query, config.AI)));
     }
 
     /** GET /ai/tiers: 3.1.4, the levels of AI the plan of the owner may use now */
@@ -149,7 +149,7 @@ export default class AIController extends GenericController {
 
     /** POST /ai/conversations/:id/regenerate { stream?, tier?, sources? }: 3.1.15, "Another answer" to the last question */
     async regenerate(reqHandler: RequestHandler): Promise<any> {
-        return this.chatWith(reqHandler, request => readRegenerateInput(request.body, String(request.params.id ?? "")));
+        return this.chatWith(reqHandler, request => readRegenerateInput(request.body, String(request.params.id ?? ""), config.AI));
     }
 
     /** A chat answer (JSON, or live with stream) for the input [read] takes from the request. */
@@ -195,7 +195,7 @@ export default class AIController extends GenericController {
      * when the route answers well, released when it fails.
      */
     private async withKnowledge(reqHandler: RequestHandler, viewer: AIViewer, input: ChatInput): Promise<ChatInput> {
-        const knowledge = await aiKnowledgeService().resolve(viewer, input.use, input.tier);
+        const knowledge = await aiKnowledgeService().resolve(viewer, input.use, input.tier, input.model ?? null);
         let webCredits = 0;
         if (knowledge.web) {
             const res: Response = reqHandler.getResponse();
@@ -414,6 +414,11 @@ export default class AIController extends GenericController {
         });
     }
 
+    /** GET /ai/conversations/people?q= (3.2.3: the members of my organization, by name, to choose who reads a conversation) */
+    async sharePeople(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => this.shareService.people(viewer, textQuery(reqHandler.getRequest().query.q, 100)));
+    }
+
     /** GET /ai/conversations/:id/share (3.1.11: who reads my conversation; only its owner) */
     async getShare(reqHandler: RequestHandler): Promise<any> {
         return this.byId(reqHandler, (viewer, id) => this.shareService.state(viewer, id));
@@ -422,7 +427,7 @@ export default class AIController extends GenericController {
     /** PUT /ai/conversations/:id/share { audience, user_ids? } (3.1.11: only its owner; audited when it changes) */
     async putShare(reqHandler: RequestHandler): Promise<any> {
         return this.withRole(reqHandler, ConstFunctions.UPDATE, async (viewer, id) => {
-            const result = await this.shareService.share(viewer, id, readShareInput(reqHandler.getRequest().body));
+            const result = await this.shareService.share(viewer, id, readShareInput(reqHandler.getRequest().body), eventContextOf(reqHandler.getResponse()));
             if (result.changed) {
                 await recordAudit({
                     action: "ai_conversation.shared", entity: "ai_conversation", entityId: id,
@@ -565,13 +570,13 @@ export default class AIController extends GenericController {
 
     /** 3.1.18: GET /ai/conversations/:id/context?tier= (only the owner) */
     async conversationContext(reqHandler: RequestHandler): Promise<any> {
-        return this.byId(reqHandler, (viewer, id) => this.chatService.contextOf(viewer, id, readTier(reqHandler.getRequest().query)));
+        return this.byId(reqHandler, (viewer, id) => this.chatService.contextOf(viewer, id, readPick(reqHandler.getRequest().query, config.AI)));
     }
 
     /** 3.1.18: POST /ai/conversations/:id/summarize { tier? } (only the owner) */
     async summarizeConversation(reqHandler: RequestHandler): Promise<any> {
         return this.withRole(reqHandler, ConstFunctions.CREATE, (viewer, id) =>
-            this.chatService.summarizeConversation(viewer, id, readTier(reqHandler.getRequest().body)));
+            this.chatService.summarizeConversation(viewer, id, readPick(reqHandler.getRequest().body, config.AI)));
     }
 
     /** GET /ai/conversations/:id (the owner, or the super admin; 3.1.11: or a person it is shared with, read only) */

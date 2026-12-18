@@ -5,7 +5,7 @@ import { FieldError, fieldError } from "@TenshiJS/errors/FieldErrors";
 import { activeLanguages } from "@TenshiJS/i18n/ActiveLanguages";
 import { Language, isSupportedLanguage, resolveLanguage } from "@TenshiJS/i18n/Languages";
 import { textsOf } from "@TenshiJS/i18n/Texts";
-import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
+import { emailLink, frontPage } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { noticePreviews } from "@TenshiJS/builtin/notification/utils/NoticePreviews";
 import { OwnNoticeText, SystemNotice, noticeVariables } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
@@ -32,7 +32,7 @@ const ONE_TEXT: Readonly<Record<string, string>> = Object.freeze({
     ORGANIZATION_CLOSED: "closed", ORGANIZATION_SUSPENDED: "suspended", ORGANIZATION_REACTIVATED: "reactivated",
     ORGANIZATION_OWNER_NOW: "ownerNow", ORGANIZATION_OWNER_BEFORE: "ownerBefore", ORGANIZATION_ACCESS_ADDED: "accessAdded",
     ORGANIZATION_ACCESS_PAUSED: "accessPaused", ORGANIZATION_ACCESS_BACK: "accessBack", ORGANIZATION_ACCESS_REMOVED: "accessRemoved",
-    SUBSCRIPTION_ENDS_SOON: "endsSoon", SUBSCRIPTION_RENEWS_SOON: "renewsSoon", CREDITS_EXPIRING: "creditsExpiring",
+    SUBSCRIPTION_ENDS_SOON: "endsSoon", SUBSCRIPTION_RENEWS_SOON: "renewsSoon", CREDITS_EXPIRING: "creditsExpiring", AI_CONVERSATION_SHARED: "conversationShared",
 });
 
 /** The longest text of each field (the columns of notifications). */
@@ -71,7 +71,7 @@ export function sampleNotice(code: string): SystemNotice | null {
     if (own) return own();
     if (!frameworkCodes().has(code)) return null;
     const links = { billing: emailLink("billing"), plans: emailLink("plans"), companies: emailLink("companies"), brand: emailLink("brand"),
-                    reviewPayment: emailLink("review_payment", "1"), credits: emailLink("credits") };
+                    reviewPayment: emailLink("review_payment", "1"), credits: emailLink("credits"), conversation: frontPage("/ai/chat") };
     return noticePreviews(links).find(preview => preview.notice.code === code)?.notice ?? null;
 }
 

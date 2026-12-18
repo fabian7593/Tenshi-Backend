@@ -55,6 +55,8 @@ export interface AIFormDefinition {
     /** What the form is, for the model and for the list of forms (in English) */
     description: string;
     fields: AIFormField[];
+    /** 3.2.3: a form of a screen of the platform (a notice for every user): the platform pays it, whatever the plan of who fills it */
+    platform?: boolean;
     /** The prompt of the registry that fills it (default "ai.form.complete") */
     prompt?: string;
 }

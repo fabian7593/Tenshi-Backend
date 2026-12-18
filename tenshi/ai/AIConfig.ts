@@ -1,4 +1,4 @@
-import { AIConfig, AIProviderConnectionConfig, AI_APP_LEVELS, AI_EXAM_AUTO, AI_EXAM_MODES, AI_KNOWLEDGE_MODES, AI_RULES_HARMFUL, AI_USAGE_VISIBILITIES, AI_WEB_PROVIDERS } from "tenshi/config/ConfigManager";
+import { AIConfig, AIProviderConnectionConfig, AI_APP_LEVELS, AI_CHAT_PICKERS, AI_EXAM_AUTO, AI_EXAM_MODES, AI_KNOWLEDGE_MODES, AI_RULES_HARMFUL, AI_USAGE_VISIBILITIES, AI_WEB_PROVIDERS } from "tenshi/config/ConfigManager";
 
 /*
     How a profile of the configuration becomes the settings of one provider.
@@ -146,7 +146,7 @@ export function aiConfigProblems(ai: AIConfig): string[] {
     if (!(AI_USAGE_VISIBILITIES as readonly string[]).includes(ai.USAGE.CUSTOMERS_SEE)) {
         problems.push(`AI.USAGE.CUSTOMERS_SEE must be one of ${AI_USAGE_VISIBILITIES.join(", ")} (it is "${ai.USAGE.CUSTOMERS_SEE}")`);
     }
-    return [...problems, ...tierConfigProblems(ai), ...marginConfigProblems(ai), ...knowledgeConfigProblems(ai), ...rulesConfigProblems(ai), ...agentConfigProblems(ai)];
+    return [...problems, ...tierConfigProblems(ai), ...pickerConfigProblems(ai), ...marginConfigProblems(ai), ...knowledgeConfigProblems(ai), ...rulesConfigProblems(ai), ...agentConfigProblems(ai)];
 }
 
 /** 3.1.19: the policy defaults and the search of the web must be ones Tenshi knows, and leave something to answer with. */
@@ -226,6 +226,24 @@ function tierConfigProblems(ai: AIConfig): string[] {
         }
     }
     return problems;
+}
+
+/** 3.2.2: the picker of the chat is one Tenshi knows, and in a list of models each one has its own name. */
+function pickerConfigProblems(ai: AIConfig): string[] {
+    const picker = ai.CHAT.PICKER;
+    if (!(AI_CHAT_PICKERS as readonly string[]).includes(picker)) {
+        return [`AI.CHAT.PICKER must be one of ${AI_CHAT_PICKERS.join(", ")} (it is "${picker}")`];
+    }
+    if (picker === "tiers") return [];
+    const names = [...new Set([...ai.TIERS?.standard ?? [], ...ai.TIERS?.advanced ?? []])];
+    const labels = names.map(name => modelLabelOf(ai, name));
+    const repeated = labels.find((label, index) => labels.indexOf(label) !== index);
+    return repeated === undefined ? [] : [`AI.CHAT.PICKER "models" shows two models named "${repeated}": give each of their profiles its own LABEL`];
+}
+
+/** 3.2.2: the name people see of the model of the profile [name]: its LABEL, or its MODEL. */
+export function modelLabelOf(ai: AIConfig, name: string): string {
+    return String(ai.PROFILES?.[name]?.LABEL ?? "").trim() || resolveAIProfile(ai, name).model;
 }
 
 /** 3.1.2: the numbers of AI.MARGIN and AI.PRICES must be real (a typo never lowers a margin without a word). */

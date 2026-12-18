@@ -65,7 +65,7 @@ describeWithDb('e2e: review of every module route (right role, role without perm
         const ds = await Database.getInstance();
         for (const [who, role] of [['customer', 'CUSTOMER'], ['other', 'CUSTOMER'], ['analyst', ANALYST]]) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {
-                email: emailOf(who), first_name: 'Ana', last_name: `Ejemplo ${who}`, password: await hashPassword(PASSWORD),
+                email: emailOf(who), first_name: 'Ana', last_name: `Ejemplo ${who} ${run}`, password: await hashPassword(PASSWORD),
                 role_code: role, account_status: 'active', is_active_from_email: true,
             }));
             ids[who] = String(user.id);
@@ -431,7 +431,7 @@ describeWithDb('e2e: review of every module route (right role, role without perm
         expect((await api().post('/email/send_email').set(as('customer')).send({ email: emailOf('other'), subject: 's', body_message: 'b' })).status).toBe(403);
 
         sentEmails.length = 0;
-        const all = await api().post('/email/send_email_all_users').query({ last_name: 'Ejemplo other', role: 'CUSTOMER' }).set(as('admin'))
+        const all = await api().post('/email/send_email_all_users').query({ last_name: `Ejemplo other ${run}`, role: 'CUSTOMER' }).set(as('admin'))
             .send({ subject: 'Para todos', body_message: 'Cuerpo' });
         expect(all.status).toBe(200);
         expect(all.body.data).toEqual({ recipients: 1, sent: 1 });

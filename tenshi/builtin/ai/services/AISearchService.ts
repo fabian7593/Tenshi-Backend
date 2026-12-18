@@ -54,6 +54,9 @@ const CANDIDATES = 60;
 /** The most owners (of conversations shared with the person) whose vectors are read. */
 const MAX_SHARING_OWNERS = 20;
 
+/** Parts of the files read for each one shown (the hits are parts, and the list shows files). */
+const PARTS_OF_A_FILE = 4;
+
 /** Around the first term found, the characters of an excerpt. */
 const EXCERPT_CHARS = 220;
 
@@ -124,9 +127,12 @@ export class AISearchService {
         const parts: RagSearchPart[] = [{ scope: { space: spaceOfUser(viewer.userId), collection: CHAT_COLLECTION } }];
         const agencyId = await sharingAgencyOfRequest();
         if (agencyId !== null) parts.push({ scope: { space: `${ORGANIZATION_SPACE_PREFIX}${agencyId}`, collection: CHAT_COLLECTION }, agencyId });
-        const found = await ragService().searchParts(parts, query.q, query.limit, { purpose: "search", userId: viewer.userId });
+        // 3.2.3: one hit for each file, its best part. The parts of a long file would fill the list with its name
+        const found = await ragService().searchParts(parts, query.q, query.limit * PARTS_OF_A_FILE, { purpose: "search", userId: viewer.userId });
         const terms = keywordTerms(query.q);
-        return found.hits.map((hit: RagHit) => ({
+        const seen = new Set<number>();
+        const best = found.hits.filter(hit => !seen.has(hit.documentId) && seen.add(hit.documentId)).slice(0, query.limit);
+        return best.map((hit: RagHit) => ({
             document_id: hit.documentId,
             source: hit.source,
             title: hit.title,

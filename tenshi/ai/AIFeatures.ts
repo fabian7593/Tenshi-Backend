@@ -97,23 +97,25 @@ export async function featuresOf(userId: string | null) {
     };
 }
 
+/** The message of a 403 not_in_plan (for developers: the screen reads the reason). */
+export const notInPlanText = (piece: AIPiece): string => `The plan does not include this AI feature (${piece}): change the plan to use it.`;
+
 /**
  * The gate of the routes of [piece]: 404 while it is off (the text of a module that is off, named "ai.<piece>"),
  * 403 when the plan of the owner of the request does not include it. A request without a person goes on: the route
- * answers it (400 or 401).
+ * answers it (400 or 401). 3.2.3: with byPlan false only the switch is asked, for a route that looks at the plan by itself.
  */
-export function aiPieceGate(piece: AIPiece) {
+export function aiPieceGate(piece: AIPiece, byPlan: boolean = true) {
     return function aiPiece(req: Request, res: Response, next: NextFunction) {
         if (!isAIPieceOn(piece)) {
             const text = getMessage(ConstMessagesJson.MODULE_DISABLED).split("{module}").join(`ai.${piece}`);
             return new HttpAction(res).dynamicErrorMessageDirectly(ConstStatusJson.NOT_FOUND, text);
         }
-        if (!isAIPieceByPlan(piece)) return next();
+        if (!byPlan || !isAIPieceByPlan(piece)) return next();
         const userId = res.locals.jwtData?.id;
         aiTierService().accessOfUser(userId === undefined || userId === null ? null : String(userId)).then(access => {
             if (pieceState(piece, access) === "on") return next();
-            return new HttpAction(res).dynamicErrorMessageDirectly(ConstStatusJson.FORBIDDEN,
-                `The plan does not include this AI feature (${piece}): change the plan to use it.`, { reason: "not_in_plan", feature: piece });
+            return new HttpAction(res).dynamicErrorMessageDirectly(ConstStatusJson.FORBIDDEN, notInPlanText(piece), { reason: "not_in_plan", feature: piece });
         }, next);
     };
 }

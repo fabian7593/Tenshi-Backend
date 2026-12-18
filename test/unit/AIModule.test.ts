@@ -17,8 +17,8 @@ const ai = ConfigManager.getInstance().getConfig().AI;
 describe('AI module: reading the bodies', () => {
     it('reads the chat input (trimmed, sized, optional conversation and stream)', () => {
         expect(readChatInput({ message: '  hola ', conversation_id: 'c-1', stream: true, role: 'system' }, ai))
-            .toEqual({ message: 'hola', task: null, conversationId: 'c-1', stream: true, tier: 'standard', use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: false, newId: null, once: true });
-        expect(readChatInput({ message: 'x', stream: 'yes' }, ai)).toEqual({ message: 'x', task: null, conversationId: null, stream: false, tier: 'standard', use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: false, newId: null, once: true });
+            .toEqual({ message: 'hola', task: null, conversationId: 'c-1', stream: true, tier: 'standard', model: null, use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: false, newId: null, once: true });
+        expect(readChatInput({ message: 'x', stream: 'yes' }, ai)).toEqual({ message: 'x', task: null, conversationId: null, stream: false, tier: 'standard', model: null, use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: false, newId: null, once: true });
         expect(readChatInput({ message: 'x', sources: true, general: false }, ai).use).toEqual({ sources: true, general: false, web: null, app: null });
         expect(() => readChatInput({}, ai)).toThrow('"message" is required');
         expect(() => readChatInput({ message: 5 }, ai)).toThrow(AIRequestError);
@@ -27,11 +27,11 @@ describe('AI module: reading the bodies', () => {
     });
 
     it('3.1.15: reads "Another answer": no message, the conversation of the route, the same options as the chat', () => {
-        expect(readRegenerateInput({ stream: true, tier: 'advanced', message: 'ignored' }, 'c-1'))
-            .toEqual({ message: '', conversationId: 'c-1', stream: true, tier: 'advanced', use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: true });
-        expect(readRegenerateInput(undefined, 'c-2')).toEqual({ message: '', conversationId: 'c-2', stream: false, tier: 'standard', use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: true });
-        expect(() => readRegenerateInput({ tier: 'best' }, 'c-1')).toThrow(AIRequestError);
-        expect(() => readRegenerateInput({ sources: 'yes' }, 'c-1')).toThrow('"sources" must be true or false');
+        expect(readRegenerateInput({ stream: true, tier: 'advanced', message: 'ignored' }, 'c-1', ai))
+            .toEqual({ message: '', conversationId: 'c-1', stream: true, tier: 'advanced', model: null, use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: true });
+        expect(readRegenerateInput(undefined, 'c-2', ai)).toEqual({ message: '', conversationId: 'c-2', stream: false, tier: 'standard', model: null, use: { sources: null, general: null, web: null, app: null }, knowledge: null, webCredits: 0, regenerate: true });
+        expect(() => readRegenerateInput({ tier: 'best' }, 'c-1', ai)).toThrow(AIRequestError);
+        expect(() => readRegenerateInput({ sources: 'yes' }, 'c-1', ai)).toThrow('"sources" must be true or false');
     });
 
     it('reads embeddings, documents, questions and agent runs with their limits', () => {

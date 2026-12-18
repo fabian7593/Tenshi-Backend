@@ -4,6 +4,7 @@ import { In, Like, MoreThanOrEqual } from 'typeorm';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import EmailService from '@TenshiJS/services/EmailServices/EmailService';
+import { eventBus } from '@TenshiJS/events/EventBus';
 import { hashPassword } from '@TenshiJS/utils/encryptionUtils';
 import { User } from '@TenshiJS/entity/User';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
@@ -98,6 +99,7 @@ describeWithDb('e2e 3.1.11 multi-tenant: sharing a conversation, read only, and 
             await ds.query('DELETE FROM organization_members WHERE organization_id IN (?)', [orgIds]);
             await ds.query('DELETE FROM organizations WHERE id IN (?)', [orgIds]);
         }
+        await ds.query('DELETE FROM user_notifications WHERE user_receive IN (?)', [userIds]);
         await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
         await ds.getRepository(Log).delete({ created_date: MoreThanOrEqual(startedAt) });
         await ds.query('DELETE FROM user_sessions WHERE created_date >= ?', [startedAt]);
@@ -187,6 +189,89 @@ describeWithDb('e2e 3.1.11 multi-tenant: sharing a conversation, read only, and 
         expect((await share({ audience: 'none' })).body.data).toEqual(expect.objectContaining({ audience: 'none', shared_date: null, changed: true }));
         expect((await read('sofia')).status).toBe(404);
         expect(await sharedWith('sofia')).toEqual([]);
+    });
+
+    it('who receives it gets neither the text of a private file nor what it cost, also in the copy; the owner keeps both (3.2.3)', async () => {
+        const ds = await Database.getInstance();
+        const cited = [{ number: 1, source: 'Salaries.pdf', attachment: true, excerpt: 'PRIVATE SALARIES' }, { number: 2, source: 'Returns', attachment: false, excerpt: 'Within 7 days' }];
+        await ds.query("UPDATE ai_messages SET citations = ?, credits = 9, input_tokens = 100, output_tokens = 20 WHERE conversation_id = ? AND role = 'assistant'",
+            [JSON.stringify(cited), conversationId]);
+        await share({ audience: 'people', user_ids: [ids.marco] }).expect(200);
+        const answerOf = (res: any) => res.body.data.messages.find((message: any) => message.role === 'assistant');
+        const seen = await read('marco');
+        expect(JSON.stringify(seen.body)).not.toContain('PRIVATE');
+        expect(answerOf(seen)).toEqual(expect.objectContaining({ credits: 0, usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+            citations: [{ ...cited[0], excerpt: null }, cited[1]] }));
+        expect(answerOf(await read('ana'))).toEqual(expect.objectContaining({ credits: 9, citations: cited }));
+        const copyId = (await api().post(`/ai/conversations/${conversationId}/copy`).set(as('marco'))).body.data.id;
+        expect(JSON.stringify((await read('marco', copyId)).body)).not.toContain('PRIVATE');
+        expect(await ds.query("SELECT id FROM ai_messages WHERE conversation_id = ? AND citations LIKE '%PRIVATE%'", [copyId])).toEqual([]);
+        // My own copy of mine keeps what is mine
+        const ownCopy = (await api().post(`/ai/conversations/${conversationId}/copy`).set(as('ana'))).body.data.id;
+        expect(answerOf(await read('ana', ownCopy)).citations).toEqual(cited);
+    });
+
+    it('anybody of the company finds people by their name to share with, and nobody of another one (3.2.3)', async () => {
+        const people = async (who: string, q = '') => (await api().get('/ai/conversations/people').query(q === '' ? {} : { q }).set(as(who))).body.data;
+        // sofia is an ordinary member: she cannot read the list of members, and needs no more than the names
+        expect(await people('sofia')).toEqual([{ id: ids.ana, name: `Ana Ejemplo ${run}` }, { id: ids.marco, name: `Marco Ejemplo ${run}` }]);
+        expect(await people('sofia', `mar%`)).toEqual([]);
+        expect(await people('sofia', 'marco  ejem')).toEqual([{ id: ids.marco, name: `Marco Ejemplo ${run}` }]);
+        expect(await people('sofia', '%')).toEqual([]);
+        expect(await people('sofia', emailOf('ana'))).toEqual([]);
+        expect(await people('bOwner')).toEqual([]);
+        const ds = await Database.getInstance();
+        await ds.query("UPDATE organization_members SET status = 'suspended' WHERE organization_id = ? AND user_id = ?", [orgs.L, ids.marco]);
+        expect(await people('sofia', 'marco')).toEqual([]);
+        // Who is not active any more leaves the list of who reads it, so the next change is not refused because of them
+        expect((await api().get(`/ai/conversations/${conversationId}/share`).set(as('ana'))).body.data).toEqual(expect.objectContaining({ audience: 'people', people: [] }));
+        await ds.query("UPDATE organization_members SET status = 'active' WHERE organization_id = ? AND user_id = ?", [orgs.L, ids.marco]);
+    });
+
+    it('only the people added now are told; with the whole company, nobody (3.2.3)', async () => {
+        const publish = jest.spyOn(eventBus, 'publish');
+        const told = () => publish.mock.calls.filter(call => call[0] === 'ai.conversation_shared').map(call => (call[1] as any).people);
+        await share({ audience: 'people', user_ids: [ids.marco, ids.sofia] }).expect(200);
+        await share({ audience: 'people', user_ids: [ids.marco, ids.sofia] }).expect(200);
+        await share({ audience: 'organization' }).expect(200);
+        expect(told()).toEqual([[ids.sofia]]);
+        publish.mockRestore();
+        const ds = await Database.getInstance();
+        const bell = async () => ds.query("SELECT user_receive, notification_message FROM user_notifications WHERE notification = 'AI_CONVERSATION_SHARED' AND user_receive IN (?) AND created_date >= ?",
+            [Object.values(ids), startedAt]);
+        for (let i = 0; i < 60 && !(await bell()).some((row: any) => row.user_receive === ids.sofia); i++) await new Promise(resolve => setTimeout(resolve, 50));
+        expect((await bell()).map((row: any) => row.user_receive)).toEqual(expect.arrayContaining([ids.marco, ids.sofia]));
+        expect((await bell()).map((row: any) => row.user_receive)).not.toContain(ids.ana);
+        // Which conversation, not again who shared it
+        for (const row of await bell()) expect(row.notification_message).toMatch(/^[“«].+[”»]\. /);
+    });
+
+    it('stopping works without the plan, and nobody reads what was shared while the piece is off (3.2.3)', async () => {
+        const features = config.AI.FEATURES as any;
+        await share({ audience: 'organization' }).expect(200);
+        features.SHARE = false;
+        try {
+            expect((await read('sofia')).status).toBe(404);
+            expect((await read('ana')).status).toBe(200);
+            expect((await share({ audience: 'organization' })).status).toBe(404);
+            expect((await share({ audience: 'none' })).status).toBe(200);
+        } finally { features.SHARE = true; }
+        expect((await read('sofia')).status).toBe(404);
+    });
+
+    it('the super admin reads the conversation of another person, and only reads it (3.2.3)', async () => {
+        const ds = await Database.getInstance();
+        const role = (await ds.query('SELECT role_code FROM users WHERE id = ?', [ids.bOwner]))[0].role_code;
+        await ds.query('UPDATE users SET role_code = ? WHERE id = ?', [config.SERVER.SUPER_ADMIN_ROLE, ids.bOwner]);
+        tokens.root = (await api().post('/auth/login').set('x-api-key', apiKey).send({ email: emailOf('bOwner'), password: PASSWORD })).body.data.access_token;
+        // In another company it is not there, not even for them
+        expect((await read('root')).status).toBe(404);
+        await ds.query("INSERT INTO organization_members (organization_id, user_id, role_code, status, added_by) VALUES (?, ?, ?, 'active', ?)",
+            [orgs.L, ids.bOwner, config.ROLES.CLIENT_ROLE, ids.ana]);
+        await switchTo('root', orgs.L);
+        expect((await read('root')).body.data).toEqual(expect.objectContaining({ read_only: true, owner: { id: ids.ana, name: `Ana Ejemplo ${run}` } }));
+        await ds.query('UPDATE users SET role_code = ? WHERE id = ?', [role, ids.bOwner]);
+        await ds.query('DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?', [orgs.L, ids.bOwner]);
     });
 
     it('the sharing goes with the account of who receives it and with the conversation', async () => {

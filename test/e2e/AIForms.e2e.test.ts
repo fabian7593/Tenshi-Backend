@@ -11,6 +11,7 @@ import { Notification } from '@TenshiJS/entity/Notification';
 import { AiUsage } from '@TenshiJS/ai/entities';
 import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
 import { resetAI } from '@TenshiJS/ai/AI';
+import { aiTierService, OPEN_ACCESS } from '@TenshiJS/ai/AITiers';
 import { AIChatRequest } from '@TenshiJS/ai/AITypes';
 import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
 import { registerAIForm, unregisterAIFormForTests } from '@TenshiJS/ai/forms/AIForms';
@@ -113,7 +114,7 @@ describeWithDb('e2e: Complete with AI (3.1.12)', () => {
         expect(mine.map((form: any) => form.key)).toContain(TEST_FORM);
         expect(mine.map((form: any) => form.key)).not.toContain('notification.template');
         expect(mine.find((form: any) => form.key === TEST_FORM)).toEqual({
-            key: TEST_FORM, module: 'ai', description: 'A sales lead', languages: activeLanguages(),
+            key: TEST_FORM, module: 'ai', description: 'A sales lead', charged: true, languages: activeLanguages(),
             fields: [
                 { name: 'company', type: 'text', translatable: false, max_length: 80 },
                 { name: 'seats', type: 'integer', translatable: false },
@@ -134,7 +135,7 @@ describeWithDb('e2e: Complete with AI (3.1.12)', () => {
         expect(res.status).toBe(200);
         expect(res.body.data).toEqual(expect.objectContaining({
             form: TEST_FORM, proposal: lead(activeLanguages()), filled: ['company', 'seats', 'priority', 'call_on', 'greeting'],
-            languages: activeLanguages(), attempts: 1, prompt: { key: 'ai.form.complete', version: expect.any(Number) },
+            languages: activeLanguages(), attempts: 1, credits: expect.any(Number), prompt: { key: 'ai.form.complete', version: expect.any(Number) },
         }));
         // The model got the fields and the languages; the values of the form only (never an unknown one), as data
         expect(calls[0].system).toContain('- seats (integer, minimum 1, maximum 500): How many seats it needs');
@@ -172,5 +173,27 @@ describeWithDb('e2e: Complete with AI (3.1.12)', () => {
         expect(res.body.data.proposal.type).toBe(config.NOTIFICATIONS.TYPES[0]);
         expect(res.body.data.filled).toEqual(['subject', 'notification_message', 'email_message', 'type', 'required_send_email']);
         expect(await ds.getRepository(Notification).count()).toBe(before);
+    });
+
+    it('3.2.3: a plan without it closes the forms of a customer, never the ones of the platform, which the platform pays', async () => {
+        const saved = { billing: config.MODULES.billing, byPlan: [...config.AI.PLAN_FEATURES] };
+        config.MODULES.billing = true;
+        config.AI.PLAN_FEATURES = ['complete'];
+        const plan = jest.spyOn(aiTierService(), 'accessOfUser').mockResolvedValue({ ...OPEN_ACCESS, plan: 'free', features: [] });
+        try {
+            const refused = await api().get('/ai/forms').set(as('ana'));
+            expect([refused.status, refused.body.data]).toEqual([403, { reason: 'not_in_plan', feature: 'complete' }]);
+            const closed = await api().post(`/ai/forms/${TEST_FORM}/complete`).set(as('ana')).send({ description: 'A bakery' });
+            expect([closed.status, closed.body.data.reason]).toEqual([403, 'not_in_plan']);
+
+            const mine = await api().get('/ai/forms').set(as('admin'));
+            expect(mine.body.data.map((form: any) => [form.key, form.charged])).toEqual([['notification.template', false]]);
+            const filled = await api().post('/ai/forms/notification.template/complete').set(as('admin')).send({ description: 'Maintenance on Saturday' });
+            expect([filled.status, filled.body.data.credits]).toEqual([200, 0]);
+        } finally {
+            plan.mockRestore();
+            config.MODULES.billing = saved.billing;
+            config.AI.PLAN_FEATURES = saved.byPlan;
+        }
     });
 });

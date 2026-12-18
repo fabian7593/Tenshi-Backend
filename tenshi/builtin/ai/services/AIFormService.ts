@@ -1,6 +1,7 @@
 import { config } from "@TenshiJS/index";
 import { getAIClient } from "@TenshiJS/ai/AI";
-import { aiTierService } from "@TenshiJS/ai/AITiers";
+import { isAIPieceUsable, notInPlanText } from "@TenshiJS/ai/AIFeatures";
+import { aiTierService, OPEN_ACCESS } from "@TenshiJS/ai/AITiers";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import { prompts } from "@TenshiJS/ai/prompts/PromptRegistry";
 import {
@@ -22,20 +23,29 @@ import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
     A form is offered only while its module is on, and only to who has its permission (the same one of the route that
     saves it): the AI never writes a form the person could not write by hand. The call is charged like a question of the
     chat, at the level asked (standard by default), and recorded with its prompt and version (purpose "form:<key>").
+
+    3.2.3: a form of the platform (AIFormDefinition.platform: the notices for every user) is of the SaaS itself. Whoever runs it
+    also has a company to look at the app from inside, and the plan of that company must not close the screen of the platform,
+    nor its credits pay it.
 */
+
+const notInPlan = () => AIRequestError.forbidden(notInPlanText("complete")).with({ reason: "not_in_plan", feature: "complete" });
 
 export class AIFormService {
     /** The forms [viewer] may fill with AI now, with their fields and the languages of the translatable ones. */
     async list(viewer: AIViewer) {
         const languages = activeLanguages();
         const usable: AIFormDefinition[] = [];
+        const inPlan = await isAIPieceUsable("complete", viewer.userId);
         for (const form of aiForms()) {
-            if (await this.mayUse(viewer, form)) usable.push(form);
+            if ((inPlan || form.platform === true) && await this.mayUse(viewer, form)) usable.push(form);
         }
+        if (!inPlan && usable.length === 0) throw notInPlan();
         return usable.map(form => ({
             key: form.key,
             module: form.module,
             description: form.description,
+            charged: form.platform !== true,
             fields: form.fields.map(field => ({
                 name: field.name, type: field.type, translatable: field.translatable === true,
                 ...(field.options ? { options: field.options } : {}),
@@ -48,6 +58,8 @@ export class AIFormService {
     /** A proposal for the form [key] from [input.description] (and the values already written). Never saves. */
     async complete(viewer: AIViewer, key: string, input: FormCompleteInput) {
         const form = aiForm(key);
+        const platform = form?.platform === true;
+        if (!platform && !(await isAIPieceUsable("complete", viewer.userId))) throw notInPlan();
         if (form === null || !isModuleActive(form.module)) throw AIRequestError.notFound("Form");
         if (!(await this.mayUse(viewer, form))) {
             throw AIRequestError.forbidden("You may not fill this form: it needs the permission of the route that saves it");
@@ -66,11 +78,11 @@ export class AIFormService {
             ? `What the person describes:\n${input.description}\n\nThe values already written (JSON):\n${JSON.stringify(known)}`
             : `What the person describes:\n${input.description}`;
         const tiers = aiTierService();
-        const profile = await tiers.profileFor(input.tier, await tiers.accessOfUser(viewer.userId));
+        const profile = await tiers.profileFor(input.tier, platform ? OPEN_ACCESS : await tiers.accessOfUser(viewer.userId));
         const structured = await getAIClient(profile).structured<Record<string, unknown>>(
             prompt.toRequest(message),
             schema,
-            { ...prompt.context({ purpose: `form:${form.key}`, userId: viewer.userId }), tier: input.tier },
+            { ...prompt.context({ purpose: `form:${form.key}`, userId: viewer.userId }), tier: input.tier, platform },
             { schemaName: "form" },
         );
         return {
@@ -81,6 +93,8 @@ export class AIFormService {
             languages,
             attempts: structured.attempts,
             usage: usageToResponse(structured.usage),
+            // 3.2.3: what it cost, with every attempt
+            credits: structured.credits,
             model: structured.result.model,
             provider: structured.result.provider,
             prompt: { key: prompt.key, version: prompt.version },

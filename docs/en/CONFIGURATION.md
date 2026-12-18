@@ -640,6 +640,7 @@ For example, the cap of credits of an agent is `"AI": { "AGENTS": { "DEFAULT_MAX
 | `AI.PROFILES.<name>.TEMPERATURE` | number | `AI.TEMPERATURE` | live | — | Its temperature. |
 | `AI.PROFILES.<name>.MAX_TOKENS` | number | `AI.MAX_TOKENS` | live | — | Its token limit. |
 | `AI.PROFILES.<name>.CONTEXT_TOKENS` | number | `AI.CONTEXT_TOKENS` | live | — | 3.1.18: the context window of its model. |
+| `AI.PROFILES.<name>.LABEL` | text | its `MODEL` | live | — | 3.2.2: the name people see in the list of models ("Fast", "Deep thinking"). Only with `AI.CHAT.PICKER` `models`; two models of the list with the same name stop the start. |
 | `AI.PROVIDERS.<NAME>.BASE_URL` | string (URL) | the known address of the provider | live | `TENSHI_AI_<NAME>_BASE_URL` | Where the provider lives (`OLLAMA`, `OPENAI`, `ANTHROPIC`, `GEMINI`, `OPENAI_COMPATIBLE`...). |
 | `AI.PROVIDERS.<NAME>.API_KEY` | string (secret) | `""` | live | `TENSHI_AI_<NAME>_API_KEY` | Its key. Local providers (Ollama, LM Studio, vLLM) need none. 3.1.27: `TAVILY` is here too: it is not a model, it searches the web (`AI.WEB.PROVIDER`). |
 | `AI.FALLBACK_PROFILE` | string | `""` | live | — | Profile used when the provider of a call is down (unreachable, timeout, 5xx). Empty = none. |
@@ -659,7 +660,7 @@ For example, the cap of credits of an agent is `"AI": { "AGENTS": { "DEFAULT_MAX
 | `AI.MARGIN.USD_RATES` | object | `{}` | live | — | US dollars of one unit of each other currency of packs and plans (`{ "CRC": 0.002 }`); a currency without rate leaves the value of a credit unknown. |
 | `AI.USAGE.PERSIST` | boolean | `true` | live | — | Write one `ai_usage` row per call (tokens, credits, cost, latency, organization; never the prompt). |
 | `AI.USAGE.CUSTOMERS_SEE` | `tiers` \| `models` | `tiers` | live | — | What the customers see of their AI usage: `tiers` only the profile; `models` also the provider and the model. The cost in dollars is only for the platform. Another value stops the start (`config check`). See [AI and agents](modules/ai-and-agents.md). |
-| `AI.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit per user of the `/ai` routes that may use a model (ask, write, embed, search by meaning, agents, summaries, files read for the sources), on top of `SERVER.RATE_LIMIT`. The reads and the settings have only `SERVER.RATE_LIMIT` (3.1.20). |
+| `AI.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit per user of the `/ai` routes that may use a model (ask, write, embed, agents, summaries, files read for the sources), on top of `SERVER.RATE_LIMIT`. The search by meaning (Ctrl+K) has its own count, four times as wide (3.2.3). The reads and the settings have only `SERVER.RATE_LIMIT` (3.1.20). |
 | `AI.RATE_LIMIT.MAX_REQUESTS` | number | `30` | live | — | Requests inside the window. |
 | `AI.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
 
@@ -677,6 +678,7 @@ For example, the cap of credits of an agent is `"AI": { "AGENTS": { "DEFAULT_MAX
 | `AI.CHAT.CONTEXT.KEEP_MESSAGES` | number ≥ 2 | `4` | live | — | The last messages that always stay as they are (a summary takes in the ones before). |
 | `AI.CHAT.CONTEXT.SUMMARY_MAX_TOKENS` | number | `600` | live | — | The longest summary. |
 | `AI.CHAT.ON_LEAVE` | `finish` / `stop` | `finish` | live | — | 3.1.27: what happens to an answer being written (`stream: true`) when the person leaves. `finish`: it ends, is saved and is there when they come back, as ChatGPT and Claude do. `stop`: it ends there; what was written is saved and only that is charged. Any other value is read as `finish`. The "Stop" button is another thing: `POST /ai/conversations/:id/stop`. See [AI and agents](modules/ai-and-agents.md). |
+| `AI.CHAT.PICKER` | `tiers` / `models` | `tiers` | live | — | 3.2.2: what a person picks in the chat. `tiers`: a level, Standard or Advanced AI, and the models stay hidden. `models`: one of the models of `AI.TIERS`, each with what it costs next to the first one (×1, ×4). One of the two, never both; any other value stops the start. See [AI and agents](modules/ai-and-agents.md). |
 | `AI.CHAT.MAX_ATTACHMENTS` | number | `5` (`0` allowed) | live | — | 3.1.9: the files one conversation keeps at a time (module `rag`); one more answers `409`. `0` turns the attachments off. |
 | `AI.INSTRUCTIONS.SPACE_MAX_CHARS`, `AI.INSTRUCTIONS.PERSON_MAX_CHARS` | number | `4000`, `1500` | live | — | 3.1.17: the longest instructions of the chat of a space (a company, an agency, a client workspace) and of a person. They go with every question, so each character is paid again in every message. |
 | `AI.TASKS.SAMPLES` | list | `["team-summary", "invite-person", "write-email", "ask-files"]` | live | — | 3.1.24: the tasks in cards of Tenshi that are on (`GET /ai/tasks`); `[]` turns them off. The ones of your SaaS (`registerAITask`) do not go here. |

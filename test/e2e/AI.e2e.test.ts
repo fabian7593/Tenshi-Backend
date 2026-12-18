@@ -16,7 +16,10 @@ import { resetAI } from '@TenshiJS/ai/AI';
 import { AIError } from '@TenshiJS/ai/AIErrors';
 import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
 import { aiChatService } from '@TenshiJS/builtin/ai/services/AIChatService';
-import { prompts } from '@TenshiJS/ai/prompts/PromptRegistry';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { prompts, resetPromptRegistry } from '@TenshiJS/ai/prompts/PromptRegistry';
 import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { createApp } from '@TenshiJS/app/App';
 import { signAccessToken } from '../support/http';
@@ -397,6 +400,14 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         config.AI.RULES.DEFAULTS.NO_PROMISES = false;
         config.AI.CONTEXT_TOKENS = 800;
         config.AI.MAX_TOKENS = 200;
+        // 3.2.4: the prompt of the chat grew with its rules of honesty, and this window is tiny: a file of the application
+        // with the key "ai.chat" (AI.PROMPTS.SEED_DIRS, read from the files with the module prompts off) keeps a short one
+        const shortPrompts = fs.mkdtempSync(path.join(os.tmpdir(), 'tenshi-prompts-'));
+        fs.writeFileSync(path.join(shortPrompts, 'ai.chat.md'), '---\nkey: ai.chat\n---\nYou are a helpful assistant. Answer briefly and say when you do not know.\n');
+        const savedPrompts = { module: config.MODULES.prompts, dirs: config.AI.PROMPTS.SEED_DIRS };
+        config.MODULES.prompts = false;
+        config.AI.PROMPTS.SEED_DIRS = [shortPrompts];
+        resetPromptRegistry();
         let summaries = 0;
         fake.setHandler(request => (request.system ?? '').includes('You write the memory of a conversation') ? `SUMMARY ${++summaries}` : 'a'.repeat(200));
         const isChat = (r: { system?: string }) => !(r.system ?? '').includes('You write the memory of a conversation');
@@ -486,6 +497,10 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
             config.AI.MAX_TOKENS = saved.max;
             Object.assign(config.AI.CHAT.CONTEXT, saved.context);
             Object.assign(config.AI.RULES.DEFAULTS, saved.rules);
+            config.MODULES.prompts = savedPrompts.module;
+            config.AI.PROMPTS.SEED_DIRS = savedPrompts.dirs;
+            resetPromptRegistry();
+            fs.rmSync(shortPrompts, { recursive: true, force: true });
         }
     });
 
@@ -752,6 +767,9 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
             for (const path of ['/ai/features', '/ai/tiers', '/ai/conversations', '/ai/usage']) {
                 expect((await api().get(path).set(auth('bob'))).status).toBe(200);
             }
+            // 3.2.3: nor does the search of Ctrl+K, which has its own count, four times as wide
+            for (let i = 0; i < 8; i++) expect((await api().get('/ai/search').query({ q: 'returns' }).set(auth('bob'))).status).toBe(200);
+            expect((await api().get('/ai/search').query({ q: 'returns' }).set(auth('bob'))).status).toBe(429);
         } finally {
             config.AI.RATE_LIMIT = { ENABLED: false, MAX_REQUESTS: 30, WINDOW_SECONDS: 60 };
         }

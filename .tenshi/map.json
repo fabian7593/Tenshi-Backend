@@ -1102,15 +1102,30 @@
           "tenshi/builtin/notification/NotificationModule.ts"
         ],
         "routers": [
+          "tenshi/builtin/notification/routers/NoticeChoiceRoutes.ts",
           "tenshi/builtin/notification/routers/NotificationRoutes.ts",
           "tenshi/builtin/notification/routers/UserNotificationRoutes.ts"
         ],
         "controllers": [
+          "tenshi/builtin/notification/controllers/NoticeChoiceController.ts",
           "tenshi/builtin/notification/controllers/NotificationController.ts",
           "tenshi/builtin/notification/controllers/UserNotificationController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/notification/services/NoticeChoiceService.ts"
         ]
       },
       "routes": [
+        {
+          "method": "GET",
+          "path": "/me/notices",
+          "access": "login"
+        },
+        {
+          "method": "PUT",
+          "path": "/me/notices",
+          "access": "login"
+        },
         {
           "method": "POST",
           "path": "/Notification/add",
@@ -1203,6 +1218,7 @@
         }
       ],
       "events": [
+        "ai.conversation_shared",
         "ai.model_blocked",
         "ai.provider_refused",
         "credits.auto_pay_failed",
@@ -2484,6 +2500,7 @@
       },
       "routes": [],
       "events": [
+        "ai.conversation_shared",
         "ai_run.canceled",
         "ai_run.closed",
         "ai_run.continued",
@@ -2855,6 +2872,11 @@
         },
         {
           "method": "GET",
+          "path": "/ai/conversations/people",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
           "path": "/ai/conversations/shared",
           "access": "role:AI"
         },
@@ -3030,6 +3052,7 @@
         }
       ],
       "events": [
+        "ai.conversation_shared",
         "ai.guardrail_blocked",
         "ai_conversation.shared",
         "ai_instructions.updated",

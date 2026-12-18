@@ -10,8 +10,9 @@ import { TemplateVariable } from "@TenshiJS/ai/prompts/PromptTemplate";
     the ids, dates, states and hashes are the server's.
 */
 
-/** One version. */
-export function versionToResponse(version: AiPromptVersion) {
+/** One version; [names] (GET /prompts/:key, 3.2.3) says who wrote it and who published it. */
+export function versionToResponse(version: AiPromptVersion, names: ReadonlyMap<string, string> | null = null) {
+    const nameOf = (id: string | null) => id === null ? null : names?.get(String(id)) ?? null;
     return {
         id: version.id,
         version: version.version,
@@ -26,6 +27,7 @@ export function versionToResponse(version: AiPromptVersion) {
         content_hash: version.content_hash,
         created_by: version.created_by,
         published_by: version.published_by,
+        ...(names === null ? {} : { created_by_name: nameOf(version.created_by), published_by_name: nameOf(version.published_by) }),
         published_date: version.published_date,
         created_date: version.created_date,
         updated_date: version.updated_date,
@@ -56,8 +58,8 @@ export function promptToResponse(prompt: AiPrompt, versions: Map<number, AiPromp
 }
 
 /** A prompt with all its versions (GET /prompts/:key). */
-export function promptDetailToResponse(prompt: AiPrompt, versions: AiPromptVersion[]) {
-    return { ...promptToResponse(prompt, new Map(versions.map(version => [version.id, version]))), versions: versions.map(versionToResponse) };
+export function promptDetailToResponse(prompt: AiPrompt, versions: AiPromptVersion[], names: ReadonlyMap<string, string> = new Map()) {
+    return { ...promptToResponse(prompt, new Map(versions.map(version => [version.id, version]))), versions: versions.map(version => versionToResponse(version, names)) };
 }
 
 /** A render without a model (POST /prompts/:key/render). */

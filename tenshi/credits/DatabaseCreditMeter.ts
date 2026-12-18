@@ -55,6 +55,8 @@ export class DatabaseCreditMeter implements IAICreditMeter {
             throw new AIError("model_blocked", `The AI model ${estimate.provider}/${estimate.model} is paused to keep the margin (${status.reason}): ` +
                 "the platform has to check its price or its credit rate. Nothing was sent to the model.", { provider: estimate.provider });
         }
+        // 3.2.3: the platform does not buy from itself
+        if (context.platform === true) return null;
         const owner = creditOwnerOf(context.userId ?? null);
         if (owner === null) return null;
         const access = await this.tiers.accessOf(owner.id);

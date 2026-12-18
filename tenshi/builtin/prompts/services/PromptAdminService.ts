@@ -73,13 +73,22 @@ export class PromptAdminService {
         });
     }
 
-    async get(key: string): Promise<{ prompt: AiPrompt; versions: AiPromptVersion[] }> {
+    /** 3.2.3: names says who wrote and published each version (the accounts that have a name). */
+    async get(key: string): Promise<{ prompt: AiPrompt; versions: AiPromptVersion[]; names: Map<string, string> }> {
         return withTransaction(async (manager) => {
             const repository = new PromptRepository(manager);
             const prompt = await repository.findPrompt(key);
             if (prompt === null) throw new PromptError("not_found", `The prompt "${key}" does not exist`);
-            return { prompt, versions: await repository.versionsOf(prompt.id) };
+            const versions = await repository.versionsOf(prompt.id);
+            return { prompt, versions, names: await this.namesOf(manager, versions.flatMap(version => [version.created_by, version.published_by])) };
         });
+    }
+
+    private async namesOf(manager: EntityManager, userIds: Array<string | null>): Promise<Map<string, string>> {
+        const ids = [...new Set(userIds.filter((id): id is string => id !== null && id !== ""))];
+        if (ids.length === 0) return new Map();
+        const rows: Array<{ id: string; name: string }> = await manager.query("SELECT id, TRIM(CONCAT_WS(' ', first_name, last_name)) AS name FROM users WHERE id IN (?)", [ids]);
+        return new Map(rows.filter(row => row.name !== "").map(row => [String(row.id), row.name]));
     }
 
     /** The prompt rendered with [values] (the active version, or [version]); no model is called. */
