@@ -1,7 +1,7 @@
 import { chunkText } from '@TenshiJS/ai/rag/TextChunker';
 import { extractCitations, GROUNDED_ANSWER_PROMPT, groundedQuestion, withoutMisplacedCitations } from '@TenshiJS/ai/rag/GroundedPrompt';
 import { prompts } from '@TenshiJS/ai/prompts/PromptRegistry';
-import { cosineSimilarity, hasTheWords, keywordTerms, reciprocalRankFusion, termCoverage, wordsOf } from '@TenshiJS/ai/rag/Retrieval';
+import { cosineSimilarity, fulltextQuery, hasTheWords, keywordTerms, reciprocalRankFusion, termCoverage, wordsOf } from '@TenshiJS/ai/rag/Retrieval';
 import { RagHit, scopeKeyOf } from '@TenshiJS/ai/rag/RagTypes';
 import { RagService } from '@TenshiJS/ai/rag/RagService';
 import * as EmbedderFactory from '@TenshiJS/embeddings/EmbedderFactory';
@@ -47,6 +47,8 @@ describe('retrieval helpers', () => {
         expect(keywordTerms('What is the refund policy of the shop?')).toEqual(['refund', 'policy', 'shop']);
         expect(keywordTerms('one two three four five', 2)).toEqual(['one', 'two']);
         expect(termCoverage(['refund', 'policy', 'shop'], 'The Refund policy lasts 30 days')).toBeCloseTo(2 / 3);
+        // A long word is also the beginning of another, and its plural is its singular: the FULLTEXT index has no stems
+        expect(fulltextQuery(['pedido', 'entregas', 'hoy', 'pan', 'zx9000'])).toBe('pedido* entrega* hoy pan zx9000*');
         expect(termCoverage([], 'anything')).toBe(0);
         expect(wordsOf(null as any)).toEqual([]);
     });

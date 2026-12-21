@@ -24,6 +24,19 @@ export function keywordTerms(text: string, max: number = 8): string[] {
     return [...new Set(terms)].slice(0, max);
 }
 
+/** A term of this many letters or more is also the beginning of a longer word ("pedido" finds "pedidos"). */
+const STEM_CHARS = 5;
+
+/**
+ * The terms of a keyword search as a FULLTEXT index reads them in boolean mode: a long term is also the beginning of a longer
+ * word, and without the s of its plural ("pedido" finds "pedidos", "entregas" finds "entrega"); a short one is only itself.
+ * Without operators any of them is enough, ranked by how many a chunk has and how rare they are. [terms] are letters and
+ * digits only (keywordTerms), so nothing in them is an operator.
+ */
+export function fulltextQuery(terms: string[]): string {
+    return terms.map(term => (term.length < STEM_CHARS ? term : `${term.endsWith("s") ? term.slice(0, -1) : term}*`)).join(" ");
+}
+
 /** The part (0 to 1) of [terms] that [text] has (no terms = 0). */
 export function termCoverage(terms: string[], text: string): number {
     if (terms.length === 0) return 0;

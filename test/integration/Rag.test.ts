@@ -189,6 +189,8 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
             expect(found.hits.every(hit => !hit.source.includes('bob'))).toBe(true);
             expect((await rag.search(alice, 'courier zx9000', 3, context)).hits.map(hit => hit.source)).toEqual(['shipping']);
             expect((await rag.search(bob, 'refund', 3, context)).hits.map(hit => hit.source)).toEqual(['refunds-of-bob']);
+            // The singular finds the plural, and the plural the singular: "customer" is in "Customers", "offices" in "Office"
+            expect((await rag.search(alice, 'customer offices', 3, context)).hits.map(hit => hit.source).sort()).toEqual(['office', 'refunds']);
             // No search terms (only stopwords and short words): nothing, without a query
             expect((await rag.search(alice, 'the and of', 3, context)).hits).toEqual([]);
 
