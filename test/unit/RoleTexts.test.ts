@@ -26,6 +26,17 @@ describe('the texts of a role', () => {
         expect(factoryRoleText('admin', 'es', 'multi').description).toMatch(/empresa/);
     });
 
+    it('the role of the accounts that register is a member of a company, or a client where there are no companies', () => {
+        const names = (mode: 'single' | 'multi') => SUPPORTED_LANGUAGES.map(language => factoryRoleText('client', language, mode).name);
+        expect(names('single')).toEqual(['Client', 'Cliente', 'Cliente', '客户', 'クライアント']);
+        expect(names('multi')).toEqual(['Member', 'Miembro', 'Membro', '成员', 'メンバー']);
+        for (const language of SUPPORTED_LANGUAGES) {
+            const { description } = factoryRoleText('client', language, 'multi');
+            expect(description).not.toBe(factoryRoleText('client', language, 'single').description);
+            expect(description).not.toMatch(/organization\./);
+        }
+    });
+
     it('the seed writes the English texts of the same files', () => {
         const multi = desiredRoles({ ...config, TENANCY: { ...config.TENANCY, MODE: 'multi' } });
         expect(multi.map(role => [role.systemKey, role.name, role.description])).toEqual((['super_admin', 'admin', 'client', 'owner'] as const)

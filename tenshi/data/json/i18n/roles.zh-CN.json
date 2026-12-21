@@ -6,6 +6,8 @@
     "admin.organization.description": "管理公司：包括成员、邀请、公司内的角色、账单和设置。",
     "client.name": "客户",
     "client.description": "注册账户默认使用的角色。",
+    "client.organization.name": "成员",
+    "client.organization.description": "在公司内使用应用，但不管理公司。这也是所有注册账户的角色。",
     "owner.name": "公司所有者",
-    "owner.description": "拥有公司：除客户的权限外，还可以管理成员、邀请和设置。"
+    "owner.description": "拥有公司：除成员的权限外，还可以管理成员、邀请和设置。"
 }

@@ -6,6 +6,8 @@
     "admin.organization.description": "会社のメンバー、招待、ロール、請求、設定を管理します。",
     "client.name": "クライアント",
     "client.description": "登録したアカウントに割り当てられるロールです。",
+    "client.organization.name": "メンバー",
+    "client.organization.description": "会社の中でアプリを使います。会社の管理はしません。登録したすべてのアカウントのロールでもあります。",
     "owner.name": "会社のオーナー",
-    "owner.description": "会社のオーナーです。クライアントの権限に加えて、メンバー、招待、設定を管理します。"
+    "owner.description": "会社のオーナーです。メンバーの権限に加えて、メンバー、招待、設定を管理します。"
 }

@@ -3,9 +3,11 @@
     "super_admin.description": "Every permission, always. Manages the roles, the permissions and the other administrators.",
     "admin.name": "Administrator",
     "admin.description": "Manages the application below the super admin.",
-    "admin.organization.description": "Manages an organization: its members, invitations, roles inside it, billing and settings.",
+    "admin.organization.description": "Manages a company: its members, invitations, roles inside it, billing and settings.",
     "client.name": "Client",
     "client.description": "The role of the accounts that register.",
-    "owner.name": "Organization owner",
-    "owner.description": "Owns an organization: what a client does, plus its members, invitations and settings."
+    "client.organization.name": "Member",
+    "client.organization.description": "Uses the app inside a company, without managing it. It is also the role of every account that registers.",
+    "owner.name": "Company owner",
+    "owner.description": "Owns a company: what a member does, plus its members, invitations and settings."
 }

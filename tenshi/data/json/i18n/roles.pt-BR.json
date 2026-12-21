@@ -6,6 +6,8 @@
     "admin.organization.description": "Gerencia uma empresa: seus membros, convites, funções, cobrança e configurações.",
     "client.name": "Cliente",
     "client.description": "A função das contas que se cadastram.",
+    "client.organization.name": "Membro",
+    "client.organization.description": "Usa o aplicativo dentro de uma empresa, sem gerenciá-la. Também é a função de toda conta que se cadastra.",
     "owner.name": "Proprietário da empresa",
-    "owner.description": "É o proprietário de uma empresa: pode tudo o que um cliente pode e também gerencia os membros, os convites e as configurações."
+    "owner.description": "É o proprietário de uma empresa: pode tudo o que um membro pode e também gerencia os membros, os convites e as configurações."
 }
