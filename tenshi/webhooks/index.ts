@@ -5,6 +5,8 @@ import { TenshiEventMap } from "tenshi/events/TenshiEvents";
 import { WebhookDeliveryJob } from "tenshi/webhooks/WebhookDeliveryJob";
 import { WebhookDeliveryRepository } from "tenshi/webhooks/WebhookDeliveryRepository";
 import { WEBHOOK_DELIVER_JOB, subscribeWebhookDispatcher } from "tenshi/webhooks/WebhookDispatcher";
+import { registerTaskKind, TaskOutcome } from "tenshi/queue/TaskKinds";
+import { Job } from "tenshi/entity/Job";
 
 /*
     Outgoing webhooks: signed HTTP calls to the endpoints the users register, for the events of
@@ -34,6 +36,17 @@ export function registerWebhooks(queue: Pick<JobQueue, "register"> = jobQueue,
 export function registerWebhookJobs(queue: Pick<JobQueue, "register"> = jobQueue): void {
     const job = new WebhookDeliveryJob();
     queue.register(WEBHOOK_DELIVER_JOB, (payload, context) => job.run(payload, context), { queue: "webhooks" });
+    // A delivery its destination canceled (paused or deleted) reads "canceled" on the screen of the tasks, not "done"
+    registerTaskKind(WEBHOOK_DELIVER_JOB, { kind: "task", outcome: (ended, payload) => deliveryOutcome(ended, payload) });
+}
+
+/** What a job "webhook.deliver" really did: canceled when its destination was paused or deleted, so nothing was sent. */
+export async function deliveryOutcome(job: Pick<Job, "status">, payload: unknown,
+                                      repository: Pick<WebhookDeliveryRepository, "findDelivery"> = new WebhookDeliveryRepository()): Promise<TaskOutcome> {
+    const id = Number((payload as { deliveryId?: unknown } | null)?.deliveryId);
+    // Only a job that ended well may hide a canceled delivery (one query per such job of a list)
+    if (job.status !== "succeeded" || !Number.isInteger(id)) return {};
+    return (await repository.findDelivery(id))?.status === "canceled" ? { state: "canceled" } : {};
 }
 
 export { subscribeWebhookDispatcher };

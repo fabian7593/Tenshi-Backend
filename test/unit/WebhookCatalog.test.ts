@@ -107,6 +107,15 @@ describe('the catalog of the events', () => {
 });
 
 describe('what the screens show', () => {
+    it('a delivery run again for a paused destination reads canceled on the screen of the tasks, not done', async () => {
+        const { deliveryOutcome } = await import('@TenshiJS/webhooks/index');
+        const repository = (status: string) => ({ findDelivery: async () => ({ status }) as any });
+        await expect(deliveryOutcome({ status: 'succeeded' } as any, { deliveryId: 9 }, repository('canceled'))).resolves.toEqual({ state: 'canceled' });
+        await expect(deliveryOutcome({ status: 'succeeded' } as any, { deliveryId: 9 }, repository('succeeded'))).resolves.toEqual({});
+        await expect(deliveryOutcome({ status: 'dead' } as any, { deliveryId: 9 }, repository('canceled'))).resolves.toEqual({});
+        await expect(deliveryOutcome({ status: 'succeeded' } as any, null, repository('canceled'))).resolves.toEqual({});
+    });
+
     it('the state of a destination', () => {
         expect(endpointStateOf({ is_active: true, off_reason: null, failing_since: null })).toBe('working');
         expect(endpointStateOf({ is_active: true, off_reason: null, failing_since: new Date() })).toBe('failing');
