@@ -61,7 +61,7 @@ El navegador guarda `session` y la manda con la siguiente pregunta. Cuando `offe
 
 **Un chat por empresa.** La tabla `customer_chat_settings` tiene una fila por espacio, el mismo dueño que las fuentes y los créditos (`org:<id>` para una empresa, la cuenta en modo single). Las conversaciones (`customer_chat_conversations`) y sus mensajes (`customer_chat_messages`) llevan el mismo espacio: cada consulta lo nombra. Cuando los datos pasan de un modo al otro (`npm run tenancy:to-multi` o `tenancy:to-single`), cada chat y sus conversaciones se mueven con las fuentes de su empresa, así el chat sigue leyendo sus archivos; un chat cuyo espacio nuevo ya tiene uno se queda donde está.
 
-**La puerta pública.** `GET /customer-chat/public/:key`, `GET` y `POST /customer-chat/public/:key/messages` y `POST /customer-chat/public/:key/email` no piden JWT ni API key (`CUSTOMER_CHAT_ROUTES_WITHOUT_JWT` en `ConfigManager.ts`). El módulo revisa por su cuenta:
+**La puerta pública.** `GET /customer-chat/public/:key`, `GET` y `POST /customer-chat/public/:key/messages`, `POST /customer-chat/public/:key/email` y `POST /customer-chat/public/:key/opened` no piden JWT ni API key (`CUSTOMER_CHAT_ROUTES_WITHOUT_JWT` en `ConfigManager.ts`). El módulo revisa por su cuenta:
 
 1. La clave existe, el chat está encendido y el plan de la empresa lo incluye. Si no, `404`, la misma respuesta para todo, así la puerta no cuenta nada de las empresas.
 2. La petición viene de un sitio anotado (`Origin` del navegador) o de la página propia (`hosted`). La web, que llama en nombre del navegador, manda `x-embed-origin`, que solo se cree con su API key. Si no, `403 origin_not_allowed`.
@@ -83,6 +83,8 @@ Sin herramientas, sin la app, sin reportes, sin memoria, sin las instrucciones d
 **El mes.** El super admin escribe el límite `customer_chat_conversations_per_month` en un plan, y la función `customer_chat` (con `CUSTOMER_CHAT.BY_PLAN`). La empresa puede poner un límite propio más bajo. Se cuentan las conversaciones abiertas este mes (UTC); una conversación que se abre con el mes agotado solo ofrece el correo y no cuenta.
 
 **El correo.** El primer correo de una conversación manda el aviso `CUSTOMER_CHAT_MESSAGE_LEFT` (la campana y un correo) a quien administra el chat, y el evento `customer_chat.message_left` (`conversationId`, `organizationId`, y `userId` sin empresas: nunca el correo ni el texto) a los webhooks de la empresa, o de la cuenta en un SaaS sin empresas.
+
+**¿La línea ya está en el sitio?** Cuando se pide la página del chat dentro de un sitio, la web dice cuál es con `POST /customer-chat/public/:key/opened` (`x-embed-origin`, solo con la clave de API de la web; siempre la misma respuesta). Se guarda en `customer_chat_settings.seen` (30 días; los sitios de la lista y los últimos 3 que no están) y `GET /customer-chat` lo responde en `seen: [{ website, allowed, last_date }]`, para que la pantalla diga «funciona en ...» o qué dirección falta.
 
 **La empresa lee y borra.** `GET /customer-chat/conversations`, `GET /customer-chat/conversations/:id` y `DELETE /customer-chat/conversations/:id`. Se borran solas `CUSTOMER_CHAT.KEEP_DAYS` días después del último mensaje (la tarea diaria `tenshi:purge-customer-chat`).
 

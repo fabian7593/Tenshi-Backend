@@ -60,7 +60,7 @@ The browser keeps `session` and sends it with the next question. When `offer_ema
 
 **One chat per company.** The table `customer_chat_settings` has one row per space, the same owner as the sources and the credits (`org:<id>` for a company, the account in single mode). The conversations (`customer_chat_conversations`) and their messages (`customer_chat_messages`) carry the same space: every query names it. When the data moves between the two modes (`npm run tenancy:to-multi` or `tenancy:to-single`), each chat and its conversations move with the sources of their company, so the chat keeps reading its files; a chat whose new space already has one stays where it is.
 
-**The public door.** `GET /customer-chat/public/:key`, `GET` and `POST /customer-chat/public/:key/messages` and `POST /customer-chat/public/:key/email` need no JWT and no API key (`CUSTOMER_CHAT_ROUTES_WITHOUT_JWT` in `ConfigManager.ts`). The module checks by itself:
+**The public door.** `GET /customer-chat/public/:key`, `GET` and `POST /customer-chat/public/:key/messages`, `POST /customer-chat/public/:key/email` and `POST /customer-chat/public/:key/opened` need no JWT and no API key (`CUSTOMER_CHAT_ROUTES_WITHOUT_JWT` in `ConfigManager.ts`). The module checks by itself:
 
 1. The key exists, the chat is on, and the plan of the company includes it. Otherwise `404`, the same answer for all, so the door tells nothing about the companies.
 2. The request comes from a listed website (`Origin` of the browser) or from the page of its own (`hosted`). The web, which calls on behalf of the browser, sends `x-embed-origin`, trusted only with its API key. Otherwise `403 origin_not_allowed`.
@@ -82,6 +82,8 @@ No tools, no app, no reports, no memory, no instructions of the people of the co
 **The month.** The super admin writes the limit `customer_chat_conversations_per_month` in a plan, and the feature `customer_chat` (with `CUSTOMER_CHAT.BY_PLAN`). The company may set a lower limit of its own. The count is of the conversations opened this month (UTC); a conversation opened when the month is used up only offers the email and does not count.
 
 **The email.** The first email of a conversation sends the notice `CUSTOMER_CHAT_MESSAGE_LEFT` (the bell and an email) to who manages the chat, and the event `customer_chat.message_left` (`conversationId`, `organizationId`, and `userId` without companies: never the email nor the text) to the webhooks of the company, or of the account in a SaaS without companies.
+
+**Is the line on the website?** When the page of the chat is asked for inside a website, the web says which one with `POST /customer-chat/public/:key/opened` (`x-embed-origin`, only with the API key of the web; always the same answer). It is kept in `customer_chat_settings.seen` (30 days; the listed websites and the last 3 that are not listed) and `GET /customer-chat` answers it in `seen: [{ website, allowed, last_date }]`, so the screen says "it works on ..." or which address is missing.
 
 **The company reads and deletes.** `GET /customer-chat/conversations`, `GET /customer-chat/conversations/:id` and `DELETE /customer-chat/conversations/:id`. They go by themselves `CUSTOMER_CHAT.KEEP_DAYS` after the last message (the daily job `tenshi:purge-customer-chat`).
 
