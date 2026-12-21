@@ -6,6 +6,8 @@ import { ListQuery, applyListQuery } from "tenshi/generics/ListQuery";
 /** Filters of the admin listing (GET /payments). */
 export interface PaymentFilters {
     userId?: string | null;
+    /** The company the payment was made for; null: the ones of no company; undefined: any */
+    organizationId?: string | null;
     status?: string | null;
     provider?: string | null;
     flow?: string | null;
@@ -66,6 +68,8 @@ export class PaymentRepository extends GenericRepository {
         await this.ready();
         const query = this.getRepository().createQueryBuilder("p");
         if (filters.userId) query.andWhere("p.user_id = :userId", { userId: filters.userId });
+        if (filters.organizationId === null) query.andWhere("p.organization_id IS NULL");
+        else if (filters.organizationId !== undefined) query.andWhere("p.organization_id = :organizationId", { organizationId: filters.organizationId });
         if (filters.status) query.andWhere("p.status = :status", { status: filters.status });
         if (filters.provider) query.andWhere("p.provider = :provider", { provider: filters.provider });
         if (filters.flow) query.andWhere("p.flow = :flow", { flow: filters.flow });

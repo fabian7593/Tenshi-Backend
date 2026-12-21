@@ -112,6 +112,24 @@ export interface StartedPayment {
 export interface PaymentViewer {
     userId: string;
     isAdmin: boolean;
+    /**
+     * Multi-tenant mode: the active company of the request (null: none); undefined in single mode. The payments reached are the
+     * ones of that company only: the viewer's own, and every one of the company when it may manage its billing (billing).
+     */
+    organizationId?: string | null;
+    billing?: boolean;
+}
+
+/**
+ * Whether [viewer] may reach [payment]: an admin of the module PAYMENT reaches every one. In single mode a person reaches its
+ * own. In multi-tenant mode only the payments of the active company: whoever may manage its billing reaches all of them (as
+ * its receipts), anybody else only the ones it made; a payment made for another company is never reached from this one.
+ */
+export function paymentReachableBy(viewer: PaymentViewer, payment: Pick<Payment, "user_id" | "organization_id">): boolean {
+    if (viewer.isAdmin) return true;
+    if (viewer.organizationId === undefined) return payment.user_id === viewer.userId;
+    if ((payment.organization_id ?? null) !== viewer.organizationId) return false;
+    return viewer.billing === true || payment.user_id === viewer.userId;
 }
 
 /** The longest Idempotency-Key accepted (the rest of the column is the scope: the user or the admin). */
@@ -496,7 +514,7 @@ export class PaymentService {
     /** The payment [id] when the viewer may see it; PaymentError("not_found") otherwise (also for another user's). */
     async get(viewer: PaymentViewer, id: number): Promise<Payment> {
         const payment = await this.payments.findPayment(id);
-        if (!payment || (!viewer.isAdmin && payment.user_id !== viewer.userId)) {
+        if (!payment || !paymentReachableBy(viewer, payment)) {
             throw new PaymentError("not_found", "The payment does not exist");
         }
         return payment;
