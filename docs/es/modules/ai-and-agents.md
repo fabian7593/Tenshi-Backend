@@ -509,7 +509,7 @@ solo mientras el administrador lo permite):
    búsqueda (`AI.WEB.PROVIDER`) y, cuando `AI.PLAN_FEATURES` incluye `web`, un plan que la traiga.
 2. **La empresa** decide cada tipo: `off` (apagado), `on` (encendido) o `choice` (cada persona elige, empezando con un
    valor por defecto). `GET /ai/knowledge` lo muestra (3.2.5: con `files`, cuántos archivos puede leer la IA ahí, contando los que comparte
-   una agencia, para que el chat diga «Esta empresa todavía no tiene archivos» antes de una pregunta); `PUT /ai/knowledge` lo cambia (permiso `ai.knowledge`, admin y
+   una agencia, para que el chat diga «Todavía no hay archivos» antes de una pregunta); `PUT /ai/knowledge` lo cambia (permiso `ai.knowledge`, admin y
    dueño por defecto; queda en la auditoría como `ai_knowledge.updated`). Una empresa que nunca eligió sigue
    `AI.KNOWLEDGE.DEFAULTS`; en modo single esos valores son la política.
 3. **La persona** manda `sources`, `general` y `web` para los tipos que quedan a su elección. Un tipo que no manda toma

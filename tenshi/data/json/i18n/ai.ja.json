@@ -27,7 +27,7 @@
     "tasks.write-email.fields.topic": "内容",
     "tasks.write-email.fields.topic.placeholder": "会議は木曜の10時に変更",
     "tasks.ask-files.title": "ファイルに質問する",
-    "tasks.ask-files.description": "会社のファイルから、出典付きで答えます。",
+    "tasks.ask-files.description": "ソースの内容から、出典付きで答えます。",
     "tasks.ask-files.text": "私たちのファイルには [topic] について何と書かれていますか？要点を短い一覧にし、それぞれの出典も付けてください。",
     "tasks.ask-files.fields.topic": "何について？",
     "tasks.ask-files.fields.topic.placeholder": "送料",

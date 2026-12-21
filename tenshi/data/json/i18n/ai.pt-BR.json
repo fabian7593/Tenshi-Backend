@@ -27,7 +27,7 @@
     "tasks.write-email.fields.topic": "Sobre o quê?",
     "tasks.write-email.fields.topic.placeholder": "A reunião passa para quinta às 10",
     "tasks.ask-files.title": "Perguntar aos nossos arquivos",
-    "tasks.ask-files.description": "Uma resposta com os arquivos da empresa, e de onde vem cada coisa.",
+    "tasks.ask-files.description": "Uma resposta com o que dizem as fontes, e de onde vem cada coisa.",
     "tasks.ask-files.text": "O que os nossos arquivos dizem sobre [topic]? Me dê os pontos principais em uma lista curta, com a fonte de cada um.",
     "tasks.ask-files.fields.topic": "Sobre o quê?",
     "tasks.ask-files.fields.topic.placeholder": "Custos de envio",

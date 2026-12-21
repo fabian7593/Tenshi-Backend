@@ -509,7 +509,7 @@ admin allows it):
    (`AI.WEB.PROVIDER`) and, when `AI.PLAN_FEATURES` lists `web`, a plan that includes it.
 2. **The company** decides each kind: `off`, `on`, or `choice` (each person chooses, starting with a default).
    `GET /ai/knowledge` shows it (3.2.5: with `files`, how many files the AI may read there, counting the ones an agency
-   shares, so the chat says "This company has no files yet" before a question); `PUT /ai/knowledge` changes it (permission `ai.knowledge`, admin and owner by default;
+   shares, so the chat says "There are no files yet" before a question); `PUT /ai/knowledge` changes it (permission `ai.knowledge`, admin and owner by default;
    audited as `ai_knowledge.updated`). A company that never chose follows `AI.KNOWLEDGE.DEFAULTS`; in single mode
    those defaults are the policy.
 3. **The person** sends `sources`, `general` and `web` for the kinds left to choose. A kind that is not sent takes its

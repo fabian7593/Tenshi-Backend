@@ -27,7 +27,7 @@
     "tasks.write-email.fields.topic": "关于什么？",
     "tasks.write-email.fields.topic.placeholder": "会议改到周四 10 点",
     "tasks.ask-files.title": "查问我们的文件",
-    "tasks.ask-files.description": "根据公司的文件回答，并注明出处。",
+    "tasks.ask-files.description": "根据资料来源回答，并注明出处。",
     "tasks.ask-files.text": "我们的文件里关于 [topic] 是怎么说的？请用简短的列表给出要点，并注明每一条的出处。",
     "tasks.ask-files.fields.topic": "关于什么？",
     "tasks.ask-files.fields.topic.placeholder": "运费",

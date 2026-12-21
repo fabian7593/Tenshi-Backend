@@ -27,7 +27,7 @@
     "tasks.write-email.fields.topic": "What about?",
     "tasks.write-email.fields.topic.placeholder": "The meeting moves to Thursday at 10",
     "tasks.ask-files.title": "Ask our files",
-    "tasks.ask-files.description": "An answer from the files of the company, with where each thing comes from.",
+    "tasks.ask-files.description": "An answer from the sources, with where each thing comes from.",
     "tasks.ask-files.text": "What do our files say about [topic]? Give me the main points in a short list, with the source of each one.",
     "tasks.ask-files.fields.topic": "What about?",
     "tasks.ask-files.fields.topic.placeholder": "Shipping costs",

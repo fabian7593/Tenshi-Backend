@@ -17,7 +17,7 @@ export const SAMPLE_TASKS: AITaskDefinition[] = [
     {
         name: "ask-files", sample: true,
         title: "Ask our files",
-        description: "An answer from the files of the company, with where each thing comes from.",
+        description: "An answer from the sources, with where each thing comes from.",
         text: "What do our files say about [topic]? Give me the main points in a short list, with the source of each one.",
         fields: [{ name: "topic", kind: "text", max: 300 }],
         uses: { sources: true, general: false, app: false },
