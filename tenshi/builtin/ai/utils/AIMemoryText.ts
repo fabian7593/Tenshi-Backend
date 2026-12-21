@@ -1,12 +1,13 @@
+import { detectInjection } from "@TenshiJS/ai/guardrails/UntrustedContent";
 import { findSensitive } from "@TenshiJS/ai/guardrails/SensitiveData";
 import { CompanyRules, findStop, foldText, hasWord } from "@TenshiJS/builtin/ai/utils/CompanyRules";
 
 /*
     Phase 4 (spec 130, d16 to d19): the texts of the memory across conversations, without the database, so they are tested alone.
 
-      - explicitMemoryOf: "remember that…" in the five languages of Tenshi, read by the code (no model is called);
-      - memoryRefusal: what is never kept (secrets and personal data, passwords, identity numbers, health, and the words and
-        topics the rules of the company forbid);
+      - what a message asks to remember ("remember that…", in the five languages) is read in AIMemoryOrder;
+      - memoryRefusal: what is never kept (secrets and personal data, passwords, identity numbers, health, the words and topics the
+        rules of the company forbid, and what tries to change the instructions of the AI);
       - memoryBlock: how the memories go with a question, after the instructions and before the rules (which nothing undoes).
 */
 
@@ -17,51 +18,11 @@ export const AI_MEMORY_PERMISSION = "ai.memory";
 export const MEMORY_SOURCES = ["asked", "automatic", "edited"] as const;
 export type MemorySource = typeof MEMORY_SOURCES[number];
 
-/** Why a memory was not kept: sensitive data, the rules of the company, too long, the list is full, or the memory is off. */
-export type MemoryRefusal = "sensitive" | "rules" | "too_long" | "full" | "off";
-
-/*
-    "Remember that…" at the start of a message. Only the explicit forms: "remember when we…" is a question, not an order.
-    Each pattern captures the fact; the fact ends at the end of its sentence (the rest is the question, answered as usual).
-*/
-const EXPLICIT: RegExp[] = [
-    // en: remember that / remember: / keep in mind (that) / don't forget (that) / note that
-    /^(?:please[\s,]+)?(?:remember(?:\s+that|\s*:)|keep\s+in\s+mind(?:\s+that|\s*:)?|(?:don'?t|do\s+not)\s+forget(?:\s+that|\s*:)|note\s+that)\s*(.+)$/is,
-    // es: recuerda que / recordá que / recuerde que / acuérdate (de) que / ten en cuenta que / no olvides que
-    /^(?:por\s+favor[\s,]+)?(?:recuerda|record[aá]|recuerde|acu[eé]rdate(?:\s+de)?|ten\s+en\s+cuenta|tome?\s+en\s+cuenta|no\s+olvides)(?:\s+que|\s*:)\s*(.+)$/is,
-    // pt-BR: lembre(-se) (de) que / lembra (de) que / guarde (que) / não esqueça (de) que
-    /^(?:por\s+favor[\s,]+)?(?:lembre(?:-se)?(?:\s+de)?|lembra(?:\s+de)?|guarde|n[aã]o\s+(?:se\s+)?esque[cç]a(?:\s+de)?)(?:\s+que|\s*:)\s*(.+)$/is,
-    // zh-CN: 记住 / 请记住 / 记得 …
-    /^(?:请)?(?:记住|记得)(?:一下)?[:：,，、\s]*(.+)$/s,
-    // ja: 覚えておいて: … / 覚えて: …
-    /^覚えて(?:おいて|ください|おいてください)?[:：、,\s]+(.+)$/s,
-];
-/** ja: …と覚えておいて (the fact comes first) */
-const EXPLICIT_JA_AFTER = /^(.+?)(?:って|と)(?:覚えて(?:おいて|ください|おいてください)?|記憶して(?:おいて|ください)?)[。.!！]?\s*$/s;
-
-/** The end of the first sentence: a period, ! or ? followed by a space or the end, a line break, or 。！？ */
-const SENTENCE_END = /[.!?](?=\s|$)|[。！？\n]/;
-
 /**
- * The fact [message] asks to remember ("Remember that I prefer weekly reports. How did we do?" -> "I prefer weekly reports"),
- * or null when it does not ask. Only its first sentence is the fact.
+ * Why a memory was not kept: sensitive data, the rules of the company, it tries to change the instructions of the AI, too long, the list
+ * is full; the person has the memory off, the company turned it off, the chat is private, or the role of the person has no memory.
  */
-export function explicitMemoryOf(message: string): string | null {
-    const text = String(message ?? "").trim();
-    if (text === "") return null;
-    for (const pattern of EXPLICIT) {
-        const match = text.match(pattern);
-        if (match) return firstSentence(match[1]);
-    }
-    const after = text.match(EXPLICIT_JA_AFTER);
-    return after ? firstSentence(after[1]) : null;
-}
-
-function firstSentence(text: string): string | null {
-    const cut = text.search(SENTENCE_END);
-    const fact = (cut === -1 ? text : text.slice(0, cut)).replace(/\s+/g, " ").replace(/^[\s,:;、，：]+|[\s,;、，]+$/g, "").trim();
-    return fact === "" ? null : fact;
-}
+export type MemoryRefusal = "sensitive" | "rules" | "instructions" | "too_long" | "full" | "off" | "company_off" | "private" | "not_allowed";
 
 /** What the guardrail sensitive_data writes in place of a secret it removed */
 const REDACTED = /\[REDACTED:[a-z_]+\]/i;
@@ -85,14 +46,16 @@ const HEALTH_WORDS = new RegExp([
 
 /**
  * Why [text] must never be kept, or null: secrets and personal data (also e-mails and phones), passwords, identity numbers and
- * health ("sensitive"); a blocked word, a competitor or a forbidden topic of the company ([rules], "rules").
+ * health ("sensitive"); an order to forget its instructions ("instructions": it would go with every question after it); a blocked word, a
+ * competitor or a forbidden topic of the company ([rules], "rules").
  */
-export function memoryRefusal(text: string, rules: CompanyRules | null): "sensitive" | "rules" | null {
+export function memoryRefusal(text: string, rules: CompanyRules | null): "sensitive" | "instructions" | "rules" | null {
     const value = String(text ?? "");
     const folded = foldText(value);
     // [REDACTED:card]: the guardrail sensitive_data already removed something from the answer of the model
     if (findSensitive(value, { pii: true }).length > 0 || REDACTED.test(value)) return "sensitive";
     if (PASSWORD_WORDS.test(folded) || IDENTITY_WORDS.test(folded) || IDENTITY_NUMBER.test(value) || HEALTH_WORDS.test(folded)) return "sensitive";
+    if (detectInjection(value).length > 0) return "instructions";
     if (rules === null) return null;
     if (findStop(rules, value, "question") !== null) return "rules";
     if (rules.forbiddenTopics.some(topic => hasWord(value, topic.name))) return "rules";

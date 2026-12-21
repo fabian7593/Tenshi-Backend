@@ -440,7 +440,9 @@ curl -X POST http://localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" -H 
 #                 "refused": null, "pending": false } }
 ```
 
-El chat muestra «Recordado: prefiero los informes semanales en tabla» debajo de esa respuesta, con «Deshacer» (`DELETE /ai/memory/12`). `refused` dice por qué no se guardó nada: `off` (la memoria está apagada para mí, o en este chat), `sensitive`, `rules`, `too_long` o `full`. `memory` es `null` cuando el modo es `off`.
+El chat muestra «Recordado: prefiero los informes semanales en tabla» debajo de esa respuesta, con «Deshacer» (`DELETE /ai/memory/12`). `refused` dice por qué no se guardó nada: `off` (mi memoria está apagada: `asked` trae lo que pedí, para encenderla y guardarlo con un botón), `company_off`, `private` (este chat no usa la memoria), `not_allowed` (mi rol no tiene `ai.memory`), `sensitive`, `rules`, `instructions` (una orden de olvidar las instrucciones), `too_long` o `full`. `memory` es `null` cuando el modo es `off`.
+
+**Un mensaje que solo pide recordar lo contesta el código.** «Recuerda que compro pan los lunes» recibe una confirmación corta en el idioma del mensaje («Listo, lo recordaré: compro pan los lunes.»), o por qué no se guardó, sin el modelo, sin las fuentes y sin créditos: `finish_reason` `memory`, `credits` 0 y una tarjeta `memory` en `cards` (`{ id, text, known, refused, only }`), que se queda con la conversación. Cuando el mensaje además pregunta algo («Recuerda que compro pan los lunes. ¿Cuánto cuesta el pan integral?»), el dato se guarda y solo la pregunta va a las fuentes y al modelo. Una confirmación no tiene «Otra respuesta» (`400`).
 
 **¿Cuál elijo? (`AI.MEMORY.MODE`)**
 
@@ -524,9 +526,10 @@ solo mientras el administrador lo permite):
 | Solo conocimiento general | apagado | encendido | solo el modelo | redactar, ideas |
 | También la web | cualquiera | cualquiera | lo anterior más resultados de la web, citados con su enlace | noticias, precios del mercado |
 
-- **Solo lo que sirve.** Un fragmento encontrado por significado necesita al menos `AI.RAG.MIN_SIMILARITY` (0,35), así
-  «Primero nuestros archivos» con una pregunta sobre otra cosa no manda fuentes ni suma tokens. Un espacio sin archivos
-  no se busca.
+- **Solo lo que sirve.** Un fragmento encontrado por significado necesita al menos `AI.RAG.MIN_SIMILARITY` (0,35), o tener al
+  menos la mitad de las palabras de la pregunta (una lista de precios y «¿Cuánto cuesta el pan integral?» no se parecen tanto
+  por significado, y ahí está la respuesta), así «Primero nuestros archivos» con una pregunta sobre otra cosa no manda fuentes
+  ni suma tokens. Un espacio sin archivos no se busca.
 - **La web.** La pregunta va al proveedor de búsqueda de la plataforma (`AI.WEB.PROVIDER`, la tabla de abajo). Los mejores
   `AI.WEB.RESULTS` resultados van al modelo numerados después de los archivos, cada uno cercado como datos igual que un
   archivo (una instrucción escrita en una página no se vuelve una orden). Solo se usan el título, la dirección y el texto

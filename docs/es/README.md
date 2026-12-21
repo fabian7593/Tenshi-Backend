@@ -59,8 +59,8 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 | [Guardrails](modules/guardrails.md) | OWASP LLM Top 10 |
 | [MCP](modules/mcp.md) | Servidor, cliente, aprobaciones, tokens |
 | [Prompts y evals](modules/prompts-and-evals.md) | Versiones, A/B, medir la calidad |
-| [Reportes y tableros](modules/reports.md) | Los datos preguntados a mano, en palabras o en el chat |
-| [Programados](modules/schedules.md) | Tareas y tableros que corren solos |
+| [Reportes](modules/reports.md) | Los datos preguntados a mano, en palabras o en el chat |
+| [Programados](modules/schedules.md) | Tareas y reportes que corren solos |
 | [Chat para clientes](modules/customer-chat.md) | Un chat en el sitio web de cada empresa, para sus propios clientes |
 
 ## Operación

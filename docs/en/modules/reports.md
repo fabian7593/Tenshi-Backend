@@ -1,4 +1,4 @@
-# Reports and dashboards
+# Reports
 
 > **Modules covered:** `reports`
 > **Level:** intermediate  ·  **Reading time:** 16 min
@@ -22,9 +22,9 @@
 - **In words.** They write the question and the AI turns it into the same choices (`POST /reports/draft`).
 - **In the chat.** The model uses the tool `report_query`, and the answer brings its chart ([AI and agents](ai-and-agents.md)).
 
-A dashboard may also arrive by itself at an hour, with its file ([Schedules](schedules.md)).
+A report may also arrive by itself at an hour, with its file ([Schedules](schedules.md)).
 
-A chart is kept in a **dashboard**: one of the person, of the company (for everybody or some roles), shared by an agency with its client workspaces, or written in the code of your application. A dashboard keeps **what each chart asks, never an answer**: it is always today's data, with the permissions of who looks.
+A chart is kept in a **report**: one of the person, of the company (for everybody or some roles), shared by an agency with its client workspaces, or written in the code of your application. A report keeps **what each chart asks, never an answer**: it is always today's data, with the permissions of who looks.
 
 **Nobody writes SQL here, and the AI least of all.** A person or a model only chooses names of a closed list, the **catalog**. Tenshi writes the SQL.
 
@@ -95,7 +95,7 @@ flowchart LR
     H[By hand] --> Q[readReportQuery<br/>only names of the catalog]
     W[In words] --> AI[The AI writes the query] --> Q
     C[Chat: report_query] --> Q
-    D[Dashboard] --> Q
+    D[Report] --> Q
     Q --> R[ReportRunner<br/>writes the SQL]
     R --> DB[(Database<br/>a SELECT with a time limit)]
     DB --> V[Table or chart]
@@ -109,7 +109,7 @@ flowchart LR
 - **In words** (`POST /reports/draft`): the model gets the names of the catalog and the question, never a row. Tenshi also tells it which values and fields the question names ("failed" is `status:failed`), which is where a small model errs. The number of "the last 45 days" is read by the code too, in any of the five languages, and the model only gets its name (`last_45_days`). Its answer is JSON checked against a schema, its small slips are put right (`ReportDraft.ts`), and then it is read like any other query. When it is wrong it gets the reason and tries again, three times at most. When the data does not have it, the answer is `result: null`, `reason: "not_in_data"`: it says so instead of inventing.
 - **In the chat**, the message keeps a **card** with the query. Opened another day, the screen asks again.
 - **Files** (`POST /reports/export`): `csv`, `xlsx` (a sheet per chart, with real numbers and dates), `pdf` and `pptx` (the drawing and its numbers). They carry the brand of the company: its logo (PNG or JPEG; without one, its letter in its color), its color and its name, with the date on the clock of `REPORTS.TIMEZONE` and the number of each page. The name of the application goes small in the foot, and not at all for a company that hides it (`hide_powered_by`). They are written by Tenshi, without another dependency: the charts of a presentation are shapes a person may move and color, not charts of Excel.
-- **They spend no credits.** A dashboard, a query and a file ask the database, never a model. Only asking in words does (`POST /reports/draft`, and the chat).
+- **They spend no credits.** A report, a query and a file ask the database, never a model. Only asking in words does (`POST /reports/draft`, and the chat).
 
 ### Routes
 
@@ -117,7 +117,7 @@ flowchart LR
 |---|---|---|
 | `GET /reports/catalog` | `report.use` | What I may ask |
 | `POST /reports/query` | `report.use` | Answers one query |
-| `POST /reports/results` | `report.use` | The charts of a dashboard at once. One that fails says why (`no_access`, `invalid`, `too_slow`, `failed`) and the others go on |
+| `POST /reports/results` | `report.use` | The charts of a report at once. One that fails says why (`no_access`, `invalid`, `too_slow`, `failed`) and the others go on |
 | `POST /reports/draft` | `report.use`, piece `reports` of the AI | A question in words |
 | `POST /reports/export` | `report.use` | A file |
 | `GET /reports/dashboards`, `GET /reports/dashboards/:id` | `report.use` | The ones I see |
@@ -160,7 +160,7 @@ With that, the orders are in the catalog, in the box "in words" and in the chat.
 
 The declaration is checked when the application starts: a field without its column, an amount without its currency or a dataset without a permission stops the start, with the reason.
 
-**A dashboard that comes with your application**, for who may read its data:
+**A report that comes with your application**, for who may read its data:
 
 ```ts
 registerDashboard({
@@ -179,7 +179,7 @@ registerDashboard({
 | Reports by hand, without AI | `MODULES.reports: true`, `AI.FEATURES.REPORTS: false` | A product that does not sell AI yet |
 | Questions in words for everybody | `AI.FEATURES.REPORTS: true` | Every plan has AI |
 | Questions in words only in the paid plans | `AI.PLAN_FEATURES: ["reports"]` and `ai_reports` in those plans | The free plan builds its charts by hand |
-| Without the dashboards of Tenshi | `REPORTS.TEMPLATES: []` | You bring your own with `registerDashboard` |
+| Without the reports of Tenshi | `REPORTS.TEMPLATES: []` | You bring your own with `registerDashboard` |
 | Days on the clock of your customers | `REPORTS.TIMEZONE: "America/Costa_Rica"` | Your server runs in UTC and your customers are in one country |
 | No reports at all | `MODULES.reports: false` | The routes answer `404` and the menu hides them |
 
@@ -189,24 +189,24 @@ All the keys: [Configuration, REPORTS](../CONFIGURATION.md#reports).
 
 - **Why not let the AI write SQL?** It is the fastest demo and the worst idea in production: a prompt inside the data can ask for other tables, a wrong `JOIN` gives a wrong number that looks right, and one forgotten condition shows the data of another company. Tools of business intelligence solved this before AI: a **semantic layer**, where somebody who knows the data names what can be asked.
 - **Why only relations to one row?** A relation to many rows counts each one several times. The totals would be wrong in silence, so it cannot be declared.
-- **Why a dashboard without its answers?** A stored answer gets old, and it would show a person what they may no longer read.
+- **Why a report without its answers?** A stored answer gets old, and it would show a person what they may no longer read.
 - **Why not a library of charts for the files?** The files need four shapes. The code is small, has no native parts and works the same on every server.
 
 ## 5. What it protects
 
 - **The company.** It is in the `WHERE` of every query, written by the runner. A query has no way to name it.
-- **The permissions of now.** A dashboard, a card of the chat or a file asks again with the permissions of who looks, at that moment.
+- **The permissions of now.** A report, a card of the chat or a file asks again with the permissions of who looks, at that moment.
 - **Sensitive fields.** A model never gets their names nor their values, and one that asks for them is told they do not exist.
 - **The database.** Each query is one `SELECT` with a time limit (`REPORTS.TIMEOUT_MS`), a limit of rows, and a limit of requests per person. A slow one answers `503` (`report_too_slow`) and does not block the others.
 - **Spreadsheets.** A text that begins with `=`, `+`, `-` or `@` never runs as a formula in Excel: a customer who calls themselves `=HYPERLINK(...)` stays a text.
-- **Audit and privacy.** Writing a dashboard of the company is audited. The privacy export has the dashboards of a person, and erasing the account deletes them.
+- **Audit and privacy.** Writing a report of the company is audited. The privacy export has the reports of a person, and erasing the account deletes them.
 
 ## 6. Study the tests
 
 | Test | What it shows |
 |---|---|
 | `test/unit/Reports.test.ts` | The days with a change of hour, the hostile queries that are refused, how each answer is drawn, and the files |
-| `test/e2e/Reports.e2e.test.ts` | Three companies with their data: nobody reads another one's; own rows; currencies; sensitive fields; dashboards by role and by agency; the question in words; the card of the chat; the files; privacy |
+| `test/e2e/Reports.e2e.test.ts` | Three companies with their data: nobody reads another one's; own rows; currencies; sensitive fields; reports by role and by agency; the question in words; the card of the chat; the files; privacy |
 
 ## 7. For interviews
 
@@ -221,7 +221,7 @@ All the keys: [Configuration, REPORTS](../CONFIGURATION.md#reports).
 1. `GET /reports/catalog` as the owner of a company, and as a member without permissions. Compare `reach`.
 2. Ask the members grouped by `organization_id`. Read the `400`: it says the fields there are.
 3. Declare a dataset of one of your tables with a `sensitive` field, run `npm run contract`, and ask about it in the chat. Then ask the chat for the sensitive field.
-4. Save a dashboard of the company with a chart of the members, and open it as a member without that permission: that chart says `no_access` and the others stay.
+4. Save a report of the company with a chart of the members, and open it as a member without that permission: that chart says `no_access` and the others stay.
 
 ---
 

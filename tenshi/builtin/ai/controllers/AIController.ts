@@ -42,6 +42,7 @@ import { aiRulesService } from "@TenshiJS/builtin/ai/services/AIRulesService";
 import { aiTaskService } from "@TenshiJS/builtin/ai/services/AITaskService";
 import { readTaskInput } from "@TenshiJS/builtin/ai/dtos/AITaskDTO";
 import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
+import { translate } from "@TenshiJS/i18n/Texts";
 import { answerInsufficientCredits, isCreditRefusal, releaseCreditSpend, startCreditSpend } from "@TenshiJS/credits/SpendCredits";
 
 /*
@@ -80,12 +81,15 @@ async function usageReaderOf(jwtData: JWTObject | null): Promise<UsageReader> {
     return { userId: viewer.userId, isPlatform: viewer.isAdmin, organizationId, canReadOrganization };
 }
 
-/** 3.1.10: the :messageId of the path (one that is not a whole number is not found). */
-/** 3.1.21: a question the rules stopped before the model never searched the web: its reserved credits are released. */
-function releaseUnusedWeb(res: Response, answer: { stopped?: { stage: string } | null }): void {
-    if (answer.stopped?.stage === "question") releaseCreditSpend(res);
+/**
+ * 3.1.21: a question the rules stopped before the model never searched the web, nor (phase 4) one that only asked to remember something:
+ * the reserved credits are released.
+ */
+function releaseUnusedWeb(res: Response, answer: { finish_reason: string; stopped?: { stage: string } | null }): void {
+    if (answer.stopped?.stage === "question" || answer.finish_reason === "memory") releaseCreditSpend(res);
 }
 
+/** 3.1.10: the :messageId of the path (one that is not a whole number is not found). */
 function messageIdOf(reqHandler: RequestHandler): number {
     const id = Number(reqHandler.getRequest().params.messageId);
     if (!Number.isInteger(id) || id < 1) throw AIRequestError.notFound("Message");
@@ -268,7 +272,8 @@ export default class AIController extends GenericController {
             }
             // The status of a stream is already 200: what it reserved for a search of the web goes back by hand
             releaseCreditSpend(res);
-            send("error", { message: error instanceof AIError || error instanceof AIRequestError ? error.message : "The AI answer failed" });
+            const said = error instanceof AIError || error instanceof AIRequestError;
+            send("error", { message: said ? error.message : translate(await languageOfUser(String(jwtData?.id ?? "")), "ai", "chat.notAnswered") });
             res.end();
         }
     }

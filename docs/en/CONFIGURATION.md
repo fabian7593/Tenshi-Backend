@@ -737,7 +737,7 @@ For example, the cap of credits of an agent is `"AI": { "AGENTS": { "DEFAULT_MAX
 | `AI.RAG.TOP_K` | integer | `4` | live | — | Chunks used to answer. |
 | `AI.RAG.RRF_K` | number | `60` | live | — | The `k` of Reciprocal Rank Fusion, which merges the keyword and the vector rankings (a bigger `k` = the top positions weigh less). Used when `MODULES.embeddings` is on. |
 | `AI.RAG.REQUIRE_CITATIONS` | boolean | `true` | live | — | An answer without a citation is not given as a fact. |
-| `AI.RAG.MIN_SIMILARITY` | number 0–1 | `0.35` | live | — | 3.1.19: in the chat, a chunk found by meaning needs at least this similarity, so a question about something else reads no sources and adds no tokens. A search by words alone (without the module `embeddings`) keeps what it finds. `0` keeps everything. |
+| `AI.RAG.MIN_SIMILARITY` | number 0–1 | `0.35` | live | — | 3.1.19: in the chat, a chunk found by meaning needs at least this similarity, or at least half of the words of the question in it, so a question about something else reads no sources and adds no tokens. A search by words alone (without the module `embeddings`) keeps what it finds. `0` keeps everything. |
 
 `AI.RAG.HYBRID` was removed: the search is hybrid whenever the module `embeddings` is on, and by keywords
 otherwise (see [Embeddings, RAG and semantic matching](modules/embeddings-and-rag.md)).
@@ -1160,7 +1160,7 @@ Provider names are upper-cased (`stripe` becomes `STRIPE`).
 | `PAYMENTS.PROVIDERS.STRIPE.PUBLISHABLE_KEY` | string | `""` | live | `TENSHI_PAYMENTS_STRIPE_PUBLISHABLE_KEY` | Publishable key, sent to the front end in the embedded flow and in `public_config` of `GET /plans` (it is public by design). |
 | `PAYMENTS.PROVIDERS.STRIPE.WEBHOOK_SECRET` | string (secret) | — | live | `TENSHI_PAYMENTS_STRIPE_WEBHOOK_SECRET` | Signing secret of your webhook endpoint (`whsec_...`). |
 | `PAYMENTS.PROVIDERS.STRIPE.API_URL` | string (URL) | `"https://api.stripe.com"` | live | — | API address (tests point it to a double). |
-| `PAYMENTS.PROVIDERS.STRIPE.API_VERSION` | string | `"2026-11-18.endive"` | live | — | Stripe API version sent in the `Stripe-Version` header of every call (an upgrade of your account never changes the integration by surprise). Set the same version on your webhook endpoint in the Stripe dashboard. |
+| `PAYMENTS.PROVIDERS.STRIPE.API_VERSION` | string | `"2026-11-18.endive"` | live | — | Stripe API version sent in the `Stripe-Version` header of every call (an upgrade of your account never changes the integration by surprise). Set the same version on your webhook endpoint in the Stripe report. |
 | `PAYMENTS.PROVIDERS.STRIPE.WEBHOOK_TOLERANCE_SECONDS` | number | `300` | live | — | Oldest accepted `Stripe-Signature` timestamp. |
 | `PAYMENTS.PROVIDERS.STRIPE.WALLETS` | boolean | `true` | live | — | 2.1x. Offer Apple Pay and Google Pay (cards at Stripe): `GET /app/capabilities` says `billing.wallets: ["apple_pay", "google_pay"]` while Stripe is on; `false` = `[]`. Each domain of the web must be registered at Stripe: `npm run tenshi -- payments stripe-domain <host>` ([payments 3.7](modules/payments.md#37-apple-pay-and-google-pay-through-stripe-21x)). |
 | `PAYMENTS.PROVIDERS.PAYPAL.ENABLED` | boolean | `false` | live | — | PayPal Orders v2 (redirect). |
@@ -1198,7 +1198,7 @@ Provider names are upper-cased (`stripe` becomes `STRIPE`).
 
 ### REPORTS
 
-See [Reports and dashboards](modules/reports.md). The module `reports` is off when the file does not name it.
+See [Reports](modules/reports.md). The module `reports` is off when the file does not name it.
 
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|
@@ -1206,9 +1206,9 @@ See [Reports and dashboards](modules/reports.md). The module `reports` is off wh
 | `REPORTS.MAX_ROWS` | number | `1000` | live | — | The most rows of an answer on the screen (at most 5000). One with more says `truncated`. |
 | `REPORTS.MAX_EXPORT_ROWS` | number | `10000` | live | — | The most rows of a file (never under `MAX_ROWS`, at most 100000). |
 | `REPORTS.TIMEOUT_MS` | number | `8000` | live | — | After this the database stops the query and the route answers `503` (`report_too_slow`). From 500 to 60000. |
-| `REPORTS.MAX_WIDGETS` | number | `20` | live | — | The most charts of a dashboard (at most 50). |
-| `REPORTS.MAX_PERSON`, `REPORTS.MAX_COMPANY` | number | `30`, `50` | live | — | The most dashboards a person and a company keep; one more answers `409` (`too_many_dashboards`). |
-| `REPORTS.TEMPLATES` | list | `["team", "ai-usage", "platform"]` | live | — | The dashboards of Tenshi that are on. `[]`: only the ones of your application (`registerDashboard`). |
+| `REPORTS.MAX_WIDGETS` | number | `20` | live | — | The most charts of a report (at most 50). |
+| `REPORTS.MAX_PERSON`, `REPORTS.MAX_COMPANY` | number | `30`, `50` | live | — | The most reports a person and a company keep; one more answers `409` (`too_many_dashboards`). |
+| `REPORTS.TEMPLATES` | list | `["team", "ai-usage", "platform"]` | live | — | The reports of Tenshi that are on. `[]`: only the ones of your application (`registerDashboard`). |
 | `REPORTS.RATE_LIMIT.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS` | true / false, number | `true`, `120`, `60` | live | — | The requests a person may make to the data in that time. |
 
 The questions in words are a piece of the AI: `AI.FEATURES.REPORTS` and, by plan, `AI.PLAN_FEATURES` (`"reports"`).
@@ -1222,7 +1222,7 @@ See [Schedules](modules/schedules.md). The module `schedules` is off when the fi
 | `SCHEDULES.MAX_PERSON` | number | `20` | live | — | 3.1.26: the most schedules one person has in a company (at most 200); one more answers `409` (`too_many_schedules`). |
 | `SCHEDULES.LATE_HOURS` | number | `12` | live | — | An hour that passed while the server was stopped runs when it comes back, only within these hours; after them it is skipped (`late`). |
 | `SCHEDULES.MAX_FAILURES` | number | `3` | live | — | After so many failures in a row the schedule turns itself off and the person is told. |
-| `SCHEDULES.EMAIL_FILES` | true / false | `true` | live | — | Whether a dashboard may go as a file with the email. `false`: the email only has its link. |
+| `SCHEDULES.EMAIL_FILES` | true / false | `true` | live | — | Whether a report may go as a file with the email. `false`: the email only has its link. |
 | `SCHEDULES.HISTORY_DAYS` | number | `90` | live | — | The days the history stays; the daily job `tenshi:purge-schedule-runs` deletes older rows. `0`: always. |
 | `SCHEDULES.RATE_LIMIT.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS` | true / false, number | `true`, `10`, `60` | live | — | How many times a person may press "run now" in that time. |
 

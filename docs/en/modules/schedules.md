@@ -1,4 +1,4 @@
-# Schedules: tasks and dashboards that run by themselves
+# Schedules: tasks and reports that run by themselves
 
 > **Modules covered:** `schedules`
 > **Level:** intermediate  ·  **Reading time:** 10 min
@@ -16,14 +16,14 @@
 
 ## 1. What it is and what it is for
 
-"Every day at 6 p.m., sum up what is pending." "On Mondays, send me the dashboard of the team." A person already has the task and the dashboard; the module `schedules` (3.1.26) opens them at the hour they say.
+"Every day at 6 p.m., sum up what is pending." "On Mondays, send me the report of the team." A person already has the task and the report; the module `schedules` (3.1.26) opens them at the hour they say.
 
 It does **the same thing the person would do by pressing the card at that moment**, and nothing else:
 
 | What is scheduled | What happens at its hour | Where the result is |
 |---|---|---|
 | A **task of the AI** ([Tasks in cards](ai-and-agents.md)) | The question goes to the chat with the blanks the person filled in | A conversation, like any other |
-| A **dashboard** ([Reports](reports.md)) | It is asked again, with today's data | A notice with its link; also an Excel, PDF or PowerPoint file by email |
+| A **report** ([Reports](reports.md)) | It is asked again, with today's data | A notice with its link; also an Excel, PDF or PowerPoint file by email |
 
 Each person schedules **for themselves**. A schedule belongs to one person in one company, and nobody else sees it, not even the owner.
 
@@ -58,8 +58,8 @@ The parts of a schedule:
 
 | Part | What it says | Example |
 |---|---|---|
-| `kind`, `target_id` | What runs: `task` with the id of the task, `dashboard` with the id of the dashboard | `"dashboard"`, `"7"` |
-| `options` | Of a task: `values` (its blanks) and `tier`. Of a dashboard: `period` (or `from` and `to`) and `file` (`xlsx`, `pdf`, `pptx`) | `{ "period": "last_45_days", "file": "pdf" }` |
+| `kind`, `target_id` | What runs: `task` with the id of the task, `dashboard` with the id of the report | `"dashboard"`, `"7"` |
+| `options` | Of a task: `values` (its blanks) and `tier`. Of a report: `period` (or `from` and `to`) and `file` (`xlsx`, `pdf`, `pptx`) | `{ "period": "last_45_days", "file": "pdf" }` |
 | `frequency`, `days` | `daily`; `weekly` with one or more days, 1 (Monday) to 7 (Sunday); `monthly` with one day, 1 to 31 | `"monthly"`, `[31]` |
 | `time`, `time_zone` | The hour on the clock of that place | `"18:00"`, `"America/Costa_Rica"` |
 | `max_credits` | The most credits **one time** may use. Only for what spends | `40` |
@@ -81,7 +81,7 @@ flowchart LR
     P --> S[The cap of credits]
     S --> K{Kind}
     K -->|task| T[The chat]
-    K -->|dashboard| D[The data and the file]
+    K -->|report| D[The data and the file]
     T --> N[One notice, with the link]
     D --> N
 ```
@@ -126,7 +126,7 @@ The admin of a company, who manages its team, schedules "summarize what is pendi
 | `no_credits` | The credits ended | Buy more, or wait for the next month |
 | `rules` | The rules of the AI of the company stopped the question | Change the task |
 | `no_sources` | The files have nothing about it | Add the file |
-| `not_available` | The task or the dashboard is not there, or they may not use it now | Choose another one |
+| `not_available` | The task or the report is not there, or they may not use it now | Choose another one |
 | `values` | The task asks for other blanks now | Open it and fill them in |
 | `no_access` | They may not schedule here any more | Ask their administrator |
 | `failed` | Something else; the log of the server has it | Nothing: it tries again at its next hour |
@@ -176,8 +176,8 @@ The hours, the queue, the retries, the notices, the history and the cap are alre
 
 | You want | Set | Example |
 |---|---|---|
-| Tasks and dashboards by themselves | `MODULES.schedules: true` | A SaaS with AI and reports |
-| Only dashboards, without AI | `MODULES.schedules: true`, `MODULES.ai: false` | A product that does not sell AI yet |
+| Tasks and reports by themselves | `MODULES.schedules: true` | A SaaS with AI and reports |
+| Only reports, without AI | `MODULES.schedules: true`, `MODULES.ai: false` | A product that does not sell AI yet |
 | That the data never leaves in an email | `SCHEDULES.EMAIL_FILES: false` | Clinics, banks: the email only has the link |
 | A lower cap for everybody | `AI.AGENTS.MAX_CREDITS` and `AI.AGENTS.DEFAULT_MAX_CREDITS` | Nobody can give a schedule more than 200 credits |
 | Only for some roles | Take the permission `schedule.use` from the others | Only the managers |
@@ -207,7 +207,7 @@ It needs the module `queue`, and the jobs on (`JOBS.ENABLED`). All the keys: [Co
 | Test | What it shows |
 |---|---|
 | `test/unit/Schedules.test.ts` | The next hour with a change of clock and with short months, what a body may say, the cap of credits, the texts in five languages |
-| `test/e2e/Schedules.e2e.test.ts` | A task at its hour; a change that waits for its approval; the cap; the failures in a row; a provider that is down; the file of a dashboard; who left the company; nobody sees another person's |
+| `test/e2e/Schedules.e2e.test.ts` | A task at its hour; a change that waits for its approval; the cap; the failures in a row; a provider that is down; the file of a report; who left the company; nobody sees another person's |
 
 ## 7. For interviews
 
@@ -226,4 +226,4 @@ It needs the module `queue`, and the jobs on (`JOBS.ENABLED`). All the keys: [Co
 
 ---
 
-**Previous:** [Reports and dashboards](reports.md) · **Next:** [The chat for the customers of your customer](customer-chat.md) · **Index:** [Documentation index](../README.md)
+**Previous:** [Reports](reports.md) · **Next:** [The chat for the customers of your customer](customer-chat.md) · **Index:** [Documentation index](../README.md)

@@ -439,7 +439,9 @@ curl -X POST http://localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" -H 
 #                 "refused": null, "pending": false } }
 ```
 
-The chat shows "Remembered: I prefer the weekly reports as a table" under that answer, with "Undo" (`DELETE /ai/memory/12`). `refused` says why nothing was kept: `off` (the memory is off for me, or in this chat), `sensitive`, `rules`, `too_long` or `full`. `memory` is `null` when the mode is `off`.
+The chat shows "Remembered: I prefer the weekly reports as a table" under that answer, with "Undo" (`DELETE /ai/memory/12`). `refused` says why nothing was kept: `off` (my memory is off: `asked` brings what I asked, to turn it on and keep it with one button), `company_off`, `private` (this chat does not use the memory), `not_allowed` (my role has no `ai.memory`), `sensitive`, `rules`, `instructions` (an order to forget the instructions), `too_long` or `full`. `memory` is `null` when the mode is `off`.
+
+**A message that only asks to remember is answered by the code.** "Remember that I buy bread on Mondays" gets a short confirmation in the language of the message ("Done, I will remember it: I buy bread on Mondays."), or why it was not kept, without the model, without the sources and without credits: `finish_reason` `memory`, `credits` 0 and a card `memory` in `cards` (`{ id, text, known, refused, only }`), which stays with the conversation. When the message also asks something ("Remember that I buy bread on Mondays. How much is the whole bread?"), the fact is kept and only the question goes to the sources and to the model. There is no "Another answer" of a confirmation (`400`).
 
 **Which one do I choose? (`AI.MEMORY.MODE`)**
 
@@ -523,8 +525,10 @@ admin allows it):
 | General knowledge only | off | on | the model alone | writing, ideas |
 | Also the web | any | any | the above plus web results, cited with their link | news, prices of the market |
 
-- **Only what is relevant.** A chunk found by meaning needs at least `AI.RAG.MIN_SIMILARITY` (0.35), so "Our files
-  first" with a question about something else sends no sources and adds no tokens. A space without files is not searched.
+- **Only what is relevant.** A chunk found by meaning needs at least `AI.RAG.MIN_SIMILARITY` (0.35), or at least half of the
+  words of the question in it (a price list and "How much is the whole bread?" are not that close by meaning, and it is the
+  answer), so "Our files first" with a question about something else sends no sources and adds no tokens. A space without
+  files is not searched.
 - **The web.** The question goes to the search provider of the platform (`AI.WEB.PROVIDER`, the table below). The best
   `AI.WEB.RESULTS` results go to the model numbered after the files, each one fenced as data like a file (an instruction
   written on a page does not become an order). Only the title, the address and the short text of the search are used: the

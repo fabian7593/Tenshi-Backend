@@ -16,7 +16,7 @@ import { isIntact, storedVersionOf } from '@TenshiJS/ai/prompts/PromptRepository
 import { parsePromptFile } from '@TenshiJS/ai/prompts/PromptFiles';
 import { promptContentHash } from '@TenshiJS/ai/prompts/PromptContent';
 import { groundedQuestion } from '@TenshiJS/ai/rag/GroundedPrompt';
-import { RagService, UNCONFIRMED_ANSWER } from '@TenshiJS/ai/rag/RagService';
+import { RagService } from '@TenshiJS/ai/rag/RagService';
 import { RagHit } from '@TenshiJS/ai/rag/RagTypes';
 import { judgeAnswer } from '@TenshiJS/ai/evals/Judge';
 import { keptText } from '@TenshiJS/ai/memory/ConversationStore';
@@ -286,7 +286,7 @@ describe('LLM07 Misinformation', () => {
     afterAll(() => resetAI());
 
     it('an answer of the RAG that cites no source is not given as a fact (AI.RAG.REQUIRE_CITATIONS)', async () => {
-        expect(await ask('Refunds take 90 days.')).toEqual(expect.objectContaining({ answer: UNCONFIRMED_ANSWER, grounded: false, citations: [] }));
+        expect(await ask('Refunds take 90 days.')).toEqual(expect.objectContaining({ answer: 'I could not confirm that in the documents.', grounded: false, citations: [] }));
         expect(await ask('Refunds take 30 days [1].')).toEqual(expect.objectContaining({ answer: 'Refunds take 30 days [1].', grounded: true }));
         config.AI.RAG.REQUIRE_CITATIONS = false;
         try {

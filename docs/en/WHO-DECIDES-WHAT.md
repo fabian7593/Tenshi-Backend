@@ -91,7 +91,7 @@ there, and its routes answer `404`. Core modules are always on, whatever `MODULE
 | `MODULES.embeddings` | Search by meaning | Platform › AI › Search | backend |
 | `MODULES.vector` | Large search libraries | Nowhere (storage) | backend |
 | `MODULES.semantic` | Reused AI answers | Nowhere (it saves credits) | backend |
-| `MODULES.reports` | Dashboards | Workspace › Dashboards | "reports off" |
+| `MODULES.reports` | Reports | Workspace › Reports | "reports off" |
 | `MODULES.schedules` | Work the AI does by itself | Workspace › Scheduled | "schedules off" |
 | `MODULES.uploads` | Uploads and imports | The upload tray; Import in the lists; Platform › Operations › Files | backend and web |
 | `MODULES.mcp` | Connect your AI (Claude Desktop, Cursor…) and the AI tools of the agents | Account › Connect your AI; Company › Connect your AI (its switch); Platform › Integrations › AI tools | backend and web |

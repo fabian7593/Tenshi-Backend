@@ -6,7 +6,7 @@ import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
 import { resetAI } from '@TenshiJS/ai/AI';
 import { AiUsage } from '@TenshiJS/ai/entities';
 import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
-import { NOTHING_FOUND_ANSWER, RAG_INGEST_JOB, RagService, registerRagIngestJob } from '@TenshiJS/ai/rag/RagService';
+import { RAG_INGEST_JOB, RagService, registerRagIngestJob } from '@TenshiJS/ai/rag/RagService';
 import { RAG_CHUNK_SOURCE, ragChunkSource, RagDocumentRepository } from '@TenshiJS/ai/rag/RagRepository';
 import { ragFulltextHealth, rebuildRagFulltext } from '@TenshiJS/ai/rag/RagMaintenance';
 import { RagDocument } from '@TenshiJS/entity/RagDocument';
@@ -199,7 +199,7 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
             expect(answer.citations).toEqual([expect.objectContaining({ n: 1, source: 'refunds', documentId: queued.document.id, chunkIndex: 0 })]);
             expect(answer.citations[0].excerpt).toContain('Refund policy');
             const nothing = await rag.ask(alice, 'parking lot', context);
-            expect(nothing).toEqual(expect.objectContaining({ answer: NOTHING_FOUND_ANSWER, grounded: false, hits: [], model: '' }));
+            expect(nothing).toEqual(expect.objectContaining({ answer: 'I could not find anything about that in the documents.', grounded: false, hits: [], model: '' }));
         } finally {
             config.MODULES.embeddings = true;
         }

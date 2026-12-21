@@ -8,9 +8,11 @@ import { chunkText } from "tenshi/ai/rag/TextChunker";
 import { extractCitations, GROUNDED_ANSWER_PROMPT, groundedQuestion } from "tenshi/ai/rag/GroundedPrompt";
 import { prompts } from "tenshi/ai/prompts/PromptRegistry";
 import { RagHit, RagScope, RagSearchMode, scopeKeyOf } from "tenshi/ai/rag/RagTypes";
-import { keywordTerms, reciprocalRankFusion } from "tenshi/ai/rag/Retrieval";
+import { hasTheWords, keywordTerms, reciprocalRankFusion } from "tenshi/ai/rag/Retrieval";
 import { RAG_CHUNK_SOURCE, RagChunkRepository, RagDocumentRepository, RagDocumentVersionRepository } from "tenshi/ai/rag/RagRepository";
 import { defaultUploaderOf, documentKeyOf, ORGANIZATION_SPACE_PREFIX } from "tenshi/ai/rag/RagSpace";
+import { isSupportedLanguage } from "tenshi/i18n/Languages";
+import { translate } from "tenshi/i18n/Texts";
 import { RagDocument } from "tenshi/entity/RagDocument";
 import { RagDocumentVersion } from "tenshi/entity/RagDocumentVersion";
 import { TextExtraction } from "tenshi/entity/TextExtraction";
@@ -40,7 +42,7 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
                is found the model is not called at all: no cost, and no invented answer. Only this
                step needs the module ai (the module rag depends on the queue alone). The
                instructions are the prompt "rag.answer" of the registry, every source goes fenced as
-               data, and an answer without a citation becomes UNCONFIRMED_ANSWER (AI.RAG.REQUIRE_CITATIONS).
+               data, and an answer without a citation becomes "I could not confirm that" (AI.RAG.REQUIRE_CITATIONS).
 
     Every row belongs to the scope (space + collection) and, multi-tenant, to the organization of the
     request: a search never reaches the chunks of another one. 3.1.8: the space is the owner of the wallet
@@ -51,11 +53,10 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 
 export const RAG_INGEST_JOB = "rag.ingest";
 
-/** Answer when no chunk matches (the model is not called). */
-export const NOTHING_FOUND_ANSWER = "I could not find anything about that in the documents.";
-
-/** The answer when the model cited no source (AI.RAG.REQUIRE_CITATIONS: nothing unconfirmed is given as a fact). */
-export const UNCONFIRMED_ANSWER = "I could not confirm that in the documents.";
+/** What the service answers by itself, in the language of the call: nothing was found, or the answer cites no source. */
+function ownAnswer(which: "rag.nothingFound" | "rag.unconfirmed", language: string | null | undefined): string {
+    return translate(isSupportedLanguage(language) ? language : "en", "ai", which);
+}
 
 /** Candidates each half of a hybrid search reads per wanted hit (the fusion keeps the best). */
 const CANDIDATES_PER_HIT = 4;
@@ -415,8 +416,9 @@ export class RagService {
     /**
      * 3.1.9: the [k] chunks most related to [query] among [parts] (the sources of the request, the ones an agency shares,
      * the attachments of a conversation), each part ranked the same way, so their scores compare. 3.1.19: with
-     * [minSimilarity], a search by meaning keeps only the chunks the vectors found that similar (a search by words alone
-     * has no similarity, and keeps every chunk it finds).
+     * [minSimilarity], a hybrid search keeps only the chunks the vectors found that similar, and the ones found by words that have
+     * at least half of the words of the question (hasTheWords): a price list says little to the vectors, and its words are exact. A
+     * search by words alone has no similarity, and keeps every chunk it finds.
      */
     async searchParts(parts: RagSearchPart[], query: string, k: number, context: AICallContext,
                       options: { minSimilarity?: number } = {}): Promise<RagSearchResult> {
@@ -442,7 +444,8 @@ export class RagService {
         }
         // The same ranking in every part (FULLTEXT relevance, or RRF): the scores compare (a stable sort keeps the order of ties)
         const min = options.minSimilarity ?? 0;
-        const kept = mode === "hybrid" && min > 0 ? hits.filter(hit => (hit.similarity ?? 0) >= min) : hits;
+        const kept = mode === "hybrid" && min > 0
+            ? hits.filter(hit => (hit.similarity ?? 0) >= min || (hit.matchedBy.includes("keywords") && hasTheWords(query, hit.content))) : hits;
         return { hits: kept.sort((a, b) => b.score - a.score).slice(0, k), mode };
     }
 
@@ -469,7 +472,7 @@ export class RagService {
         const found = await this.search(scope, question, k, context, agencyId);
         const chat = this.chatClient();
         if (found.hits.length === 0) {
-            return { answer: NOTHING_FOUND_ANSWER, citations: [], grounded: false, hits: [], mode: found.mode, usage: emptyUsage(),
+            return { answer: ownAnswer("rag.nothingFound", context.language), citations: [], grounded: false, hits: [], mode: found.mode, usage: emptyUsage(),
                      model: "", provider: chat.provider.name };
         }
 
@@ -478,7 +481,7 @@ export class RagService {
         const result = await chat.chat(prompt.toRequest(groundedQuestion(question, found.hits), { temperature: 0 }), prompt.context(context));
         const cited = extractCitations(result.text, found.hits.length);
         // OWASP LLM07: an answer that cites no source is not given as a fact (AI.RAG.REQUIRE_CITATIONS)
-        const answer = cited.length === 0 && this.settings().REQUIRE_CITATIONS ? UNCONFIRMED_ANSWER : result.text;
+        const answer = cited.length === 0 && this.settings().REQUIRE_CITATIONS ? ownAnswer("rag.unconfirmed", context.language) : result.text;
         return {
             answer,
             citations: cited.map(n => citationOf(n, found.hits[n - 1])),

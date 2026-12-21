@@ -31,6 +31,38 @@ export function termCoverage(terms: string[], text: string): number {
     return terms.filter(term => words.has(term)).length / terms.length;
 }
 
+/** Words of a question that say nothing of what it is about, in the languages of Tenshi (folded: without accents). */
+const QUESTION_WORDS = new Set([
+    "cuanto", "cuanta", "cuantos", "cuantas", "cual", "cuales", "como", "cuando", "donde", "quien", "quienes", "que", "porque", "hay", "tiene", "tienen", "puedo",
+    "puede", "quiero", "saber", "dime", "favor",
+    "much", "many", "will", "would", "could", "should", "tell", "please", "there", "want", "know",
+    "quanto", "quanta", "quantos", "quantas", "qual", "quais", "quando", "onde", "quem", "tem", "posso", "pode", "quero", "diga",
+]);
+
+/** A word without its accents and case: "Cuánto" is "cuanto". */
+function folded(word: string): string {
+    return word.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/** The part of the terms of a question a passage has to have to be about it (hasTheWords). */
+const ENOUGH_WORDS = 0.5;
+/** A shorter word is only the same word; a longer one is also the beginning of another ("hora" of "horario", "domingo" of "domingos") */
+const PREFIX_CHARS = 4;
+
+/**
+ * Whether [text] has the words of [question]: at least half of its terms, without the common words nor the ones every question has,
+ * accents aside, and the singular for the plural. The search by meaning places a short passage ("Bread: 1,200") far from a long
+ * question ("how much does the bread cost?"), and the words are then what tells that it is about it.
+ */
+export function hasTheWords(question: string, text: string): boolean {
+    const terms = [...new Set(wordsOf(question).map(folded).filter(word => word.length >= 3 && !STOPWORDS.has(word) && !QUESTION_WORDS.has(word)))];
+    if (terms.length === 0) return false;
+    const words = [...new Set(wordsOf(text).map(folded))];
+    const begins = (a: string, b: string) => a.length >= PREFIX_CHARS && b.startsWith(a);
+    const found = terms.filter(term => words.some(word => word === term || begins(term, word) || begins(word, term)));
+    return found.length / terms.length >= ENOUGH_WORDS;
+}
+
 /**
  * Reciprocal Rank Fusion: merges rankings without comparing their scores (a cosine similarity and a
  * FULLTEXT relevance have different scales). Each list gives 1 / (k + position) to each of its hits

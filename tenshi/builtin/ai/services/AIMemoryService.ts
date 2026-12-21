@@ -20,8 +20,9 @@ import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { AI_KNOWLEDGE_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIPermissions";
 import { CompanyRules } from "@TenshiJS/builtin/ai/utils/CompanyRules";
 import { aiRulesService } from "@TenshiJS/builtin/ai/services/AIRulesService";
+import { MemoryOrder } from "@TenshiJS/builtin/ai/utils/AIMemoryOrder";
 import {
-    MemoryRefusal, MemorySource, explicitMemoryOf, fitMemories, memoryBlock, memoryRefusal, sameMemory,
+    AI_MEMORY_PERMISSION, MemoryRefusal, MemorySource, fitMemories, memoryBlock, memoryRefusal, sameMemory,
 } from "@TenshiJS/builtin/ai/utils/AIMemoryText";
 
 /*
@@ -75,8 +76,12 @@ export interface MemoryTurn {
     active: boolean;
     /** The memories that went with the question */
     used: number[];
-    /** What the person asked to keep now */
+    /** What the person asked to keep now, as they wrote it (null: they did not ask) */
+    asked: string | null;
+    /** What was kept of it */
     saved: Array<{ id: number; text: string }>;
+    /** It was already there */
+    known: boolean;
     refused: MemoryRefusal | null;
     /** The block of the system prompt (null: none) */
     block: string | null;
@@ -90,6 +95,8 @@ export interface MemoryAnswer {
     used: number;
     saved: Array<{ id: number; text: string }>;
     refused: MemoryRefusal | null;
+    /** What the person asked to keep when it was refused because the memory is off for them: the chat offers to turn it on and keep it */
+    asked: string | null;
     /** The automatic mode is still looking at this answer: GET /ai/memory/answers/:messageId says what it kept */
     pending: boolean;
 }
@@ -289,12 +296,12 @@ export class AIMemoryService {
      * full.
      */
     private async keep(owner: MemoryOwner, text: string, source: MemorySource, conversationId: string | null, messageId: number | null,
-                       credits: number = 0): Promise<{ id: number; text: string } | null> {
+                       credits: number = 0): Promise<{ id: number; text: string; known: boolean } | null> {
         const rows = await this.rows(owner);
         const same = rows.find(row => sameMemory(row.text, text));
-        if (same) return { id: Number(same.id), text: same.text };
+        if (same) return { id: Number(same.id), text: same.text, known: true };
         if (rows.length >= settings().MAX_ITEMS) return null;
-        return { id: await this.insert(owner, text, source, conversationId, messageId, credits), text };
+        return { id: await this.insert(owner, text, source, conversationId, messageId, credits), text, known: false };
     }
 
     /** POST /ai/memory { text, conversation_id?, message_id? }: "Remember this" on a message, or a memory written in the list. */
@@ -403,35 +410,57 @@ export class AIMemoryService {
         return value;
     }
 
+    /** Why the memory does not work for [viewer] in [conversationId] now, or null when it does (the reason that nobody here can change goes first). */
+    private async whyOff(viewer: AIViewer, owner: MemoryOwner, conversationId: string): Promise<MemoryRefusal | null> {
+        const [permission, company, person, privateChat] = await Promise.all([
+            getPermissionService().check(viewer.role ?? null, AI_MEMORY_PERMISSION, owner.organizationId),
+            this.companyOn(owner.organizationId), this.personOn(owner.userId), this.chatPrivate(owner.userId, conversationId),
+        ]);
+        if (!permission.allowed) return "not_allowed";
+        if (!company) return "company_off";
+        if (privateChat) return "private";
+        return person ? null : "off";
+    }
+
     /**
-     * The memory of a question of the chat: what the person asked to keep now ([fresh]: a message they wrote, not a task nor "Another
-     * answer"), and the block that goes with the question. The question already passed the rules of the company. Null when the memory
-     * is off for everybody.
+     * What a message of the chat asks to remember ([order], AIMemoryOrder; null: nothing) is kept, or the turn says why not. No model is
+     * called. The turn has no block yet (forQuestion).
      */
-    async forQuestion(viewer: AIViewer, conversationId: string, message: string, fresh: boolean, rules: CompanyRules): Promise<MemoryTurn | null> {
-        if (!isMemoryOn()) return null;
+    async keepOrder(viewer: AIViewer, conversationId: string, order: MemoryOrder | null, rules: CompanyRules): Promise<MemoryTurn> {
         const owner = this.ownerOf(viewer);
-        const turn: MemoryTurn = { owner, conversationId, active: false, used: [], saved: [], refused: null, block: null, automatic: false };
-        const asked = fresh ? explicitMemoryOf(message) : null;
-        turn.active = await this.isActive(owner, conversationId);
-        if (!turn.active) {
-            // The person asked, and the memory is off for them (or in this chat): the chat says so
-            if (asked !== null) turn.refused = "off";
-            return turn;
+        const off = await this.whyOff(viewer, owner, conversationId);
+        const turn: MemoryTurn = {
+            owner, conversationId, active: off === null, used: [], asked: order?.fact ?? null, saved: [], known: false, refused: null, block: null, automatic: false,
+        };
+        if (order === null) return turn;
+        // What cannot be kept anyway is said before "your memory is off": turning it on would not help
+        const never = order.fact.length > settings().MAX_CHARS_PER_ITEM ? "too_long" as const : memoryRefusal(order.fact, rules);
+        turn.refused = off !== null && off !== "off" ? off : never ?? off;
+        if (turn.refused !== null) return turn;
+        const kept = await this.keep(owner, order.fact, "asked", conversationId, null);
+        if (kept === null) turn.refused = "full";
+        else {
+            turn.saved.push({ id: kept.id, text: kept.text });
+            turn.known = kept.known;
         }
-        if (asked !== null) {
-            const refused = asked.length > settings().MAX_CHARS_PER_ITEM ? "too_long" : memoryRefusal(asked, rules);
-            if (refused !== null) turn.refused = refused;
-            else {
-                const kept = await this.keep(owner, asked, "asked", conversationId, null);
-                if (kept === null) turn.refused = "full";
-                else turn.saved.push(kept);
-            }
-        }
+        return turn;
+    }
+
+    /**
+     * The memory of a question of the chat: what the person asked to keep now ([order]: only of a [fresh] message, one they wrote, not a
+     * task nor "Another answer"), and the block that goes with [message]. The question already passed the rules of the company. Null when
+     * the memory is off for everybody.
+     */
+    async forQuestion(viewer: AIViewer, conversationId: string, message: string, fresh: boolean, order: MemoryOrder | null,
+                      rules: CompanyRules): Promise<MemoryTurn | null> {
+        if (!isMemoryOn()) return null;
+        const turn = await this.keepOrder(viewer, conversationId, order, rules);
+        if (!turn.active) return turn;
+        const { owner } = turn;
         const chosen = await this.chosenFor(owner, viewer.userId, message);
         turn.used = chosen.map(row => Number(row.id));
         turn.block = memoryBlock(chosen.map(row => row.text));
-        turn.automatic = settings().MODE === "automatic" && fresh && asked === null;
+        turn.automatic = settings().MODE === "automatic" && fresh && order === null;
         if (turn.used.length > 0) await this.markUsed(owner, turn.used);
         return turn;
     }
@@ -475,7 +504,21 @@ export class AIMemoryService {
     /** What the answer says before it is stored (a question without an answer of its own: nothing found, or waiting for an approval). */
     answerOf(turn: MemoryTurn | null | undefined): MemoryAnswer | null {
         if (!turn) return null;
-        return { active: turn.active, used: turn.used.length, saved: turn.saved, refused: turn.refused, pending: false };
+        return {
+            active: turn.active, used: turn.used.length, saved: turn.saved, refused: turn.refused,
+            asked: turn.refused === "off" ? turn.asked : null, pending: false,
+        };
+    }
+
+    /** What the person asked to keep points to the answer [messageId] (null: not stored), and what that answer says about the memory. */
+    async linkTo(turn: MemoryTurn | null | undefined, messageId: number | null): Promise<MemoryAnswer | null> {
+        const answer = this.answerOf(turn);
+        if (!turn || messageId === null || turn.saved.length === 0) return answer;
+        const ds = await Database.getInstance();
+        const filter = ownerFilter(turn.owner);
+        await ds.query(`UPDATE ai_memories SET message_id = ? WHERE id IN (?) AND message_id IS NULL AND ${OWNER_WHERE}`,
+            [messageId, turn.saved.map(item => item.id), ...filter.params]);
+        return answer;
     }
 
     /**
@@ -484,14 +527,8 @@ export class AIMemoryService {
      */
     async afterAnswer(turn: MemoryTurn | null | undefined, messageId: number | null, call: { profile: string; tier: string | null }): Promise<MemoryAnswer | null> {
         if (!turn) return null;
-        const answer = this.answerOf(turn)!;
+        const answer = (await this.linkTo(turn, messageId))!;
         if (messageId === null) return answer;
-        if (turn.saved.length > 0) {
-            const ds = await Database.getInstance();
-            const filter = ownerFilter(turn.owner);
-            await ds.query(`UPDATE ai_memories SET message_id = ? WHERE id IN (?) AND message_id IS NULL AND ${OWNER_WHERE}`,
-                [messageId, turn.saved.map(item => item.id), ...filter.params]);
-        }
         if (!turn.active || !turn.automatic) return answer;
         const payload: MemoryExtractPayload = {
             userId: turn.owner.userId, organizationId: turn.owner.organizationId, conversationId: turn.conversationId, messageId, profile: call.profile, tier: call.tier,

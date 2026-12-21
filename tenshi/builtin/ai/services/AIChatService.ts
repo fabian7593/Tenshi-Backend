@@ -39,7 +39,9 @@ import { translate } from "@TenshiJS/i18n/Texts";
 import { systemContext } from "@TenshiJS/events/EventContext";
 import type { ToolCard } from "@TenshiJS/modules/defineModule";
 import type { TaskUsed } from "@TenshiJS/builtin/ai/services/AITaskService";
-import { aiMemoryService, MemoryTurn } from "@TenshiJS/builtin/ai/services/AIMemoryService";
+import { aiMemoryService, isMemoryOn, MemoryTurn } from "@TenshiJS/builtin/ai/services/AIMemoryService";
+import { MemoryOrder, memoryOrderOf } from "@TenshiJS/builtin/ai/utils/AIMemoryOrder";
+import { isMemoryReply, memoryCard, memoryReply, refusedCard } from "@TenshiJS/builtin/ai/utils/AIMemoryReply";
 
 /*
     The sample chat with memory (POST /ai/chat). Each message is stored in the conversation of the
@@ -66,7 +68,7 @@ import { aiMemoryService, MemoryTurn } from "@TenshiJS/builtin/ai/services/AIMem
 
     3.1.19, what the question uses (d25, AIKnowledgeService): the sources (the files of the space when it has some, and
     always the attachments), the general knowledge of the model and the web. The chunks found by meaning need at least
-    AI.RAG.MIN_SIMILARITY, so a question about something else adds no tokens. The files come first as numbered sources,
+    AI.RAG.MIN_SIMILARITY or the words of the question, so a question about something else adds no tokens. The files come first as numbered sources,
     then the results of the web (each one fenced as data). With the general knowledge off the answer uses only them
     ("ai.chat.grounded"; nothing found: no model, as 3.1.9); with it on the model answers what they do not cover and
     says so ("ai.chat.blended"), or answers alone when nothing was found. The answer says what it used (knowledge).
@@ -92,10 +94,6 @@ export const GROUNDED_CHAT_PROMPT = "ai.chat.grounded";
 
 /** 3.1.19: the system prompt when the sources come first and the model may answer the rest (ai.chat.blended.md). */
 export const BLENDED_CHAT_PROMPT = "ai.chat.blended";
-
-/** 3.1.9: the answer when the sources and the attachments have nothing about the question (the model is not called). */
-export const NO_SOURCES_ANSWER = "I could not find that in your sources.";
-
 
 /**
  * 3.1.9: what a question read: the chunks of the files given to the model and (3.1.19) the results of the web, whether
@@ -182,6 +180,8 @@ interface Question {
     maxCredits: number | null;
     /** Phase 4: the memory across conversations of this question (null: off) */
     memory?: MemoryTurn | null;
+    /** Phase 4: what the model answers: [message] without "remember that…" when the memory kept it (undefined: all of [message]) */
+    asks?: string;
 }
 
 /** The title of a new conversation: its first question, or the task with its values ("Invite a person: ana@example.com"). */
@@ -256,7 +256,8 @@ export class AIChatService {
     private async questionOf(conversation: AiConversation | null, input: ChatInput): Promise<Question> {
         if (!input.regenerate) return { message: input.message, replaces: null, webCredits: input.webCredits, rulesCredits: 0, task: input.usedTask ?? null, maxCredits: input.maxCredits ?? null };
         const last = conversation === null ? null : await this.store().lastExchange(conversation.id);
-        if (last === null) {
+        // Phase 4: a confirmation of the memory is not an answer of the model: there is no other one
+        if (last === null || isMemoryReply(last.answer.cards)) {
             throw AIRequestError.invalid("The conversation has no answer to give again", "regenerate", "invalid");
         }
         return { message: last.question.content, replaces: last, webCredits: input.webCredits, rulesCredits: 0, task: null, maxCredits: null };
@@ -287,7 +288,7 @@ export class AIChatService {
     /**
      * 3.1.9: the chunks the question reads: of the sources of my space (and my agency) when [knowledge].sources and the
      * space has documents, and of the attachments of the conversation when it has some, about [message]; only the ones
-     * found by meaning with AI.RAG.MIN_SIMILARITY (3.1.19). And the results of the web when [knowledge].web.
+     * found by meaning with AI.RAG.MIN_SIMILARITY, or with the words of the question (3.1.19). And the results of the web when [knowledge].web.
      */
     private async groundingFor(viewer: AIViewer, conversationId: string | null, knowledge: Knowledge, message: string,
                                stop: AbortSignal | null = null): Promise<Grounding> {
@@ -325,7 +326,7 @@ export class AIChatService {
      */
     private async requestFor(viewer: AIViewer, conversation: AiConversation | null, question: Question, tier: AITier,
                              grounding: Grounding, profile: string, ruled: RulesOfQuestion, app: AppAccess | null): Promise<PreparedRequest> {
-        const message = question.message;
+        const message = question.asks ?? question.message;
         const numbered = sourceCount(grounding) > 0;
         // 3.1.19: only the sources (grounded), the sources first and the model for the rest (blended), or the model alone
         const key = !numbered ? CHAT_PROMPT : grounding.knowledge.general ? BLENDED_CHAT_PROMPT : GROUNDED_CHAT_PROMPT;
@@ -493,12 +494,12 @@ export class AIChatService {
     }
 
     /** 3.1.9: the answer when the sources and the attachments have nothing about the question: no model, nothing stored. */
-    private nothingFound(conversation: AiConversation | null, grounding: Grounding, question: Question) {
+    private nothingFound(conversation: AiConversation | null, grounding: Grounding, question: Question, language: Language) {
         const webCredits = webCreditsOf(grounding, question.webCredits);
         return {
             conversation_id: conversation?.id ?? null,
             message_id: null,
-            answer: NO_SOURCES_ANSWER,
+            answer: translate(language, "ai", "chat.noSources"),
             finish_reason: "no_sources",
             usage: usageToResponse(emptyUsage()),
             model: null,
@@ -602,6 +603,42 @@ export class AIChatService {
         };
     }
 
+    /**
+     * Phase 4: a message that only asks to remember something ("Remember that I buy bread on Mondays") is answered by the code, in the
+     * language it is written in: kept, or why not. No rules check of the model, no sources, no web, no credits (it works without any left).
+     * It is stored like any exchange, so the conversation and the model after it know it; its card says what was kept, with "Undo".
+     */
+    private async rememberOnly(viewer: AIViewer, open: OpenQuestion, order: MemoryOrder, tier: AITier) {
+        const memory = isMemoryOn() ? await aiMemoryService().keepOrder(viewer, open.conversationId, order, await aiRulesService().effective()) : null;
+        const text = memoryReply(order, memory);
+        const card = memoryCard(memory, true);
+        const id = await this.questions.close(open, async () =>
+            (await this.store().append(open.conversationId, [{ role: "assistant", content: text, kind: "message", tier: tier ?? null, credits: 0, cards: [card] }]))[0]);
+        return {
+            conversation_id: open.conversationId,
+            message_id: id,
+            answer: text,
+            finish_reason: "memory",
+            usage: usageToResponse(emptyUsage()),
+            model: null,
+            provider: null,
+            latency_ms: 0,
+            citations: [],
+            grounded: null,
+            credits: 0,
+            web_credits: 0,
+            summary: null,
+            knowledge: [],
+            tools: [],
+            unconfirmed: false,
+            cards: [card],
+            run: null,
+            rules_credits: 0,
+            stopped: null,
+            memory: await aiMemoryService().linkTo(memory, id),
+        };
+    }
+
     /** 3.1.21: the rules [viewer] follows here, and what the checks need (the profile, the level and the language). */
     private async rulesOf(viewer: AIViewer, profile: string, tier: AITier): Promise<RulesOfQuestion> {
         const [rules, language] = await Promise.all([aiRulesService().effective(), languageOfUser(viewer.userId)]);
@@ -685,6 +722,10 @@ export class AIChatService {
         // "Stop" (of this request, or of the conversation) ends the answer where it is
         const stop = live?.stop ? AbortSignal.any([live.stop, open.stop]) : open.stop;
         let question = asked;
+        // Phase 4: "remember that…" in a message the person wrote (not a task nor "Another answer"); when it asks nothing else, the code answers
+        const fresh = !input.regenerate && question.task === null && input.ownText !== true;
+        const order = fresh ? memoryOrderOf(question.message) : null;
+        if (order !== null && order.rest === "") return this.rememberOnly(viewer, open, order, input.tier);
         const knowledge = await this.knowledgeOf(viewer, input);
         // 3.1.21: the rules of the company first: a question out of bounds never reaches the sources nor the model (no piece
         // is sent, only "done" with the message for out of bounds). 3.1.23: to use the app is everyday work, not another topic
@@ -695,14 +736,15 @@ export class AIChatService {
             : await aiRulesService().checkQuestion(viewer, ruled.rules, question.message, knowledge.app ? { ...ruled.call, subject: "agent_task" } : ruled.call);
         if (checked.stop !== null) return this.outOfBounds(viewer, conversation, ruled, checked.stop, checked.credits);
         // Phase 4: what the person asks to remember is kept (the question passed the rules), and their memory goes with it
-        const memory = await aiMemoryService().forQuestion(viewer, conversationId, question.message, !input.regenerate && question.task === null && input.ownText !== true,
-            ruled.rules);
-        question = { ...question, rulesCredits: checked.credits, memory };
+        const memory = await aiMemoryService().forQuestion(viewer, conversationId, order?.rest ?? question.message, fresh, order, ruled.rules);
+        // What the model answers: the question alone when the memory kept the fact (it goes with it), else all the person wrote
+        const asks = order !== null && memory !== null && memory.saved.length > 0 ? order.rest : question.message;
+        question = { ...question, rulesCredits: checked.credits, memory, asks };
         ruled.checked = checked.checked;
-        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, knowledge, question.message, stop);
-        const app = await this.appOf(viewer, knowledge, pickOf(input), question.message, ruled.call.language);
+        const grounding = await this.groundingFor(viewer, conversation?.id ?? null, knowledge, asks, stop);
+        const app = await this.appOf(viewer, knowledge, pickOf(input), asks, ruled.call.language);
         // Nothing found (with the general knowledge and the app off): no piece is sent, only "done" with this answer
-        if (!knowledge.general && sourceCount(grounding) === 0 && app === null) return { ...this.nothingFound(conversation, grounding, question), memory: aiMemoryService().answerOf(memory) };
+        if (!knowledge.general && sourceCount(grounding) === 0 && app === null) return { ...this.nothingFound(conversation, grounding, question, ruled.call.language), memory: aiMemoryService().answerOf(memory) };
         const usedProfile = app?.profile ?? profile;
         const prepared = await this.requestFor(viewer, conversation, question, input.tier, grounding, usedProfile, ruled, app);
         const request = { ...prepared.request, signal: stop };
@@ -713,7 +755,7 @@ export class AIChatService {
         let unconfirmed = false;
         let cards: ToolCard[] = [];
         if (app !== null) {
-            const answer = await aiAppService().ask(viewer, app, question.message, request, prepared.context, {
+            const answer = await aiAppService().ask(viewer, app, asks, request, prepared.context, {
                 onDelta, onTool: (name, status) => live?.onTool?.(name, status, conversationId), onRestart: () => live?.onRestart?.(conversationId),
             });
             if (answer.pending !== null) {
@@ -732,7 +774,7 @@ export class AIChatService {
         const kept = await this.keepRules(viewer, ruled, result);
         if (app === null && kept.broke === null) kept.result = confirmedOnly(kept.result, grounding, knowledge.general, ruled.call.language);
         const answered = await this.saveAndAnswer(open, question, kept.result, grounding, prepared.context, prepared.summary, kept.broke,
-            { tools, unconfirmed: unconfirmed && kept.broke === null, cards: kept.broke === null ? cards : [] });
+            { tools, unconfirmed: unconfirmed && kept.broke === null, cards: [...(kept.broke === null ? cards : []), ...refusedCard(memory)] });
         // Phase 4: "Remembered: …" points to the answer, and the automatic mode looks at it (not at an answer out of bounds)
         const remembered = kept.broke === null ? await aiMemoryService().afterAnswer(memory, answered.message_id, { profile: usedProfile, tier: input.tier ?? null })
             : aiMemoryService().answerOf(memory);
