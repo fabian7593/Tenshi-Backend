@@ -423,6 +423,10 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         expect(of.body.data.every((row: any) => /^(user\.|session\.)/.test(row.action))).toBe(true);
         expect(of.body.data.some((row: any) => row.actor?.id === ids.customer && row.actor.email.includes(`${run}-customer`))).toBe(true);
         expect((await api().get('/audit').query({ topic: 'nope' }).set(as('admin'))).status).toBe(400);
+        // An id that is not a UUID is nobody's: 404, never a failure of the database
+        expect((await api().get('/User/get').query({ id: '999999999' }).set(as('admin'))).status).toBe(404);
+        expect((await api().put('/User/edit').query({ id: '999999999' }).set(as('admin')).send({ first_name: 'Nobody' })).status).toBe(404);
+        expect((await api().delete('/User/delete').query({ id: '999999999' }).set(as('admin'))).status).toBe(404);
         expect((await api().get('/audit').query({ person: `${run}-nobody-has-this` }).set(as('admin'))).body.data).toEqual([]);
         expect((await api().get('/audit').set(as('customer'))).status).toBe(403);
     });

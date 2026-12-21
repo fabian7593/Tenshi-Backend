@@ -242,7 +242,7 @@ sequenceDiagram
 |-------|----------|
 | `GET /app/capabilities` (público) | `required_consents`: lo que el formulario de registro debe pedir. |
 | `POST /auth/register` | `400 consents_required` con `data.missing` cuando falta un consentimiento requerido o tiene otra versión. No se crea nada. |
-| `GET /me/context` | `consents_missing`: lo que esta cuenta no ha aceptado en la versión **actual** (cuenta el último permiso de cada tipo que no fue revocado). `[]` si todo está aceptado o nada se exige. |
+| `GET /me/context` | `consents_missing`: lo que esta cuenta no ha aceptado en la versión **actual** (cuenta el último permiso de cada tipo que no fue revocado). `[]` si todo está aceptado o nada se exige, y siempre para el super admin: dirige la plataforma y escribe esos textos, así que no acepta sus propios términos. |
 | `POST /privacy/consents` | Acepta uno (`{ type, version }`). |
 | `POST /privacy/consents/batch` | Acepta varios en una transacción: `{ "consents": [{ "type": "terms", "version": "2026-01" }, ...] }`, hasta 20, **todos o ninguno** (`400` si uno no es válido o la lista está vacía). Un evento `consent.granted` por consentimiento. |
 

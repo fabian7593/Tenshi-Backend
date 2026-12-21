@@ -241,7 +241,7 @@ sequenceDiagram
 |-------|--------------|
 | `GET /app/capabilities` (public) | `required_consents`: what the sign-up form must ask. |
 | `POST /auth/register` | `400 consents_required` with `data.missing` when a required consent is missing or has another version. Nothing is created. |
-| `GET /me/context` | `consents_missing`: what this account has not accepted at the **current** version (the newest grant of each type that was not revoked counts). `[]` when all is accepted or nothing is required. |
+| `GET /me/context` | `consents_missing`: what this account has not accepted at the **current** version (the newest grant of each type that was not revoked counts). `[]` when all is accepted or nothing is required, and always for the super admin: they run the platform and write those texts, so they do not accept their own terms. |
 | `POST /privacy/consents` | Accepts one (`{ type, version }`). |
 | `POST /privacy/consents/batch` | Accepts several in one transaction: `{ "consents": [{ "type": "terms", "version": "2026-01" }, ...] }`, up to 20, **all or none** (`400` if one is not valid or the list is empty). One `consent.granted` event per consent. |
 

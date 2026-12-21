@@ -12,6 +12,9 @@ import { isMultiTenant } from 'tenshi/tenancy/Tenancy';
 import { requiredTenant } from 'tenshi/tenancy/TenantContext';
 import { entityNameOf, tenantColumnOf } from 'tenshi/tenancy/TenantEntities';
 
+const UUID_SHAPE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const NO_ROW_UUID = "00000000-0000-0000-0000-000000000000";
+
 /** Options of GenericRepository.findNearest. */
 export interface NearestOptions {
     /** Property name of the VECTOR column */
@@ -191,6 +194,15 @@ export default  class GenericRepository implements IGenericRepository{
     }
 
     /**
+     * [id] as the database can look for it. A text that is not a UUID makes the database fail (500) when the ids are UUIDs:
+     * the empty one is searched instead, which no row has, so the answer is "not found".
+     */
+    private searchableId(id: number | string): number | string {
+        const generated = this.dataSource.getMetadata(this.entityTarget).primaryColumns?.[0]?.generationStrategy === "uuid";
+        return generated && !UUID_SHAPE.test(String(id)) ? NO_ROW_UUID : id;
+    }
+
+    /**
      * The `where` of a scoped mutation: the conditions of [options] (only its where),
      * the id, and is_deleted = 0 when [onlyNotDeleted]. An array where (OR) gets the id
      * and the logical delete condition in each of its branches.
@@ -198,7 +210,7 @@ export default  class GenericRepository implements IGenericRepository{
     protected buildScopedWhere(id: number | string,
                                options: FindManyOptions | null | undefined,
                                onlyNotDeleted: boolean): WhereObject | WhereObject[] {
-        const extra: WhereObject = { id: id };
+        const extra: WhereObject = { id: this.searchableId(id) };
         if (onlyNotDeleted) {
             extra.is_deleted = 0;
         }
@@ -426,7 +438,7 @@ export default  class GenericRepository implements IGenericRepository{
         // Prepare the options for the entity manager's findOne method
         finalOptions.where = {
             ...finalOptions.where,
-            id : id
+            id : this.searchableId(id)
         };
 
         // If the entity is supposed to be logical deleted, add the filter for it

@@ -204,6 +204,10 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
         }
     });
 
+    it('the super admin, who writes the terms, is never asked to accept them', async () => {
+        expect((await contextOf('admin')).consents_missing).toEqual([]);
+    });
+
     it('consents_missing: a social login brings none; accepting one by one or all at once empties it; a new version of a text asks again', async () => {
         await directAccount('social');
         expect((await contextOf('social')).consents_missing).toEqual([{ type: 'terms', version: '2026-01' }, { type: 'privacy', version: '2026-01' }]);

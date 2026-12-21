@@ -140,7 +140,8 @@ export class ContextService {
             preferences: await this.preferencesOf(userId, pickLanguage(account?.language)),
             sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
             plan_intent: moduleRegistry.isActive("billing") ? await new PlanIntentService().get(userId, language) : null,
-            consents_missing: await this.consentsMissingOf(userId, config.PRIVACY.REQUIRED_CONSENTS),
+            // The super admin runs the platform and writes those texts: they are not asked to accept their own terms
+            consents_missing: role?.systemKey === "super_admin" ? [] : await this.consentsMissingOf(userId, config.PRIVACY.REQUIRED_CONSENTS),
         };
     }
 

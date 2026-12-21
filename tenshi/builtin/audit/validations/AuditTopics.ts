@@ -21,5 +21,6 @@ export function auditTopic(topic: string) {
     if (starts === null) return null;
     // The beginnings are fixed text of this file; "_" is any character in a LIKE, so it is escaped
     const values = Object.fromEntries(starts.map((start, index) => [`topic${index}`, `${start.replace(/_/g, "\\_")}%`]));
-    return Raw(column => `(${starts.map((_, index) => `${column} LIKE :topic${index}`).join(" OR ")})`, values);
+    const anyStart = (column: string) => starts.map((_, index) => `${column} LIKE :topic${index}`).join(" OR ");
+    return Raw(column => `(${anyStart(column)})`, values);
 }
