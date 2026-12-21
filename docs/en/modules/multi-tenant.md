@@ -65,6 +65,9 @@ curl -X POST http://localhost:3000/organization/add \
 Show `role_name` (the name of the role as that company sees it, its own roles included), never `role_code`: a code like
 `org_owner` or `CUSTOMER` means nothing to a person. It is `null` only when the role no longer exists.
 
+A company that suspended you is not in the list. To tell a person why they cannot enter, ask with `?on_hold=true`: those companies
+come at the end with `on_hold: true` (entering one still answers `403 not_member`).
+
 **Step 2. Enter it.** The answer has **new tokens**; the old ones are closed.
 
 ```bash

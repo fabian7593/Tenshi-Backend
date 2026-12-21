@@ -334,6 +334,14 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         expect(suspended.status).toBe(200);
         expect(suspended.body.data.status).toBe('suspended');
         expect((await api().get('/me/permissions').set(as('member'))).status).toBe(401);
+        // The person signs in and can ask why they are not there: the company is told apart, only on request, and it is no way in
+        await loginAs('member');
+        const companyA = (await api().get('/me/organizations').set(as('member'))).body.data.filter((row: any) => row.organization_id === orgs.A);
+        expect(companyA).toEqual([]);
+        const held = (await api().get('/me/organizations').query({ on_hold: true }).set(as('member'))).body.data;
+        expect(held.at(-1)).toMatchObject({ organization_id: orgs.A, on_hold: true, current: false, status: 'active' });
+        const refused = await api().post('/me/organization').set(as('member')).send({ organization_id: orgs.A });
+        expect([refused.status, refused.body.data.reason]).toEqual([403, 'not_member']);
         expect((await api().put('/organization_member/edit').query({ id: memberIds.member }).set(as('ownerA')).send({ status: 'active' })).status).toBe(200);
         // Nothing to change: the same answer, its sessions stay
         await loginAs('member');

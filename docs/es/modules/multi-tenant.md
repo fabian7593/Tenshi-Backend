@@ -66,6 +66,9 @@ curl -X POST http://localhost:3000/organization/add \
 Muestra `role_name` (el nombre del rol tal como lo ve esa empresa, incluidos sus roles propios), nunca `role_code`: un
 código como `org_owner` o `CUSTOMER` no le dice nada a una persona. Es `null` solo cuando el rol ya no existe.
 
+Una empresa que te suspendió no está en la lista. Para decirle a una persona por qué no puede entrar, pide `?on_hold=true`: esas
+empresas llegan al final con `on_hold: true` (entrar a una sigue respondiendo `403 not_member`).
+
 **Paso 2. Entra en ella.** La respuesta trae **tokens nuevos**; los viejos se cierran.
 
 ```bash

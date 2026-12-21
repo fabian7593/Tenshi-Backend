@@ -125,9 +125,12 @@ export class OrganizationService {
         return this.liveOrganization(id);
     }
 
-    /** GET /me/organizations: the active memberships of the user, in companies that are active or suspended (the one used last first). */
-    mine(userId: string): Promise<MyMembership[]> {
-        return myMembershipsOf(userId);
+    /**
+     * GET /me/organizations: the active memberships of the user, in companies that are active or suspended (the one used last first).
+     * [withOnHold] adds the companies that suspended the user.
+     */
+    mine(userId: string, withOnHold = false): Promise<MyMembership[]> {
+        return myMembershipsOf(userId, null, withOnHold);
     }
 
     /**
@@ -258,7 +261,7 @@ export class OrganizationService {
             status: membership.status,
             // Only the owner of a suspended company is told why
             suspended_reason: membership.status === "suspended" && membership.roleCode === ownerRoleCode() ? membership.suspendedReason : null,
-            kind: kind.kind, agency: kind.agency, paused: kind.paused,
+            kind: kind.kind, agency: kind.agency, paused: kind.paused, on_hold: membership.onHold,
         };
     }
 

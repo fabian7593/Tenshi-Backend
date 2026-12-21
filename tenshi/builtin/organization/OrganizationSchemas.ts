@@ -81,7 +81,7 @@ export const CONSOLE_MEMBER = namedSchema("ConsoleMember", {
 /** A row of GET /me/organizations. */
 export const MY_ORGANIZATION = namedSchema("MyOrganization", {
     type: "object",
-    required: ["organization_id", "name", "role_code", "role_name", "last_used_at", "current", "status", "suspended_reason", "kind", "agency", "paused"],
+    required: ["organization_id", "name", "role_code", "role_name", "last_used_at", "current", "status", "suspended_reason", "kind", "agency", "paused", "on_hold"],
     properties: {
         organization_id: text(),
         status: { type: "string", enum: ["active", "suspended"], description: "suspended: the platform stopped the company; it is listed so the person knows why they cannot enter, but switching into it answers 403 organization_suspended" },
@@ -98,6 +98,7 @@ export const MY_ORGANIZATION = namedSchema("MyOrganization", {
         agency: { type: ["object", "null"], required: ["id", "name"], properties: { id: text(), name: text() },
                   description: "The agency of a client workspace (only with kind client); null otherwise" },
         paused: { type: "boolean", description: "2.1p: a paused client workspace: it is listed, but switching into it answers 409 workspace_paused" },
+        on_hold: { type: "boolean", description: "The company suspended this person: listed only with ?on_hold=true (always false without it), and switching into it answers 403 not_member" },
     },
 });
 
