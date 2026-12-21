@@ -126,6 +126,14 @@ export interface AssignmentView {
     created_date: string;
 }
 
+/** A person of a client who can receive the workspace, as the route answers it. */
+export interface PossibleOwnerView {
+    user_id: string;
+    first_name: string | null;
+    last_name: string | null;
+    email: string;
+}
+
 /** A row of the overview of the workspaces of an agency. */
 export interface OverviewItem {
     id: string;
@@ -602,6 +610,32 @@ export class AgencyService {
     //*************************************** */
     //   Transfer and the decision of the client
     //*************************************** */
+
+    /**
+     * GET /organization/clients/:id/possible_owners: the people the workspace [clientId] can be handed over to, by name, so the screen offers a
+     * list instead of asking for an email. The same rule as transfer(): an active direct member with an active account who is not a person of
+     * the agency. Whoever can be here was invited by the agency, so it says nothing the agency does not know.
+     */
+    async possibleOwners(agencyId: string, clientId: string, page: number, size: number): Promise<{ rows: PossibleOwnerView[]; total: number }> {
+        await this.agencyRow(null, agencyId, false);
+        const client = await this.childRow(null, agencyId, clientId);
+        // After the transfer the people of the workspace are not the agency's to see
+        if (client.transferred_at !== null && client.transferred_at !== undefined) {
+            throw new OrganizationRuleError("client_already_transferred", "This workspace was handed over already");
+        }
+        const manager = await this.db();
+        const from = "FROM organization_members m INNER JOIN users u ON u.id = m.user_id AND u.is_deleted = 0 AND u.account_status = 'active' " +
+            "WHERE m.organization_id = ? AND m.status = 'active' AND m.is_deleted = 0 AND NOT EXISTS (SELECT 1 FROM organization_members a " +
+            "WHERE a.organization_id = ? AND a.user_id = m.user_id AND a.status <> 'removed' AND a.is_deleted = 0)";
+        const [count] = await manager.query(`SELECT COUNT(*) AS n ${from}`, [clientId, agencyId]);
+        const rows: any[] = await manager.query(
+            `SELECT u.id, u.first_name, u.last_name, u.email ${from} ORDER BY u.first_name, u.last_name, u.id LIMIT ? OFFSET ?`,
+            [clientId, agencyId, size, (page - 1) * size]);
+        return {
+            total: Number(count?.n ?? 0),
+            rows: rows.map(row => ({ user_id: String(row.id), first_name: row.first_name ?? null, last_name: row.last_name ?? null, email: String(row.email) })),
+        };
+    }
 
     /**
      * POST /organization/clients/:id/transfer { email | user_id, confirm }: the agency hands the workspace over to a person of its client, who

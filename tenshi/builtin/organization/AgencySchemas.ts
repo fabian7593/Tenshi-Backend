@@ -53,6 +53,13 @@ export const CLIENT_ASSIGNMENT = namedSchema("ClientAssignment", {
     },
 });
 
+/** A person of the client who can become the owner of the workspace. */
+export const POSSIBLE_OWNER = namedSchema("ClientPossibleOwner", {
+    type: "object",
+    required: ["user_id", "first_name", "last_name", "email"],
+    properties: { user_id: text(), first_name: maybeText(), last_name: maybeText(), email: text() },
+});
+
 /** A row of the overview: one client workspace with its grouped numbers. */
 export const OVERVIEW_ITEM = namedSchema("ClientOverviewItem", {
     type: "object",

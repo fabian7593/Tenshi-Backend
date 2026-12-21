@@ -113,6 +113,15 @@ export default class AgencyController extends ActionController {
         });
     }
 
+    /** GET /organization/clients/:id/possible_owners?page=&size= */
+    async possibleOwners(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const { page, size } = pageOf(reqHandler.getRequest());
+            const { rows, total } = await this.agency.possibleOwners(activeOrganizationOf(jwt, "Organization"), clientIdParam(reqHandler.getRequest()), page, size);
+            return httpExec.successAction(rows, ConstMessagesJson.AGENCY_POSSIBLE_OWNERS, paginationOf(total, page, size));
+        });
+    }
+
     /** POST /organization/clients/:id/transfer { email | user_id, confirm } */
     async transfer(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
