@@ -290,13 +290,20 @@ export class RagService {
         await this.chunks.removeOf(documentId);
     }
 
-    /** Deletes a document of [space] (null = any of the organization): it is marked deleted and its chunks and vectors go. */
+    /**
+     * Deletes a document of [space] (null = any of the organization): it is marked deleted (its row keeps its key and its
+     * revisions), and its text, chunks and vectors go, with the text read from its file (the extraction of the module
+     * uploads). The person was told it cannot be undone: nothing of what it said is kept.
+     */
     async remove(space: string | null, id: number): Promise<RagDocument> {
-        return withTransaction(async () => {
+        return withTransaction(async (manager) => {
             const document = await this.documents.findVisible(id, space);
             if (document === null) throw new RagError("NOT_FOUND", "Document not found");
             await this.removeChunks(document.id);
-            await this.documents.patch(document.id, { is_deleted: true, chunk_count: 0 });
+            await this.documents.patch(document.id, { is_deleted: true, chunk_count: 0, content: "" });
+            if (document.extraction_id !== null && isModuleLoaded("uploads")) {
+                await manager.query("UPDATE text_extractions SET text = NULL WHERE id = ?", [document.extraction_id]);
+            }
             return document;
         });
     }

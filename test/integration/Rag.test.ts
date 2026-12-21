@@ -236,6 +236,8 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
         const deleted = await documentOf(first.document.id);
         expect(Boolean(deleted.is_deleted)).toBe(true);
         expect(deleted.chunk_count).toBe(0);
+        // "It cannot be undone": its text does not stay behind
+        expect(deleted.content).toBe('');
         expect(await chunksOf(first.document.id)).toEqual([]);
         await expect(rag.remove(bob.space, first.document.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
         await expect(rag.get(alice.space, first.document.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
