@@ -263,7 +263,9 @@ registerCsvImporter({
 ```
 
 - `GET /imports/importers/customers` lo da en el idioma de `Accept-Language`: su `label`, y cada columna con `field`, `header`, `aliases`, `label`, `hint` y `required`. Un nombre desconocido es un 404.
-- `POST /imports/preview` con `{ "importer", "upload_id", "columns" }` **no guarda nada**. `columns` dice qué encabezado del archivo llena cada campo (`{ "email": "Mail" }`, y `""` deja fuera un campo opcional); vacío, cada campo toma la columna con su encabezado o uno de sus alias. Lee como máximo `UPLOADS.IMPORT_PREVIEW_ROWS` filas (`complete: false` cuando el archivo tiene más) y responde:
+- **Los archivos que la gente tiene de verdad.** Lo que separa las columnas (coma, punto y coma, tabulador o `|`) se encuentra en la primera línea de cada archivo, y un archivo que no es UTF-8 se lee con las letras de Windows: el CSV de Excel en español o portugués (punto y coma, tildes de Windows) funciona tal cual. Un importador que solo acepta uno dice `delimiter: ";"`; `GET /imports/importers/:name` lo responde (`null`: cualquiera).
+- Lo que está mal en una fila sale en el idioma de la persona (`Name is required`, `Falta Nombre`), y nunca con el mensaje de la base de datos: una fila repetida dice que ya existe una igual.
+- `POST /imports/preview` con `{ "importer", "upload_id", "columns" }` **no guarda nada**. `columns` dice qué encabezado del archivo llena cada campo (`{ "email": "Mail" }`, y `""` deja fuera un campo opcional); vacío, cada campo toma la columna con su encabezado, uno de sus alias, o el nombre (`label`) que tiene en la pantalla, en cualquier idioma. Lee como máximo `UPLOADS.IMPORT_PREVIEW_ROWS` filas (`complete: false` cuando el archivo tiene más) y responde:
 
 ```json
 {

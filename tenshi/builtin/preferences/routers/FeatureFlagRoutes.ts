@@ -26,14 +26,14 @@ class FeatureFlagRoutes extends GenericRoutes {
             summary: "Every feature flag, described (read only, for the super admin)",
             description: "FEATURE_FLAGS of the configuration is the only place that changes a flag; this list only shows it. reach: off (ENABLED false: nobody, the " +
                 "plans neither), everyone, some (some roles, some people, a share of the people and/or the plans that include it) or plans_only (not in " +
-                "FEATURE_FLAGS: only the plans that include it). people is how many user ids FEATURE_FLAGS lists (never the ids). Role and plan names in the " +
+                "FEATURE_FLAGS: only the plans that include it). people is how many user ids FEATURE_FLAGS lists (never the ids). label is its name for people (NAME), null without one. Texts, role and plan names in the " +
                 "language of Accept-Language. Needs module.read (the permission of GET /app/modules).",
             response: {
                 type: "object", required: ["flags"], properties: {
                     flags: {
                         type: "array", items: {
                             type: "object", properties: {
-                                name: { type: "string" }, description: { type: "string" },
+                                name: { type: "string" }, label: { type: ["string", "null"] }, description: { type: "string" },
                                 reach: { type: "string", enum: ["off", "everyone", "some", "plans_only"] },
                                 roles: { type: "array", items: { type: "object", properties: { code: { type: "string" }, name: { type: "string" } } } },
                                 people: { type: "integer" }, percentage: { type: ["number", "null"] },
@@ -45,9 +45,9 @@ class FeatureFlagRoutes extends GenericRoutes {
             },
             responseExample: {
                 flags: [
-                    { name: "branding", description: "Only for the plans that include it", reach: "some", roles: [], people: 0, percentage: 0, plans: [{ code: "pro", name: "Pro" }] },
-                    { name: "new_dashboard", description: "Half of the people see it", reach: "some", roles: [], people: 0, percentage: 50, plans: [] },
-                    { name: "beta_reports", description: "", reach: "off", roles: [], people: 0, percentage: null, plans: [] },
+                    { name: "branding", label: null, description: "Only for the plans that include it", reach: "some", roles: [], people: 0, percentage: 0, plans: [{ code: "pro", name: "Pro" }] },
+                    { name: "new_dashboard", label: "The new dashboard", description: "Half of the people see it", reach: "some", roles: [], people: 0, percentage: 50, plans: [] },
+                    { name: "beta_reports", label: null, description: "", reach: "off", roles: [], people: 0, percentage: null, plans: [] },
                 ],
             },
         });

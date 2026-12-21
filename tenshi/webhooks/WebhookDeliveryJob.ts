@@ -97,10 +97,10 @@ export class WebhookDeliveryJob {
             await this.endpoints.markWorking(endpoint.id);
             return;
         }
-        if (!test) {
-            if (finalFailure) await this.countFailure(endpoint);
-            else await this.endpoints.markFailing(endpoint.id, new Date());
-        }
+        // The person who sent a test reads there why it did not arrive: nothing failed in the platform, nothing to run again
+        if (test) return;
+        if (finalFailure) await this.countFailure(endpoint);
+        else await this.endpoints.markFailing(endpoint.id, new Date());
         const message = `The webhook delivery ${delivery.id} to endpoint ${endpoint.id} failed: ${result.error}`;
         throw blocked ? new PermanentJobError(message) : new Error(message);
     }

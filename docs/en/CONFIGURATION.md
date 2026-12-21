@@ -980,7 +980,8 @@ One entry per flag; the name is yours. A flag written as `true` or `false` inste
 | `FEATURE_FLAGS.<name>.ROLES` | string array | `[]` | live | — | Role codes that always get it. |
 | `FEATURE_FLAGS.<name>.USERS` | string array | `[]` | live | — | User ids that always get it. |
 | `FEATURE_FLAGS.<name>.PERCENTAGE` | number 0-100 or null | `null` (= everybody) | live | — | Share of the other users that get it (the same user always gets the same answer). Values outside 0-100 are cut. |
-| `FEATURE_FLAGS.<name>.DESCRIPTION` | string | `""` | live | — | What the flag is for. |
+| `FEATURE_FLAGS.<name>.NAME` | string or object | `""` | live | — | How the screen **Feature flags** calls it: a text, or one per language (`{ "en": "New dashboard", "es": "Tablero nuevo" }`). Without it, the key read as words. |
+| `FEATURE_FLAGS.<name>.DESCRIPTION` | string or object | `""` | live | — | What the flag is for, in one line: a text, or one per language. |
 
 See [Platform: config, flags, UDC, health, preferences](modules/platform.md).
 

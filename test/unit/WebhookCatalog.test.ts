@@ -158,6 +158,9 @@ describe('a destination that keeps failing pauses by itself', () => {
         // A test that fails does not count
         await attempt(100, true);
         expect(state.failures).toBe(1);
+        // ...and its job ends well: the person reads the result, and the platform has nothing to run again
+        await expect(job.run({ deliveryId: 101 }, { jobId: 2, type: 'webhook.deliver', queue: 'webhooks', attempt: 1, maxAttempts: 1, isLastAttempt: true })).resolves.toBeUndefined();
+        await expect(job.run({ deliveryId: 4 }, { jobId: 3, type: 'webhook.deliver', queue: 'webhooks', attempt: 1, maxAttempts: 3, isLastAttempt: false })).rejects.toThrow('answered 500');
         await attempt(2, true);
         expect(state).toEqual(expect.objectContaining({ failures: 2, paused: true }));
         expect(published).toHaveBeenCalledWith('webhook.endpoint_paused', expect.objectContaining({ endpointId: 9, organizationId: 'org-a', userId: 'u1', failures: 2 }));

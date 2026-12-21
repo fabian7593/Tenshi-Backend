@@ -11,7 +11,9 @@ import { PermanentJobError } from "tenshi/queue/JobErrors";
 import { OwnedTaskRepository } from "tenshi/uploads/OwnedTaskRepository";
 import { UploadRepository } from "tenshi/uploads/UploadRepository";
 import { uploadOwnerOf } from "tenshi/uploads/UploadSettings";
-import { CsvImporter, getCsvImporter } from "tenshi/imports/CsvImporters";
+import { CsvColumn, CsvImporter, getCsvImporter } from "tenshi/imports/CsvImporters";
+import { invalidText, notSavedText, requiredText } from "tenshi/imports/ImportTexts";
+import { languageOfUser } from "tenshi/i18n/PersonLanguage";
 import { CsvFormatError, readCsvRecords } from "tenshi/imports/CsvParser";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 import { eventBus } from "tenshi/events/EventBus";
@@ -76,18 +78,35 @@ function headerKey(text: string): string {
     return text.trim().toLowerCase();
 }
 
+/** The names of the column a person reads on the screen, in every language it has: a file may use them as its headers. */
+function namesOnScreen(column: CsvColumn): string[] {
+    const label = column.label;
+    if (label === undefined || label === null) return [];
+    return typeof label === "string" ? [label] : Object.values(label).filter((text): text is string => typeof text === "string");
+}
+
 /**
  * Which field each position of a record fills, and the required columns the file lacks. A field the person matched
- * ([chosen]) takes that column of the file ("" = not imported); the others are found by their header and aliases.
+ * ([chosen]) takes that column of the file ("" = not imported); the others are found by their header, their aliases and
+ * the name they have on the screen.
  */
 export function mapHeader(importer: CsvImporter<any>, headers: string[], chosen: ColumnChoice | null = null): { positions: Array<{ index: number; column: CsvImporter<any>["columns"][number] }>; missing: string[] } {
     const byHeader = new Map(headers.map((header, index) => [headerKey(header), index]));
     const positions: Array<{ index: number; column: CsvImporter<any>["columns"][number] }> = [];
     const missing: string[] = [];
+    // A header that is the name or an alias of a field is of that field, whatever another one is called on the screen
+    const own = new Map<number, CsvColumn>();
+    for (const column of importer.columns) {
+        for (const name of [column.header, ...(column.aliases ?? [])].map(headerKey)) {
+            const index = byHeader.get(name);
+            if (index !== undefined) own.set(index, column);
+        }
+    }
     for (const column of importer.columns) {
         const picked = chosen !== null && Object.prototype.hasOwnProperty.call(chosen, column.field) ? chosen[column.field] : null;
-        const names = picked !== null ? (picked.trim() === "" ? [] : [headerKey(picked)]) : [column.header, ...(column.aliases ?? [])].map(headerKey);
-        const found = names.map(name => byHeader.get(name)).find(index => index !== undefined);
+        const names = picked !== null ? (picked.trim() === "" ? [] : [headerKey(picked)])
+            : [column.header, ...(column.aliases ?? []), ...namesOnScreen(column)].map(headerKey);
+        const found = names.map(name => byHeader.get(name)).find(index => index !== undefined && (picked !== null || !own.has(index) || own.get(index) === column));
         if (found !== undefined) {
             positions.push({ index: found, column });
         } else if (column.required) {
@@ -98,19 +117,19 @@ export function mapHeader(importer: CsvImporter<any>, headers: string[], chosen:
 }
 
 /** A row from the fields of one record: the object, or what is wrong with it. */
-export async function buildRow(importer: CsvImporter<any>, positions: ReturnType<typeof mapHeader>["positions"], fields: string[]): Promise<{ row: Record<string, unknown> | null; errors: string[] }> {
+export async function buildRow(importer: CsvImporter<any>, positions: ReturnType<typeof mapHeader>["positions"], fields: string[], language: string = "en"): Promise<{ row: Record<string, unknown> | null; errors: string[] }> {
     const row: Record<string, unknown> = {};
     const errors: string[] = [];
     for (const { index, column } of positions) {
         const text = (fields[index] ?? "").trim();
         if (text === "") {
-            if (column.required) errors.push(`${column.header} is required`);
+            if (column.required) errors.push(requiredText(column, language));
             continue;
         }
         try {
             row[column.field] = column.parse ? column.parse(text) : text;
         } catch (error: any) {
-            errors.push(`${column.header}: ${String(error?.message ?? "is not valid").slice(0, 150)}`);
+            errors.push(invalidText(column, error?.message, language));
         }
     }
     if (errors.length === 0 && importer.validate) {
@@ -211,6 +230,7 @@ export class ImportService {
             const file = await getFileStorage().read(row.source_key);
             if (file === null) throw new ImportError("NOT_FOUND", "The file is not in the storage");
 
+            const language = await languageOfUser(row.user_id);
             let mapping: ReturnType<typeof mapHeader> | null = null;
             let batch: Array<{ line: number; row: Record<string, unknown> }> = [];
             const flush = async () => {
@@ -227,7 +247,7 @@ export class ImportService {
                             await withTransaction(manager => saveBatch(importer, [item.row], manager));
                             imported++;
                         } catch (error: any) {
-                            fail(item.line, [`could not be saved: ${String(error?.message ?? "database error").slice(0, 150)}`]);
+                            fail(item.line, [notSavedText(error, language)]);
                         }
                     }
                 }
@@ -244,7 +264,7 @@ export class ImportService {
                     continue;
                 }
                 processed++;
-                const built = await buildRow(importer, mapping.positions, record.fields);
+                const built = await buildRow(importer, mapping.positions, record.fields, language);
                 if (built.row === null) {
                     fail(record.line, built.errors);
                 } else {

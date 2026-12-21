@@ -79,7 +79,7 @@ export async function previewRecords(importer: CsvImporter<any>, stream: AsyncIt
                 break;
             }
             preview.rows_checked++;
-            const built = await buildRow(importer, mapping.positions, record.fields);
+            const built = await buildRow(importer, mapping.positions, record.fields, language);
             if (built.row === null) {
                 preview.failed_rows++;
                 if (preview.problems.length < PREVIEW_PROBLEMS) preview.problems.push({ line: record.line, errors: built.errors });

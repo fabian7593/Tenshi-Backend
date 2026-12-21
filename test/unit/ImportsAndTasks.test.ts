@@ -4,6 +4,7 @@ import { DataImport } from '@TenshiJS/entity/DataImport';
 import { clearCsvImporters, CsvImporter, describeImporter, importerText, registerCsvImporter } from '@TenshiJS/imports/CsvImporters';
 import { columnChoiceOf, ImportError, mapHeader, readColumnChoice } from '@TenshiJS/imports/ImportService';
 import { previewRecords } from '@TenshiJS/imports/ImportPreview';
+import { notSavedText } from '@TenshiJS/imports/ImportTexts';
 import { csvCell, errorsCsv, errorsFileName, problemsOf } from '@TenshiJS/imports/ImportErrorsFile';
 import { importOutcome } from '@TenshiJS/imports/ImportTask';
 import { clearTaskKinds, describeTask, registerTaskKind, settledOutcomeOf, STATUSES_OF, taskStateOf } from '@TenshiJS/queue/TaskKinds';
@@ -68,7 +69,7 @@ describe('the columns a person matches', () => {
     it('describes an importer in the language of the person (English when it has no text for it)', () => {
         registerCsvImporter(IMPORTER);
         expect(describeImporter(IMPORTER, 'es')).toEqual({
-            name: 'people', label: 'Personas', delimiter: ',',
+            name: 'people', label: 'Personas', delimiter: null,
             columns: [
                 { field: 'name', header: 'name', aliases: [], label: 'Nombre', hint: null, required: true },
                 { field: 'email', header: 'email', aliases: ['e-mail'], label: 'Email', hint: 'Where they get the invitation', required: true },
@@ -89,7 +90,7 @@ describe('the preview of an import', () => {
         const preview = await previewRecords(IMPORTER, streamOf(csv), { name: 'Full name' }, 'en', 100);
         expect(preview).toMatchObject({
             importer: 'people', headers: ['Full name', 'E-mail', 'Age'], missing: [], rows_checked: 4, complete: true, good_rows: 2, failed_rows: 2,
-            problems: [{ line: 3, errors: ['name is required'] }, { line: 4, errors: ['age: is not a whole number'] }],
+            problems: [{ line: 3, errors: ['Name is required'] }, { line: 4, errors: ['age: is not a whole number'] }],
         });
         expect(preview.columns).toEqual([
             { field: 'name', label: 'Name', required: true, header: 'Full name' },
@@ -110,6 +111,20 @@ describe('the preview of an import', () => {
         expect(missing.columns.find(column => column.field === 'name')?.header).toBeNull();
     });
 
+    it('takes the names of the screen as headers, and says what is wrong in the language of the person', async () => {
+        const spanish = await previewRecords(IMPORTER, streamOf('Nombre;Email\nAna;a@example.com\n;b@example.com\n'), null, 'es', 100);
+        expect(spanish).toMatchObject({ headers: ['Nombre', 'Email'], missing: [], good_rows: 1, failed_rows: 1, problems: [{ line: 3, errors: ['Falta Nombre'] }] });
+        // The name of a field wins over what another one is called on the screen
+        const crossed = { ...IMPORTER, columns: [{ field: 'code', header: 'code', label: 'name' }, { field: 'name', header: 'name', required: true }] };
+        expect(mapHeader(crossed, ['name']).positions.map(item => item.column.field)).toEqual(['name']);
+    });
+
+    it('never shows the message of the database for a row that was not saved', () => {
+        expect(notSavedText({ code: 'ER_DUP_ENTRY', message: "Duplicate entry 'a' for key 'UQ_x'" }, 'es')).toBe('no se pudo guardar: ya existe uno igual');
+        expect(notSavedText(new Error("Column 'x' cannot be null"), 'en')).toBe('could not be saved');
+        expect(notSavedText(null, 'fr')).toBe('could not be saved');
+    });
+
     it('refuses an empty file and a broken one in words', async () => {
         await expect(previewRecords(IMPORTER, streamOf(''), null, 'en', 10)).rejects.toMatchObject({ code: 'INVALID_FILE' });
         await expect(previewRecords(IMPORTER, streamOf('name,email\n"never closed,a@x\n'), null, 'en', 10)).rejects.toMatchObject({ code: 'INVALID_FILE' });
@@ -123,6 +138,7 @@ describe('the file of the rows with errors', () => {
         expect(text.slice(1).split('\r\n')).toEqual(['name,email,Problem', `"'=HYPERLINK(""x"")","a,b",email is not valid; x`, '']);
         // Without the file: the line and the problem
         expect(errorsCsv(null, [], [{ line: 9, errors: ['bad'] }]).slice(1)).toBe('Line,Problem\r\n9,bad\r\n');
+        expect(errorsCsv(null, [], [{ line: 9, errors: ['mal'] }], ';', 'es').slice(1)).toBe('Fila;Problema\r\n9;mal\r\n');
         // A delimiter of the importer
         expect(errorsCsv(['a'], [{ line: 2, fields: ['x;y'] }], [{ line: 2, errors: ['e'] }], ';').slice(1)).toBe('a;Problem\r\n"x;y";e\r\n');
     });

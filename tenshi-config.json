@@ -453,9 +453,12 @@
         }
     },
     "FEATURE_FLAGS": {
-        "new_dashboard": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 50, "DESCRIPTION": "Example: half of the users see it" },
-        "beta_reports": { "ENABLED": false, "ROLES": [], "USERS": [], "PERCENTAGE": null, "DESCRIPTION": "Example: turned off" },
-        "branding": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 0, "DESCRIPTION": "Example: only for the plans that include it (a kill switch: ENABLED false turns it off for every plan)" }
+        "new_dashboard": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 50,
+            "NAME": { "en": "New dashboard (example)", "es": "Tablero nuevo (ejemplo)", "pt-BR": "Painel novo (exemplo)", "zh-CN": "新仪表板（示例）", "ja": "新しいダッシュボード（例）" },
+            "DESCRIPTION": { "en": "Half of the people see it", "es": "La mitad de la gente lo ve", "pt-BR": "Metade das pessoas vê", "zh-CN": "一半的人可以看到", "ja": "半分の人に表示されます" } },
+        "beta_reports": { "ENABLED": false, "ROLES": [], "USERS": [], "PERCENTAGE": null,
+            "NAME": { "en": "Reports in testing (example)", "es": "Reportes en prueba (ejemplo)", "pt-BR": "Relatórios em teste (exemplo)", "zh-CN": "测试中的报表（示例）", "ja": "テスト中のレポート（例）" } },
+        "branding": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 0 }
     },
     "PREFERENCES": {
         "LANGUAGES": ["en", "es", "pt-BR", "zh-CN", "ja"],

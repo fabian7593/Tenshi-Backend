@@ -36,7 +36,7 @@ export default class FeatureFlagController extends ActionController {
                 const role = roles.find(row => row.code === code);
                 return role ? roleTextIn({ name: role.name, description: role.description, textsKey: role.texts_key }, language).name : code;
             };
-            return httpExec.successAction({ flags: describeFeatureFlags(flags, plans, roleName) }, ConstHTTPRequest.GET_ALL_SUCCESS);
+            return httpExec.successAction({ flags: describeFeatureFlags(flags, plans, roleName, language) }, ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }
 

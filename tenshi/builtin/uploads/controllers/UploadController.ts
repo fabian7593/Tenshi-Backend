@@ -166,7 +166,7 @@ export default class UploadController extends ActionController {
     /** GET /uploads/storage: the space in use and the limits, for the super admin (upload.storage) */
     async storage(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ httpExec }) =>
-            httpExec.successAction(await storageOverview(), ConstHTTPRequest.GET_ALL_SUCCESS));
+            httpExec.successAction(await storageOverview(this.textLanguage(reqHandler)), ConstHTTPRequest.GET_ALL_SUCCESS));
     }
 
     /** GET /imports?page=&size= */

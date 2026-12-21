@@ -1,4 +1,4 @@
-import { StringDecoder } from "string_decoder";
+import { CsvDecoder, delimiterOf } from "tenshi/imports/CsvText";
 
 /*
     A streaming CSV reader (RFC 4180): the file is fed in pieces and a record is returned as soon as
@@ -149,18 +149,38 @@ export class CsvParser {
     }
 }
 
-/** Reads a whole stream of bytes as records, together with the bytes read so far (for a progress bar). */
-export async function* readCsvRecords(stream: AsyncIterable<Buffer | string>, options: CsvParserOptions = {}): AsyncGenerator<{ record: CsvRecord; bytesRead: number }> {
-    const parser = new CsvParser(options);
-    const decoder = new StringDecoder("utf8");
+/** The most text read before the first line ends, to find what separates its columns */
+const DELIMITER_SAMPLE = 64 * 1024;
+
+/**
+ * Reads a whole stream of bytes as records, together with the bytes read so far (for a progress bar) and what separates
+ * the columns: the one of the options, or the one the first line of the file uses. The letters are UTF-8 or, when the
+ * file is not, the ones a spreadsheet of Windows writes.
+ */
+export async function* readCsvRecords(stream: AsyncIterable<Buffer | string>, options: CsvParserOptions = {}): AsyncGenerator<{ record: CsvRecord; bytesRead: number; delimiter: string }> {
+    const decoder = new CsvDecoder();
+    let delimiter = options.delimiter ?? "";
+    let parser = options.delimiter === undefined ? null : new CsvParser(options);
+    let waiting = "";
     let bytesRead = 0;
+
+    const feed = (text: string, ended: boolean): CsvRecord[] => {
+        if (parser !== null) return parser.push(text);
+        waiting += text;
+        const found = delimiterOf(waiting, ended || waiting.length > DELIMITER_SAMPLE);
+        if (found === null) return [];
+        delimiter = found;
+        parser = new CsvParser({ ...options, delimiter });
+        const sample = waiting;
+        waiting = "";
+        return parser.push(sample);
+    };
+
     for await (const chunk of stream) {
         const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
         bytesRead += buffer.length;
-        for (const record of parser.push(decoder.write(buffer))) {
-            yield { record, bytesRead };
-        }
+        for (const record of feed(decoder.write(buffer), false)) yield { record, bytesRead, delimiter };
     }
-    for (const record of parser.push(decoder.end())) yield { record, bytesRead };
-    for (const record of parser.finish()) yield { record, bytesRead };
+    for (const record of feed(decoder.end(), true)) yield { record, bytesRead, delimiter };
+    for (const record of parser!.finish()) yield { record, bytesRead, delimiter };
 }

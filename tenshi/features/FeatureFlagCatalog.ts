@@ -1,4 +1,5 @@
 import type { FeatureFlagConfig } from "tenshi/config/ConfigManager";
+import { projectText } from "tenshi/i18n/ProjectTexts";
 
 /*
     Phase 4, step 7: every feature flag described for people, for the read-only Feature flags screen of the super admin (GET
@@ -17,6 +18,8 @@ export type FlagReach = "off" | "everyone" | "some" | "plans_only";
 
 export interface FlagDescription {
     name: string;
+    /** Its name for people, when the project gave one (NAME); null = the screen says it its own way */
+    label: string | null;
     description: string;
     reach: FlagReach;
     /** The roles that always get it, with their names */
@@ -40,6 +43,7 @@ export function describeFeatureFlags(
     flags: Record<string, FeatureFlagConfig>,
     plans: ReadonlyArray<PlanOfFlags>,
     roleName: (code: string) => string,
+    language: string = "en",
 ): FlagDescription[] {
     const plansOf = (name: string) => plans.filter(plan => plan.features.includes(name)).map(plan => ({ code: plan.code, name: plan.name }));
     const names = new Set([...Object.keys(flags), ...plans.flatMap(plan => plan.features)]);
@@ -47,13 +51,14 @@ export function describeFeatureFlags(
         const flag = flags[name];
         const included = plansOf(name);
         if (flag === undefined) {
-            return { name, description: "", reach: "plans_only", roles: [], people: 0, percentage: null, plans: included };
+            return { name, label: null, description: "", reach: "plans_only", roles: [], people: 0, percentage: null, plans: included };
         }
         const targeted = flag.ROLES.length > 0 || flag.USERS.length > 0 || flag.PERCENTAGE !== null;
         const reach: FlagReach = !flag.ENABLED ? "off" : targeted ? "some" : "everyone";
         return {
             name,
-            description: flag.DESCRIPTION ?? "",
+            label: projectText(flag.NAME, language, "") || null,
+            description: projectText(flag.DESCRIPTION, language, ""),
             reach,
             roles: flag.ROLES.map(code => ({ code, name: roleName(code) })),
             people: flag.USERS.length,
