@@ -9,7 +9,7 @@ import { PermissionInfo, PermissionService, RoleInfo, getPermissionService } fro
 import {
     PermissionGrant, RoleActor, RoleRuleError, assertCanGrant, assertCanManageLevel, permissionsHeldBy,
 } from "@TenshiJS/rbac/RoleGuard";
-import { roleTextChange, roleTextIn } from "@TenshiJS/rbac/RoleTexts";
+import { roleNameIn, roleTextChange, roleTextIn } from "@TenshiJS/rbac/RoleTexts";
 import { Language } from "@TenshiJS/i18n/Languages";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
@@ -47,6 +47,8 @@ export interface CompanyRoleView {
     /** template: the global one; customized: the company's copy of a template; own: made by the company */
     kind: "template" | "customized" | "own";
     based_on: string | null;
+    /** The name of that template as the person reads it, for the screens; null for a role that is not a copy */
+    based_on_name: string | null;
     /** The company may give it to its members */
     assignable: boolean;
     /** A template the company can copy and edit (or a copy / own role, always) */
@@ -88,11 +90,13 @@ export class OrganizationRoleService {
         return actor.isSuperAdmin || role.level < actor.level || role.code === actor.roleCode;
     }
 
-    private view(role: RoleInfo, kind: CompanyRoleView["kind"], actor: RoleActor, members: Map<string, number>, language: Language, withPermissions: boolean): CompanyRoleView {
+    private view(role: RoleInfo, kind: CompanyRoleView["kind"], actor: RoleActor, members: Map<string, number>, language: Language, withPermissions: boolean,
+                 templates: readonly RoleInfo[]): CompanyRoleView {
         const enabled = this.enabled();
         const editable = enabled && kind !== "template" ? true : enabled && role.orgEditable === true;
         const view: CompanyRoleView = {
             code: role.code, ...roleTextIn(role, language), level: role.level, kind, based_on: role.basedOn ?? null,
+            based_on_name: role.basedOn ? roleNameIn(templates.find(template => template.code === role.basedOn) ?? null, language) : null,
             assignable: role.isOrgAssignable === true,
             // Only what the actor may manage (the level rule) is editable for it
             editable: editable && (actor.isSuperAdmin || role.level < actor.level),
@@ -114,16 +118,17 @@ export class OrganizationRoleService {
         const members = await this.memberCounts(organizationId);
         const own = new Map((await this.permissions.organizationRoles(organizationId)).map(role => [role.code, role]));
         const views: CompanyRoleView[] = [];
-        for (const template of await this.permissions.roles()) {
+        const templates = await this.permissions.roles();
+        for (const template of templates) {
             // The templates a company can give, and the ones it can edit
             if (template.isOrgAssignable !== true && template.orgEditable !== true) continue;
             const copy = own.get(template.code);
-            if (copy !== undefined && this.enabled()) views.push(this.view(copy, "customized", actor, members, language, false));
-            else views.push(this.view(template, "template", actor, members, language, false));
+            if (copy !== undefined && this.enabled()) views.push(this.view(copy, "customized", actor, members, language, false, templates));
+            else views.push(this.view(template, "template", actor, members, language, false, templates));
             own.delete(template.code);
         }
         // What is left are roles of its own (and the copies when the switch is off: they stay stored, the template works)
-        for (const role of own.values()) views.push(this.view(role, role.basedOn ? "customized" : "own", actor, members, language, false));
+        for (const role of own.values()) views.push(this.view(role, role.basedOn ? "customized" : "own", actor, members, language, false, templates));
         return views.filter(view => this.visible(actor, view)).sort((a, b) => b.level - a.level || a.code.localeCompare(b.code));
     }
 
@@ -133,7 +138,7 @@ export class OrganizationRoleService {
         if (role === null || (role.systemKey === "super_admin") || (role.organizationId == null && role.isOrgAssignable !== true && role.orgEditable !== true)) throw notFound();
         if (!this.visible(actor, role)) throw notFound();
         const kind = role.organizationId ? (role.basedOn ? "customized" : "own") : "template";
-        return this.view(role, kind, actor, await this.memberCounts(organizationId), language, true);
+        return this.view(role, kind, actor, await this.memberCounts(organizationId), language, true, await this.permissions.roles());
     }
 
     //*************************************** */
@@ -323,7 +328,11 @@ export class OrganizationRoleService {
         return this.get(actor, organizationId, code, language);
     }
 
-    /** DELETE /organization_role/delete?code=: a role of the company's own that nobody has and no invitation offers. */
+    /**
+     * DELETE /organization_role/delete?code=: a role of the company's own that nobody has: no member, no invitation that can still be accepted
+     * (an expired one holds nothing) and no agency that stays as a collaborator with it. The rule of the team access for the role goes with it,
+     * so a new role with the same code never inherits the access to the clients.
+     */
     async remove(actor: RoleActor, organizationId: string, code: string, context: EventContext): Promise<{ code: string }> {
         this.assertEnabled();
         await withTransaction(async (manager) => {
@@ -335,10 +344,13 @@ export class OrganizationRoleService {
             const [members] = await manager.query(
                 "SELECT COUNT(*) AS n FROM organization_members WHERE organization_id = ? AND role_code = ? AND status <> 'removed' AND is_deleted = 0", [organizationId, code]);
             const [invitations] = await manager.query(
-                "SELECT COUNT(*) AS n FROM organization_invitations WHERE organization_id = ? AND role_code = ? AND status = 'pending' AND is_deleted = 0", [organizationId, code]);
-            if (Number(members.n) + Number(invitations.n) > 0) {
-                throw new RoleRuleError("role_in_use", "Members or pending invitations still have this role: give them another role first");
+                "SELECT COUNT(*) AS n FROM organization_invitations WHERE organization_id = ? AND role_code = ? AND status = 'pending' AND expires_at > ? AND is_deleted = 0", [organizationId, code, new Date()]);
+            const [collaborator] = await manager.query("SELECT COUNT(*) AS n FROM organizations WHERE id = ? AND collaborator_role = ?", [organizationId, code]);
+            if (Number(members.n) + Number(invitations.n) + Number(collaborator.n) > 0) {
+                throw new RoleRuleError("role_in_use", "Members, pending invitations or the agency that collaborates still have this role: give them another role first");
             }
+            await manager.query("UPDATE organization_agency_rules SET is_deleted = 1, updated_by = ?, updated_date = ? WHERE agency_id = ? AND agency_role_code = ? AND is_deleted = 0",
+                [actor.userId, new Date(), organizationId, code]);
             await manager.query("DELETE FROM role_permissions WHERE role_id = ?", [row.id]);
             await manager.query("DELETE FROM roles WHERE id = ?", [row.id]);
             await bumpStamp(`roles:${organizationId}`, manager);

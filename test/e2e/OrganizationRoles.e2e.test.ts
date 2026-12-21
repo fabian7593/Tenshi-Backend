@@ -158,6 +158,8 @@ describeWithDb('e2e: the roles of a company', () => {
         const copy = await edit('owner', TEAM, { permissions: [{ key: 'organization.member_read', scope: 'all' }], name: 'Teammate' });
         expect(copy.status).toBe(200);
         expect(copy.body.data).toEqual(expect.objectContaining({ code: TEAM, kind: 'customized', based_on: TEAM, name: 'Teammate' }));
+        // The screens say what it is a copy of with the name of the template (here the same text as its code)
+        expect(copy.body.data.based_on_name).toBe(TEAM);
         expect(await rolesInDb(orgs.A, TEAM)).toBe(1);
         // The member did not change anything: the company's version of the role gives it the permission
         expect(await canSeeMembers('member')).toBe(true);
@@ -258,8 +260,9 @@ describeWithDb('e2e: the roles of a company', () => {
         expect(invited.status).toBe(200);
         const used = await api().delete(`/organization_role/delete?code=${X2}`).set(as('owner'));
         expect([used.status, used.body.data.reason]).toEqual([409, 'role_in_use']);
+        // One that expired can no longer be accepted: it does not keep the role
         const ds = await Database.getInstance();
-        await ds.query('DELETE FROM organization_invitations WHERE organization_id = ? AND role_code = ?', [orgs.A, X2]);
+        await ds.query('UPDATE organization_invitations SET expires_at = ? WHERE organization_id = ? AND role_code = ?', [new Date(Date.now() - 60_000), orgs.A, X2]);
         expect((await api().delete(`/organization_role/delete?code=${X2}`).set(as('owner'))).status).toBe(200);
     });
 
