@@ -187,7 +187,7 @@ describeWithDb('e2e phase 4: email, logs and feature flags of the platform', () 
         const res = await api().get('/features/flags').set(as('admin'));
         expect(res.status).toBe(200);
         const flag = res.body.data.flags.find((item: any) => item.name === FLAG);
-        expect(flag).toEqual({ name: FLAG, description: 'The new reports', reach: 'some', roles: [], people: 1, percentage: 20, plans: [] });
+        expect(flag).toEqual({ name: FLAG, label: null, description: 'The new reports', reach: 'some', roles: [], people: 1, percentage: 20, plans: [] });
         expect(JSON.stringify(res.body.data)).not.toContain('someone');
     });
 });

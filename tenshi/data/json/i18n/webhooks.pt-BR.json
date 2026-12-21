@@ -43,7 +43,7 @@
     "event.customer_chat.message_left.title": "Um cliente deixou uma mensagem",
     "event.customer_chat.message_left.description": "O chat do seu site não conseguiu responder e um visitante deixou uma mensagem para sua equipe.",
     "notice.paused.subject": "Um destino de webhooks foi pausado",
-    "notice.paused.message": "As últimas {count} entregas para {destination} falharam, então o Tenshi o pausou. Verifique se o endereço ainda funciona e retome-o.",
+    "notice.paused.message": "As últimas {count} entregas para {destination} falharam, então nós o pausamos. Verifique se o endereço ainda funciona e retome-o.",
     "notice.paused.short": "{destination} continuava falhando e foi pausado.",
     "notice.paused.button": "Ver o destino"
 }

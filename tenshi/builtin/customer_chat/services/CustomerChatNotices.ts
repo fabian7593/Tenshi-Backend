@@ -8,7 +8,7 @@ import { organizationOfSpace } from "@TenshiJS/builtin/customer_chat/services/Cu
 import { CUSTOMER_CHAT_MANAGE_PERMISSION } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatPermissions";
 
 /*
-    Spec 130 (5.10): a visitor asked something the chat could not answer and left an email. The company is told in the app and by
+    Spec 130 (5.10): a visitor left an email (the chat could not answer, or the visitor asked for a person). The company is told in the app and by
     email, with the button to the conversation. Never the email of the visitor nor what it wrote: a notice travels outside, and the
     page checks who opens it.
 */
@@ -23,31 +23,31 @@ export const CUSTOMER_CHAT_OWN_PAGE = "/customer-chat";
 const TEXTS: Readonly<Record<Language, { subject: string; message: string; short: string; open: string }>> = {
     "en": {
         subject: "A visitor left an email in your chat",
-        message: "A visitor of your website asked something the chat could not answer and left an email so your team writes to them. Open the conversation to read it.",
+        message: "A visitor of your website left an email so your team writes to them. Open the conversation to read what they asked.",
         short: "A visitor left an email in the chat for your customers",
         open: "Open the conversation",
     },
     "es": {
         subject: "Un visitante dejó su correo en tu chat",
-        message: "Un visitante de tu sitio preguntó algo que el chat no pudo responder y dejó su correo para que tu equipo le escriba. Abre la conversación para leerla.",
+        message: "Un visitante de tu sitio dejó su correo para que tu equipo le escriba. Abre la conversación para leer lo que preguntó.",
         short: "Un visitante dejó su correo en el chat para tus clientes",
         open: "Abrir la conversación",
     },
     "pt-BR": {
         subject: "Um visitante deixou o e-mail no seu chat",
-        message: "Um visitante do seu site perguntou algo que o chat não soube responder e deixou o e-mail para a sua equipe escrever para ele. Abra a conversa para ler.",
+        message: "Um visitante do seu site deixou o e-mail para a sua equipe escrever para ele. Abra a conversa para ler o que ele perguntou.",
         short: "Um visitante deixou o e-mail no chat para os seus clientes",
         open: "Abrir a conversa",
     },
     "zh-CN": {
         subject: "有访客在你的聊天中留下了邮箱",
-        message: "你网站的一位访客提出了聊天无法回答的问题，并留下了邮箱，希望你的团队回复。打开对话即可查看。",
+        message: "你网站的一位访客留下了邮箱，希望你的团队回复。打开对话即可查看他问了什么。",
         short: "有访客在客户聊天中留下了邮箱",
         open: "打开对话",
     },
     "ja": {
         subject: "訪問者がチャットにメールアドレスを残しました",
-        message: "ウェブサイトの訪問者が、チャットで答えられなかった質問をし、チームから連絡をもらうためにメールアドレスを残しました。会話を開いて確認してください。",
+        message: "ウェブサイトの訪問者が、チームから連絡をもらうためにメールアドレスを残しました。会話を開いて、質問の内容を確認してください。",
         short: "訪問者がお客様向けチャットにメールアドレスを残しました",
         open: "会話を開く",
     },

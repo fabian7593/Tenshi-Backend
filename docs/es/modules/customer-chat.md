@@ -73,7 +73,7 @@ El navegador guarda `session` y la manda con la siguiente pregunta. Cuando `offe
 |---|---|---|
 | Reglas | `aiRulesService().checkQuestion` con las reglas de la empresa | Un tema o una palabra fuera de los límites: el mensaje de las reglas (`out_of_bounds`) |
 | Fuentes | `ragService().searchParts` solo en el espacio de la empresa, filtrado a los documentos elegidos | Nada encontrado: `unknown`, **no se llama al modelo** |
-| Modelo | El prompt `customer_chat.answer` con las fuentes numeradas y las reglas al final | Una respuesta que no cita ninguna fuente: `unknown` |
+| Modelo | El prompt `customer_chat.answer` con las fuentes numeradas y las reglas al final | Una respuesta que no cita ninguna fuente, o que dice `UNKNOWN` (las fuentes no lo responden): `unknown` |
 | Reglas otra vez | `checkAnswer` sobre el texto | Una palabra bloqueada o un competidor: `out_of_bounds` |
 
 Sin herramientas, sin la app, sin reportes, sin memoria, sin las instrucciones de las personas de la empresa. Los números de las fuentes (`[1]`) se quedan con la empresa; el visitante lee el texto.

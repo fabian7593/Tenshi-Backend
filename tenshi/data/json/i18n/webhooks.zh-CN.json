@@ -43,7 +43,7 @@
     "event.customer_chat.message_left.title": "一位客户留了言",
     "event.customer_chat.message_left.description": "你网站的聊天无法回答，一位访客给你的团队留了言。",
     "notice.paused.subject": "一个 webhook 目的地已暂停",
-    "notice.paused.message": "最近 {count} 次发送到 {destination} 都失败了，所以 Tenshi 暂停了它。请检查这个地址是否仍然可用，然后恢复它。",
+    "notice.paused.message": "最近 {count} 次发送到 {destination} 都失败了，所以我们暂停了它。请检查这个地址是否仍然可用，然后恢复它。",
     "notice.paused.short": "{destination} 一直失败，已暂停。",
     "notice.paused.button": "查看目的地"
 }

@@ -7,7 +7,7 @@ import {
 } from '@TenshiJS/builtin/customer_chat/utils/CustomerChatOrigins';
 import { effectiveLimit, monthStart, nextMonthStart } from '@TenshiJS/builtin/customer_chat/services/CustomerChatAccess';
 import { readSettingsInput } from '@TenshiJS/builtin/customer_chat/services/CustomerChatService';
-import { forVisitor } from '@TenshiJS/builtin/customer_chat/services/CustomerChatVisitorService';
+import { forVisitor, saysUnknown } from '@TenshiJS/builtin/customer_chat/services/CustomerChatVisitorService';
 import { routeAllowed } from '@TenshiJS/utils/apiKeyUtils';
 import { moveCustomerChatSpaces } from '@TenshiJS/builtin/customer_chat/services/CustomerChatTenancy';
 
@@ -137,6 +137,13 @@ describe('the chat for the customers: the month and the answer', () => {
     it('shows the visitor the answer without the numbers of the sources', () => {
         expect(forVisitor('Yes, the risotto [1] and the fish [2].')).toBe('Yes, the risotto and the fish.');
         expect(forVisitor('No numbers here')).toBe('No numbers here');
+    });
+
+    it('a model that says the sources do not answer is never shown as an answer, even with a citation around it', () => {
+        expect(saysUnknown('UNKNOWN')).toBe(true);
+        expect(saysUnknown('Lo siento, UNKNOWN [1].')).toBe(true);
+        expect(saysUnknown('Yes, we deliver on Sundays [1].')).toBe(false);
+        expect(saysUnknown('The status is unknown to me [1].')).toBe(false);
     });
 });
 

@@ -72,7 +72,7 @@ The browser keeps `session` and sends it with the next question. When `offer_ema
 |---|---|---|
 | Rules | `aiRulesService().checkQuestion` with the rules of the company | A topic or a word out of bounds: the message of the rules (`out_of_bounds`) |
 | Sources | `ragService().searchParts` on the space of the company only, filtered to the chosen documents | Nothing found: `unknown`, **the model is not called** |
-| Model | The prompt `customer_chat.answer` with the numbered sources and the rules last | An answer that cites no source: `unknown` |
+| Model | The prompt `customer_chat.answer` with the numbered sources and the rules last | An answer that cites no source, or that says `UNKNOWN` (the sources do not answer): `unknown` |
 | Rules again | `checkAnswer` on the text | A blocked word or a competitor: `out_of_bounds` |
 
 No tools, no app, no reports, no memory, no instructions of the people of the company. The numbers of the sources (`[1]`) stay with the company; the visitor reads the text.

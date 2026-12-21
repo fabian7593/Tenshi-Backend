@@ -50,6 +50,14 @@ describe('the catalog of the events', () => {
         expect(new Set(DEFAULT_WEBHOOK_EVENTS.map(name => webhookEventDefinition(name)!.group)).size).toBeGreaterThan(4);
     });
 
+    it('the notice of a paused destination speaks for the app, never with the name of the framework', () => {
+        for (const language of SUPPORTED_LANGUAGES) {
+            const text = translate(language, 'webhooks', 'notice.paused.message', { count: 2, destination: 'Sales sheet' });
+            expect([language, text]).toEqual([language, expect.not.stringContaining('Tenshi')]);
+            expect(text).toContain('Sales sheet');
+        }
+    });
+
     it('the events of a company say which company (organizationId): its destinations receive them only then', () => {
         for (const name of DEFAULT_WEBHOOK_EVENTS) {
             expect([name, webhookEventDefinition(name)!.example]).toEqual([name, expect.objectContaining({ organizationId: expect.any(String) })]);

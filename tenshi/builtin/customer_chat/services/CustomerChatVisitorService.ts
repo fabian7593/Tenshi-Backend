@@ -73,6 +73,14 @@ interface Answered {
 }
 
 /** What the visitor reads: [n] of the sources is for the company (its files are not shown to a visitor). */
+/**
+ * Whether the model said that the sources do not answer (the prompt asks for the word UNKNOWN). A model that apologizes around it, or
+ * cites a source while saying so, still means it: the visitor is offered to leave an email, never a polite "we do not know" as a fact.
+ */
+export function saysUnknown(text: string): boolean {
+    return /\bUNKNOWN\b/.test(text);
+}
+
 export function forVisitor(text: string): string {
     return text.replace(/\s?\[\d{1,3}\]/g, "").replace(/[ \t]+\n/g, "\n").trim();
 }
@@ -252,7 +260,7 @@ export class CustomerChatVisitorService {
                 return { kind: "out_of_bounds", text: await rules.messageOf(companyRules, language), credits };
             }
             // An answer that cites none of the sources is not given as a fact (OWASP LLM09): the visitor may leave an email
-            if (text === "" || extractCitations(text, hits.length).length === 0) return { kind: "unknown", text: "", credits };
+            if (text === "" || saysUnknown(text) || extractCitations(text, hits.length).length === 0) return { kind: "unknown", text: "", credits };
             return { kind: "answer", text: forVisitor(text), credits };
         } catch (error) {
             if (!(error instanceof AIError)) throw error;
