@@ -110,7 +110,7 @@
 
     "organizationInvitationEmailSubject": "你收到了加入 {{ organization }} 的邀请",
     "organizationInvitationEmailTitle": "加入 {{ organization }}",
-    "organizationInvitationEmailMessage": "{{ inviter }} 邀请你加入 {{ companyName }} 上的 {{ organization }}。",
+    "organizationInvitationEmailMessage": "{{ inviter }} 邀请你加入 {{ place }} 上的 {{ organization }}。",
     "organizationInvitationEmailMessage2": "该邀请仅可使用一次，且很快会过期。如果你没有预期收到此邀请，请忽略这封邮件。",
     "organizationInvitationEmailButton": "接受邀请",
 

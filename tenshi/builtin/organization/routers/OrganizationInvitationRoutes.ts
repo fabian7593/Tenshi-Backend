@@ -4,7 +4,7 @@ import OrganizationInvitationController from "@TenshiJS/builtin/organization/con
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { INVITATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { ConstRegex } from "@TenshiJS/consts/Const";
-import { INVITATION_ACCEPTED, INVITATION_DELIVERY, MY_INVITATION, ORGANIZATION_INVITATION } from "@TenshiJS/builtin/organization/OrganizationSchemas";
+import { INVITATION_ACCEPTED, INVITATION_DELIVERY, INVITATION_PREVIEW, MY_INVITATION, ORGANIZATION_INVITATION } from "@TenshiJS/builtin/organization/OrganizationSchemas";
 import { regexFieldSchema } from "@TenshiJS/openapi/RegexSchema";
 
 /**
@@ -17,6 +17,7 @@ import { regexFieldSchema } from "@TenshiJS/openapi/RegexSchema";
  *   POST   /organization_invitation/:id/resend   { send_email? }: a new link for a pending or expired one   (organization.invite)
  *   DELETE /organization_invitation/delete?id=   revokes (cancels) a pending invitation         (organization.invite)
  *   POST   /organization_invitation/accept       { token }: the invited user joins              (any JWT)
+ *   POST   /public/invitation                    { token }: what the invitation of a link says (PUBLIC: API key, no JWT)
  *   GET    /me/invitations                       the invitations waiting for your proven email  (any JWT)
  *   POST   /me/invitations/:id/accept            join with one of them, without the token       (any JWT)
  */
@@ -43,6 +44,8 @@ class OrganizationInvitationRoutes extends GenericRoutes {
         this.router.delete(`${base}/delete`, (req: Request, res: Response) => controller().revoke(this.handler(req, res, "revokeOrganizationInvitation")));
         this.router.post(`${base}/accept`, (req: Request, res: Response) =>
             controller().accept(this.handler(req, res, "acceptOrganizationInvitation", null)));
+        this.router.post(`/public/invitation`, (req: Request, res: Response) =>
+            controller().preview(this.handler(req, res, "previewOrganizationInvitation", null)));
         this.router.get(`/me/invitations`, (req: Request, res: Response) =>
             controller().mine(this.handler(req, res, "myInvitations", null)));
         this.router.post(`/me/invitations/:id/accept`, (req: Request, res: Response) =>
@@ -60,7 +63,8 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             description: "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. " +
                 "With send_email false nothing is sent: share accept_url yourself. accept_url and the button of the email use the custom domain of the company " +
                 "while it applies (GET /organization/branding, custom_domain). 402 reason seats_limit when there is no free seat: per_seat true says the plan is paid " +
-                "per seat (buy more with POST /me/subscription/seats); false, that another plan is needed.",
+                "per seat (buy more with POST /me/subscription/seats); false, that another plan is needed. 409 reason already_member, or already_invited when an " +
+                "invitation to that email can still be accepted (send it again with POST /organization_invitation/{id}/resend).",
             errors: [402],
             body: {
                 type: "object", required: ["email"],
@@ -97,6 +101,16 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             body: { type: "object", required: ["token"], properties: { token: { type: "string", minLength: 1, description: "The token of the invitation (the link of the email carries it)" } } },
             example: { token: "inv_7f3c9a1e5b" },
             response: INVITATION_ACCEPTED, responseExample: { organization_id: invitationExample.organization_id, role_code: "member" } });
+        this.describe("post", `/public/invitation`, {
+            summary: "PUBLIC: what the invitation of a link says (its company, role, account and whether it still works)",
+            description: "Needs the API key, no JWT: the token of the link is the proof, and the email that carried it says the same. The front end asks it before the person signs in, so they " +
+                "know which company they join and with which account (email_hint is the invited email with its name hidden). agency_name comes for a client workspace. " +
+                "404 (reason not_found) for a link that a newer one replaced and for a company that is closed. Nobody joins with this route.",
+            body: { type: "object", required: ["token"], properties: { token: { type: "string", minLength: 20, maxLength: 200, description: "The token of the link" } } },
+            example: { token: "inv_7f3c9a1e5b_example_token" },
+            response: INVITATION_PREVIEW,
+            responseExample: { id: 12, organization_name: "Example Inc.", agency_name: null, role_name: "Member", email_hint: "n***@example.com", status: "pending", expires_at: "2026-01-22T10:30:00.000Z" },
+        });
         this.describe("get", `/me/invitations`, {
             summary: "The invitations waiting for you in any company (pending, not expired, of a company you are not in)",
             description: "Only for an account whose email is proven (verified_at): an account that never confirmed its email gets an empty " +

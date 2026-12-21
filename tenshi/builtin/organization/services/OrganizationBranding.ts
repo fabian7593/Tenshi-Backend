@@ -529,10 +529,16 @@ export class OrganizationBrandingService {
         return (await brandingAccessOf(organizationId)).level === "white_label" ? (row.display_name ?? row.name) : null;
     }
 
-    /** The name an email shows for the company: its display name when branding applies, else its name. */
-    async nameShownOf(organization: Pick<Organization, "id" | "name">): Promise<string> {
+    /**
+     * The names an invitation says. [company]: the one the person will enter, with its display name when its branding applies. A client
+     * workspace keeps its own name (the brand it wears is the one of its agency), and [agency] is that agency; null for everybody else.
+     */
+    async invitationNamesOf(organization: Pick<Organization, "id" | "name">): Promise<{ company: string; agency: string | null }> {
+        const row = brandingMode() === "off" ? null : await this.organizations.findBranding(organization.id);
+        const agency = row === null ? null : await this.providerOf(row);
+        if (agency !== null) return { company: organization.name, agency: agency.display_name ?? agency.name };
         const applied = await this.appliedOf(organization.id);
-        return applied?.display_name ?? organization.name;
+        return { company: applied?.display_name ?? organization.name, agency: null };
     }
 
     /** The slug a new company gets: made from its name and id, never one in use or waiting. */

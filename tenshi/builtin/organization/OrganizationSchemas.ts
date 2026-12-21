@@ -166,6 +166,21 @@ export const INVITATION_ACCEPTED = namedSchema("OrganizationInvitationAccepted",
     properties: { organization_id: text(), role_code: text() },
 });
 
+/** POST /public/invitation: what a link says before joining. */
+export const INVITATION_PREVIEW = namedSchema("OrganizationInvitationPreview", {
+    type: "object",
+    required: ["id", "organization_name", "agency_name", "role_name", "email_hint", "status", "expires_at"],
+    properties: {
+        id: { type: "integer", description: "The same id as in GET /me/invitations" },
+        organization_name: text("The company the person joins"),
+        agency_name: maybeText("The agency that manages it, when it is a client workspace"),
+        role_name: maybeText(ROLE_IN_LANGUAGE),
+        email_hint: text("The invited email with its name hidden (n***@example.com)"),
+        status: { type: "string", enum: ["pending", "accepted", "expired", "canceled"] },
+        expires_at: date(),
+    },
+});
+
 /** One invitation waiting for the account (GET /me/invitations): the names a person needs to decide, never the token. */
 export const MY_INVITATION = namedSchema("MyInvitation", {
     type: "object",
@@ -228,7 +243,7 @@ export const CLOSE_UNDO = namedSchema("OrganizationCloseUndo", {
 /** A role of the active organization (GET /organization_role/get_all, get and every change answer it). */
 export const COMPANY_ROLE = namedSchema("OrganizationRole", {
     type: "object",
-    required: ["code", "name", "description", "level", "kind", "based_on", "assignable", "editable", "in_effect", "permission_count", "members_count"],
+    required: ["code", "name", "description", "level", "kind", "based_on", "based_on_name", "assignable", "editable", "in_effect", "permission_count", "members_count"],
     properties: {
         code: text(),
         name: text(ROLE_IN_LANGUAGE),
@@ -236,6 +251,7 @@ export const COMPANY_ROLE = namedSchema("OrganizationRole", {
         level: { type: "integer" },
         kind: { type: "string", enum: ["template", "customized", "own"], description: "template: the platform's; customized: the company's copy of a template; own: made by the company" },
         based_on: maybeText("The template a copy comes from"),
+        based_on_name: maybeText("The name of that template, in the language of the request; null for a role that is not a copy"),
         assignable: { type: "boolean", description: "The company can give it to members and in invitations" },
         editable: { type: "boolean", description: "The caller may edit it (switch on, and the role is below the caller's level)" },
         in_effect: { type: "boolean", description: "false: the switch TENANCY.ORG_CUSTOM_ROLES is off and the members work with the template" },

@@ -514,6 +514,18 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         expect(invited.body.data.token_hash).toBeUndefined();
         const invitationId = invited.body.data.id;
 
+        // What the link says before signing in: the company, the role and which account to use (never the whole email nor the ids of others)
+        const preview = (value: unknown) => api().post('/public/invitation').set('x-api-key', apiKey).send({ token: value });
+        const opened = await preview(token);
+        expect(opened.status).toBe(200);
+        const hint = `${emailOf('invitee').slice(0, 1)}***${emailOf('invitee').slice(emailOf('invitee').indexOf('@'))}`;
+        expect(opened.body.data).toEqual({
+            id: invitationId, organization_name: expect.any(String), agency_name: null, role_name: 'Member', email_hint: hint, status: 'pending', expires_at: expect.any(String),
+        });
+        expect(JSON.stringify(opened.body)).not.toContain(emailOf('invitee'));
+        expect((await preview('x'.repeat(40))).status).toBe(404);
+        expect((await preview('')).status).toBe(400);
+
         // Another organization does not see it; the list of A never has the token
         expect((await api().get('/organization_invitation/get').query({ id: invitationId }).set(as('ownerB'))).status).toBe(404);
         const listed = await api().get('/organization_invitation/get_all').set(as('ownerA'));
@@ -531,6 +543,11 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         }
         expect((await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee'), role_code: ADMIN })).status).toBe(403);
         expect((await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: 'not-an-email' })).status).toBe(400);
+        // One invitation at a time for each email (a second one would hold another seat); another company can still invite the same person
+        const again = await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee') });
+        expect([again.status, again.body.data.reason]).toEqual([409, 'already_invited']);
+        const twice = await Promise.all([1, 2].map(() => api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('twice'), send_email: false })));
+        expect(twice.map(res => res.status).sort()).toEqual([200, 409]);
 
         const otherEmail = await api().post('/organization_invitation/accept').set(as('outsider')).send({ token });
         expect(otherEmail.status).toBe(403);
@@ -570,6 +587,9 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         const spanish = await api().post('/organization_invitation/accept').set({ ...as('invitee2'), 'accept-language': 'es-CR,es;q=0.9' }).send({ token: third.body.data.token });
         expect(spanish.body.info).toMatch(/expired/); // English only, whatever Accept-Language says
         expect(spanish.body.data).toEqual({ reason: 'invitation_expired' });
+        // The link says so too, so the person does not sign in for nothing
+        const states = await Promise.all([token, second.body.data.token, third.body.data.token].map(async value => (await preview(value)).body.data.status));
+        expect(states).toEqual(['accepted', 'canceled', 'expired']);
     });
 
     it('the invitations waiting for an account: listed for its proven email only, joined without the token', async () => {

@@ -110,7 +110,7 @@
 
     "organizationInvitationEmailSubject": "{{ organization }} への招待が届きました",
     "organizationInvitationEmailTitle": "{{ organization }} に参加",
-    "organizationInvitationEmailMessage": "{{ inviter }} さんから、{{ companyName }} の {{ organization }} に招待されました。",
+    "organizationInvitationEmailMessage": "{{ inviter }} さんから、{{ place }} の {{ organization }} に招待されました。",
     "organizationInvitationEmailMessage2": "この招待は1回のみ有効で、まもなく期限切れになります。お心当たりがない場合は、このメールを無視してください。",
     "organizationInvitationEmailButton": "招待を承諾",
 

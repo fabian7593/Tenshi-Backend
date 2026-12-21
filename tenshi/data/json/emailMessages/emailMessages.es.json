@@ -110,7 +110,7 @@
 
     "organizationInvitationEmailSubject": "Te invitaron a {{ organization }}",
     "organizationInvitationEmailTitle": "Únete a {{ organization }}",
-    "organizationInvitationEmailMessage": "{{ inviter }} te invitó a unirte a {{ organization }} en {{ companyName }}.",
+    "organizationInvitationEmailMessage": "{{ inviter }} te invitó a unirte a {{ organization }} en {{ place }}.",
     "organizationInvitationEmailMessage2": "La invitación sirve una sola vez y vence pronto. Si no la esperabas, ignora este correo.",
     "organizationInvitationEmailButton": "Aceptar invitación",
 

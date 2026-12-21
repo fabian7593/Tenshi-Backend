@@ -110,7 +110,7 @@
 
     "organizationInvitationEmailSubject": "Você recebeu um convite para {{ organization }}",
     "organizationInvitationEmailTitle": "Junte-se a {{ organization }}",
-    "organizationInvitationEmailMessage": "{{ inviter }} convidou você para participar de {{ organization }} no {{ companyName }}.",
+    "organizationInvitationEmailMessage": "{{ inviter }} convidou você para participar de {{ organization }} em {{ place }}.",
     "organizationInvitationEmailMessage2": "O convite só pode ser usado uma vez e expira em breve. Se você não esperava por ele, ignore este e-mail.",
     "organizationInvitationEmailButton": "Aceitar convite",
 
