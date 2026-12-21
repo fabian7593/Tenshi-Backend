@@ -1,4 +1,4 @@
-import { Between, LessThanOrEqual, Like, MoreThanOrEqual } from 'typeorm';
+import { And, Between, Equal, In, LessThanOrEqual, Like, MoreThanOrEqual } from 'typeorm';
 import {
     ListSpec, announceListWarnings, applyListQuery, defineListSpec, likePattern, listOrder, listQueryParameters, listRows, listSql, listWhere,
     pageInMemory, parseListQuery, withListQuery,
@@ -112,6 +112,18 @@ describe('the checked query reaches the data without being pasted into a text', 
         // A route with its own order keeps it when the client chooses none
         expect(withListQuery({ order: { id: 'DESC' } } as any, parseListQuery({}, defineListSpec({ sort: ['a'] }))).order).toEqual({ id: 'DESC' });
         expect(withListQuery(null, parseListQuery({ status: 'x' }, SPEC)).where).toEqual({ status: 'x' });
+    });
+
+    it('a filter never takes the place of what the route allows over the same column: both conditions hold', () => {
+        const asked = parseListQuery({ status: 'theirs' }, SPEC);
+        expect(listWhere({ status: 'mine' } as any, asked)).toEqual({ status: And(Equal('mine'), Equal('theirs')) });
+        expect(listWhere({ status: In(['a', 'b']) } as any, asked)).toEqual({ status: And(In(['a', 'b']), Equal('theirs')) });
+        // In every alternative of the route, and with the search too
+        expect(listWhere([{ status: 'mine' }, { level: 1 }] as any, asked)).toEqual([{ status: And(Equal('mine'), Equal('theirs')) }, { level: 1, status: 'theirs' }]);
+        expect(listWhere({ name: 'Ana' } as any, parseListQuery({ q: 'b' }, SPEC))).toEqual([{ name: And(Equal('Ana'), Like('%b%')) }, { name: 'Ana', email: Like('%b%') }]);
+        // The same value adds nothing; the conditions of a related entity are the ones of the route
+        expect(listWhere({ status: 'mine' } as any, parseListQuery({ status: 'mine' }, SPEC))).toEqual({ status: 'mine' });
+        expect(listWhere({ status: { id: 7 } } as any, asked)).toEqual({ status: { id: 7 } });
     });
 
     it('SQL: only "?" for the values and the names of the spec', () => {

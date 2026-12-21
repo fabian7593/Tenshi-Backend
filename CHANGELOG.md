@@ -238,6 +238,10 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - Migrations `ReportDashboards` (the table `report_dashboards`) and `AiMessageCards` (the column `ai_messages.cards`); they delete nothing.
 - **The instructions of the chat (3.1.17).** `GET` and `PUT /ai/instructions`: those of the space (a company, an agency or a client workspace; permission `ai.instructions`, audited as `ai_instructions.updated`) and those of each person, empty by default and sent with every question after the prompt of the chat, each in its own block that the text cannot close. An agency may share its own with its client workspaces. Capped by `AI.INSTRUCTIONS.SPACE_MAX_CHARS` and `PERSON_MAX_CHARS`, and the view says about how many tokens they add to each message. New piece `instructions` of `AI.FEATURES` (and of `AI.PLAN_FEATURES`). Table `ai_instructions` (migration `AiInstructions`); the export has your own, erasing the account deletes them. The list of the sources (`GET /rag/documents`) also says `uploaded_by_name`, the name of who added each one. `POST /extractions` and `POST /imports` take the id tus gave the upload as `upload_id` too, not only its row id ([uploads](docs/en/modules/uploads.md)). ([AI and agents](docs/en/modules/ai-and-agents.md))
 
+### Security
+
+- **A filter of a list only narrows what the route allows.** `GET /document/get_all?user_id=<somebody else>` answered the documents of that person: the filter of the client took the place of the condition of the owner over the same column. Both conditions hold now, in every list with `setListQuery()`. ([Lists](docs/en/modules/openapi-and-generator.md))
+
 ## [2.1.0] - 2026-11-30
 
 Tenshi 2.1 adds what a web front end needs from the backend. It is a minor version: a 2.0 client keeps working with the default settings. How to move from 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md), section 16.

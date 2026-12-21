@@ -1,4 +1,4 @@
-import { Between, Brackets, FindOptionsOrder, FindOptionsWhere, LessThanOrEqual, Like, MoreThanOrEqual, SelectQueryBuilder } from "typeorm";
+import { And, Between, Brackets, Equal, FindOperator, FindOptionsOrder, FindOptionsWhere, LessThanOrEqual, Like, MoreThanOrEqual, SelectQueryBuilder } from "typeorm";
 import { assertIdentifier } from "tenshi/persistance/MigrationHelpers";
 import { debuggingMessage } from "tenshi/utils/logsUtils";
 
@@ -215,8 +215,26 @@ export function listOrder(list: ListQuery): FindOptionsOrder<any> | undefined {
 }
 
 /**
+ * [first] and [second] over the same columns: a column named by both must meet BOTH conditions. The where of a route may be
+ * what a person is allowed to see (user_id = their own), so what the client asks narrows it and never takes its place.
+ */
+function bothConditions(first: Record<string, any>, second: Record<string, any>): Record<string, any> {
+    const all: Record<string, any> = { ...first };
+    for (const [column, asked] of Object.entries(second)) {
+        const given = all[column];
+        if (given === undefined || given === null || given === asked) { all[column] = asked; continue; }
+        // The conditions of a related entity ({ user: { id } }) are only known by the route: they stay
+        if (typeof given === "object" && !(given instanceof FindOperator) && !(given instanceof Date)) continue;
+        const operators = [given, asked].map(value => (value instanceof FindOperator ? value : Equal(value)));
+        all[column] = And(...operators);
+    }
+    return all;
+}
+
+/**
  * [base] (the where the route already has: an object, or a list of alternatives) with the filters of [list] in every
- * alternative, and the search as alternatives (any column may match). Only TypeORM operators: values are parameters.
+ * alternative, and the search as alternatives (any column may match). A filter only narrows what the route allows, even over
+ * the same column (?user_id= of somebody else finds nothing). Only TypeORM operators: values are parameters.
  */
 export function listWhere(base: FindOptionsWhere<any> | FindOptionsWhere<any>[] | undefined, list: ListQuery): FindOptionsWhere<any> | FindOptionsWhere<any>[] | undefined {
     // Per column: its equality, or its range (both ends in one Between)
@@ -236,7 +254,7 @@ export function listWhere(base: FindOptionsWhere<any> | FindOptionsWhere<any>[] 
     }
     const bases: FindOptionsWhere<any>[] = base === undefined ? [{}] : (Array.isArray(base) ? (base.length > 0 ? base : [{}]) : [base]);
     const searches: Array<Record<string, any>> = list.q === null ? [{}] : list.search.map(column => ({ [column]: Like(likePattern(list.q as string)) }));
-    const merged = bases.flatMap(one => searches.map(search => ({ ...one, ...filters, ...search })));
+    const merged = bases.flatMap(one => searches.map(search => bothConditions(bothConditions(one, filters), search)));
     const nothing = list.q === null && list.conditions.length === 0;
     if (nothing) return base;
     return merged.length === 1 ? merged[0] : merged;
