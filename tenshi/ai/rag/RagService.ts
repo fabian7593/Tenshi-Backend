@@ -22,6 +22,8 @@ import { EmbeddingVectorRepository } from "tenshi/embeddings/EmbeddingVectorRepo
 import { OwnedTaskRepository } from "tenshi/uploads/OwnedTaskRepository";
 import { isModuleActive, isModuleLoaded } from "tenshi/modules/ModuleRegistry";
 import { withTransaction } from "tenshi/persistance/Transaction";
+import { getFileStorage } from "tenshi/services/FileStorage/FileStorageFactory";
+import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { jobQueue, JobContext, JobQueue } from "tenshi/queue/JobQueue";
 import { errorText, isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
@@ -293,19 +295,44 @@ export class RagService {
     /**
      * Deletes a document of [space] (null = any of the organization): it is marked deleted (its row keeps its key and its
      * revisions), and its text, chunks and vectors go, with the text read from its file (the extraction of the module
-     * uploads). The person was told it cannot be undone: nothing of what it said is kept.
+     * uploads) and the file itself, once no other document reads it. The person was told it cannot be undone: nothing of
+     * what it said is kept.
      */
     async remove(space: string | null, id: number): Promise<RagDocument> {
-        return withTransaction(async (manager) => {
-            const document = await this.documents.findVisible(id, space);
-            if (document === null) throw new RagError("NOT_FOUND", "Document not found");
-            await this.removeChunks(document.id);
-            await this.documents.patch(document.id, { is_deleted: true, chunk_count: 0, content: "" });
-            if (document.extraction_id !== null && isModuleLoaded("uploads")) {
-                await manager.query("UPDATE text_extractions SET text = NULL WHERE id = ?", [document.extraction_id]);
-            }
-            return document;
+        const { document, fileKey } = await withTransaction(async (manager) => {
+            const found = await this.documents.findVisible(id, space);
+            if (found === null) throw new RagError("NOT_FOUND", "Document not found");
+            await this.removeChunks(found.id);
+            await this.documents.patch(found.id, { is_deleted: true, chunk_count: 0, content: "" });
+            if (found.extraction_id === null || !isModuleLoaded("uploads")) return { document: found, fileKey: null };
+            await manager.query("UPDATE text_extractions SET text = NULL WHERE id = ?", [found.extraction_id]);
+            const key = await this.unusedFileOf(manager, found.extraction_id);
+            if (key !== null) await manager.query("DELETE FROM uploads WHERE storage_key = ?", [key]);
+            return { document: found, fileKey: key };
         });
+        // The bytes go once the rows are gone: a storage that fails leaves a file nobody reaches, never a source without its file
+        if (fileKey !== null) await this.deleteFile(fileKey, document.id);
+        return document;
+    }
+
+    /**
+     * The key of the uploaded file [extractionId] was read from, when no document still reads it (an attachment moved
+     * to the sources keeps its file, and so does a second source made from the same upload); else null.
+     */
+    private async unusedFileOf(manager: EntityManager, extractionId: number): Promise<string | null> {
+        const [extraction] = await manager.query("SELECT source_key FROM text_extractions WHERE id = ?", [extractionId]) as { source_key: string }[];
+        if (extraction === undefined) return null;
+        const [users] = await manager.query(
+            "SELECT COUNT(*) AS n FROM rag_documents d JOIN text_extractions e ON e.id = d.extraction_id WHERE e.source_key = ? AND d.is_deleted = 0",
+            [extraction.source_key]) as { n: number | string }[];
+        return Number(users?.n ?? 0) === 0 ? extraction.source_key : null;
+    }
+
+    /** Deletes the bytes of a removed source; a failure is logged (the document is already gone for the person). */
+    private async deleteFile(key: string, documentId: number): Promise<void> {
+        await getFileStorage().delete(key).catch((error: unknown) => insertLogBackend("remove", "RagService",
+            `The file of the removed source ${documentId} could not be deleted: ${error instanceof Error ? error.message : String(error)}`,
+            null, "ERROR", null, null).catch(() => undefined));
     }
 
     /** 3.1.9: deletes for good every document of [space] (the attachments of a conversation), with their chunks, vectors and versions. */
