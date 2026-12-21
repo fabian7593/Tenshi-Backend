@@ -264,6 +264,12 @@ export class CustomerChatVisitorService {
             return { kind: "answer", text: forVisitor(text), credits };
         } catch (error) {
             if (!(error instanceof AIError)) throw error;
+            if (error.code === "guardrail") {
+                // A guardrail refused it (an attempt to change the instructions, in this message or an earlier one): not a failure of the
+                // chat, so the visitor reads the message of the rules, like any question out of bounds, and is not told to try again later
+                const text = await rules.effective().then(own => rules.messageOf(own, language)).catch(() => "");
+                if (text !== "") return { kind: "out_of_bounds", text, credits };
+            }
             // No plan, no credits, a model paused, a provider down: the visitor reads a polite message, the log says why
             await insertLogBackend("customer_chat", "CustomerChatVisitorService", `The chat for the customers could not answer (${error.code}): ${error.message}`.slice(0, 500),
                 503, "WARN", null, null).catch(() => undefined);
