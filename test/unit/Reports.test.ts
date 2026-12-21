@@ -197,7 +197,7 @@ describe('a column that keeps a code people know by a name', () => {
         const country = { name: 'country', label: 'País', type: 'choice', choices: await countryChoices(person('es')), sensitive: false, definition: {} as any } as DatasetView['fields'][number];
         const accounts = { ...orders, name: 'accounts', label: 'Cuentas', fields: [...orders.fields, country] };
         for (const value of ['Costa Rica', 'costa rica', 'CR']) {
-            expect(readReportQuery({ dataset: 'accounts', measures: ['count'], filters: [{ field: 'country', op: 'is', value }] }, [accounts], 1000).filters[0].value).toEqual(['CR']);
+            expect(readReportQuery({ dataset: 'accounts', measures: ['count'], filters: [{ field: 'country', op: 'is', value }] }, [accounts], 1000).filters[0].value).toBe('CR');
         }
         expect(JSON.stringify(reportQuerySchema([accounts]))).not.toContain('country:');
         expect(describeDatasets([accounts])).toContain('country: País (choice; values: the name or the code, like AF = Afganistán)');
