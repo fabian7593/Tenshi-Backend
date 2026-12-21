@@ -17,6 +17,22 @@ import UserNotificationDTO from '@TenshiJS/builtin/notification/dtos/UserNotific
 import NotificationDTO from '@TenshiJS/builtin/notification/dtos/NotificationDTO';
 import { parseConsent, parseConsentList, isKnownConsentType } from '@TenshiJS/builtin/privacy/validations/ConsentValidations';
 import { fakeRequest, fakeResponse } from '../support/http';
+import { sessionEndNotice } from '@TenshiJS/security/SessionActivity';
+
+describe('why a session ended, for its sign-in page', () => {
+    it('tells only what the person did or what was done to their account', () => {
+        expect(sessionEndNotice('revoked_by_user')).toBe('session_closed');
+        expect(sessionEndNotice('logout_all')).toBe('session_closed');
+        expect(sessionEndNotice('revoked_by_admin')).toBe('session_closed_by_admin');
+        expect(sessionEndNotice('password_reset')).toBe('password_changed');
+        expect(sessionEndNotice('account_suspended')).toBe('account_suspended');
+        // A sign-out of this device, or what the web already tells another way, carries no reason
+        expect(sessionEndNotice('logout')).toBeNull();
+        expect(sessionEndNotice('organization_switched')).toBeNull();
+        expect(sessionEndNotice('toString')).toBeNull();
+        expect(sessionEndNotice(null)).toBeNull();
+    });
+});
 
 describe('RequestIdMiddleware', () => {
     it('keeps a safe X-Request-Id of the client, and makes one otherwise', () => {

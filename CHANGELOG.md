@@ -249,6 +249,8 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - `POST /user/add` works without a password: the person chooses it with the link of the email, which now lasts one day (it lasted 15 minutes) and confirms the address.
   - A required field sent empty or with only spaces is refused (`400 required`), also when editing (`requiredOnEdit` for the routes that edit).
   - `GET /audit` answers who, on whom, which role and which company by name (`actor`, `about`, `role`, `company`) and filters by `person` and `topic`; a day in `to` counts whole. ([Audit and logs](docs/en/modules/audit-and-logs.md))
+  - The `401` of a session closed on purpose says why in `data.reason` (`session_closed`, `session_closed_by_admin`, `password_changed`, `account_suspended`), so the sign-in page can tell the person.
+  - An id that is not a UUID answers `404` in the generic routes of an entity with UUID ids (it was a `500`).
   - The super admin is not asked to accept the terms of their own platform (`consents_missing` is always `[]` for them).
   - A session without the header `device-info` says its device in words (`Chrome · Windows`), and an IPv4 written inside an IPv6 is shown plain.
 

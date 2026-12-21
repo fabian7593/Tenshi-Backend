@@ -160,6 +160,17 @@ Right after, the same access token is dead (it does not wait for its `exp`):
 { "status": { "id": 4, "message": "Unauthorized", "http_code": 401 }, "data": null, "info": "Invalid JWT" }
 ```
 
+When the session was closed **on purpose**, the same `401` says why in `data.reason`, so the sign-in page can tell the person (the holder of the token was in that session, so it tells nothing to a stranger):
+
+| `data.reason` | The session ended because |
+|---|---|
+| `session_closed` | the person closed it from another device (`revoked_by_user`, `logout_all`) |
+| `session_closed_by_admin` | an administrator closed it (`revoked_by_admin`) |
+| `password_changed` | the password changed or was reset |
+| `account_suspended` | an administrator suspended the account |
+
+Any other end (a sign-out of this device, a switch of company, an expired token) answers `"data": null`.
+
 ### Social login (OAuth)
 
 With the module `oauth` on and one provider turned on (`OAUTH.PROVIDERS.GOOGLE.ENABLED`, its `CLIENT_ID`, `CLIENT_SECRET` and `REDIRECT_URI`), the front end sends the browser to Tenshi, and Tenshi sends it to the provider. The tokens never travel in a URL: the front end gets a one-time **code** and exchanges it with a POST.

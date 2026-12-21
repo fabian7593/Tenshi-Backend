@@ -326,7 +326,10 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         expect(mine.body.data.map((session: any) => session.id)).toContain(sidOf(other.access));
 
         expect((await api().delete(`/me/sessions/${sidOf(other.access)}`).set(as('customer'))).status).toBe(200);
-        expect((await api().get('/me/sessions').set(withToken(other.access))).status).toBe(401);
+        const closed = await api().get('/me/sessions').set(withToken(other.access));
+        expect(closed.status).toBe(401);
+        // Its sign-in page says why: it was closed from another device
+        expect(closed.body.data).toEqual({ reason: 'session_closed' });
         expect((await api().post('/auth/refresh_token').set('x-api-key', apiKey).send({ refresh_token: other.refresh })).status).toBe(401);
         expect((await api().get('/me/sessions').set(as('customer'))).status).toBe(200);
         expect((await api().delete('/me/sessions/not-a-uuid').set(as('customer'))).status).toBe(400);
@@ -355,7 +358,9 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         await loginAs('target');
         const one = await api().delete(`/users/${ids.target}/sessions/${sidOf(tokens.target)}`).set(as('admin'));
         expect(one.status).toBe(200);
-        expect((await api().get('/me/permissions').set(as('target'))).status).toBe(401);
+        const refused = await api().get('/me/permissions').set(as('target'));
+        expect(refused.status).toBe(401);
+        expect(refused.body.data).toEqual({ reason: 'session_closed_by_admin' });
         expect((await api().delete(`/users/${ids.target}/sessions/not-a-uuid`).set(as('admin'))).status).toBe(400);
         expect((await api().delete(`/users/${ids.target}/sessions/${MISSING_UUID}`).set(as('admin'))).status).toBe(404);
 

@@ -2,11 +2,11 @@ import { Request } from 'express';
 import JWTObject  from 'tenshi/objects/JWTObject';
 import HttpAction from 'tenshi/helpers/HttpAction';
 import { isAccessTokenRevoked, normalizeToken } from "tenshi/utils/nodeCacheUtils";
-import { touchSessionActivity } from "tenshi/security/SessionActivity";
+import { closedSessionNotice, touchSessionActivity } from "tenshi/security/SessionActivity";
 import { apiKeyMatch } from "tenshi/utils/apiKeyUtils";
 
 import ConfigManager  from "tenshi/config/ConfigManager";
-import { getRegex } from "tenshi/utils/jsonUtils";
+import { getMessage, getRegex } from "tenshi/utils/jsonUtils";
 import RegexObject, { toRegExp } from "tenshi/objects/RegexObject";
 import {  ConstStatusJson, ConstGeneral, ConstMessagesJson, ConstRegex } from "tenshi/consts/Const";
 import { ServerResponse } from 'http';
@@ -211,8 +211,11 @@ public validateMultipleRegexPerItem(
                         const decoded = token === "" ? null : JWTService.verifyAccessToken(token);
 
                         if (decoded === null || await isAccessTokenRevoked(token, decoded.id, decoded.iat, decoded.sid)) {
-                            // Invalid, expired, logged out, its session closed, or signed before the sessions of the user were closed
-                            this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
+                            // Invalid, expired, logged out, its session closed, or signed before the sessions of the user were closed.
+                            // A session closed on purpose (from another device, by an administrator...) says why: the sign-in page tells it
+                            const why = decoded === null ? null : await closedSessionNotice(decoded.sid, decoded.id);
+                            if (why === null) this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
+                            else this.httpAction.dynamicErrorMessageDirectly(ConstStatusJson.UNAUTHORIZED, getMessage(ConstMessagesJson.INVALID_TOKEN), { reason: why });
                         } else {
                             // In multi-tenant mode the role of the request is the one in its organization
                             returnJwt = requestIdentityOf(decoded);
