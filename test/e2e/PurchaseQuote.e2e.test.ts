@@ -1,6 +1,7 @@
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { CARD, DAY, MoneyWorld, createMoneyWorld, useMoneyWorldMode } from '../support/moneyWorld';
+import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
 
 /*
     End to end: GET /me/subscription/quote says what POST /me/subscription charges, with the same code (ADR 0033). Each case asks for the quote,
@@ -13,7 +14,7 @@ const run = newRunId();
 
 describeWithDb('e2e: the quote of a purchase is what the purchase charges', () => {
     let world: MoneyWorld;
-    const PEOPLE = ['plain', 'seats', 'coupon', 'part', 'all', 'trial', 'card', 'again', 'euro', 'errors', 'provider'];
+    const PEOPLE = ['plain', 'seats', 'coupon', 'part', 'all', 'trial', 'card', 'again', 'euro', 'errors', 'provider', 'declined'];
     const CODE = `QUOTE${run}`.toUpperCase().slice(0, 40);
     let trialPrice: number;
     const team = (quantity: number) => ({ plan_code: world.plans.team, price_id: world.prices.month, quantity });
@@ -118,6 +119,26 @@ describeWithDb('e2e: the quote of a purchase is what the purchase charges', () =
         const { owner_credit: credit } = (await world.api().get('/me/subscription').set(world.as('euro'))).body.data;
         expect(credit).toEqual([expect.objectContaining({ currency: 'USD' })]);
         expect(credit[0].amount).toBeGreaterThanOrEqual(8999);
+    });
+
+    it('a coupon typed again after a card that was declined is the same one: the quote and the second payment have it, and it is counted once', async () => {
+        const used = async () => (await world.sql('SELECT redeemed_count AS used, (SELECT COUNT(*) FROM coupon_redemptions WHERE coupon_id = coupons.id AND user_id = ?) AS mine FROM coupons WHERE code = ?',
+            [world.ids.declined, CODE]))[0];
+        const before = await used();
+        const what = { ...big(), coupon_code: CODE };
+        expect(await quoteOf('declined', what)).toEqual(expect.objectContaining({ discount: 4500, total: 4500 }));
+        const declined = await world.post('/me/subscription', 'declined', { ...CARD, ...what, payment_method_token: FAKE_TOKENS.DECLINE });
+        expect(declined.body.data?.payment?.status).toBe('failed');
+        // The same screen, with the coupon still written: it was "You already redeemed this coupon" before
+        expect(await quoteOf('declined', what)).toEqual(expect.objectContaining({ discount: 4500, total: 4500, coupon_code: CODE }));
+        const coupon = await world.api().get('/me/coupons/quote').query({ code: CODE, price_id: world.prices.big }).set(world.as('declined'));
+        expect([coupon.status, coupon.body.data?.total]).toEqual([200, 4500]);
+        const paid = await world.buy('declined', what);
+        expect([paid.payment.status, paid.payment.amount]).toEqual(['succeeded', 4500]);
+        const after = await used();
+        expect([Number(after.used) - Number(before.used), Number(after.mine)]).toEqual([1, 1]);
+        // Used now: typed once more, it is refused as always
+        expect((await ask('declined', what)).body.data).toEqual(expect.objectContaining({ reason: 'limit_reached' }));
     });
 
     it('it writes nothing, and refuses what the purchase refuses', async () => {
