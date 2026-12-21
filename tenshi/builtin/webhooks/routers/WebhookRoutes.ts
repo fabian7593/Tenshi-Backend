@@ -65,6 +65,10 @@ class WebhookRoutes extends GenericRoutes {
                 off_reason: { type: ["string", "null"], description: "failures: Tenshi paused it after WEBHOOKS.PAUSE_AFTER_FAILURES failures in a row" },
                 consecutive_failures: { type: "integer" },
                 failing_since: { type: ["string", "null"], format: "date-time" },
+                last_delivery: {
+                    type: ["object", "null"], description: "How the newest delivery went (null: nothing was sent lately). A test counts here, never for state",
+                    properties: { arrived: { type: "boolean" }, is_test: { type: "boolean" }, date: { type: "string", format: "date-time" } },
+                },
                 created_date: { type: "string", format: "date-time" },
                 updated_date: { type: "string", format: "date-time" },
             },
@@ -120,7 +124,7 @@ class WebhookRoutes extends GenericRoutes {
             id: 7, user_id: "2a7d9c1e-8b3f-4e6a-b5d4-c3b2a1f0e9d8", organization_id: "6f1c2b8e-3d4a-4f5b-9c7d-1e2f3a4b5c6d",
             url: "https://hooks.zapier.com/hooks/catch/123/abc/", description: "Orders spreadsheet", events: ["payment.succeeded"],
             is_active: true, state: "working", off_reason: null, consecutive_failures: 0, failing_since: null,
-            created_date: "2026-12-20T15:04:05.000Z", updated_date: "2026-12-20T15:04:05.000Z",
+            last_delivery: { arrived: true, is_test: false, date: "2026-12-20T15:10:00.000Z" }, created_date: "2026-12-20T15:04:05.000Z", updated_date: "2026-12-20T15:04:05.000Z",
         };
         const deliveryExample = {
             id: 311, endpoint_id: 7, event: "payment.succeeded", event_id: "evt_3kq7Xh2nB9vLmP4tR8wZcY1d", status: "succeeded", reason: null, attempts: 1,

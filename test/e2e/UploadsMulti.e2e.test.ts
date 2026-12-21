@@ -127,6 +127,12 @@ describeWithDb('e2e D multi-tenant: the uploads belong to the organization', () 
         jest.restoreAllMocks();
     });
 
+    it('refuses with words, not as a fault of the server, a person outside of every company', async () => {
+        const res = await patch('root', '0'.repeat(32), 0, Buffer.from('abc'));
+        expect(res.status).toBe(403);
+        expect(res.text).toContain('choose one first');
+    });
+
     it('writes the organization as the owner of an upload', async () => {
         const uploadId = idOf((await create('ownerA', 100, 'owned.bin')).headers.location);
         expect(await rowOf(uploadId)).toMatchObject({ owner_id: orgs.A, tenant_id: orgs.A, user_id: ids.ownerA });

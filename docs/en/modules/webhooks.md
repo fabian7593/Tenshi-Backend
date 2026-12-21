@@ -48,6 +48,7 @@ curl -X POST http://localhost:3000/webhooks/endpoints \
     "off_reason": null,
     "consecutive_failures": 0,
     "failing_since": null,
+    "last_delivery": null,
     "created_date": "2026-11-30T00:12:33.000Z",
     "updated_date": "2026-11-30T00:12:33.000Z",
     "secret": "<whsec_...>"
@@ -62,6 +63,7 @@ curl -X POST http://localhost:3000/webhooks/endpoints \
 | `is_active` | Pause it with `PUT /webhooks/endpoints/:id { "is_active": false }` (pending deliveries are then canceled) and resume it with `true`. |
 | `organization_id` | The company the destination belongs to (with companies), or `null` (a person without companies, or the platform). |
 | `state` | `working`; `failing` (the last delivery failed, since `failing_since`); `paused` (by a person); `paused_by_itself` (after `WEBHOOKS.PAUSE_AFTER_FAILURES` deliveries failed in a row, `off_reason: "failures"`). |
+| `last_delivery` | How the newest delivery went: `{ arrived, is_test, date }`; `null` when nothing was sent lately. A failed test does not change `state` (it is not a notice that was lost), so a screen should say "it works" only when `state` is `working` **and** `last_delivery.arrived` is true. |
 | `secret` | `whsec_` plus 256 random bits. **Shown only once** (on create and on rotate). Tenshi stores it encrypted; a later `GET` does not return it. |
 
 A private address is refused when you save it (SSRF protection):

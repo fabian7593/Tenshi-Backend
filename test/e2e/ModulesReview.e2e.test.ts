@@ -419,6 +419,8 @@ describeWithDb('e2e: review of every module route (right role, role without perm
         const rows = filtered.body.data.flat();
         expect(rows.length).toBeGreaterThanOrEqual(1);
         expect(rows.every((row: any) => row.environment === environment)).toBe(true);
+        // A repeated filter is a list, not a text: it does not filter, and it is never a fault of the server
+        expect((await api().get('/log/get_by_filters?type=a&type=b&size=1&page=1').set(as('admin'))).status).toBe(200);
         expect((await api().get('/log/get_by_filters').set(as('customer'))).status).toBe(403);
     });
 

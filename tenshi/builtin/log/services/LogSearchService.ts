@@ -1,5 +1,6 @@
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { RuleError } from "@TenshiJS/errors/RuleError";
+import { ConstLogs } from "@TenshiJS/consts/Const";
 
 /*
     Phase 4, step 7: the logs of the platform (table logs) for the Logs screen of the super admin: search by dates, level, text
@@ -46,8 +47,12 @@ export interface LogFilters {
     level: LogLevel | null;
     /** A text in the message, the method, the class or the action */
     text: string | null;
-    /** An email (or the start of one) or a user id */
+    /** Beginnings of messages that count as found too: the screen says some messages in the words of the person, who searches those words */
+    starts: string[];
+    /** An email or a name (or a part of them) or a user id */
     person: string | null;
+    /** Also the automatic tasks that ended well: they run every minute and bury everything else */
+    routine: boolean;
 }
 
 export interface LogRow {
@@ -104,13 +109,18 @@ export class LogSearchService {
             values.push(...level.values);
         }
         if (filters.text !== null) {
-            where.push("(l.message LIKE ? OR l.method LIKE ? OR l.class LIKE ? OR l.action LIKE ?)");
-            values.push(...Array(4).fill(like(filters.text)));
+            const starts = filters.starts.map(() => " OR l.message LIKE ?").join("");
+            where.push(`(l.message LIKE ? OR l.method LIKE ? OR l.class LIKE ? OR l.action LIKE ?${starts})`);
+            values.push(...Array(4).fill(like(filters.text)), ...filters.starts.map(start => like(start).slice(1)));
         }
         if (filters.person !== null) {
-            // An email (or a part of it) finds the person; anything else is the id the row keeps
-            where.push("(l.user_id = ? OR u.email LIKE ?)");
-            values.push(filters.person, like(filters.person));
+            // An email or a name (or a part of them) finds the person; anything else is the id the row keeps
+            where.push("(l.user_id = ? OR u.email LIKE ? OR CONCAT_WS(' ', u.first_name, u.last_name) LIKE ?)");
+            values.push(filters.person, like(filters.person), like(filters.person));
+        }
+        if (!filters.routine) {
+            where.push("NOT (COALESCE(l.type, '') = ? AND COALESCE(l.https, 200) < 400)");
+            values.push(ConstLogs.JOB);
         }
         // Every piece of WHERE is fixed text of this method; the values go as parameters
         const WHERE = where.length === 0 ? "" : ` WHERE ${where.join(" AND ")}`;

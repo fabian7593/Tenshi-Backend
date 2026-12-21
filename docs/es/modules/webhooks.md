@@ -49,6 +49,7 @@ curl -X POST http://localhost:3000/webhooks/endpoints \
     "off_reason": null,
     "consecutive_failures": 0,
     "failing_since": null,
+    "last_delivery": null,
     "created_date": "2026-11-30T00:12:33.000Z",
     "updated_date": "2026-11-30T00:12:33.000Z",
     "secret": "<whsec_...>"
@@ -63,6 +64,7 @@ curl -X POST http://localhost:3000/webhooks/endpoints \
 | `is_active` | Páusalo con `PUT /webhooks/endpoints/:id { "is_active": false }` (las entregas pendientes se cancelan) y reanúdalo con `true`. |
 | `organization_id` | La empresa a la que pertenece el destino (con empresas), o `null` (una persona sin empresas, o la plataforma). |
 | `state` | `working` (funciona); `failing` (la última entrega falló, desde `failing_since`); `paused` (lo pausó una persona); `paused_by_itself` (se pausó solo después de `WEBHOOKS.PAUSE_AFTER_FAILURES` entregas fallidas seguidas, `off_reason: "failures"`). |
+| `last_delivery` | Cómo salió la entrega más nueva: `{ arrived, is_test, date }`; `null` cuando no se envió nada últimamente. Una prueba que falla no cambia `state` (no es un aviso que se perdió), así que una pantalla debe decir «funciona» solo cuando `state` es `working` **y** `last_delivery.arrived` es true. |
 | `secret` | `whsec_` más 256 bits aleatorios. **Se muestra una sola vez** (al crear y al rotar). Tenshi lo guarda cifrado; un `GET` posterior no lo devuelve. |
 
 Una dirección privada se rechaza cuando la guardas (protección contra SSRF):

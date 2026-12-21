@@ -166,8 +166,17 @@ describeWithDb('e2e phase 4: email, logs and feature flags of the platform', () 
         expect((await search({ level: 'info' })).data.map((row: any) => row.message)).toEqual([`${run} signed in`]);
         expect((await search({ person: emailOf('reader') })).data.map((row: any) => row.message)).toEqual([`${run} signed in`]);
         expect((await search({ person: ids.client })).data).toHaveLength(2);
+        // A screen that says "signed in" in other words sends how that message begins
+        expect((await search({ q: 'entró a su cuenta', starts: `${run} signed\n${run} incorrect` })).data.map((row: any) => row.message))
+            .toEqual([`${run} signed in`, `${run} incorrect password`]);
+        // By name too, and the automatic tasks that ended well only when they are asked for
+        expect((await search({ person: 'Ana Ejemplo client' })).data).toHaveLength(2);
+        const task = (message: string, type: string, https: number) => Object.assign(new Log(), { method: 'runJob', class: 'JobScheduler', message: `${run} ${message}`, type, https });
+        await (await Database.getInstance()).getRepository(Log).save([task('Job done', 'JOB', 200), task('Job failed', 'ERROR', 500)]);
+        expect((await search({ q: `${run} Job` })).data.map((row: any) => row.message)).toEqual([`${run} Job failed`]);
+        expect((await search({ q: `${run} Job`, routine: 'true' })).data).toHaveLength(2);
         const day = 24 * 3600 * 1000;
-        expect((await search({ from: new Date(Date.now() - day).toISOString(), to: new Date(Date.now() + day).toISOString() })).data).toHaveLength(3);
+        expect((await search({ from: new Date(Date.now() - day).toISOString(), to: new Date(Date.now() + day).toISOString() })).data).toHaveLength(4);
         expect((await search({ to: '2000-01-01' })).data).toHaveLength(0);
         const wrong = await api().get('/logs').query({ level: 'debug' }).set(as('admin'));
         expect(wrong.status).toBe(400);

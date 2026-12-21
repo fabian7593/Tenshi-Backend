@@ -8,7 +8,7 @@ import { SecretBox } from "tenshi/security/SecretBox";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { TenantRequiredError, currentOrganizationId } from "tenshi/tenancy/TenantContext";
 import { WebhookEndpointRepository, WebhookSpace } from "tenshi/webhooks/WebhookEndpointRepository";
-import { WebhookDeliveryRepository } from "tenshi/webhooks/WebhookDeliveryRepository";
+import { LastDelivery, WebhookDeliveryRepository } from "tenshi/webhooks/WebhookDeliveryRepository";
 import { WebhookDispatcher, WEBHOOK_PING_EVENT, buildEnvelope, newEventId } from "tenshi/webhooks/WebhookDispatcher";
 import { endpointSecretContextOf } from "tenshi/webhooks/WebhookDeliveryJob";
 import { WebhookAccessState, webhookStateOf } from "tenshi/webhooks/WebhookAccess";
@@ -208,6 +208,12 @@ export class WebhookService {
         const eventId = newEventId();
         const body = buildEnvelope(eventId, WEBHOOK_PING_EVENT, { endpointId: endpoint.id, message: "This is a test delivery of Tenshi" });
         return this.dispatcher.queueDelivery(endpoint.id, WEBHOOK_PING_EVENT, eventId, body, 1);
+    }
+
+    /** How the newest delivery of each endpoint went: a destination that nobody tested never reads as one that works. */
+    async lastDeliveries(endpoints: ReadonlyArray<Pick<WebhookEndpoint, "id">>): Promise<Map<number, LastDelivery>> {
+        const rows = await this.deliveries.lastOf(endpoints.map(endpoint => endpoint.id));
+        return new Map(rows.map(row => [Number(row.endpoint_id), row]));
     }
 
     async listDeliveries(viewer: WebhookViewer, endpointId: number, page: number, size: number) {

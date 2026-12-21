@@ -1,6 +1,8 @@
 import { WebhookEndpoint } from "@TenshiJS/entity/WebhookEndpoint";
 import { WebhookDelivery } from "@TenshiJS/entity/WebhookDelivery";
 import { PAUSED_FOR_FAILURES } from "@TenshiJS/webhooks/WebhookEndpointRepository";
+import { LastDelivery } from "@TenshiJS/webhooks/WebhookDeliveryRepository";
+import { WEBHOOK_PING_EVENT } from "@TenshiJS/webhooks/WebhookDispatcher";
 
 /** Phase 4: what the screens show of a destination. */
 export type EndpointState = "working" | "failing" | "paused" | "paused_by_itself";
@@ -10,8 +12,8 @@ export function endpointStateOf(endpoint: Pick<WebhookEndpoint, "is_active" | "o
     return endpoint.failing_since ? "failing" : "working";
 }
 
-/** An endpoint as the API answers it (never the encrypted secret). */
-export function endpointToResponse(endpoint: WebhookEndpoint): Record<string, unknown> {
+/** An endpoint as the API answers it (never the encrypted secret), with how its newest delivery went. */
+export function endpointToResponse(endpoint: WebhookEndpoint, last: LastDelivery | null = null): Record<string, unknown> {
     let events: unknown = [];
     try {
         events = JSON.parse(endpoint.events);
@@ -30,6 +32,7 @@ export function endpointToResponse(endpoint: WebhookEndpoint): Record<string, un
         off_reason: endpoint.off_reason ?? null,
         consecutive_failures: Number(endpoint.consecutive_failures ?? 0),
         failing_since: endpoint.failing_since ?? null,
+        last_delivery: last === null ? null : { arrived: last.status === "succeeded", is_test: last.event === WEBHOOK_PING_EVENT, date: last.created_date },
         created_date: endpoint.created_date,
         updated_date: endpoint.updated_date,
     };

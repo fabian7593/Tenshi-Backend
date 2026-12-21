@@ -316,6 +316,14 @@ describeWithDb('e2e D: large files (local folder)', () => {
         expect((await create('ana', 1)).status).toBe(201);
     });
 
+    it('refuses a part that did not come as raw bytes, and never as a fault of the server', async () => {
+        const part = (type: string) => api().patch(`/uploads/files/${'0'.repeat(32)}`).set({ ...as('ana'), 'Tus-Resumable': '1.0.0', 'Upload-Offset': '0', 'Content-Type': type });
+        const json = await part('application/json').send('{}');
+        expect(json.status).toBe(415);
+        expect(json.text).toContain('application/offset+octet-stream');
+        expect((await part('application/offset+octet-stream').send(Buffer.from('abc'))).status).toBe(404);
+    });
+
     it('asks for the length at the creation and refuses a target nobody registered', async () => {
         const deferred = await api().post('/uploads/files').set(as('ana')).set(TUS).set('Upload-Defer-Length', '1').set('Upload-Metadata', metadataOf({ filename: 'x' }));
         expect(deferred.status).toBe(400);

@@ -6,6 +6,7 @@ import LogRepository from "@TenshiJS/builtin/log/repositories/LogRepository";
 import { GenericController, RequestHandler, JWTObject } from "@TenshiJS/modules/index";
 import { ConstHTTPRequest } from "@TenshiJS/consts/Const";
 import { Log } from "@TenshiJS/entity/Log";
+import { textQuery } from "@TenshiJS/helpers/RequestParams";
 import { jwtUserId } from "@TenshiJS/generics/Controller/GenericController";
 
 export default  class LogController extends GenericController{
@@ -24,20 +25,11 @@ export default  class LogController extends GenericController{
         return this.getService().getAllService(reqHandler, async (jwtData : JWTObject, httpExec: HttpAction, page: number, size: number) => {
 
             // Get the filters from the query parameters
-            let environment : string | null = null;
-            if(reqHandler.getRequest().query['environment'] != undefined){
-                environment = reqHandler.getRequest().query['environment'] as string;
-            }
-
-            let userId : string | null = null;
-            if(reqHandler.getRequest().query['user_id'] != undefined){
-                userId = reqHandler.getRequest().query['user_id'] as string;
-            }
-
-            let type : string | null = null;
-            if(reqHandler.getRequest().query['type'] != undefined){
-                type = reqHandler.getRequest().query['type'] as string;
-            }
+            // Only texts filter: a repeated one (?type=a&type=b) is a list, and would be one parameter too many for the procedure
+            const query = reqHandler.getRequest().query;
+            const environment = textQuery(query.environment);
+            const userId = textQuery(query.user_id);
+            const type = textQuery(query.type, 40);
 
             try {
                 // Execute the action to get all logs with the specified filters

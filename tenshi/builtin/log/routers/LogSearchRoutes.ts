@@ -18,6 +18,13 @@ const LOG_SEARCH_RULES: RuleTable = {
     otherwise: ConstStatusJson.VALIDATIONS,
 };
 
+/** ?starts=: beginnings of messages, one per line; at most the ones the screen of the logs has words for. */
+const MAX_STARTS = 100;
+function startsQuery(value: unknown): string[] {
+    const text = textQuery(value, 10_000);
+    return text === null ? [] : text.split("\n").map(line => line.trim()).filter(line => line !== "").slice(0, MAX_STARTS);
+}
+
 /** GET /logs (see LogSearchService.ts). */
 class LogSearchController extends ActionController {
     constructor(private readonly logs: LogSearchService = new LogSearchService()) {
@@ -33,7 +40,9 @@ class LogSearchController extends ActionController {
                 to: readLogDate(query.to, true),
                 level: readLogLevel(query.level),
                 text: textQuery(query.q, 200),
+                starts: startsQuery(query.starts),
                 person: textQuery(query.person, 200),
+                routine: query.routine === "true" || query.routine === "1",
             }, page, size);
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });
@@ -47,7 +56,7 @@ class LogSearchController extends ActionController {
 /**
  * Phase 4, step 7: the Logs screen of the super admin.
  *
- *   GET /logs?from=&to=&level=&q=&person=&page=&size=     the logs, the newest first (log.get_all)
+ *   GET /logs?from=&to=&level=&q=&starts=&person=&routine=&page=&size=     the logs, the newest first (log.get_all)
  */
 class LogSearchRoutes extends GenericRoutes {
     constructor() {
@@ -64,7 +73,9 @@ class LogSearchRoutes extends GenericRoutes {
             paged: true,
             description: "The newest first, paginated like every list. from and to: a day (2026-12-20, the whole day) or a moment (ISO 8601). level: error " +
                 "(the type ERROR or a status of 500 or more), warning (a refusal: a status from 400 to 499 or the type WARN) or info (the rest). q: a text in the " +
-                "message, the method, the class or the action. person: an email (or a part of it) or a user id. Each row has the person it was about (name and " +
+                "message, the method, the class or the action. starts (with q): beginnings of messages that count as found too, one per line, for a screen that says " +
+                "some messages in its own words. person: an email or a name (or a part of them) or a user id. routine: true brings also the automatic " +
+                "tasks that ended well (they run every minute; the ones that failed are always there). Each row has the person it was about (name and " +
                 "email) and its technical details apart. 400 data { reason: \"invalid_date\" | \"invalid_level\" }.",
             response: {
                 type: "array", items: {
