@@ -387,7 +387,7 @@ Tenshi habla HTTP plano. Pon **un proxy inverso o un balanceador de carga** (Ngi
 
 ## Dominios propios de tus clientes
 
-Solo si enciendes `TENANCY.CUSTOM_DOMAINS`: una empresa abre tu aplicación en `app.acme.com` ([qué es y qué necesita](modules/multi-tenant.md#39-dominio-propio-21q)). Esos nombres no los conoces de antemano, así que el certificado de cada uno se emite la primera vez que alguien lo abre («a pedido»). Lo que lo emita debe **preguntarle primero a Tenshi**: sin esa pregunta, cualquiera podría apuntar mil nombres a tu servidor y gastar el límite de certificados que te da Let's Encrypt.
+Solo si enciendes `TENANCY.CUSTOM_DOMAINS`: una empresa abre tu aplicación en `app.agency.com` ([qué es y qué necesita](modules/multi-tenant.md#39-dominio-propio-21q)). Esos nombres no los conoces de antemano, así que el certificado de cada uno se emite la primera vez que alguien lo abre («a pedido»). Lo que lo emita debe **preguntarle primero a Tenshi**: sin esa pregunta, cualquiera podría apuntar mil nombres a tu servidor y gastar el límite de certificados que te da Let's Encrypt.
 
 **Con Caddy** (gratis). Este archivo es todo lo que hace falta. En el ejemplo el front end está en el puerto 3001 y el backend en el 3000, en la misma máquina:
 
@@ -429,9 +429,9 @@ https:// {
 3. Abre los puertos 80 y 443. Let's Encrypt los usa para comprobar cada nombre.
 4. Conserva la carpeta donde Caddy guarda sus certificados (un volumen en Docker): sin ella, cada reinicio los pide todos de nuevo.
 
-Cómo funciona: alguien abre `https://app.acme.com`; Caddy no tiene certificado para ese nombre y pregunta `GET /public/tls/allowed?domain=app.acme.com`; Tenshi responde `200` (el dominio está comprobado y se aplica) y Caddy consigue el certificado en unos segundos, o `404` y la conexión se cierra. Las renovaciones son automáticas.
+Cómo funciona: alguien abre `https://app.agency.com`; Caddy no tiene certificado para ese nombre y pregunta `GET /public/tls/allowed?domain=app.agency.com`; Tenshi responde `200` (el dominio está comprobado y se aplica) y Caddy consigue el certificado en unos segundos, o `404` y la conexión se cierra. Las renovaciones son automáticas.
 
-**Para comprobarlo:** `curl -I https://app.acme.com` responde tu front end, y `curl -I https://no-es-cliente.example.org` (un nombre que apunta a tu servidor y que ninguna empresa tiene) no conecta.
+**Para comprobarlo:** `curl -I https://app.agency.com` responde tu front end, y `curl -I https://no-es-cliente.example.org` (un nombre que apunta a tu servidor y que ninguna empresa tiene) no conecta.
 
 **Con Nginx** no hay certificados a pedido: pon Caddy delante, o usa una de estas dos. **Con Cloudflare for SaaS** («custom hostnames») o **con Vercel** (los dominios de un proyecto), cada dominio se agrega con una llamada a su API. Tenshi no la hace: escucha el evento `organization.domain_verified` para agregar el dominio, y `organization.domain_failed` y `organization.updated` (el cambio `branding.custom_domain`) para quitar el anterior. Cuál elegir está en [multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q).
 

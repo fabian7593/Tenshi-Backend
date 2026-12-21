@@ -11,11 +11,14 @@ export const MCP_MANAGE_PERMISSION = "mcp.manage";
  * permission mcp.manage; every change is audited; the credentials are never answered.
  *
  *   GET    /mcp/servers             ?page=&size=
- *   POST   /mcp/servers             { name, url, description?, auth_type?, auth_header?, credentials?, tools, timeout_ms?, is_active? }
+ *   POST   /mcp/servers             { name, url, description?, auth_type?, auth_header?, credentials?, tools?, timeout_ms?, is_active? }
  *   GET    /mcp/servers/:id
  *   PUT    /mcp/servers/:id         the same fields but name (credentials: a new secret, or null to remove it)
  *   DELETE /mcp/servers/:id         out of the allowlist (the row stays)
  *   POST   /mcp/servers/:id/sync    reads its tools and keeps the checked definitions of the allowed ones
+ *
+ * Phase 4: a server may start without tools; its sync keeps every tool it offers (offered), and the admin then
+ * chooses the allowed ones with PUT (tools) and syncs again so they reach the agents.
  */
 class McpServerRoutes extends GenericRoutes {
 
@@ -39,7 +42,7 @@ class McpServerRoutes extends GenericRoutes {
         this.router.post(`${base}/:id/sync`, (req: Request, res: Response) => controller().sync(this.handler(req, res, "syncMcpServer")));
 
         const tools = {
-            type: "array", minItems: 1, maxItems: 100, description: "The tools Tenshi may call (approval: a person approves every call first)",
+            type: "array", minItems: 0, maxItems: 100, description: "The tools Tenshi may call (approval: a person approves every call first)",
             items: { type: "object", required: ["name"], properties: { name: { type: "string" }, approval: { type: "boolean" } } },
         };
         const fields = {
@@ -55,7 +58,7 @@ class McpServerRoutes extends GenericRoutes {
         this.describe("get", base, { summary: "The external MCP servers of the allowlist", paged: true });
         this.describe("post", base, {
             summary: "Adds an external MCP server to the allowlist (sync it to offer its tools)",
-            body: { type: "object", required: ["name", "url", "tools"], properties: {
+            body: { type: "object", required: ["name", "url"], properties: {
                 name: { type: "string", description: "Lowercase letters, digits and _ (at most 20): the start of the names of its tools" }, ...fields,
             } },
             example: { name: "docs", url: "https://mcp.example.com/mcp", auth_type: "bearer", credentials: "{{mcp_server_secret}}",
@@ -71,7 +74,8 @@ class McpServerRoutes extends GenericRoutes {
         this.describe("post", `${base}/:id/sync`, {
             noBody: true,
             summary: "Reads the tools of the server and keeps the checked definitions of the allowed ones",
-            description: "A tool whose description has instructions for the model is refused. The answer lists every tool of the server.",
+            description: "A tool whose description has instructions for the model is refused. The answer lists every tool of the server, " +
+                "and the server keeps that list (offered) to choose its allowed tools.",
         });
     }
 }

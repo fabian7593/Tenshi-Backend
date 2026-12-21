@@ -315,7 +315,6 @@
     "WEBHOOK_SECRET_ROTATED": "New signing secret: keep it now, it is shown only once (the old one stopped working)",
     "WEBHOOK_REDELIVERY_QUEUED": "The delivery will be sent again",
     "WEBHOOK_NOT_FOUND": "The webhook endpoint or delivery does not exist",
-    "WEBHOOK_LIMIT_REACHED": "You reached the most webhook endpoints a user can have (WEBHOOKS.MAX_ENDPOINTS_PER_USER): delete one first",
     "WEBHOOK_NOT_CONFIGURED": "Webhooks are not configured on the server: set WEBHOOKS.ENCRYPTION_KEY",
     "AI_RUN_STARTED": "The run is queued: follow it with GET /ai/runs/{id}/events (or GET /ai/runs/{id})",
     "AI_RUN_CONTINUED": "The run goes on from its last step",

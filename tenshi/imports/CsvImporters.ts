@@ -32,11 +32,20 @@ export interface CsvColumn {
     required?: boolean;
     /** Turns the text into the value of the field; throw an Error whose message says what is wrong */
     parse?: (text: string) => unknown;
+    /** The name a person reads when matching the columns ("Email"), one text or one per language ({ en, es }); default the header */
+    label?: ImporterText;
+    /** One line that helps to fill it ("The address where they get the invitation"), one text or one per language */
+    hint?: ImporterText;
 }
+
+/** A text a person reads: one for every language, or one per language ("en", "es", "pt-BR"...; English when one is missing). */
+export type ImporterText = string | Partial<Record<string, string>>;
 
 export interface CsvImporter<Row = Record<string, unknown>> {
     /** The name a client sends in POST /imports ("customers") */
     name: string;
+    /** What it fills, as a person reads it ("Customers"), one text or one per language; default the name */
+    label?: ImporterText;
     columns: CsvColumn[];
     /** One character; "," by default */
     delimiter?: string;
@@ -83,6 +92,30 @@ export function getCsvImporter(name: string): CsvImporter<any> | null {
 
 export function csvImporterNames(): string[] {
     return [...importers.keys()].sort();
+}
+
+/** [text] in [language] (English, then the first one, when it has none for it); [fallback] when there is no text. */
+export function importerText(text: ImporterText | undefined, language: string, fallback: string): string {
+    if (typeof text === "string") return text;
+    if (text === undefined || text === null) return fallback;
+    return text[language] ?? text[language.split("-")[0]] ?? text.en ?? Object.values(text).find(value => typeof value === "string") ?? fallback;
+}
+
+/** An importer as the screens read it: what it fills and its columns (the field, the header, its name and whether it is required). */
+export function describeImporter(importer: CsvImporter<any>, language: string): Record<string, unknown> {
+    return {
+        name: importer.name,
+        label: importerText(importer.label, language, importer.name),
+        delimiter: importer.delimiter ?? ",",
+        columns: importer.columns.map(column => ({
+            field: column.field,
+            header: column.header,
+            aliases: column.aliases ?? [],
+            label: importerText(column.label, language, column.header),
+            hint: column.hint === undefined ? null : importerText(column.hint, language, ""),
+            required: column.required === true,
+        })),
+    };
 }
 
 /** Tests only: forget the importers. */

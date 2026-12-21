@@ -30,7 +30,7 @@ Toda petición necesita el encabezado `x-api-key` (la llave de tu app). Las peti
 ```bash
 curl -X POST http://localhost:3000/auth/register \
   -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
-  -d '{ "first_name": "Ana", "last_name": "Example", "email": "ana@example.com", "password": "Valid#Pass1" }'
+  -d '{ "first_name": "Example", "last_name": "Owner", "email": "owner@example.com", "password": "Valid#Pass1" }'
 ```
 
 ```json
@@ -321,13 +321,13 @@ Los proveedores son un **registro** (Strategy + Registry, la idea de Passport.js
 import { registerOAuthProvider, OidcProvider } from "@TenshiJS/oauth";
 
 registerOAuthProvider({
-    name: "acme-id",                                  // 2-30 caracteres: a-z, 0-9, "_" y "-" (el :provider de las rutas)
+    name: "example-id",                                  // 2-30 caracteres: a-z, 0-9, "_" y "-" (el :provider de las rutas)
     kind: "oidc",                                     // texto libre: "oidc", "oauth2"...
-    label: "Acme ID",                                 // cómo lo escriben los correos (por defecto: el nombre con mayúscula)
-    issuers: ["https://id.acme.example"],
-    authorizationUrl: "https://id.acme.example/authorize",
-    tokenUrl: "https://id.acme.example/token",
-    jwksUrl: "https://id.acme.example/jwks",
+    label: "Example ID",                                 // cómo lo escriben los correos (por defecto: el nombre con mayúscula)
+    issuers: ["https://id.provider.example"],
+    authorizationUrl: "https://id.provider.example/authorize",
+    tokenUrl: "https://id.provider.example/token",
+    jwksUrl: "https://id.provider.example/jwks",
     scopes: ["openid", "email", "profile"],
     create: (settings, dependencies) => new OidcProvider(settings, dependencies.keys, dependencies.fetchImpl),
     // opcional: qué correos pueden vincular o crear cuentas (por defecto: el "emailVerified" del adaptador)
@@ -335,7 +335,7 @@ registerOAuthProvider({
 });
 ```
 
-Después se enciende como cualquier otro: `OAUTH.PROVIDERS.ACME_ID` (el nombre en mayúsculas, el `-` escrito `_`) con `ENABLED`, y las variables de entorno `TENSHI_OAUTH_ACME_ID_CLIENT_ID`, `TENSHI_OAUTH_ACME_ID_CLIENT_SECRET` y `TENSHI_OAUTH_ACME_ID_REDIRECT_URI`. Entonces responde `/auth/oauth/acme-id/start` y el resto, y aparece en `oauth_providers` de `GET /app/capabilities`. Un proveedor que no es OpenID Connect (como GitHub) implementa `IOAuthProvider` (`authorizationUrl` y `exchangeCode`, que responde un `OAuthProfile`).
+Después se enciende como cualquier otro: `OAUTH.PROVIDERS.EXAMPLE_ID` (el nombre en mayúsculas, el `-` escrito `_`) con `ENABLED`, y las variables de entorno `TENSHI_OAUTH_EXAMPLE_ID_CLIENT_ID`, `TENSHI_OAUTH_EXAMPLE_ID_CLIENT_SECRET` y `TENSHI_OAUTH_EXAMPLE_ID_REDIRECT_URI`. Entonces responde `/auth/oauth/example-id/start` y el resto, y aparece en `oauth_providers` de `GET /app/capabilities`. Un proveedor que no es OpenID Connect (como GitHub) implementa `IOAuthProvider` (`authorizationUrl` y `exchangeCode`, que responde un `OAuthProfile`).
 
 El registro rechaza un nombre que no es válido, uno **reservado** (los segmentos de las rutas: `identities`, `exchange`, `link`, `start`, `callback`, `confirm`, `unlink`) y un nombre registrado dos veces, con un error que dice qué cambiar. En producción, `StartupGuard` también rechaza un proveedor que está `ENABLED` en la configuración pero nunca se registró (un error de escritura, o `registerOAuthProvider` llamado demasiado tarde).
 
@@ -483,7 +483,7 @@ Público (la API key, sin JWT) y guardado 5 segundos, para que un front end mues
 `POST /auth/register` acepta dos campos opcionales más:
 
 ```json
-{ "first_name": "Ana", "last_name": "Lopez", "email": "ana@example.com", "password": "Valid#Pass1",
+{ "first_name": "Example", "last_name": "Owner", "email": "owner@example.com", "password": "Valid#Pass1",
   "consents": [{ "type": "terms", "version": "2026-01" }, { "type": "privacy", "version": "2026-01" }],
   "plan_intent": { "plan_code": "pro", "price_id": 12 } }
 ```

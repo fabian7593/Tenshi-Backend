@@ -2,6 +2,7 @@ import { Upload } from "@TenshiJS/entity/Upload";
 import { DataImport } from "@TenshiJS/entity/DataImport";
 import { TextExtraction } from "@TenshiJS/entity/TextExtraction";
 import { TUS_PATH } from "@TenshiJS/uploads/TusServer";
+import { columnChoiceOf } from "@TenshiJS/imports/ImportService";
 
 /*
     How the uploads, the imports and the extractions are answered. Never the storage key (it is a
@@ -72,6 +73,9 @@ export function importToResponse(row: DataImport): Record<string, unknown> {
         failed_rows: row.failed_rows,
         errors,
         error: row.error_message,
+        // Phase 4: the name of the file and the columns the person matched (null: found by their headers)
+        file_name: row.file_name ?? null,
+        columns: columnChoiceOf(row.column_map),
         started_at: iso(row.started_at),
         finished_at: iso(row.finished_at),
         created_date: iso(row.created_date),

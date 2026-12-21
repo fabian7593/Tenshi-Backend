@@ -7,6 +7,7 @@ import { CreditScope, withCreditScope } from "@TenshiJS/credits/CreditScope";
 import { isCreditRefusal } from "@TenshiJS/credits/SpendCredits";
 import { RequestError } from "@TenshiJS/errors/RequestError";
 import { systemContext } from "@TenshiJS/events/EventContext";
+import { eventBus } from "@TenshiJS/events/EventBus";
 import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
 import { JobContext } from "@TenshiJS/queue/JobQueue";
 import { ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag/RagSpace";
@@ -114,6 +115,16 @@ async function stop(schedule: ScheduleRow, run: ScheduleRunRow, reason: Schedule
     await scheduleStore().ended(schedule.id, { failures, title: schedule.title, offReason });
     // Who is not here any more is not written to
     if (reason !== "no_access") await tellStopped(schedule, reason, offReason !== null);
+    await eventBus.publish("schedule.failed", { ...scheduleFacts(schedule, run), reason, turnedOff: offReason !== null });
+}
+
+/** Phase 4: what the events of a time of a schedule carry (the outgoing webhooks offer them): ids and small facts, never what it made. */
+function scheduleFacts(schedule: ScheduleRow, run: ScheduleRunRow) {
+    const organizationId = organizationOf(schedule.space);
+    return {
+        scheduleId: Number(schedule.id), runId: String(run.id), kind: schedule.kind, userId: schedule.user_id, organizationId,
+        context: { ...systemContext(), actorId: schedule.user_id },
+    };
 }
 
 /** The job "schedule.run". Safe to run again: only an open time works, and it ends once. */
@@ -139,6 +150,7 @@ export async function handleScheduleRun(payload: ScheduleRunPayload, job: Pick<J
     if (!(await scheduleStore().moveRun(run.id, ["running"], { status: outcome.status, link: outcome.link, ref: outcome.ref ?? null, credits: scope.used }))) return;
     await scheduleStore().ended(schedule.id, { failures: 0, title, offReason: null });
     await tellDone({ ...schedule, title }, outcome);
+    await eventBus.publish("schedule.finished", { ...scheduleFacts(schedule, run), status: outcome.status });
 }
 
 /** The history older than SCHEDULES.HISTORY_DAYS goes (0: never); one that waits for an approval stays. */

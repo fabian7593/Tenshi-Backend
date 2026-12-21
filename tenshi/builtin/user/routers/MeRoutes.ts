@@ -56,7 +56,7 @@ class MeRoutes extends GenericRoutes {
             },
         };
         const profileExample = {
-            id: "42", first_name: "Ana", last_name: "Example", full_name: "Ana Example", email: "ana@example.com", user_name: null,
+            id: "42", first_name: "Example", last_name: "Owner", full_name: "Example Owner", email: "owner@example.com", user_name: null,
             phone_number: "+506 5555 0000", language: "es", profile_picture_url: "https://example.com/avatars/ana.png",
             role: "CUSTOMER", account_status: "active", email_status: "ok", news_emails: true, pending_email: null,
         };
@@ -81,7 +81,7 @@ class MeRoutes extends GenericRoutes {
                     news_emails: { type: "boolean" },
                 },
             },
-            example: { first_name: "Ana", last_name: "Example", phone_number: "+506 5555 0000", language: "es" },
+            example: { first_name: "Example", last_name: "Owner", phone_number: "+506 5555 0000", language: "es" },
             response: profileSchema,
             responseExample: profileExample,
         });

@@ -62,6 +62,14 @@ export class DataImport {
   @Column({ type: "varchar", length: 300, nullable: true, default: null })
   error_message: string | null;
 
+  /** The columns the person matched, as JSON text: { "email": "E-mail address" } (field -> header of the file) */
+  @Column({ type: "text", nullable: true, default: null })
+  column_map: string | null;
+
+  /** The name of the file, as it was uploaded */
+  @Column({ type: "varchar", length: 350, nullable: true, default: null })
+  file_name: string | null;
+
   @Column({ type: "datetime", nullable: true, default: null })
   started_at: Date | null;
 

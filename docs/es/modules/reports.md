@@ -61,7 +61,7 @@ curl -X POST http://localhost:3000/reports/query \
       { "key": "person", "role": "group", "type": "text", "label": "Persona" },
       { "key": "sum:credits", "role": "measure", "type": "number", "label": "Créditos", "operation": "sum" }
     ],
-    "rows": [["Ana Ejemplo", 420], ["Luis Ejemplo", 96]],
+    "rows": [["Member A", 420], ["Member B", 96]],
     "range": { "from": "2026-12-01", "to": "2026-12-15" },
     "truncated": false
   }

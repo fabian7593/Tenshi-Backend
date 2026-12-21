@@ -41,8 +41,8 @@ const CURRENT_SUBSCRIPTION_EXAMPLE = {
 const SEATS_EXAMPLE = { per_seat: false, quantity: null, limit: 10, used: 4, available: 6 };
 const PER_SEAT_EXAMPLE = { ...SUBSCRIPTION_EXAMPLE, plan_code: "team", quantity: 5 };
 const SUBSCRIPTION_ROW_EXAMPLE = {
-    ...SUBSCRIPTION_EXAMPLE, organization_id: "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34", organization_name: "Acme S.A.",
-    owner: { id: SUBSCRIPTION_EXAMPLE.user_id, first_name: "Ana", last_name: "Ejemplo", email: "ana@acme.example" }, plan_name: "Pro",
+    ...SUBSCRIPTION_EXAMPLE, organization_id: "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34", organization_name: "Example Bakery S.A.",
+    owner: { id: SUBSCRIPTION_EXAMPLE.user_id, first_name: "Example", last_name: "Owner", email: "owner@bakery.example" }, plan_name: "Pro",
 };
 const PAYMENT_EXAMPLE = {
     id: 90, reference: "pay_8f3a1c", user_id: SUBSCRIPTION_EXAMPLE.user_id, amount: 700, amount_display: "7.00", currency: "USD", status: "succeeded", flow: "direct",
@@ -54,8 +54,8 @@ const COUPON_REDEMPTION_EXAMPLE = {
     duration: "once", uses_left: 1, status: "active", created_date: DATE, limited_to_plans: null,
 };
 const BILLING_DETAILS_EXAMPLE = {
-    legal_name: "Acme S.A.", tax_id: "3-101-123456", address_line1: "Avenida Central 100", address_line2: null, city: "San Jose", state: "SJ",
-    postal_code: "10101", country: "CR", email: "billing@acme.example", updated_date: DATE,
+    legal_name: "Example Bakery S.A.", tax_id: "3-101-123456", address_line1: "Avenida Central 100", address_line2: null, city: "San Jose", state: "SJ",
+    postal_code: "10101", country: "CR", email: "billing@bakery.example", updated_date: DATE,
 };
 const PLAN_INTENT_EXAMPLE = { plan_code: "team", price_id: 21, quantity: 5, plan_name: "Team", created_date: DATE };
 const CHANGE_EXAMPLE = {
@@ -518,7 +518,7 @@ class BillingRoutes extends GenericRoutes {
                     email: { type: ["string", "null"], maxLength: 255, description: "Where the receipts are also sent (an email address)" },
                 },
             },
-            example: { legal_name: "Acme S.A.", tax_id: "3-101-123456", address_line1: "Avenida Central 100", city: "San Jose", country: "CR", email: "billing@acme.example" },
+            example: { legal_name: "Example Bakery S.A.", tax_id: "3-101-123456", address_line1: "Avenida Central 100", city: "San Jose", country: "CR", email: "billing@bakery.example" },
         });
     }
 }

@@ -222,12 +222,12 @@ protected initializeRoutes() {
            ],
        },
        example: {
-           first_name: "Ana", last_name: "Example", email: "ana@example.com", password: "{{password}}",
+           first_name: "Example", last_name: "Owner", email: "owner@example.com", password: "{{password}}",
            consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],
            plan_intent: { plan_code: "pro", price_id: 12 },
        },
        response: { type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } },
-       responseExample: { email: "ana@example.com" },
+       responseExample: { email: "owner@example.com" },
    });
    this.describe("post", `${this.getRouterName()}/login`, {
        summary: "Log in with an email and a password",
@@ -241,7 +241,7 @@ protected initializeRoutes() {
        summary: "Send a new confirmation email",
        description: "Public (API key, no JWT). It always answers the same 200 whether the account exists, is already confirmed or not: nobody learns which emails have an account. A new link is sent only to an account that is still pending, and it replaces the old ones. Limits (AUTH.RESEND_CONFIRMATION): over the limit per email nothing is sent (the same 200); over the limit per IP it answers 429 with data { reason: \"rate_limited\" } and Retry-After.",
        body: { type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } },
-       example: { email: "ana@example.com" },
+       example: { email: "owner@example.com" },
    });
    this.describe("post", `${this.getRouterName()}/refresh_token`, {
        summary: "Get new tokens with a refresh token",

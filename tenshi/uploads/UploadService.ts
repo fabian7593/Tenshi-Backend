@@ -205,16 +205,16 @@ export class UploadService {
         return this.repository.list(actor.scope === "all" ? null : actor.userId, status, page, size);
     }
 
-    /** An upload the actor may see (its own, or any of its organization with the scope "all"). */
-    async get(actor: UploadActor, id: number): Promise<Upload> {
-        const row = await this.repository.findOneById(id);
+    /** An upload the actor may see (its own, or any of its organization with the scope "all"): its row id or the id tus gave it. */
+    async get(actor: UploadActor, id: number | string): Promise<Upload> {
+        const row = await this.repository.findByRef(id);
         if (row === null || (actor.scope !== "all" && row.user_id !== actor.userId)) {
             throw new UploadError("NOT_FOUND", "Upload not found", 404);
         }
         return row;
     }
 
-    async pause(actor: UploadActor, id: number): Promise<Upload> {
+    async pause(actor: UploadActor, id: number | string): Promise<Upload> {
         const row = await this.get(actor, id);
         if (!OPEN_STATES.includes(row.status)) throw new UploadError("INVALID_STATE", `A ${row.status} upload cannot be paused`, 409);
         await this.repository.patch(row.id, { status: "paused" });
@@ -222,7 +222,7 @@ export class UploadService {
     }
 
     /** Back to active with a new expiry (an upload that was not paused but is still open is renewed too). */
-    async resume(actor: UploadActor, id: number, now: Date = new Date()): Promise<Upload> {
+    async resume(actor: UploadActor, id: number | string, now: Date = new Date()): Promise<Upload> {
         const row = await this.get(actor, id);
         if (!OPEN_STATES.includes(row.status)) throw new UploadError("INVALID_STATE", `A ${row.status} upload cannot be resumed`, 409);
         const expiresAt = this.expiryFrom(now);
@@ -231,7 +231,7 @@ export class UploadService {
     }
 
     /** Stops an unfinished upload and deletes its pieces. A finished upload is never deleted this way. */
-    async cancel(actor: UploadActor, id: number, deleteFile: (tusId: string) => Promise<void>): Promise<Upload> {
+    async cancel(actor: UploadActor, id: number | string, deleteFile: (tusId: string) => Promise<void>): Promise<Upload> {
         const row = await this.get(actor, id);
         if (row.status === "complete") throw new UploadError("INVALID_STATE", "A finished upload cannot be canceled: delete its document", 409);
         if (OPEN_STATES.includes(row.status)) {

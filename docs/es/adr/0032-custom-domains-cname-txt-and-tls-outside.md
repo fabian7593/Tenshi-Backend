@@ -25,9 +25,9 @@ Es el estándar de la industria: Vercel, Shopify, Cloudflare for SaaS y HighLeve
 
 ## Alternativas consideradas
 
-- **El dominio principal (`acme.com`) con un registro A.** El DNS no permite un CNAME ahí, así que el cliente escribiría la IP del SaaS y cada cambio de servidor rompería a todos los clientes. Además muchos tienen ahí su página web.
+- **El dominio principal (`agency.com`) con un registro A.** El DNS no permite un CNAME ahí, así que el cliente escribiría la IP del SaaS y cada cambio de servidor rompería a todos los clientes. Además muchos tienen ahí su página web.
 - **Solo el CNAME como prueba** (si apunta aquí, es suyo). Más sencillo, pero falla detrás de un proxy, y un CNAME viejo que el cliente olvidó deja que otra cuenta tome el nombre (un «subdomain takeover»).
-- **Comprobar con un archivo o un correo.** Un archivo necesita que el dominio apunte aquí antes de estar demostrado; un correo a `admin@acme.com` no le llega a nadie en la mayoría de las empresas.
+- **Comprobar con un archivo o un correo.** Un archivo necesita que el dominio apunte aquí antes de estar demostrado; un correo a `admin@agency.com` no le llega a nadie en la mayoría de las empresas.
 - **Emitir los certificados dentro de Tenshi (ACME).** Llaves privadas en la base de datos, las renovaciones, los límites de la autoridad y los puertos 80 y 443 en la aplicación: el trabajo que Caddy ya hace bien, con mucho más riesgo.
 - **Un certificado comodín del SaaS.** Cubre `*.misaas.com`, nunca el dominio de un cliente.
 

@@ -28,15 +28,15 @@ Do not mix up the two words:
 
 ### Example: a personal SaaS that wants teams (`per-user`)
 
-- **Before.** A habit tracker with three customers: Ana, Luis and Marta. Each has their own plan, credits and habits. There are no companies.
+- **Before.** A habit tracker with three customers. Each has their own plan, credits and habits. There are no companies.
 - **You run.** `npm run tenancy:to-multi -- --strategy=per-user`, then set `TENANCY.MODE` to `"multi"` and restart.
-- **After.** Three companies, named Ana, Luis and Marta. Each customer is the **owner** of their own company and can invite people. Each plan, each credit balance and each customer's data now belong to that customer's company. You, the super admin, get no company: you run the platform. Anything whose owner is unclear stays untouched and is listed on screen for you to decide.
+- **After.** Three companies, one per customer, each named after its customer. Each customer is the **owner** of their own company and can invite people. Each plan, each credit balance and each customer's data now belong to that customer's company. You, the super admin, get no company: you run the platform. Anything whose owner is unclear stays untouched and is listed on screen for you to decide.
 
 ### Example: an internal app that needs companies (`shared`)
 
 - **Before.** A tool used by the 12 people of one company. The boss is the super admin.
-- **You run.** `npm run tenancy:to-multi -- --strategy=shared --owner=boss@acme.test --name="Acme"`, then set `TENANCY.MODE` to `"multi"` and restart.
-- **After.** One company, "Acme", with all 12 people as members (same roles as before) and the boss as its owner. All the data and the plan belong to Acme. More companies can be created from now on.
+- **You run.** `npm run tenancy:to-multi -- --strategy=shared --owner=boss@company.test --name="The company"`, then set `TENANCY.MODE` to `"multi"` and restart.
+- **After.** One company, "The company", with all 12 people as members (same roles as before) and the boss as its owner. All the data and the plan belong to it. More companies can be created from now on.
 
 Not sure? Choose `personal`: you can move to `multi` later without losing data ([section 9](#9-change-the-shape-later)). The technical detail starts in section 1.
 
@@ -139,7 +139,7 @@ All of them live under `TENANCY` in `tenshi-config.json`. They apply only in `mu
 | `SEATS` | `true` | The plan limit `members` counts members plus pending invitations. Needs `billing`. |
 | `ORG_CUSTOM_ROLES` | `false` | Each company edits its role templates and makes roles of its own. |
 | `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, display name) or `white_label` (also hides "powered by", a slug, the sender name). [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1). |
-| `CUSTOM_DOMAINS` | `false` | A company with white label opens the app on a domain of its own (`app.acme.com`). Needs `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q). |
+| `CUSTOM_DOMAINS` | `false` | A company with white label opens the app on a domain of its own (`app.agency.com`). Needs `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q). |
 | `SUB_ACCOUNTS` | `false` | The agency shape: client workspaces under a company. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (the agency pays) or `each` (each workspace pays). Only read with `SUB_ACCOUNTS` on. |
 | `AGENCY_OWNER_ACCESS` | `"all"` | `all`: the first workspace gives the owner role of the agency the admin role in every workspace (an editable rule); `none`: no rule until someone writes one. Only read with `SUB_ACCOUNTS` on. |

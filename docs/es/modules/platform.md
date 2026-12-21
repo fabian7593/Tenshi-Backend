@@ -290,6 +290,8 @@ En un clúster de PM2 cada proceso vigila el archivo y se recarga por sí solo.
 
 En el código, `isFeatureEnabled("new_dashboard", { id, role })`, o protege una ruta con `requireFeature("new_dashboard")` (`tenshi/middlewares/FeatureFlagMiddleware.ts`): cuando está apagado, la ruta responde un 404, como si no existiera.
 
+**La pantalla de Feature flags (fase 4).** `GET /features/flags` (permiso `module.read`, el mismo de la pantalla de Módulos: de la plataforma, nunca el admin de una empresa) lista cada flag de `FEATURE_FLAGS` y cada función de un plan, descritos: `reach` es `off`, `everyone`, `some` (algunos roles, algunas personas, un porcentaje y/o los planes que la incluyen) o `plans_only` (solo en un plan). Nombra los roles y los planes en el idioma de la petición y cuenta las personas de `USERS`, nunca sus ids. Es de solo lectura a propósito: un flag cambia en la configuración del proyecto, revisada como el código, para que nadie encienda media función desde una pantalla. Ejemplo: un SaaS de cursos en línea prueba un reproductor nuevo con el 20 % de los alumnos; el super admin ve «Reproductor nuevo: algunas personas, el 20 % de la gente» y sabe dónde se decide.
+
 ### Health
 
 `tenshi/builtin/health/routers/HealthRoutes.ts`. El módulo define `mountsBeforeSecurity: true`, así que las rutas están antes del modo de mantenimiento, el límite de peticiones, el JWT y la API key. Son rutas de protocolo, marcadas `noProbe()` en el generador de contratos. `/ready` espera como máximo 2 segundos a la base de datos. Durante un cierre ordenado (SIGTERM) responde `503 shutting_down`, así el balanceador deja de enviar tráfico mientras terminan las peticiones en curso.
@@ -346,6 +348,8 @@ La tabla `units_dynamic_central`: `code`, `name`, `type`, `father_code`, `value1
 | `test/e2e/Platform.e2e.test.ts` | `GET /health (liveness, no database) and GET /ready (database ping) need no JWT nor API key`; `while shutting down /ready answers 503 and the pool is closed at the end`. |
 | `test/e2e/ModulesReview.e2e.test.ts` | `udc: the types come from the modules and UDC.TYPES (checked on create and edit), metadata is a JSON object`. |
 | `test/e2e/Cache.e2e.test.ts` | `the lists of the UDC are served from the cache, and every change shows at once`. |
+| `test/e2e/EmailOperations.e2e.test.ts` | `describes each feature flag in words, without the ids of the people`. |
+| `test/unit/EmailOperations.test.ts` | `feature flags described for people`. |
 
 ## 7. Para entrevistas
 

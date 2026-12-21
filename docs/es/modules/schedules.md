@@ -38,7 +38,7 @@ Cada persona programa **para sí misma**. Lo programado es de una persona en una
 curl -X POST http://localhost:3000/schedules \
   -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
   -d '{ "kind": "task", "target_id": "write-email",
-        "options": { "values": { "recipient": "Ana", "topic": "what we did this week" } },
+        "options": { "values": { "recipient": "the team", "topic": "what we did this week" } },
         "frequency": "weekly", "days": [1, 5], "time": "18:00", "time_zone": "America/Costa_Rica",
         "max_credits": 40, "email": true }'
 ```
@@ -97,14 +97,14 @@ flowchart LR
 
 **Sí.** Lo programado es una fila de la base de datos (`schedules`), no algo del navegador, y quien lo corre es el worker de tu servidor. La persona puede cerrar la página, apagar la computadora o tener la sesión vencida: da lo mismo. Lo que tiene que estar encendido es el **servidor**, con los trabajos (`JOBS.ENABLED`) y el módulo `queue`.
 
-Ana, que dirige el equipo de una empresa, programa «resume lo que está pendiente» de lunes a viernes a las 8:00:
+El admin de una empresa, que dirige su equipo, programa «resume lo que está pendiente» de lunes a viernes a las 8:00:
 
 | Qué pasa | A las 8:00 |
 |---|---|
 | El domingo por la noche cierra su portátil | El lunes corre. A las 8:01 tiene el aviso, y el correo si lo pidió |
-| El martes cambia su rol, y ve menos cosas | El miércoles corre con el rol de **ese momento**: el resumen solo trae lo que ella puede ver ahora. No se guarda nada del día en que lo programó |
+| El martes cambia su rol, y ve menos cosas | El miércoles corre con el rol de **ese momento**: el resumen solo trae lo que puede ver ahora. No se guarda nada del día en que lo programó |
 | El jueves alguien borra esa tarea de la empresa | No corre: `failed`, `not_available` |
-| El viernes deja la empresa | No corre: `failed`, `no_access`. Lo programado se apaga solo, y a ella no se le manda nada |
+| El viernes deja la empresa | No corre: `failed`, `no_access`. Lo programado se apaga solo, y no se le manda nada |
 | El servidor estuvo detenido de 7:50 a 8:20 | Corre a las 8:20, una vez. Después de `SCHEDULES.LATE_HOURS` (12) horas se salta: `late` |
 
 > **¿Es estándar?** Sí. Las tareas programadas de ChatGPT y los flujos programados de Zapier o Power Automate corren en sus servidores, con la cuenta de la persona, mientras nadie tiene la página abierta.
@@ -227,4 +227,4 @@ Necesita el módulo `queue`, y los trabajos encendidos (`JOBS.ENABLED`). Todas l
 
 ---
 
-**Anterior:** [Reportes y tableros](reports.md) · **Siguiente:** [Webhooks](webhooks.md) · **Índice:** [Índice de la documentación](../README.md)
+**Anterior:** [Reportes y tableros](reports.md) · **Siguiente:** [El chat para los clientes de tu cliente](customer-chat.md) · **Índice:** [Índice de la documentación](../README.md)

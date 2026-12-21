@@ -6,9 +6,56 @@ How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.
 
 ## [Unreleased]
 
+The operations of the platform (phase 4): what the people who run a SaaS need every day, each part off or on by configuration.
 The AI of the product (phase 3): what a SaaS needs to sell AI without losing money.
 
 ### Added
+
+- **The chat for the customer of your customer (step 10).** ([Customer chat](docs/en/modules/customer-chat.md))
+  - New module `customer_chat`, off by default: a chat for the visitors of the website of each company. It answers only from the files the company chooses and its rules, paid with its credits; it never uses tools, reports or the memory. When the AI cannot answer, the visitor may leave an email: a notice to the company and the event `customer_chat.message_left` (without the email).
+  - Company endpoints `GET/PUT /customer-chat`, `POST /customer-chat/key`, `GET /customer-chat/conversations`, `GET/DELETE /customer-chat/conversations/:id`; permission `ai.customer_chat`. Public endpoints `/customer-chat/public/:key` (`/messages`, `/email`), with no JWT and no API key: a public key the company rotates, its allowed websites and limits per visitor, per address and per month.
+  - Settings `CUSTOMER_CHAT.*` (`BY_PLAN`, `MAX_MESSAGE_CHARS` 500, `MAX_MESSAGES_PER_CONVERSATION` 30, `MAX_ORIGINS` 10, `KEEP_DAYS` 90, `RATE_LIMIT.VISITOR` and `RATE_LIMIT.ADDRESS`); plan feature `customer_chat` and limit `customer_chat_conversations_per_month`; nightly job `tenshi:purge-customer-chat`; migration `1797200000000-CustomerChat`. Question 19 of the skill `tenshi-ai-setup`.
+  - When the data moves between single and multi-tenant mode (`tenancy:to-multi`, `tenancy:to-single`), each chat and its conversations follow the sources of their company. New `defineModule` option `tenancyMoved` for a module that keeps such a key.
+
+- **Memory across conversations (step 9).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - New `AI.MEMORY` (`MODE` `off`, `explicit` by default, or `automatic`; `MAX_ITEMS` 50, `MAX_CHARS_PER_ITEM` 300, `MAX_CHARS_IN_PROMPT` 2000). Short facts per person and company, kept in Tenshi's own table (`ai_memories`), so it works with any model. A person in two companies has two memories; one company never sees another's.
+  - `/ai/memory`: list, add, change, delete one or all; the switch of the person (off by default), of the company (`ai.knowledge`) and of a private chat; permission `ai.memory`. Every route answers 404 `memory_off` while the mode is off. Migration `1797100000000-AiMemories`.
+  - "Remember that…" is understood in 5 languages without calling a model; in `automatic` mode the job `ai.memory.extract` proposes up to three facts after an answer, charged in credits. Sensitive data, health, religion, politics and the forbidden topics, words and competitors of the company are never kept. The memory always ranks below the rules, the instructions and the sources.
+  - Chat answers carry `memory` (saved, refused, pending, credits); audit `ai_memory.company_updated`; the privacy export and delete include the memory.
+  - `GET /ai/conversations/:id` adds `remembered` to each answer: what the memory kept with it (`[{ id, text }]`, only for its owner), so "Remembered: …" stays under the answer after a reload.
+
+- **Connect your AI, inside its company (step 8).** ([MCP](docs/en/modules/mcp.md))
+  - The AI keys of a person (`/mcp/tokens`) are listed and revoked per company of the session, and work only with the permissions of that person in that company, checked again on every call (revoked, ended, person inactive or signed out everywhere, no longer a member, `mcp.connect` removed, company switch off).
+  - `POST /mcp/tokens` accepts an exact end date (`expires_at`; with `expires_in_days` it is a 400). Each key records the assistant that last connected (`last_client`).
+  - New `GET /mcp/connect`: what the screen needs (the MCP address from the new `MCP.SERVER.PUBLIC_URL`, the day and key limits, the state of the company).
+  - A company can stop the AI keys of all its people: `GET/PUT /mcp/organization` (permission `mcp.organization`, audit `mcp.organization_changed`). While it is off, keys answer 403 `organization_off`.
+  - MCP servers of the agents: a server may be added without tools; every answer carries `offered` (the tools of the last check, with `allowed` and `refused`), and a new address forgets them. Migration `1797500000000-McpConnect`.
+
+- **Email and announcements, logs, cache and feature flags for the super admin (steps 6 and 7).** ([Notifications and email](docs/en/modules/notifications-and-email.md), [Audit and logs](docs/en/modules/audit-and-logs.md), [Platform](docs/en/modules/platform.md))
+  - New `GET /email/settings` (whether email works, in words, with no secret) and `POST /email/test` (always to the super admin's own address, rate limited).
+  - Announcements: `GET /email/announcements`, `GET /email/announcements/audiences`, `POST /email/announcements/preview` and `POST /email/announcements/send`, to everyone, some plans or some companies. Each person gets it once, in their language, respecting unsubscribes, bounces and the new optional `EMAIL.ANNOUNCEMENT_CONSENT`; delivered through the queue (job `email.announcement`, idempotent), audited as `email.announcement_sent`. Migration `1797400000000-EmailAnnouncements`.
+  - New `GET /logs` (`log.get_all`): search by dates, level (error, warning, info), text and person.
+  - New `GET /features/flags` (`module.read`): every feature flag described in words, read only; it never names the chosen people.
+
+- **Webhooks for each company (step 5).** ([Webhooks](docs/en/modules/webhooks.md))
+  - The destinations belong to the company (its owner and admins, permission `webhook.manage`), or to the account in a SaaS without companies; one company never receives the events of another. The destinations of the super admin (`?space=platform`) receive every company.
+  - New `GET /webhooks/events` (the catalog in the language of the person, its state and limits) and `GET /webhooks/deliveries/:id`. Refusals say why in `data.reason` (`not_in_plan`, `paused`, `limit_reached`, `invalid_url`, `invalid_events`).
+  - New events: `organization.member_added`, `organization.member_removed`, `organization.invitation_accepted`, `import.finished`, `import.failed`, `ai_run.waiting_approval`, `ai_run.finished`, `schedule.finished`, `schedule.failed` and `customer_chat.message_left`.
+  - A destination pauses by itself after `WEBHOOKS.PAUSE_AFTER_FAILURES` (20) failures in a row and tells who manages it (notice `WEBHOOK_PAUSED`). New `WEBHOOKS.MAX_ENDPOINTS_PER_ORGANIZATION` (10), `WEBHOOKS.BY_PLAN` and the plan feature `webhooks`. Migration `1797000000000-WebhookDestinations`.
+  - When the data moves to multi-tenant mode with `--strategy=shared`, the destinations of the super admin stay the platform's (`organization_id` null) instead of going to the default company.
+  - **Breaking:** the permissions `webhook.create`, `webhook.get_all` and the rest are replaced by `webhook.manage`, a company permission.
+
+- **Files, imports and background tasks (steps 2 to 4).** ([Uploads](docs/en/modules/uploads.md), [Queue and jobs](docs/en/modules/queue-and-jobs.md))
+  - New `GET /me/jobs`, "My tasks": the tasks a person started, in words (waiting, working, done, failed, canceled, with `retrying` and a `reason` a person can act on), only in the company of the session; the jobs of the system never show.
+  - `GET /jobs` filters by `state` and `organization_id`; each job says who started it and where, its state in words and its result. `enqueue(..., { startedBy, title })`, `registerTaskKind(type, { kind, outcome })` and the new `jobs.outcome`: an import that fails as a whole is a failed task.
+  - Imports in four steps: `GET /imports/importers/:name` (labels and hints in the language of the person), `POST /imports/preview` (saves nothing; new `UPLOADS.IMPORT_PREVIEW_ROWS`, 1000), `POST /imports` with the chosen `columns`, and `GET /imports/:id/errors.csv` (the bad rows with an `errors` column; formulas are neutralized).
+  - New `GET /uploads/storage` and the permission `upload.storage` (super admin). Pause, resume and cancel of an upload accept the id tus gave it.
+  - Imports, previews, error files and tasks answer 404 to anybody but the person who started them, in the same company. Migrations `1797300000000-JobOwners`, `1797300000100-ImportColumns` and `1797300000200-JobOutcome`.
+
+- **Who decides what, and the modules, read only.** ([Who decides what](docs/en/WHO-DECIDES-WHAT.md), [SaaS models](docs/en/SAAS-MODELS.md))
+  - New `GET /app/modules` (permission `module.read`, given to the admin of the platform, never to the admin of a company): every module of the application with its `state` (`on`, `off`, `needs_restart`, `not_in_mode`), `core`, `depends_on`, `has_data` and `since`. Read only: `MODULES` in `tenshi-config.json` stays the only switch.
+  - The guide "Who decides what": the four levels (the project, the super admin, a company, a person), why a module is not a button of the super admin, and the inventory of every switch. A test fails when a module has no row in it.
+  - "Who is who" says what each role can do and should do, adds the customer of your customer (no account, no role), and the kinds of SaaS: B2C, B2B, B2B for agencies and B2B2C.
 
 - **The exam of the chat, the OWASP list of 2026 and what the platform's own AI costs (3.2.5).** ([AI and agents](docs/en/modules/ai-and-agents.md), [Guardrails](docs/en/modules/guardrails.md))
   - The exam of a model has a part of the chat: 17 tasks in five languages, with the prompts of the chat and no tools. It checks that the model makes up no fact of the company (without files it says it does not know) and promises nothing in its name (credits, discounts, refunds, offers, calls, "it is done"). It passes with `AI.AGENTS.EXAM.CHAT.MIN_PERCENT` (95) and no promise. Before, the exam only checked the work in the app, so a model that passed could still make up prices when it talked.

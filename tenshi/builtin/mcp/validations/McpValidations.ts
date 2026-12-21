@@ -17,6 +17,8 @@ export interface TokenInput {
     /** The tools of the token (null: every tool the user may use) */
     tools: string[] | null;
     expiresInDays: number;
+    /** Phase 4: the end date the person chose (expires_at), instead of a number of days */
+    expiresAt?: Date;
 }
 
 /** What POST and PUT /mcp/servers may bring (only the fields of the body: an edit brings some). */
@@ -59,8 +61,19 @@ function wholeNumber(value: unknown, name: string, min: number, max: number): nu
     return number;
 }
 
-/** POST /mcp/tokens { name, tools?, expires_in_days? } */
-export function readTokenBody(req: Request): TokenInput {
+/** Phase 4: expires_at, a moment from now to MCP.SERVER.TOKEN_DAYS days ahead. */
+function endDate(value: unknown, maxDays: number, now: Date): Date {
+    const date = typeof value === "string" && value.trim() !== "" ? new Date(value.trim()) : null;
+    if (date === null || Number.isNaN(date.getTime())) invalid("expires_at", "invalid", "expires_at must be a date and time (2027-01-31T23:59:59Z)");
+    const latest = now.getTime() + maxDays * 86_400_000;
+    if (date.getTime() <= now.getTime() || date.getTime() > latest) {
+        invalid("expires_at", "out_of_range", `expires_at must be after now and at most ${maxDays} days ahead (MCP.SERVER.TOKEN_DAYS)`, { max: maxDays });
+    }
+    return date;
+}
+
+/** POST /mcp/tokens { name, tools?, expires_in_days? | expires_at? } */
+export function readTokenBody(req: Request, now: Date = new Date()): TokenInput {
     const values = body(req);
     const name = optionalText(values.name, "name", 100);
     if (name === null) invalid("name", "required", "name is required (a name for the MCP client, e.g. \"My assistant\")");
@@ -72,15 +85,30 @@ export function readTokenBody(req: Request): TokenInput {
         tools = [...new Set(values.tools as string[])];
     }
     const maxDays = config.MCP.SERVER.TOKEN_DAYS;
-    const expiresInDays = values.expires_in_days === undefined || values.expires_in_days === null
-        ? maxDays : wholeNumber(values.expires_in_days, "expires_in_days", 1, maxDays);
+    const hasDays = values.expires_in_days !== undefined && values.expires_in_days !== null;
+    if (values.expires_at !== undefined && values.expires_at !== null) {
+        if (hasDays) invalid("expires_at", "invalid", "Send expires_at or expires_in_days, not both");
+        const expiresAt = endDate(values.expires_at, maxDays, now);
+        return { name, tools, expiresInDays: Math.max(1, Math.ceil((expiresAt.getTime() - now.getTime()) / 86_400_000)), expiresAt };
+    }
+    const expiresInDays = hasDays ? wholeNumber(values.expires_in_days, "expires_in_days", 1, maxDays) : maxDays;
     return { name, tools, expiresInDays };
 }
 
-/** The allowed tools of a server: [{ name, approval? }], 1 to 100 of them, without repeats. */
+/** Phase 4, PUT /mcp/organization { tokens_allowed }: whether the people of the company may connect their own AI. */
+export function readOrganizationBody(req: Request): { tokensAllowed: boolean } {
+    const value = body(req).tokens_allowed;
+    if (typeof value !== "boolean") invalid("tokens_allowed", value === undefined || value === null ? "required" : "invalid", "tokens_allowed must be true or false");
+    return { tokensAllowed: value };
+}
+
+/**
+ * The allowed tools of a server: [{ name, approval? }], up to 100 of them, without repeats. Phase 4: the list may be
+ * empty (a server is added first, synced, and then its tools are chosen among the ones it offers).
+ */
 function readTools(value: unknown): Array<{ name: string; approval: boolean }> {
-    if (!Array.isArray(value) || value.length === 0 || value.length > 100) {
-        invalid("tools", value === undefined || value === null ? "required" : "invalid", "tools must be a list of 1 to 100 allowed tools: [{ \"name\": \"search\", \"approval\": false }]");
+    if (!Array.isArray(value) || value.length > 100) {
+        invalid("tools", value === undefined || value === null ? "required" : "invalid", "tools must be a list of at most 100 allowed tools: [{ \"name\": \"search\", \"approval\": false }]");
     }
     const seen = new Set<string>();
     return value.map((item: any) => {
@@ -95,7 +123,7 @@ function readTools(value: unknown): Array<{ name: string; approval: boolean }> {
 }
 
 /**
- * POST /mcp/servers { name, url, description?, auth_type?, auth_header?, credentials?, tools, timeout_ms?, is_active? }
+ * POST /mcp/servers { name, url, description?, auth_type?, auth_header?, credentials?, tools?, timeout_ms?, is_active? }
  * and PUT /mcp/servers/:id (the same without name: it never changes). [partial] (an edit): only the fields the body has.
  */
 export function readServerBody(req: Request, partial: boolean): ServerInput {
@@ -108,7 +136,6 @@ export function readServerBody(req: Request, partial: boolean): ServerInput {
         }
         input.name = values.name;
         if (typeof values.url !== "string" || values.url.trim() === "") invalid("url", "required", "url is required (the Streamable HTTP endpoint of the server)");
-        if (values.tools === undefined) invalid("tools", "required", "tools is required: the tools of the server that Tenshi may call");
     } else if (values.name !== undefined) {
         invalid("name", "invalid", "name never changes (the names of its tools start with it): remove the server and add another one");
     }

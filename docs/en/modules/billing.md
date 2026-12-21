@@ -669,7 +669,7 @@ In multi-tenant mode the body names the company (`organization_id`) instead of t
 | `subscription.renewal_failed` | `SUBSCRIPTION_PAYMENT_FAILED` | The charge failed (each try), or a period paid by hand ended without its payment: until when the plan works and what to do | `PLANS.RETRY_DAYS`, `PLANS.GRACE_DAYS` |
 | `payment_method.backup_charged` | `PAYMENT_METHOD_BACKUP_CHARGED` | The main card failed and the backup one paid | none |
 
-*Example.* Acme pays Pro by the year with a saved card, and the year ends on June 30. On June 15 its owner reads "Your Pro plan renews on June 30", how much will be charged and to which card. If they no longer use it, they cancel in time. Without that notice the first thing they see is a charge they forgot, and they ask the bank for the money back: a dispute costs you the money and a fee.
+*Example.* A bakery pays Pro by the year with a saved card, and the year ends on June 30. On June 15 its owner reads "Your Pro plan renews on June 30", how much will be charged and to which card. If they no longer use it, they cancel in time. Without that notice the first thing they see is a charge they forgot, and they ask the bank for the money back: a dispute costs you the money and a fee.
 
 **Which one do I choose? (the notice of a long plan)** Keep the 15 days. The card networks ask for a reminder before a long renewal: Mastercard asks for it between 7 and 30 days before, for plans of 6 months or more. The sources differ on the exact window, so check the current rule of your provider. Set `0` only when your provider already sends that reminder. A monthly plan gets none on purpose: twelve reminders a year teach people to ignore them, and its receipt already says what was paid.
 
@@ -791,10 +791,10 @@ curl -X POST http://localhost:3000/plan/add ... \
 
 A customer who reads Spanish sees **Equipo** in the price list, in their subscription, in the page where they pay, in the emails and in the receipt. Everybody else sees **Team**. The customer never receives `translations`, only the text already chosen; the console receives both, to edit them. The three sample plans come in the five languages. The rules of an edit, and when a translation is worth it: [Languages](i18n.md#your-plans-packs-and-actions-in-several-languages-21r2).
 
-**The way back.** A customer who works at their own domain (`app.acme.com`) pays at the page of Stripe. Without help they would come back to your main domain, where they have no session. The front end says where they are with `return_host`:
+**The way back.** A customer who works at their own domain (`app.agency.com`) pays at the page of Stripe. Without help they would come back to your main domain, where they have no session. The front end says where they are with `return_host`:
 
 ```json
-{ "plan_code": "team", "provider": "stripe", "flow": "redirect", "return_host": "app.acme.com" }
+{ "plan_code": "team", "provider": "stripe", "flow": "redirect", "return_host": "app.agency.com" }
 ```
 
 It is optional in buying, renewing, changing the plan, the seats and the packs of credits. It counts only if that host opens the active company at that moment; if not, the customer pays the same and comes back to the main domain. The details: [multi-tenant 3.9](multi-tenant.md#39-custom-domain-21q).

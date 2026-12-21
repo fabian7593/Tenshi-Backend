@@ -20,6 +20,8 @@ export type JobStatus = "pending" | "running" | "succeeded" | "failed" | "dead" 
 @Index("IDX_jobs_status_run_at", ["status", "run_at"])
 @Index("IDX_jobs_type", ["type"])
 @Index("IDX_jobs_idempotency_key", ["idempotency_key"], { unique: true })
+@Index("IDX_jobs_user", ["user_id", "id"])
+@Index("IDX_jobs_organization", ["organization_id", "id"])
 export class Job {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;
@@ -63,6 +65,22 @@ export class Job {
 
   @Column({ type: "varchar", length: 150, nullable: true, default: null })
   idempotency_key: string | null;
+
+  /** Who started it (My tasks); null for the jobs of the system (emails, webhooks) */
+  @Column({ type: "varchar", length: 100, nullable: true, default: null })
+  user_id: string | null;
+
+  /** The company it was started in (multi-tenant); null outside one */
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  organization_id: string | null;
+
+  /** What it is about, in words for the person ("customers.csv") */
+  @Column({ type: "varchar", length: 200, nullable: true, default: null })
+  title: string | null;
+
+  /** "failed" when the job ended well but its work failed as a whole (an import whose file had no column it needs) */
+  @Column({ type: "varchar", length: 20, nullable: true, default: null })
+  outcome: string | null;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;

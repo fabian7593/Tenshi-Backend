@@ -53,7 +53,7 @@ export async function ensureAnalystRole(): Promise<() => Promise<void>> {
 
     await ds.query("INSERT INTO roles (code, name, description, level, system_key, is_public, is_default, is_org_assignable) VALUES (?, 'Analyst', 'Test role', 50, NULL, 0, 0, 0)", [ANALYST_ROLE]);
     const actions = ['create', 'update', 'delete', 'get_by_id', 'get_all'];
-    const revoke = await grantForTest(ANALYST_ROLE, ['document', 'unit_dynamic_central', 'webhook'].flatMap(module => actions.map(action => `${module}.${action}`)));
+    const revoke = await grantForTest(ANALYST_ROLE, [...['document', 'unit_dynamic_central'].flatMap(module => actions.map(action => `${module}.${action}`)), 'webhook.manage']);
     return async () => {
         await revoke();
         const current = await Database.getInstance();

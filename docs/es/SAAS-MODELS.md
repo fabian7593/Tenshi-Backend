@@ -41,13 +41,15 @@ Lo deciden dos preguntas, en este orden:
 
 Aquí empiezan casi todas las confusiones, así que primero se fijan estos nombres.
 
-| Quién | Qué hace | ¿Paga? |
-|---|---|---|
-| **Super admin** | El dueño del SaaS: tú. Crea los planes y los precios, ve todas las empresas, todos los pagos y las métricas, y puede suspender una empresa o entrar en ella como soporte | No. **Cobra** |
-| **Dueño de una empresa** | Una persona que se registra en tu SaaS para obtener lo que ofrece: tu cliente. Crea la empresa, elige el plan y, si tu SaaS tiene equipos, invita al equipo. Puede tener varias empresas con la misma cuenta | **Sí**, por cada empresa |
-| **Equipo** (administradores y miembros) | El equipo de esa persona: trabaja en la empresa con el rol que le dieron. No todos los SaaS tienen equipos: en uno para una persona (el modelo `personal`) no hay nadie más | No, a menos que cree su propia empresa |
-| **Dueño de una agencia** | Solo en un SaaS donde una cuenta maneja varios negocios. Lo mismo que un dueño, pero su empresa tiene clientes, y cada cliente recibe un espacio | **Sí**, un plan que cubre a sus clientes (o cada cliente paga: tú decides) |
-| **Gente de un cliente** | Solo con agencias. Entra al espacio de su propio negocio. Nunca ve la agencia ni a los otros clientes | A ti no. Le paga a la agencia, por fuera de Tenshi (salvo que `SUB_ACCOUNT_BILLING` sea `each`) |
+| Quién | Qué puede hacer | Qué debería hacer | ¿Paga? |
+|---|---|---|---|
+| **Super admin** | El dueño del SaaS: tú. Crea los planes y los precios, ve todas las empresas, todos los pagos y las métricas, y puede suspender una empresa o entrar en ella como soporte | Manejar el negocio: planes, precios, créditos, soporte. Nunca trabajar dentro de la empresa de un cliente sin un motivo | No. **Cobra** |
+| **Dueño de una empresa** | Una persona que se registra en tu SaaS para obtener lo que ofrece: tu cliente. Crea la empresa, elige el plan y, si tu SaaS tiene equipos, invita al equipo. Puede tener varias empresas con la misma cuenta | Elegir el plan, invitar al equipo, decidir los ajustes de la empresa (su IA, sus integraciones) | **Sí**, por cada empresa |
+| **Administrador de una empresa** | Ayuda al dueño: invita y quita personas, da roles, cambia los ajustes de la empresa. No puede borrar la empresa ni cambiar a su dueño | Mantener en orden el equipo y los ajustes, para que el dueño no tenga que hacerlo | No |
+| **Miembro** | Hace el trabajo para el que existe el SaaS, con los permisos de su rol. En un SaaS para una persona no hay miembros | Usar el producto. Pedirle a un administrador lo que su rol no incluye | No, a menos que cree su propia empresa |
+| **Dueño de una agencia** | Solo en un SaaS donde una cuenta maneja varios negocios. Lo mismo que un dueño, pero su empresa tiene clientes, y cada cliente recibe un espacio | Crear un espacio por cliente y decidir quién de la agencia trabaja en cada uno | **Sí**, un plan que cubre a sus clientes (o cada cliente paga: tú decides) |
+| **Gente de un cliente** | Solo con agencias. Entra al espacio de su propio negocio. Nunca ve la agencia ni a los otros clientes | Trabajar en su propio espacio | A ti no. Le paga a la agencia, por fuera de Tenshi (salvo que `SUB_ACCOUNT_BILLING` sea `each`) |
+| **El cliente de tu cliente** | **No tiene cuenta ni rol.** Visita el sitio web de una empresa y usa lo que la empresa pone ahí, como el chat para clientes | Preguntar; dejar su correo cuando la IA no puede responder | A ti no: es cliente de la empresa |
 
 Cuatro reglas que aclaran casi cualquier duda:
 
@@ -55,6 +57,19 @@ Cuatro reglas que aclaran casi cualquier duda:
 2. **El plan y los datos son de la empresa, no de la persona.** Si una persona del equipo se va, el plan y el trabajo se quedan. (En el modelo `personal` no hay empresas: ahí la persona es dueña de los dos.)
 3. **Un espacio de cliente es una empresa que pertenece a otra.** Por dentro tiene su gente, sus datos y sus roles. El cliente no es dueño de la agencia y no la ve.
 4. **Un asiento es el lugar de una persona que puede entrar.** Compras 5 asientos y entran 5 personas. Una invitación pendiente también ocupa un asiento.
+
+### Qué tipo de SaaS es el tuyo
+
+| Tipo | Quién paga y quién lo usa | Ejemplos reales | Forma en Tenshi |
+|---|---|---|---|
+| **B2C** (a personas) | Una persona paga y lo usa | Spotify, Duolingo, Canva para una persona | `personal` |
+| **B2B** (a empresas) | Una empresa paga; su equipo lo usa | Slack, Notion, HubSpot | `team` |
+| **B2B para agencias** | Una agencia paga y atiende a sus clientes, que también entran | GoHighLevel | `agency` |
+| **B2B2C** (a empresas y a sus clientes) | Una empresa paga; sus propios clientes usan una parte, sin cuenta | Shopify, Intercom, Calendly | `team` con el chat para clientes y webhooks |
+
+Un ejemplo de B2B2C: un SaaS para restaurantes. El restaurante te paga (B2B); la gente que visita su sitio web le
+pregunta al chat «¿tienen platos sin gluten?» (los clientes de tu cliente). Quién decide qué ve cada uno está en
+[Quién decide qué](WHO-DECIDES-WHAT.md).
 
 ### Quién le paga a quién
 
@@ -432,7 +447,7 @@ El skill `tenshi-ai-setup` pregunta todo esto de a una pregunta, y el detalle es
 | Que cada empresa haga sus propios roles | `ORG_CUSTOM_ROLES: true` |
 | El logo y el color de cada empresa | `ORG_BRANDING: "basic"` y la característica `branding` en el plan |
 | Una agencia con su propio nombre, sin el tuyo | `ORG_BRANDING: "white_label"` y la característica `white_label` |
-| La aplicación en el dominio del cliente (`app.acme.com`) | `CUSTOM_DOMAINS`, `CUSTOM_DOMAIN_TARGET` y la característica `custom_domain`. El cliente crea dos registros de DNS y pulsa «Verificar» ([Multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q)) |
+| La aplicación en el dominio del cliente (`app.agency.com`) | `CUSTOM_DOMAINS`, `CUSTOM_DOMAIN_TARGET` y la característica `custom_domain`. El cliente crea dos registros de DNS y pulsa «Verificar» ([Multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q)) |
 | Los nombres de tus planes, paquetes y acciones en cada idioma | `translations`, en cada uno ([Idiomas](modules/i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas-21r2)) |
 | Los avisos del sistema con tus palabras, por idioma, y volver al original | [Notificaciones](modules/notifications-and-email.md#los-avisos-del-sistema-con-tu-propio-texto-21r2) |
 | Precios en varias monedas | Un precio por cada moneda. Un cambio de plan es solo entre precios de la misma |
@@ -451,7 +466,7 @@ El skill `tenshi-ai-setup` pregunta todo esto de a una pregunta, y el detalle es
 | **Un precio por cada espacio de cliente** | Un precio es de un plan o de un asiento | Planes por niveles con `client_workspaces` |
 | **Una agencia dentro de otra agencia** | Un solo nivel: con dos, nadie sabría quién paga ni quién ve qué | Una agencia por cada revendedor |
 | **Enviar correos desde el dominio del cliente** | Cada cliente tendría que probar su dominio en tu servicio de correo | El nombre del remitente es el de la empresa. La dirección es la tuya |
-| **El dominio principal del cliente** (`acme.com`) | Las reglas del DNS no lo permiten con este registro | Un subdominio (`app.acme.com`) |
+| **El dominio principal del cliente** (`agency.com`) | Las reglas del DNS no lo permiten con este registro | Un subdominio (`app.agency.com`) |
 | **Entrada corporativa (SAML) y cuentas creadas por el directorio del cliente (SCIM)** | Solo lo piden empresas grandes, y cada una lo configura distinto | Existe la entrada con Google, GitHub y LinkedIn (módulo `oauth`, apagado por defecto), y puedes agregar un proveedor que hable OpenID Connect |
 | **Calcular los impuestos o emitir la factura electrónica de un país** | Cada país tiene sus reglas | El recibo es un PDF numerado con tus datos fiscales y los del cliente. Para la factura oficial, conecta el servicio de tu país |
 | **Árabe, hebreo y otros idiomas que se escriben de derecha a izquierda** | Los correos y los recibos en PDF no están listos para ellos | Los cinco idiomas de Tenshi, u otro que se escriba de izquierda a derecha |

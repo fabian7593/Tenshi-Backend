@@ -1,6 +1,6 @@
 import path from "path";
 import { randomUUID } from "crypto";
-import { DataSource } from "typeorm";
+import { DataSource, EntityManager } from "typeorm";
 import ConfigManager, { AppConfig } from "tenshi/config/ConfigManager";
 import type { ModuleRegistry } from "tenshi/modules/ModuleRegistry";
 import { backupTables } from "tenshi/modules/ModuleData";
@@ -127,6 +127,17 @@ async function countOrganizations(dataSource: DataSource): Promise<number> {
     return Number(total);
 }
 
+/** Runs the tenancyMoved of every module inside the move; returns the rows each one moved (only the ones that moved some). */
+async function runTenancyMoves(registry: Partial<Pick<ModuleRegistry, "tenancyMoves">>, to: "multi" | "single",
+                               manager: EntityManager): Promise<Record<string, number>> {
+    const moved: Record<string, number> = {};
+    for (const { module, run } of registry.tenancyMoves?.() ?? []) {
+        const rows = await run({ to, query: (sql, params) => manager.query(sql, params as any[]) });
+        if (rows > 0) moved[module] = rows;
+    }
+    return moved;
+}
+
 /** The owner of the default organization: the account of [ownerEmail], else the oldest active super admin. */
 async function ownerOf(dataSource: DataSource, ownerEmail: string | null): Promise<{ id: string; email: string } | null> {
     const rows = ownerEmail
@@ -186,7 +197,7 @@ export async function planToMulti(dataSource: DataSource, registry: Pick<ModuleR
  * role must exist: the seed creates it in multi-tenant mode). Throws TenancyMigrationError when
  * something stops it (nothing is changed then).
  */
-export async function migrateToMulti(dataSource: DataSource, registry: Pick<ModuleRegistry, "tenantEntities" | "permissions">, config: AppConfig,
+export async function migrateToMulti(dataSource: DataSource, registry: Pick<ModuleRegistry, "tenantEntities" | "permissions"> & Partial<Pick<ModuleRegistry, "tenancyMoves">>, config: AppConfig,
                                      options: { confirmation: string | null; backupDir: string; strategy?: TenancyStrategy; ownerEmail?: string | null;
                                                 name?: string | null; now?: Date }): Promise<ToMultiResult> {
     const strategy = options.strategy ?? "shared";
@@ -261,6 +272,8 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
         }
         // 3.1.8: the sources of the RAG are their organization's now (their space, key and scopes follow; it can be undone by moving back)
         const ragSources = await realignRagSpacesWith((sql, params) => manager.query(sql, params as any[]), true);
+        // Phase 4: what each module rewrites itself (the chat for the customers follows the sources of its company)
+        const modulesMoved = await runTenancyMoves(registry, "multi", manager);
         // The admin becomes the administrator of an organization (level 60, organization permissions only)
         const adminRole = await applyAdminRole(manager, "multi", permissionCatalog(registry.permissions()));
         // The billing of a user goes to the organization the user owns (the memberships above exist by now)
@@ -270,7 +283,7 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
             changes: { via: "tenancy:to-multi", strategy, reused: plan.reuse !== null, owner_id: ownerId, organizations_created: organizationsCreated,
                        memberships: membershipsCreated, rows: rowsFilled, left_out: leftOut.map(item => ({ table: item.table, rows: item.rows })),
                        admin_role: adminRole, billing_moved: billing.moved.length, billing_skipped: billing.skipped.length,
-                       rag_sources: ragSources.documents },
+                       rag_sources: ragSources.documents, modules_moved: modulesMoved },
         }, manager);
         return { strategy, organizationId, organizationCreated: organizationsCreated > 0, organizationsCreated, membershipsCreated, rowsFilled, leftOut, adminRole, billing };
     });
@@ -303,7 +316,7 @@ export interface ToSingleResult {
  * with no clear answer is left as it is and listed). [ownerRole] is TENANCY.OWNER_ROLE (default: the one of the
  * configuration). Then set TENANCY.MODE = "single" and restart.
  */
-export async function migrateToSingle(dataSource: DataSource, registry: Pick<ModuleRegistry, "permissions">,
+export async function migrateToSingle(dataSource: DataSource, registry: Pick<ModuleRegistry, "permissions"> & Partial<Pick<ModuleRegistry, "tenancyMoves">>,
                                       options: { confirmation: string | null; backupDir: string; ownerRole?: string; now?: Date }): Promise<ToSingleResult> {
     const plan = await planToSingle(dataSource);
     if (plan.problems.length > 0) {
@@ -322,10 +335,11 @@ export async function migrateToSingle(dataSource: DataSource, registry: Pick<Mod
         const moved = await moveBillingOwners(manager, "to-user", ownerRole);
         // 3.1.8: each source of the RAG goes to the person who added it (tenant_id stays: moving back gives it to the organization again)
         const ragSources = await realignRagSpacesWith((sql, params) => manager.query(sql, params as any[]), false);
+        const modulesMoved = await runTenancyMoves(registry, "single", manager);
         await recordAudit({
             action: "role.permissions_changed", entity: "Role", entityId: "admin", context: systemContext(), security: true,
             changes: { via: "tenancy:to-single", ...changed, billing_moved: moved.moved.length, billing_skipped: moved.skipped.length,
-                       rag_sources: ragSources.documents },
+                       rag_sources: ragSources.documents, modules_moved: modulesMoved },
         }, manager);
         return { result: changed, billing: moved };
     });

@@ -16,6 +16,9 @@ import { WEBHOOK_DELIVER_JOB, subscribeWebhookDispatcher } from "tenshi/webhooks
 export { verifyWebhookSignature, signWebhook, WEBHOOK_SIGNATURE_HEADER } from "tenshi/webhooks/WebhookSignature";
 export { WebhookService, WebhookError } from "tenshi/webhooks/WebhookService";
 export type { WebhookViewer } from "tenshi/webhooks/WebhookService";
+// Phase 4: an application describes its own events for the catalog (GET /webhooks/events)
+export { declareWebhookEvent, declareWebhookGroup } from "tenshi/webhooks/WebhookCatalog";
+export type { WebhookEventDefinition } from "tenshi/webhooks/WebhookCatalog";
 
 /**
  * The handler of the job "webhook.deliver" and the dispatcher on the event bus. Safe to call more

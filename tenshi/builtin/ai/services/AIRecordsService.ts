@@ -12,6 +12,7 @@ import { openQuestions } from "@TenshiJS/ai/memory/OpenQuestions";
 import { RunRepository } from "@TenshiJS/ai/agents/RunRepository";
 import { ragService } from "@TenshiJS/ai/rag/RagService";
 import { conversationSpaceOf } from "@TenshiJS/ai/rag/RagSpace";
+import { aiMemoryService } from "@TenshiJS/builtin/ai/services/AIMemoryService";
 
 /*
     Reads what the AI routes saved: conversations (with the runs of agents in them) and usage.
@@ -64,7 +65,9 @@ export class AIRecordsService {
         const runs = await new RunRepository().ofUser(viewer.userId, [...new Set(messages.flatMap(message => message.run_id ?? []))]);
         // 3.2.3: the super admin reads the ones of others, and only reads them too
         const owner = shared?.owner ?? (String(conversation.user_id) === viewer.userId ? null : await this.shares().ownerOf(conversation));
-        return conversationToResponse(conversation, messages, await this.feedback().ofMessages(viewer.userId, answers), owner, runs);
+        // Phase 4: what the memory kept with each answer, only for its owner (the memories are private)
+        const kept = owner === null ? await aiMemoryService().keptIn(viewer, conversation.id) : new Map();
+        return conversationToResponse(conversation, messages, await this.feedback().ofMessages(viewer.userId, answers), owner, runs, kept);
     }
 
     /** 3.1.7: a page of my conversations, the last used first ([q]: a text in the title). Always mine, also for the super admin. */

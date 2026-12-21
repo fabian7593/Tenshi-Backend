@@ -14,6 +14,8 @@ import { uploadOwnerOf } from "tenshi/uploads/UploadSettings";
 import { CsvImporter, getCsvImporter } from "tenshi/imports/CsvImporters";
 import { CsvFormatError, readCsvRecords } from "tenshi/imports/CsvParser";
 import { RuleError } from "@TenshiJS/errors/RuleError";
+import { eventBus } from "tenshi/events/EventBus";
+import { systemContext } from "tenshi/events/EventContext";
 
 /*
     CSV imports with progress. POST /imports creates a row of data_imports and a job of the
@@ -30,7 +32,38 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 export const CSV_IMPORT_JOB = "tenshi:csv-import";
 
 /** A refusal with the words of the API. */
-export class ImportError extends RuleError<"NOT_FOUND" | "UNKNOWN_IMPORTER" | "SOURCE_NOT_READY"> {}
+export class ImportError extends RuleError<"NOT_FOUND" | "UNKNOWN_IMPORTER" | "SOURCE_NOT_READY" | "INVALID_COLUMNS" | "INVALID_FILE"> {}
+
+/** The columns a person matched: field of the importer -> header of the file ("" = that field is not imported). */
+export type ColumnChoice = Record<string, string>;
+
+/**
+ * The columns a person sent ({ "email": "E-mail address" }), checked against [importer]: every key a field of it, every
+ * value a text of 200 characters at most. Null when none were sent. Throws INVALID_COLUMNS.
+ */
+export function readColumnChoice(importer: CsvImporter<any>, value: unknown): ColumnChoice | null {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "object" || Array.isArray(value)) throw new ImportError("INVALID_COLUMNS", "columns must be an object: field -> header of the file");
+    const fields = new Set(importer.columns.map(column => column.field));
+    const choice: ColumnChoice = {};
+    for (const [field, header] of Object.entries(value as Record<string, unknown>)) {
+        if (!fields.has(field)) throw new ImportError("INVALID_COLUMNS", `The importer has no field "${field.slice(0, 100)}"`);
+        if (typeof header !== "string" || header.length > 200) throw new ImportError("INVALID_COLUMNS", `The column of "${field.slice(0, 100)}" must be a header of the file`);
+        choice[field] = header;
+    }
+    return choice;
+}
+
+/** The columns kept on an import row (JSON), or null. */
+export function columnChoiceOf(text: string | null | undefined): ColumnChoice | null {
+    if (!text) return null;
+    try {
+        const parsed = JSON.parse(text);
+        return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as ColumnChoice : null;
+    } catch {
+        return null;
+    }
+}
 
 /** One wrong row of the report. */
 export interface RowProblem {
@@ -43,13 +76,17 @@ function headerKey(text: string): string {
     return text.trim().toLowerCase();
 }
 
-/** Which field each position of a record fills, and the required columns the file lacks. */
-export function mapHeader(importer: CsvImporter<any>, headers: string[]): { positions: Array<{ index: number; column: CsvImporter<any>["columns"][number] }>; missing: string[] } {
+/**
+ * Which field each position of a record fills, and the required columns the file lacks. A field the person matched
+ * ([chosen]) takes that column of the file ("" = not imported); the others are found by their header and aliases.
+ */
+export function mapHeader(importer: CsvImporter<any>, headers: string[], chosen: ColumnChoice | null = null): { positions: Array<{ index: number; column: CsvImporter<any>["columns"][number] }>; missing: string[] } {
     const byHeader = new Map(headers.map((header, index) => [headerKey(header), index]));
     const positions: Array<{ index: number; column: CsvImporter<any>["columns"][number] }> = [];
     const missing: string[] = [];
     for (const column of importer.columns) {
-        const names = [column.header, ...(column.aliases ?? [])].map(headerKey);
+        const picked = chosen !== null && Object.prototype.hasOwnProperty.call(chosen, column.field) ? chosen[column.field] : null;
+        const names = picked !== null ? (picked.trim() === "" ? [] : [headerKey(picked)]) : [column.header, ...(column.aliases ?? [])].map(headerKey);
         const found = names.map(name => byHeader.get(name)).find(index => index !== undefined);
         if (found !== undefined) {
             positions.push({ index: found, column });
@@ -98,22 +135,36 @@ export class ImportService {
     constructor(private readonly repository: OwnedTaskRepository<DataImport> = new OwnedTaskRepository<DataImport>(DataImport),
                 private readonly uploads: UploadRepository = new UploadRepository()) {}
 
-    /** Queues an import of the file of a finished upload of the user (its row id, or the id tus gave it: 3.1.17). */
-    async create(userId: string, importerName: string, uploadId: number | string): Promise<DataImport> {
+    /**
+     * Queues an import of the file of a finished upload of the user (its row id, or the id tus gave it: 3.1.17). [columns]:
+     * the columns the person matched (phase 4); without them the columns are found by their headers. The job is a task of
+     * the person (My tasks), titled with the name of the file.
+     */
+    async create(userId: string, importerName: string, uploadId: number | string, columns: unknown = null): Promise<DataImport> {
+        const upload = await this.finishedUploadOf(userId, importerName, uploadId);
+        const choice = readColumnChoice(getCsvImporter(importerName)!, columns);
+        const owner = uploadOwnerOf(userId);
+        const row = await this.repository.create({
+            owner_id: owner.ownerId, tenant_id: owner.tenantId, user_id: userId, importer: importerName,
+            source_key: upload.storage_key, status: "queued", total_bytes: upload.size,
+            column_map: choice === null ? null : JSON.stringify(choice), file_name: upload.file_name,
+        });
+        await jobQueue.enqueue(CSV_IMPORT_JOB, { importId: row.id, tenantId: owner.tenantId }, {
+            idempotencyKey: `${CSV_IMPORT_JOB}:${row.id}`,
+            startedBy: { userId, organizationId: owner.tenantId }, title: upload.file_name,
+        });
+        return row;
+    }
+
+    /** The finished upload of [userId] an import of [importerName] reads (the preview reads it too). Throws ImportError. */
+    async finishedUploadOf(userId: string, importerName: string, uploadId: number | string): Promise<Upload> {
         if (getCsvImporter(importerName) === null) {
             throw new ImportError("UNKNOWN_IMPORTER", `Unknown importer "${importerName.slice(0, 100)}"`);
         }
         const upload: Upload | null = await this.uploads.findByRef(uploadId);
         if (upload === null || upload.user_id !== userId) throw new ImportError("NOT_FOUND", "Upload not found");
         if (upload.status !== "complete") throw new ImportError("SOURCE_NOT_READY", "The upload is not finished");
-
-        const owner = uploadOwnerOf(userId);
-        const row = await this.repository.create({
-            owner_id: owner.ownerId, tenant_id: owner.tenantId, user_id: userId, importer: importerName,
-            source_key: upload.storage_key, status: "queued", total_bytes: upload.size,
-        });
-        await jobQueue.enqueue(CSV_IMPORT_JOB, { importId: row.id, tenantId: owner.tenantId }, { idempotencyKey: `${CSV_IMPORT_JOB}:${row.id}` });
-        return row;
+        return upload;
     }
 
     async get(userId: string, scope: "own" | "all", id: number): Promise<DataImport> {
@@ -132,6 +183,7 @@ export class ImportService {
         if (row === null) throw new PermanentJobError(`The import ${importId} does not exist`);
         if (row.status === "running") {
             await this.repository.patch(row.id, { status: "failed", finished_at: new Date(), error_message: "The import was interrupted; send the file again" });
+            await publishImportEnded("import.failed", row, { processed: Number(row.processed_rows ?? 0), imported: Number(row.imported_rows ?? 0), failed: Number(row.failed_rows ?? 0) });
             return;
         }
         if (row.status !== "queued") return;
@@ -185,7 +237,7 @@ export class ImportService {
             for await (const { record, bytesRead } of readCsvRecords(file.stream, { delimiter: importer.delimiter })) {
                 readBytes = bytesRead;
                 if (mapping === null) {
-                    mapping = mapHeader(importer, record.fields);
+                    mapping = mapHeader(importer, record.fields, columnChoiceOf(row.column_map));
                     if (mapping.missing.length > 0) {
                         throw new ImportError("NOT_FOUND", `The file has no column ${mapping.missing.join(", ")}`);
                     }
@@ -204,11 +256,23 @@ export class ImportService {
             await flush();
             readBytes = Math.max(readBytes, row.total_bytes);
             await report({ status: "completed", finished_at: new Date() });
+            await publishImportEnded("import.finished", row, { processed, imported, failed });
         } catch (error: any) {
             const message = error instanceof CsvFormatError || error instanceof ImportError ? error.message : "The import failed while reading the file";
             await report({ status: "failed", finished_at: new Date(), error_message: message.slice(0, 300) });
+            await publishImportEnded("import.failed", row, { processed, imported, failed });
         }
     }
+}
+
+/** Phase 4: an import ended (the outgoing webhooks listen): ids and counts, never the content of the file. */
+async function publishImportEnded(event: "import.finished" | "import.failed", row: DataImport,
+                                  counts: { processed: number; imported: number; failed: number }): Promise<void> {
+    await eventBus.publish(event, {
+        importId: Number(row.id), importer: row.importer, userId: String(row.user_id), organizationId: row.tenant_id ?? null,
+        processedRows: counts.processed, importedRows: counts.imported, failedRows: counts.failed,
+        context: { ...systemContext(), actorId: String(row.user_id) },
+    });
 }
 
 let applicationService: ImportService | null = null;

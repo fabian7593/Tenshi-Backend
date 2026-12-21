@@ -2,9 +2,9 @@ import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstFunctions, ConstHTTPRequest } from "@TenshiJS/consts/Const";
 import { WebhookEndpoint } from "@TenshiJS/entity/WebhookEndpoint";
-import { idParam, listQueryOf, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { idParam, listQueryOf, pageOf, paginationOf } from "@TenshiJS/helpers/RequestParams";
 import { WEBHOOK_LIST } from "@TenshiJS/generics/CoreListSpecs";
-import { WebhookService } from "@TenshiJS/webhooks/WebhookService";
+import { WebhookService, WebhookViewer } from "@TenshiJS/webhooks/WebhookService";
 import { WEBHOOK_RULES } from "@TenshiJS/builtin/webhooks/utils/WebhookErrorRules";
 import { deliveryToResponse, endpointToResponse } from "@TenshiJS/builtin/webhooks/dtos/WebhookDTO";
 
@@ -19,9 +19,8 @@ export const WEBHOOK_MESSAGES = Object.freeze({
 });
 
 /*
-    The routes of the outgoing webhooks (see WebhookRoutes.ts). A user works with its own endpoints;
-    the administrator sees and changes all of them (?user_id= filters the list). Another user's
-    endpoint answers 404 (never says it exists).
+    The routes of the outgoing webhooks (see WebhookRoutes.ts). Whose destinations: the ones of the active company, of the platform
+    (the super admin) or of the person (see WebhookService). A destination of another space answers 404 (never says it exists).
 */
 export default class WebhookController extends ActionController {
 
@@ -29,17 +28,17 @@ export default class WebhookController extends ActionController {
         super(WebhookEndpoint);
     }
 
-    /** GET /webhooks/events */
+    /** GET /webhooks/events: the catalog in the language of the request */
     async events(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) =>
-            httpExec.successAction({ events: this.webhooks.availableEvents() }, ConstHTTPRequest.GET_ALL_SUCCESS));
+        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ viewer, httpExec }) =>
+            httpExec.successAction(await this.webhooks.catalog(this.viewerOf(reqHandler, viewer), this.textLanguage(reqHandler)), ConstHTTPRequest.GET_ALL_SUCCESS));
     }
 
-    /** GET /webhooks/endpoints?user_id=&page=&size= */
+    /** GET /webhooks/endpoints?page=&size= */
     async list(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ viewer, httpExec }) => {
             const { page, size } = pageOf(reqHandler.getRequest());
-            const { rows, total } = await this.webhooks.list(viewer, textQuery(reqHandler.getRequest().query.user_id, 100), page, size,
+            const { rows, total } = await this.webhooks.list(this.viewerOf(reqHandler, viewer), page, size,
                 listQueryOf(reqHandler.getRequest(), WEBHOOK_LIST));
             return httpExec.successAction(rows.map(endpointToResponse), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });
@@ -48,7 +47,7 @@ export default class WebhookController extends ActionController {
     /** POST /webhooks/endpoints { url, events, description? } -> the endpoint and its secret (shown once) */
     async create(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ viewer, httpExec }) => {
-            const { endpoint, secret } = await this.webhooks.create(viewer, reqHandler.getRequest().body ?? {});
+            const { endpoint, secret } = await this.webhooks.create(this.viewerOf(reqHandler, viewer), reqHandler.getRequest().body ?? {});
             return httpExec.successAction({ ...endpointToResponse(endpoint), secret }, WEBHOOK_MESSAGES.CREATED);
         });
     }
@@ -56,20 +55,20 @@ export default class WebhookController extends ActionController {
     /** GET /webhooks/endpoints/:id */
     async getOne(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.GET_BY_ID, async (id, { viewer, httpExec }) =>
-            httpExec.successAction(endpointToResponse(await this.webhooks.get(viewer, id)), ConstHTTPRequest.GET_BY_ID_SUCCESS));
+            httpExec.successAction(endpointToResponse(await this.webhooks.get(this.viewerOf(reqHandler, viewer), id)), ConstHTTPRequest.GET_BY_ID_SUCCESS));
     }
 
     /** PUT /webhooks/endpoints/:id { url?, events?, description?, is_active? } */
     async update(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.UPDATE, async (id, { viewer, httpExec }) =>
-            httpExec.successAction(endpointToResponse(await this.webhooks.update(viewer, id, reqHandler.getRequest().body ?? {})),
+            httpExec.successAction(endpointToResponse(await this.webhooks.update(this.viewerOf(reqHandler, viewer), id, reqHandler.getRequest().body ?? {})),
                 ConstHTTPRequest.UPDATE_SUCCESS));
     }
 
     /** DELETE /webhooks/endpoints/:id (its deliveries go too) */
     async remove(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.DELETE, async (id, { viewer, httpExec }) => {
-            await this.webhooks.remove(viewer, id);
+            await this.webhooks.remove(this.viewerOf(reqHandler, viewer), id);
             return httpExec.successAction({ id }, WEBHOOK_MESSAGES.DELETED);
         });
     }
@@ -77,7 +76,7 @@ export default class WebhookController extends ActionController {
     /** POST /webhooks/endpoints/:id/rotate_secret -> the new secret (shown once) */
     async rotateSecret(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.UPDATE, async (id, { viewer, httpExec }) => {
-            const { endpoint, secret } = await this.webhooks.rotateSecret(viewer, id);
+            const { endpoint, secret } = await this.webhooks.rotateSecret(this.viewerOf(reqHandler, viewer), id);
             return httpExec.successAction({ ...endpointToResponse(endpoint), secret }, WEBHOOK_MESSAGES.SECRET_ROTATED);
         });
     }
@@ -85,14 +84,14 @@ export default class WebhookController extends ActionController {
     /** POST /webhooks/endpoints/:id/ping -> the delivery of a test event (sent by the queue) */
     async ping(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.CREATE, async (id, { viewer, httpExec }) =>
-            httpExec.successAction(deliveryToResponse(await this.webhooks.ping(viewer, id)), WEBHOOK_MESSAGES.PING_QUEUED));
+            httpExec.successAction(deliveryToResponse(await this.webhooks.ping(this.viewerOf(reqHandler, viewer), id)), WEBHOOK_MESSAGES.PING_QUEUED));
     }
 
     /** GET /webhooks/endpoints/:id/deliveries?page=&size= */
     async deliveries(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.GET_ALL, async (id, { viewer, httpExec }) => {
             const { page, size } = pageOf(reqHandler.getRequest());
-            const { rows, total } = await this.webhooks.listDeliveries(viewer, id, page, size);
+            const { rows, total } = await this.webhooks.listDeliveries(this.viewerOf(reqHandler, viewer), id, page, size);
             return httpExec.successAction(rows.map(deliveryToResponse), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });
     }
@@ -100,7 +99,18 @@ export default class WebhookController extends ActionController {
     /** POST /webhooks/deliveries/:id/redeliver -> a new delivery with the same body */
     async redeliver(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.UPDATE, async (id, { viewer, httpExec }) =>
-            httpExec.successAction(deliveryToResponse(await this.webhooks.redeliver(viewer, id)), WEBHOOK_MESSAGES.REDELIVERY_QUEUED));
+            httpExec.successAction(deliveryToResponse(await this.webhooks.redeliver(this.viewerOf(reqHandler, viewer), id)), WEBHOOK_MESSAGES.REDELIVERY_QUEUED));
+    }
+
+    /** GET /webhooks/deliveries/:id */
+    async getDelivery(reqHandler: RequestHandler): Promise<any> {
+        return this.withId(reqHandler, ConstFunctions.GET_BY_ID, async (id, { viewer, httpExec }) =>
+            httpExec.successAction(deliveryToResponse(await this.webhooks.getDelivery(this.viewerOf(reqHandler, viewer), id)), ConstHTTPRequest.GET_BY_ID_SUCCESS));
+    }
+
+    /** Who asks, and whether the super admin asks for the destinations of the platform (?space=platform). */
+    private viewerOf(reqHandler: RequestHandler, viewer: { userId: string; isAdmin: boolean }): WebhookViewer {
+        return { userId: viewer.userId, isAdmin: viewer.isAdmin, platform: reqHandler.getRequest().query?.space === "platform" };
     }
 
     /** run() with the :id of the path (400 when it is not a positive number). */

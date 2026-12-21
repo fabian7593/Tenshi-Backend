@@ -50,6 +50,10 @@ export class McpToken {
   @Column({ type: "datetime", nullable: true, default: null })
   last_used_at: Date | null;
 
+  /** Phase 4: where it was last used, the name the MCP client gave when it connected ("claude-ai", "cursor") */
+  @Column({ type: "varchar", length: 100, nullable: true, default: null })
+  last_client: string | null;
+
   @Column({ type: "datetime", nullable: true, default: null })
   revoked_date: Date | null;
 

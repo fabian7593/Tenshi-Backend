@@ -244,7 +244,7 @@ Step by step:
 
 - **Ran out, once.** The first call that does not fit tells them, and nothing else is sent until credits come in again. It is not sent while an automatic purchase is on its way. When one is on but cannot help, the notice says why: it reached its `max_per_month`, or its `overage_limit`. The member who was using the AI gets no notice, because they read it on the screen; the owner was somewhere else. Without companies it is the same person, so there is no notice.
 - **Expire soon, once for each pack.** `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = off) says how many days before. A pack that lasts 25 days is told in the last third of its life, not the day it is bought. Packs that expire together go in one notice. The monthly credits of a plan are never announced: they come back every month, and a notice every month is noise.
-- *Example.* Acme has 3 credits left and a question needs 12. Ana, who asked, sees "there are no credits left". Luis, the owner, gets "Acme ran out of AI credits" with a button that opens the credits of Acme, even if he was working in another company of his.
+- *Example.* A bakery has 3 credits left and a question needs 12. The member who asked sees "there are no credits left". The owner gets "The bakery ran out of AI credits" with a button that opens the credits of the bakery, even if they were working in another company of theirs.
 
 All the notices of your SaaS and how to write them in your own words: [which notices does your SaaS send](notifications-and-email.md#which-notices-does-your-saas-send-3127).
 
@@ -264,7 +264,7 @@ All the notices of your SaaS and how to write them in your own words: [which not
 | The company never spends more than its budget, whatever happens | `wallet`: the budget of a month | 2 000 credits a month for the whole bakery |
 | Each salesperson has its share, so one person cannot use everything | `role` `sales`: 300 | each person of Sales, 300 a month |
 | The customers of a portal do not use AI at all | `role` `client`: 0 | "no AI" for that role |
-| One person needs more (or less) than its role | `user`: that person, 800 | Lucía gets 800 instead of 300 |
+| One person needs more (or less) than its role | `user`: that person, 800 | A heavy user gets 800 instead of 300 |
 | No limits: the balance is the only limit | nothing (the default) | a small team that trusts each other |
 
 Caps by role with an exception per person is what Microsoft 365 Copilot and GitHub Copilot do for companies; a budget for the whole account is what OpenAI and Anthropic offer as a monthly spend limit.

@@ -235,7 +235,8 @@ function taskOf(value: string | null): TaskUsed | null {
  * [runs], the runs of its messages as they are now (a change that waits for an approval), only for its owner.
  */
 export function conversationToResponse(conversation: AiConversation, messages: AiMessage[], feedback: Map<number, AiFeedback> = new Map(),
-                                       sharedBy: { id: string | null; name: string | null } | null = null, runs: AiRun[] = []) {
+                                       sharedBy: { id: string | null; name: string | null } | null = null, runs: AiRun[] = [],
+                                       kept: Map<number, Array<{ id: number; text: string }>> = new Map()) {
     // 3.2.3: what it cost and the text of the attachments are only for its owner
     const mine = sharedBy === null;
     return {
@@ -280,6 +281,8 @@ export function conversationToResponse(conversation: AiConversation, messages: A
             // 3.1.24: the task a question came from ({ id, title, values: [{ label, value }] }); null when the person wrote it
             task: taskOf(message.task),
             feedback: feedback.has(Number(message.id)) ? feedbackToResponse(feedback.get(Number(message.id))!) : null,
+            // Phase 4: what the memory kept with this answer ([{ id, text }]), only for its owner
+            remembered: mine ? (kept.get(Number(message.id)) ?? []) : [],
             created_date: message.created_date,
         })),
         runs: runs.map(runRowToResponse),

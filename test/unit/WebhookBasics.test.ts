@@ -172,10 +172,21 @@ describe('the envelope and who receives an event', () => {
     });
 
     it('the administrator gets every event; anybody else only its own', () => {
-        const endpoint = Object.assign(new WebhookEndpoint(), { user_id: 'owner' });
-        expect(endpointMayReceive(endpoint, config.SERVER.SUPER_ADMIN_ROLE, 'someone else')).toBe(true);
-        expect(endpointMayReceive(endpoint, 'CUSTOMER', 'owner')).toBe(true);
-        expect(endpointMayReceive(endpoint, 'CUSTOMER', 'someone else')).toBe(false);
+        const endpoint = Object.assign(new WebhookEndpoint(), { user_id: 'owner', organization_id: null });
+        expect(endpointMayReceive(endpoint, config.SERVER.SUPER_ADMIN_ROLE, { userId: 'someone else', organizationId: 'org-b' })).toBe(true);
+        expect(endpointMayReceive(endpoint, 'CUSTOMER', { userId: 'owner' })).toBe(true);
+        expect(endpointMayReceive(endpoint, 'CUSTOMER', { userId: 'someone else' })).toBe(false);
         expect(endpointMayReceive(endpoint, null, undefined)).toBe(false);
+    });
+
+    it('phase 4: a destination of a company gets only the events of that company, whoever created it', () => {
+        const ofA = Object.assign(new WebhookEndpoint(), { user_id: 'admin-of-a', organization_id: 'org-a' });
+        expect(endpointMayReceive(ofA, 'CUSTOMER', { userId: 'someone', organizationId: 'org-a' })).toBe(true);
+        expect(endpointMayReceive(ofA, 'CUSTOMER', { userId: 'admin-of-a', organizationId: 'org-b' })).toBe(false);
+        // Created by the super admin inside a company: still only that company
+        expect(endpointMayReceive(ofA, config.SERVER.SUPER_ADMIN_ROLE, { organizationId: 'org-b' })).toBe(false);
+        // An event of no company never reaches a company
+        expect(endpointMayReceive(ofA, 'CUSTOMER', { userId: 'admin-of-a' })).toBe(false);
+        expect(endpointMayReceive(ofA, 'CUSTOMER', { userId: 'admin-of-a', organizationId: null })).toBe(false);
     });
 });

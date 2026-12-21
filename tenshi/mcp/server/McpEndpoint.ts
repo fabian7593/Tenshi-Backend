@@ -16,6 +16,8 @@ import {
 import { CatalogTool, catalogTools, inScope, promptsFor, toolDescriptor, toolsFor } from "tenshi/mcp/server/McpCatalog";
 import { routeCallOf, withOnlyFields, withoutHidden } from "tenshi/mcp/server/McpToolSchemas";
 import { identityCan } from "tenshi/rbac/UserIdentity";
+import { Database } from "tenshi/persistance/TypeORMConnection";
+import { clientNameOf, McpTokenRepository } from "tenshi/mcp/server/McpTokens";
 
 /*
     The MCP server of Tenshi: what POST /mcp does with one JSON-RPC message of an MCP client
@@ -49,7 +51,7 @@ export interface McpCaller {
 
 /** The audited actions of the MCP server and client (the module mcp declares them). */
 export const MCP_AUDITED_ACTIONS: ReadonlyArray<string> = Object.freeze([
-    "mcp.token_created", "mcp.token_revoked", "mcp.auth_failed", "mcp.tool_called", "mcp.tool_denied",
+    "mcp.token_created", "mcp.token_revoked", "mcp.auth_failed", "mcp.tool_called", "mcp.tool_denied", "mcp.organization_changed",
     "mcp_server.created", "mcp_server.updated", "mcp_server.deleted", "mcp_server.synced",
     "mcp.external_tool_called", "mcp.external_call_refused",
 ]);
@@ -89,6 +91,7 @@ export class McpEndpoint {
         try {
             switch (message.method) {
                 case "initialize":
+                    await this.recordClient(message, caller);
                     return rpcResult(id, this.initialize(message));
                 case "ping":
                     return rpcResult(id, {});
@@ -109,6 +112,18 @@ export class McpEndpoint {
             await insertLogBackend(`mcp:${message.method.slice(0, 60)}`, "McpEndpoint",
                 `[ref ${reference}] ${maskSecretsForLog(String((error as any)?.message ?? error))}`, 500, "ERROR", null, null);
             return rpcError(id, JSON_RPC_ERRORS.INTERNAL_ERROR, `The request failed. ${errorReferenceText(reference)}`);
+        }
+    }
+
+    /** Phase 4: where the token is used (the name its client gives), for "Connect your AI". Never stops the hello. */
+    private async recordClient(message: JsonRpcRequest, caller: McpCaller): Promise<void> {
+        const client = clientNameOf(message.params);
+        const database = Database.current();
+        if (client === null || database === null) return;
+        try {
+            await new McpTokenRepository(database.manager).recordClient(caller.tokenId, client, new Date());
+        } catch {
+            // Only a detail of the screen: the client still connects
         }
     }
 

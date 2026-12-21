@@ -1,9 +1,11 @@
-import { EntityManager } from "typeorm";
+import { EntityManager, IsNull } from "typeorm";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import JWTObject from "tenshi/objects/JWTObject";
 import { McpToken } from "tenshi/entity/McpToken";
 import { randomToken, sha256Hex } from "tenshi/security/randomTokens";
 import { identityCan, identityOfUser } from "tenshi/rbac/UserIdentity";
+import { isMultiTenant } from "tenshi/tenancy/Tenancy";
+import { tokensAllowedIn } from "tenshi/mcp/server/McpOrganizationAccess";
 
 /*
     The tokens of the MCP server of Tenshi: "token con alcance".
@@ -15,7 +17,8 @@ import { identityCan, identityOfUser } from "tenshi/rbac/UserIdentity";
       - it exists, it is not revoked and it did not expire;
       - its user exists, is active and did not close all its sessions after the token was created;
       - multi-tenant: the user is still an active member of the organization of the token;
-      - the role of the user (in that organization) has the permission mcp.connect.
+      - the role of the user (in that organization) has the permission mcp.connect;
+      - multi-tenant: the organization still lets its people connect their own AI (phase 4).
 
     Its scope (mcp_tokens.tools) narrows the tools; it never gives more than the permissions of the user.
 */
@@ -46,7 +49,7 @@ export function bearerTokenOf(header: unknown): string | null {
 }
 
 /** Why a token was refused. */
-export type McpAuthFailure = "missing" | "unknown" | "revoked" | "expired" | "user_inactive" | "no_permission";
+export type McpAuthFailure = "missing" | "unknown" | "revoked" | "expired" | "user_inactive" | "no_permission" | "organization_off";
 
 export type McpAuthResult =
     | { ok: true; token: McpToken; identity: JWTObject; scope: string[] | null }
@@ -64,6 +67,30 @@ export function scopeOf(token: Pick<McpToken, "tools">): string[] | null {
     }
 }
 
+/**
+ * Phase 4: the company a list of tokens is about. Multi-tenant: the tokens of the active company of the session
+ * (null: the ones made outside any company), so a person sees and revokes in a company only what works there.
+ * Single mode: undefined, every token of the person.
+ */
+export function tokenCompanyOf(organizationId: string | null | undefined): string | null | undefined {
+    return isMultiTenant() ? (organizationId ?? null) : undefined;
+}
+
+/** The where of the tokens of [userId] in [company] (see tokenCompanyOf). */
+function ownedWhere(userId: string, company: string | null | undefined): Record<string, unknown> {
+    const where: Record<string, unknown> = { user_id: userId, is_deleted: false };
+    if (company !== undefined) where.organization_id = company === null ? IsNull() : company;
+    return where;
+}
+
+/** The name an MCP client gives in initialize (clientInfo.name), kept as plain text: letters, digits, spaces and . _ - ( ) / */
+export function clientNameOf(params: unknown): string | null {
+    const name = (params as any)?.clientInfo?.name;
+    if (typeof name !== "string") return null;
+    const clean = name.replace(/[^\p{L}\p{N} ._()/-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 100);
+    return clean === "" ? null : clean;
+}
+
 /** The reads and writes of mcp_tokens, with the EntityManager of the caller. */
 export class McpTokenRepository {
     constructor(private readonly manager: EntityManager) {}
@@ -72,14 +99,14 @@ export class McpTokenRepository {
         return this.manager.findOne(McpToken, { where: { token_hash: hash, is_deleted: false } });
     }
 
-    /** The token [id] of [userId] (another user's token is null). */
-    findOwned(userId: string, id: number): Promise<McpToken | null> {
-        return this.manager.findOne(McpToken, { where: { id, user_id: userId, is_deleted: false } });
+    /** The token [id] of [userId] in [company] (see tokenCompanyOf; another user's token, or one of another company, is null). */
+    findOwned(userId: string, id: number, company: string | null | undefined = undefined): Promise<McpToken | null> {
+        return this.manager.findOne(McpToken, { where: { id, ...ownedWhere(userId, company) } });
     }
 
-    /** The tokens of [userId], the newest first. */
-    listOf(userId: string): Promise<McpToken[]> {
-        return this.manager.find(McpToken, { where: { user_id: userId, is_deleted: false }, order: { id: "DESC" } });
+    /** The tokens of [userId] in [company] (see tokenCompanyOf), the newest first. */
+    listOf(userId: string, company: string | null | undefined = undefined): Promise<McpToken[]> {
+        return this.manager.find(McpToken, { where: ownedWhere(userId, company), order: { id: "DESC" } });
     }
 
     /** How many tokens of [userId] still work (not revoked, not expired). */
@@ -100,6 +127,11 @@ export class McpTokenRepository {
     async touch(id: number, when: Date): Promise<void> {
         await this.manager.update(McpToken, { id }, { last_used_at: when });
     }
+
+    /** Phase 4: where the token is used now (the name of its MCP client). */
+    async recordClient(id: number, client: string, when: Date): Promise<void> {
+        await this.manager.update(McpToken, { id }, { last_client: client, last_used_at: when });
+    }
 }
 
 /** Checks the token of an Authorization header (see the top of the file). */
@@ -116,6 +148,9 @@ export async function authenticateMcpToken(header: unknown, now: Date = new Date
     const identity = await identityOfUser(token.user_id, token.organization_id, { notBefore: new Date(token.created_date), manager });
     if (identity === null) return { ok: false, reason: "user_inactive", tokenPrefix };
     if (!(await identityCan(identity, MCP_CONNECT_PERMISSION))) return { ok: false, reason: "no_permission", tokenPrefix };
+    if (isMultiTenant() && token.organization_id && !(await tokensAllowedIn(token.organization_id, manager))) {
+        return { ok: false, reason: "organization_off", tokenPrefix };
+    }
 
     if (!token.last_used_at || now.getTime() - new Date(token.last_used_at).getTime() >= LAST_USED_WRITE_MS) {
         await repository.touch(token.id, now);

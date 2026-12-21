@@ -158,6 +158,35 @@ The list route is `GET /jobs?status=&type=&queue=&from=&to=&page=&size=`; it ans
 | `POST /jobs/:id/retry` | `JOB.UPDATE` | A `dead` job runs again from attempt 1. |
 | `POST /jobs/:id/cancel` | `JOB.UPDATE` | A `pending` job never runs. |
 
+**My tasks, in words (phase 4).** A job a person asked for (an import, an export, a report) can say who started it and give itself a title. Then it is a **task** of that person:
+
+```ts
+await jobQueue.enqueue("tenshi:csv-import", { importId: 344 }, {
+    startedBy: { userId: user.id, organizationId: tenantId },   // null outside a company
+    title: "customers.csv",
+});
+```
+
+`GET /me/jobs?state=&page=&size=` (any signed-in person, no extra permission) lists only the tasks that person started, in the company of the session, the newest first. Never the jobs of the system (emails, webhooks) and never those of other people. Each task is in words:
+
+```json
+{
+  "id": 81, "kind": "import", "title": "customers.csv", "state": "done", "retrying": false, "reason": null,
+  "result": { "rows": 123, "added": 120, "failed": 3 }, "link": { "kind": "import", "id": 12 },
+  "created_date": "2026-12-20T15:00:00.000Z", "finished_at": "2026-12-20T15:00:09.000Z"
+}
+```
+
+| `state` | From the queue |
+|---|---|
+| `waiting` | `pending`, or `failed` and trying again (`retrying: true`) |
+| `working` | `running` |
+| `done` | `succeeded` |
+| `failed` | `dead`, or `succeeded` when the work says it failed (an import that could not read its file); `reason` is in words a person can act on, or `null` when the queue only knows a technical error |
+| `canceled` | `canceled` |
+
+The admin list `GET /jobs` takes `state` (the same words) and `organization_id`, and each job also says who started it (`started_by`, a name) and in which company (`organization`). It is a route of the platform: a company admin gets 403.
+
 ## 3. How it works inside
 
 ```mermaid
@@ -222,6 +251,10 @@ Every machine of a deployment schedules the cron jobs (in each one, the first pr
 
 A lock is a protection, not the rule that makes a job safe: the job must still work **by due date** and claim its work with an `UPDATE` (see 3.1), because a connection that dies in the middle of a run frees its lock and another machine can start the same job. The integration test `JobLock` runs the subscriptions job on two machines (two connections to one database) over a due renewal: one charge, one new period, one `subscription.renewed` event.
 
+### 3.3 Tasks in words: who started it, and how it ended (phase 4)
+
+`jobs` has four more columns: `user_id`, `organization_id` and `title` (written by `enqueue` with `startedBy` and `title`), and `outcome`. A module says what its jobs are with `registerTaskKind(type, { kind, outcome })` (`tenshi/queue/TaskKinds.ts`): the kind (`import`, `export`, `report`) and, optionally, a function that reads what the work really gave. The queue only knows that a handler ended without throwing; an import can end well and still have failed as a whole. So when the worker completes a job it asks its outcome once and keeps `failed` in `jobs.outcome`: the filter `state=failed` finds it, and `/me/jobs` shows its reason. The outcome of an import reads the import only when it belongs to the same person and company as the job.
+
 ## 4. Why it was built this way
 
 **Decision: the queue is a table in the same database.** No new infrastructure, jobs survive restarts, every process of a cluster shares them, and a job can be written in the **same transaction** as the data it belongs to (so you never enqueue an email for an order that rolled back).
@@ -247,6 +280,7 @@ A lock is a protection, not the rule that makes a job safe: the job must still w
 - **Leaking data:** the payload shown by the admin API masks sensitive fields; error texts are short and masked; do not put passwords or tokens in a payload (ids and small facts only).
 - **Ghost jobs:** a job whose module is off is not taken, and it waits instead of failing with "no handler".
 - **Overlapping cron runs and double cron runs in a cluster.**
+- **Tasks of other people and companies (phase 4):** `/me/jobs` filters by the person and the company of the session, and the admin list is only for the platform. `test/e2e/FilesImportsTasksMulti.e2e.test.ts` proves that a company never sees the tasks of another.
 
 ## 6. Study the tests
 
@@ -256,6 +290,8 @@ A lock is a protection, not the rule that makes a job safe: the job must still w
 | `test/integration/JobQueue.test.ts` | `writes a job once per idempotency key, and only when the transaction of the caller commits`; `a claimed job belongs to one worker until its lease ends; then another worker takes it`; `two workers of two processes take 40 jobs at the same time: each job runs exactly once`. |
 | `test/unit/JobScheduler.test.ts` | `never overlaps two runs of the same job, and an error never escapes`; `schedules only in the first process of a cluster unless the job runs everywhere`. |
 | `test/e2e/PlatformAdmin.e2e.test.ts` | The `/jobs` routes: 403 for a customer, 400 for a bad filter, 404 for an unknown id. |
+| `test/unit/ImportsAndTasks.test.ts` | `describe('the tasks in words')`: `turns the statuses of the queue into five states`; `the work speaks once the queue ran it: an import that failed as a whole is failed, with its reason`; `keeps the failed outcome the worker saw, so the filter "failed" finds it`. |
+| `test/e2e/FilesImportsTasksMulti.e2e.test.ts` | `My tasks: the person sees what they started, in words, and nobody else does`; `an import that fails as a whole says why in My tasks`; `the super admin sees every task with who started it and where, and the storage of the platform`. |
 
 ## 7. For interviews
 

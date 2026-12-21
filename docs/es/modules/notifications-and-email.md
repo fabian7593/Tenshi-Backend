@@ -455,7 +455,7 @@ curl -X PUT "http://localhost:3000/notification/edit?id=32" ... \
   -d '{ "subject": "¡Listo! {plan} es tuyo", "email_message": "Gracias por confiar en nosotros. {details}" }'
 ```
 
-Ana (español, plan Pro) recibe: *«¡Listo! Pro es tuyo»* y *«Gracias por confiar en nosotros. Tu plan Pro está activo desde hoy. Tu próximo pago, USD 7.00, es el 10 de enero de 2027. Puedes ver o cambiar tu plan en tu página de facturación.»* Yui sigue con el texto de Tenshi en japonés: solo cambiaste el de español.
+Un cliente (español, plan Pro) recibe: *«¡Listo! Pro es tuyo»* y *«Gracias por confiar en nosotros. Tu plan Pro está activo desde hoy. Tu próximo pago, USD 7.00, es el 10 de enero de 2027. Puedes ver o cambiar tu plan en tu página de facturación.»* Un cliente que lee en japonés sigue con el texto de Tenshi en japonés: solo cambiaste el de español.
 
 **Las variables.** `{plan}` se cambia por el plan de cada persona, en su idioma. Cada versión responde las que puede llevar, con un ejemplo, así el editor las muestra como botones:
 
@@ -505,6 +505,33 @@ Las rutas de invitaciones **ahora sí envían el correo** (`organizationInvitati
 
 **El nombre del remitente de una empresa (2.1l.1).** Con `TENANCY.ORG_BRANDING` encendido, el correo de invitación nombra a la empresa con su nombre para mostrar, y cuando la empresa tiene el nivel `white_label` el correo además llega de ese nombre: `sendAccountEmail` y `sendTemplatedEmail` reciben un `fromName` opcional, que pasa por la misma limpieza de cualquier nombre de remitente (se quitan saltos de línea, comillas y paréntesis angulares). La **dirección** nunca cambia: es la de `EMAIL.EMAIL_FROM`, porque enviar desde una dirección que la app no controla falla en SPF y DKIM. Solo las invitaciones lo usan; los recibos, los correos de seguridad y los avisos de la plataforma conservan el nombre de la plataforma. Mira [Multi-tenant 3.6](multi-tenant.md#36-marca-y-marca-blanca-21l1).
 
+### 3.2 La pantalla de Email y los anuncios (fase 4)
+
+El super admin tiene una pantalla de **Email** en la web. Todo lo que usa necesita `send_mail.create`, un permiso de la plataforma: el dueño o el admin de una empresa nunca lo tiene, así que nunca ve si el email de la plataforma funciona ni sus anuncios.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /email/settings` | Si el email funciona, en palabras: `state` es `connected` (un proveedor con sus ajustes), `not_configured` (al proveedor le falta un host o una clave: no sale nada), `log` (no sale nada a propósito) u `outbox` (se guarda en una carpeta, solo en desarrollo). También dice el remitente, si los emails van por la cola, si se siguen los rebotes, lo que este proceso envió y falló desde que arrancó, y cuántas direcciones no reciben novedades (dadas de baja, rebotadas, que se quejaron). Nunca un secreto. |
+| `POST /email/test` | Envía un email de prueba **ya** (no por la cola) a la dirección de quien lo pide, en su idioma. `sent: false` significa que el proveedor lo rechazó; el log del servidor dice por qué. |
+| `GET /email/announcements` | Los anuncios enviados, lo más nuevo primero: asunto, idiomas, a quién, estado (`queued`, `sending`, `sent`, `failed`), cuántas personas y a cuántas les llegó. |
+| `GET /email/announcements/audiences` | A quién puede ir un anuncio: `everyone`, `plans` (con el módulo billing) y `companies` (con empresas). Lista los planes con sus nombres y busca empresas por nombre (`?company=`). |
+| `POST /email/announcements/preview` | No cambia nada. Dice cuántas personas lo reciben, cuántas quedan fuera y por qué, cuántas reciben cada idioma, y el email de cada idioma tal como se verá. |
+| `POST /email/announcements/send` | Lo guarda y lo pasa a la cola (trabajo `email.announcement`, cola `email`; al instante cuando el módulo queue está apagado). Queda en la auditoría como `email.announcement_sent`. `409 { reason: "no_recipients" }` cuando no le llegaría a nadie. |
+
+**Un ejemplo.** Un SaaS de gestión de proyectos estrena un reporte nuevo. El super admin escribe «What is new this month» en inglés y «Novedades del mes» en español, elige a la gente del plan Pro y ve en la vista previa: 135 personas en el plan, 120 lo reciben (80 en inglés, 40 en español), 15 quedan fuera porque se dieron de baja de las novedades. Lo envía; la lista dice «Enviando» y luego «Enviado: 120 de 120».
+
+**A quién le llega un anuncio.** Un anuncio es una **novedad**, nunca un email transaccional, así que sigue las reglas de [Estado de entrega, novedades y baja](#estado-de-entrega-novedades-y-baja):
+
+- solo cuentas activas con el email confirmado;
+- nunca a quien se dio de baja de las novedades, ni a una dirección que rebotó o se quejó (`users.email_status` debe ser `ok`);
+- con `EMAIL.ANNOUNCEMENT_CONSENT` puesto (por ejemplo `"marketing"`), solo a quien dio ese consentimiento y no lo retiró (tabla `consents`). Vacío (lo normal): a todos los que no se dieron de baja. Úsalo donde la ley pide un sí explícito antes de los emails de marketing;
+- cada persona lo lee en su idioma; si ese idioma no tiene texto, en el idioma por defecto; si no, en el primero escrito;
+- cada email lleva el enlace para darse de baja con un clic.
+
+La audiencia se vuelve a leer cuando corre el trabajo: quien se dio de baja después de la vista previa queda fuera. El trabajo envía en tandas de 200 personas ordenadas por id y guarda hasta dónde llegó después de cada tanda, así un reintento de la cola sigue desde ahí y nadie lo recibe dos veces. El trabajo lleva solo el id del anuncio; los textos quedan en la tabla `email_announcements`.
+
+**¿Así lo hacen los SaaS reales?** Sí, en pequeño: Intercom, Mailchimp y Customer.io separan las «novedades del producto» de los emails transaccionales, muestran el tamaño de la audiencia antes de enviar y respetan la baja. Tenshi no intenta ser una herramienta de marketing: sin campañas, sin pruebas A/B, sin aperturas. Para eso, conecta una de esas herramientas.
+
 ## 4. Por qué se hizo así
 
 - **Decisión:** el proveedor de correo es una interfaz más una fábrica, y un proveedor al que le falta configuración baja a `log`. Mira el [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md): cada módulo declara sus rutas y permisos en un solo lugar (`defineModule`), y el proveedor de correo sigue la misma forma Adapter + Factory que los adaptadores de base de datos.
@@ -536,6 +563,9 @@ Las rutas de invitaciones **ahora sí envían el correo** (`organizationInvitati
 | `test/e2e/ImportantNoticesMulti.e2e.test.ts` | con empresas: cada cambio del acceso de un miembro, avisado solo a él; los créditos que se acabaron, avisados a quien paga; el dueño nuevo y el anterior; quien se va por su cuenta no recibe nada. |
 | `test/unit/ImportantNotices.test.ts` | los textos de estos avisos y sus botones, en los cinco idiomas. |
 | `test/e2e/AuditPrivacy.e2e.test.ts` | `user.registered: the notification module sends the welcome notification by itself (async subscriber)`. |
+| `test/e2e/EmailOperations.e2e.test.ts` | `a client reads none of the screens of the platform`; `the super admin sees whether email works, in words and numbers, never a secret`; `the test email goes to the address of who asks, now`; `the preview counts who gets an announcement, leaves out who unsubscribed and shows each language`; `with EMAIL.ANNOUNCEMENT_CONSENT only who gave that consent counts`. |
+| `test/e2e/EmailOperationsMulti.e2e.test.ts` | `REQUIRED: the owner of a company reads nothing of the platform, nor of another company`; `an announcement to company A reaches its people in their language through the queue, never company B`. |
+| `test/unit/EmailOperations.test.ts` | `announcements: what a body may say` (los textos, la audiencia, el idioma de cada persona). |
 
 ## 7. Para entrevistas
 

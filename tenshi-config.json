@@ -401,7 +401,11 @@
         "EVENTS": [
             "payment.succeeded", "payment.failed", "payment.refunded",
             "subscription.activated", "subscription.renewed", "subscription.past_due",
-            "subscription.canceled", "subscription.expired"
+            "subscription.canceled", "subscription.expired",
+            "organization.member_added", "organization.member_removed", "organization.invitation_accepted",
+            "import.finished", "import.failed",
+            "ai_run.waiting_approval", "ai_run.finished", "schedule.finished", "schedule.failed",
+            "customer_chat.message_left"
         ],
         "ENCRYPTION_KEY": "dev-only-webhooks-aa89049075e0226922a725c365cc30557d3d19d8a2d062d0",
         "TIMEOUT_MS": 10000,

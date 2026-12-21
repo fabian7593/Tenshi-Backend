@@ -385,7 +385,7 @@ Tenshi speaks plain HTTP. Put **a reverse proxy or load balancer** (Nginx, Caddy
 
 ## Custom domains of your customers
 
-Only if you turn on `TENANCY.CUSTOM_DOMAINS`: a company opens your app at `app.acme.com` ([what it is and what it needs](modules/multi-tenant.md#39-custom-domain-21q)). You do not know those names in advance, so the certificate of each one is issued the first time somebody opens it ("on demand"). Whatever does it must **ask Tenshi first**: without that question, anybody could point a thousand names to your server and spend the limit of certificates that Let's Encrypt gives you.
+Only if you turn on `TENANCY.CUSTOM_DOMAINS`: a company opens your app at `app.agency.com` ([what it is and what it needs](modules/multi-tenant.md#39-custom-domain-21q)). You do not know those names in advance, so the certificate of each one is issued the first time somebody opens it ("on demand"). Whatever does it must **ask Tenshi first**: without that question, anybody could point a thousand names to your server and spend the limit of certificates that Let's Encrypt gives you.
 
 **With Caddy** (free). This file is all it needs. In the example the front end is on the port 3001 and the backend on 3000, in the same machine:
 
@@ -427,9 +427,9 @@ https:// {
 3. Open the ports 80 and 443. Let's Encrypt uses them to check each name.
 4. Keep the folder where Caddy stores its certificates (a volume in Docker): without it, every restart asks for all of them again.
 
-How it goes: somebody opens `https://app.acme.com`; Caddy has no certificate for it and asks `GET /public/tls/allowed?domain=app.acme.com`; Tenshi answers `200` (the domain is verified and applies) and Caddy gets the certificate in a few seconds, or `404` and the connection is closed. The renewals are automatic.
+How it goes: somebody opens `https://app.agency.com`; Caddy has no certificate for it and asks `GET /public/tls/allowed?domain=app.agency.com`; Tenshi answers `200` (the domain is verified and applies) and Caddy gets the certificate in a few seconds, or `404` and the connection is closed. The renewals are automatic.
 
-**To check it:** `curl -I https://app.acme.com` answers your front end, and `curl -I https://not-a-customer.example.org` (a name that points to your server and no company has) does not connect.
+**To check it:** `curl -I https://app.agency.com` answers your front end, and `curl -I https://not-a-customer.example.org` (a name that points to your server and no company has) does not connect.
 
 **With Nginx** there are no certificates on demand: put Caddy in front, or use one of these two. **With Cloudflare for SaaS** ("custom hostnames") or **with Vercel** (the domains of a project), each domain is added by a call to their API. Tenshi does not make it: listen to the event `organization.domain_verified` to add the domain, and to `organization.domain_failed` and `organization.updated` (the change `branding.custom_domain`) to remove the old one. Which one to choose is in [multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q).
 

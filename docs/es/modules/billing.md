@@ -671,7 +671,7 @@ En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar de
 | `subscription.renewal_failed` | `SUBSCRIPTION_PAYMENT_FAILED` | El cobro falló (en cada intento), o terminó sin pago un período que se paga a mano: hasta cuándo funciona el plan y qué hacer | `PLANS.RETRY_DAYS`, `PLANS.GRACE_DAYS` |
 | `payment_method.backup_charged` | `PAYMENT_METHOD_BACKUP_CHARGED` | La tarjeta principal falló y pagó la de respaldo | ninguno |
 
-*Ejemplo.* Acme paga Pro por año con una tarjeta guardada, y el año termina el 30 de junio. El 15 de junio su dueño lee «Tu plan Pro se renueva el 30 de junio», cuánto se cobrará y a qué tarjeta. Si ya no lo usa, lo cancela a tiempo. Sin ese aviso, lo primero que ve es un cobro que había olvidado, y le pide al banco que le devuelva el dinero: una disputa te cuesta el dinero y una comisión.
+*Ejemplo.* Una panadería paga Pro por año con una tarjeta guardada, y el año termina el 30 de junio. El 15 de junio su dueño lee «Tu plan Pro se renueva el 30 de junio», cuánto se cobrará y a qué tarjeta. Si ya no lo usa, lo cancela a tiempo. Sin ese aviso, lo primero que ve es un cobro que había olvidado, y le pide al banco que le devuelva el dinero: una disputa te cuesta el dinero y una comisión.
 
 **¿Cuál elijo? (el aviso de un plan largo)** Deja los 15 días. Las redes de tarjetas piden un recordatorio antes de una renovación larga: Mastercard lo pide entre 7 y 30 días antes, para planes de 6 meses o más. Las fuentes no coinciden en la ventana exacta, así que revisa la regla vigente de tu proveedor. Pon `0` solo cuando tu proveedor ya manda ese recordatorio. Un plan mensual no recibe ninguno a propósito: doce recordatorios al año le enseñan a la gente a ignorarlos, y su recibo ya dice lo que se pagó.
 
@@ -793,10 +793,10 @@ curl -X POST http://localhost:3000/plan/add ... \
 
 Un cliente que lee en español ve **Equipo** en la lista de precios, en su suscripción, en la página donde paga, en los correos y en el recibo. Los demás ven **Team**. El cliente nunca recibe `translations`, solo el texto ya elegido; la consola recibe los dos, para editarlos. Los tres planes de ejemplo vienen en los cinco idiomas. Las reglas de una edición, y cuándo vale la pena traducir: [Idiomas](i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas-21r2).
 
-**La vuelta.** Un cliente que trabaja en su propio dominio (`app.acme.com`) paga en la página de Stripe. Sin ayuda volvería a tu dominio principal, donde no tiene sesión. El front end dice dónde está con `return_host`:
+**La vuelta.** Un cliente que trabaja en su propio dominio (`app.agency.com`) paga en la página de Stripe. Sin ayuda volvería a tu dominio principal, donde no tiene sesión. El front end dice dónde está con `return_host`:
 
 ```json
-{ "plan_code": "team", "provider": "stripe", "flow": "redirect", "return_host": "app.acme.com" }
+{ "plan_code": "team", "provider": "stripe", "flow": "redirect", "return_host": "app.agency.com" }
 ```
 
 Es opcional al comprar, renovar, cambiar el plan, los asientos y los paquetes de créditos. Solo cuenta si ese host abre la empresa activa en ese momento; si no, el cliente paga igual y vuelve al dominio principal. Los detalles: [multi-tenant 3.9](multi-tenant.md#39-dominio-propio-21q).

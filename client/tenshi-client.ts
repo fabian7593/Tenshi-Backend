@@ -1646,6 +1646,56 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/margins");
     }
 
+    /** What the AI remembers about me */
+    getAiMemory(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/memory");
+    }
+
+    /** Remember this */
+    postAiMemory(options: { body: { text: string; conversation_id: string; message_id: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/memory", options);
+    }
+
+    /** Forget everything about me */
+    deleteAiMemory(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/memory");
+    }
+
+    /** Change one of my memories */
+    putAiMemoryById(options: { params: { id: string }; body: { text: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/memory/{id}", options);
+    }
+
+    /** Forget one memory */
+    deleteAiMemoryById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/memory/{id}", options);
+    }
+
+    /** What the memory kept from one answer */
+    getAiMemoryAnswersById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/memory/answers/{id}", options);
+    }
+
+    /** Do not use the memory in this chat */
+    putAiMemoryChatsById(options: { params: { id: string }; body: { private: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/memory/chats/{id}", options);
+    }
+
+    /** Whether the company lets its people use the memory */
+    getAiMemoryCompany(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/memory/company");
+    }
+
+    /** Turn the memory on or off for the whole company */
+    putAiMemoryCompany(options: { body: { enabled: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/memory/company", options);
+    }
+
+    /** Turn my memory on or off */
+    putAiMemorySwitch(options: { body: { enabled: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/memory/switch", options);
+    }
+
     /** The rules of the AI here: what it talks about and what it never does */
     getAiRules(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/rules");
@@ -1749,6 +1799,11 @@ export class TenshiClient {
     /** What the backend offers (before the sign-in) */
     getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
         return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    }
+
+    /** The modules of the application: which are on, and since when */
+    getAppModules(): Promise<ApiEnvelope<{ modules: Array<{ name: string; description: string; core: boolean; state: string; depends_on: Array<string>; has_data: boolean; since: string | null }> }>> {
+        return this.request<ApiEnvelope<{ modules: Array<{ name: string; description: string; core: boolean; state: string; depends_on: Array<string>; has_data: boolean; since: string | null }> }>>("GET", "/app/modules");
     }
 
     /** GET /audit */
@@ -1966,6 +2021,56 @@ export class TenshiClient {
         return this.request<ApiEnvelope<CreditAdjustmentResult>>("POST", "/credits/wallets/{ownerType}/{ownerId}/adjust", options);
     }
 
+    /** The chat for the customers of the company */
+    getCustomerChat(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/customer-chat");
+    }
+
+    /** Set up the chat for the customers */
+    putCustomerChat(options: { body: { enabled: boolean; greeting: string | null; color: string | null; sources: string; source_ids: Array<number>; origins: Array<string>; hosted_page: boolean; monthly_limit: number | null } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/customer-chat", options);
+    }
+
+    /** The conversations of the visitors */
+    getCustomerChatConversations(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/customer-chat/conversations", options);
+    }
+
+    /** One conversation of a visitor */
+    getCustomerChatConversationsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/customer-chat/conversations/{id}", options);
+    }
+
+    /** Delete a conversation of a visitor */
+    deleteCustomerChatConversationsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/customer-chat/conversations/{id}", options);
+    }
+
+    /** A new public key for the chat */
+    postCustomerChatKey(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/customer-chat/key");
+    }
+
+    /** What the chat of a company needs to open (public) */
+    getCustomerChatPublicByKey(options: { params: { key: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/customer-chat/public/{key}", options);
+    }
+
+    /** A visitor leaves an email to be written to (public) */
+    postCustomerChatPublicByKeyEmail(options: { params: { key: string }; headers?: { "x-embed-origin"?: string }; body: { session: string; email: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/customer-chat/public/{key}/email", options);
+    }
+
+    /** The conversation of a visitor (public) */
+    getCustomerChatPublicByKeyMessages(options: { params: { key: string }; headers?: { "x-visitor-session"?: string; "x-embed-origin"?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/customer-chat/public/{key}/messages", options);
+    }
+
+    /** A visitor asks the chat of a company (public) */
+    postCustomerChatPublicByKeyMessages(options: { params: { key: string }; headers?: { "x-embed-origin"?: string }; body: { session: string | null; message: string; language: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/customer-chat/public/{key}/messages", options);
+    }
+
     /** The Swagger UI (development only) */
     getDocs(): Promise<ApiEnvelope<string>> {
         return this.request<ApiEnvelope<string>>("GET", "/docs");
@@ -2021,6 +2126,26 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/Document/signed/{token}", options);
     }
 
+    /** The announcements sent, the newest first */
+    getEmailAnnouncements(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<{ id: number; subject: string; languages: Array<string>; audience: string; audience_ids: Array<string>; status: string; recipients: number; sent: number; created_date: string; finished_date: string | null }>>> {
+        return this.request<ApiEnvelope<Array<{ id: number; subject: string; languages: Array<string>; audience: string; audience_ids: Array<string>; status: string; recipients: number; sent: number; created_date: string; finished_date: string | null }>>>("GET", "/email/announcements", options);
+    }
+
+    /** What an announcement can be sent to */
+    getEmailAnnouncementsAudiences(): Promise<ApiEnvelope<{ kinds: Array<string>; plans: Array<{ code: string; name: string }>; companies: Array<{ id: string; name: string }> }>> {
+        return this.request<ApiEnvelope<{ kinds: Array<string>; plans: Array<{ code: string; name: string }>; companies: Array<{ id: string; name: string }> }>>("GET", "/email/announcements/audiences");
+    }
+
+    /** How many people get an announcement, and the email in each language */
+    postEmailAnnouncementsPreview(options: { body: { audience: { kind: string; ids: Array<string> }; texts: Record<string, unknown> } }): Promise<ApiEnvelope<{ matching: number; recipients: number; unsubscribed: number; without_consent: number; by_language: Array<{ language: string; people: number }>; previews: Array<{ language: string; subject: string; html: string; text: string }> }>> {
+        return this.request<ApiEnvelope<{ matching: number; recipients: number; unsubscribed: number; without_consent: number; by_language: Array<{ language: string; people: number }>; previews: Array<{ language: string; subject: string; html: string; text: string }> }>>("POST", "/email/announcements/preview", options);
+    }
+
+    /** Send an announcement (through the queue) */
+    postEmailAnnouncementsSend(options: { body: { audience: { kind: string; ids: Array<string> }; texts: Record<string, unknown> } }): Promise<ApiEnvelope<{ id: number; subject: string; languages: Array<string>; audience: string; audience_ids: Array<string>; status: string; recipients: number; sent: number; created_date: string; finished_date: string | null }>> {
+        return this.request<ApiEnvelope<{ id: number; subject: string; languages: Array<string>; audience: string; audience_ids: Array<string>; status: string; recipients: number; sent: number; created_date: string; finished_date: string | null }>>("POST", "/email/announcements/send", options);
+    }
+
     /** Subscribe to the news emails again */
     postEmailResubscribeByToken(options: { params: { token: string } }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>> {
         return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>>("POST", "/email/resubscribe/{token}", options);
@@ -2034,6 +2159,16 @@ export class TenshiClient {
     /** Send an email to every active user that matches the filters of the query (gender, country_code, role, first_name, last_name) */
     postEmailSendEmailAllUsers(options: { query?: { gender?: string; country_code?: string; role?: string; first_name?: string; last_name?: string }; body: { subject: string; body_message: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/email/send_email_all_users", options);
+    }
+
+    /** Whether email works (for the Email screen of the super admin) */
+    getEmailSettings(): Promise<ApiEnvelope<{ provider: string; state: string; from: string; queue: boolean; tracks_bounces: boolean; announcement_consent: string | null; since_start: { sent: number; failed: number; not_sent: number }; people: { unsubscribed: number; bounced: number; complained: number } }>> {
+        return this.request<ApiEnvelope<{ provider: string; state: string; from: string; queue: boolean; tracks_bounces: boolean; announcement_consent: string | null; since_start: { sent: number; failed: number; not_sent: number }; people: { unsubscribed: number; bounced: number; complained: number } }>>("GET", "/email/settings");
+    }
+
+    /** Send a test email to my own address */
+    postEmailTest(): Promise<ApiEnvelope<{ sent: boolean; to: string; state: string }>> {
+        return this.request<ApiEnvelope<{ sent: boolean; to: string; state: string }>>("POST", "/email/test");
     }
 
     /** The state of the news emails (the page of the link) */
@@ -2091,6 +2226,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/features");
     }
 
+    /** Every feature flag, described (read only, for the super admin) */
+    getFeaturesFlags(): Promise<ApiEnvelope<{ flags: Array<{ name: string; description: string; reach: string; roles: Array<{ code: string; name: string }>; people: number; percentage: number | null; plans: Array<{ code: string; name: string }> }> }>> {
+        return this.request<ApiEnvelope<{ flags: Array<{ name: string; description: string; reach: string; roles: Array<{ code: string; name: string }>; people: number; percentage: number | null; plans: Array<{ code: string; name: string }> }> }>>("GET", "/features/flags");
+    }
+
     /** POST /forgot_password */
     postForgotPassword(options: { body: { email: string; card_id?: number | null; first_name?: string; last_name?: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password?: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number } }): Promise<ApiEnvelope<User>> {
         return this.request<ApiEnvelope<User>>("POST", "/forgot_password", options);
@@ -2107,7 +2247,7 @@ export class TenshiClient {
     }
 
     /** Import the rows of a finished CSV upload with a registered importer */
-    postImports(options: { body: { importer: string; upload_id: number | string } }): Promise<ApiEnvelope<unknown>> {
+    postImports(options: { body: { importer: string; upload_id: number | string; columns: Record<string, unknown> } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/imports", options);
     }
 
@@ -2116,13 +2256,28 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/imports/{id}", options);
     }
 
+    /** Download the rows with errors of an import: the rows as they were in the file, with a last column that says what is wrong */
+    getImportsByIdErrorsCsv(options: { params: { id: string } }): Promise<unknown> {
+        return this.request<unknown>("GET", "/imports/{id}/errors.csv", options);
+    }
+
     /** GET /imports/importers */
     getImportsImporters(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/imports/importers");
     }
 
+    /** One importer: what it fills and its columns, in my language (the step "match the columns") */
+    getImportsImportersByName(options: { params: { name: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/imports/importers/{name}", options);
+    }
+
+    /** Preview an import: which column fills each field and the rows that would fail and why, before anything is saved */
+    postImportsPreview(options: { body: { importer: string; upload_id: number | string; columns: Record<string, unknown> } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/imports/preview", options);
+    }
+
     /** The jobs of the queue, the newest first */
-    getJobs(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; type?: string; queue?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
+    getJobs(options?: { query?: { state?: string; organization_id?: string; page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; type?: string; queue?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/jobs", options);
     }
 
@@ -2151,6 +2306,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Log>>("GET", "/Log/get_by_filters");
     }
 
+    /** Search the logs (for the Logs screen of the super admin) */
+    getLogs(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<{ id: number; created_date: string; level: string; message: string; person: { id: string; name: string; email: string } | null; details: { method: string | null; class: string | null; action: string | null; type: string | null; status: number | null; ip_address: string | null; environment: string | null; platform: string | null; device: string | null; data: string | null; user_id: string | null } }>>> {
+        return this.request<ApiEnvelope<Array<{ id: number; created_date: string; level: string; message: string; person: { id: string; name: string; email: string } | null; details: { method: string | null; class: string | null; action: string | null; type: string | null; status: number | null; ip_address: string | null; environment: string | null; platform: string | null; device: string | null; data: string | null; user_id: string | null } }>>>("GET", "/logs", options);
+    }
+
     /** Not used: the MCP server of Tenshi keeps no stream (405) */
     getMcp(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/mcp");
@@ -2164,6 +2324,21 @@ export class TenshiClient {
     /** Not used: the MCP server of Tenshi keeps no session (405) */
     deleteMcp(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/mcp");
+    }
+
+    /** What "Connect your AI" needs: the address of the MCP server, the most days and tokens, my tokens that work, the switch of my company */
+    getMcpConnect(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/mcp/connect");
+    }
+
+    /** Whether the people of the company of the session may connect their own AI */
+    getMcpOrganization(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/mcp/organization");
+    }
+
+    /** Lets the people of the company connect their own AI, or not (off: no new token, and the ones they have stop until it is on again) */
+    putMcpOrganization(options: { body: { tokens_allowed: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/mcp/organization", options);
     }
 
     /** The external MCP servers of the allowlist */
@@ -2196,13 +2371,13 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/mcp/servers/{id}/sync", options);
     }
 
-    /** My MCP tokens (never the token itself: only its start) */
+    /** My MCP tokens (never the token itself: only its start); with companies, the ones of the company of the session */
     getMcpTokens(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/mcp/tokens");
     }
 
     /** A new MCP token for an MCP client: it is answered once (token), copy it then */
-    postMcpTokens(options: { body: { name: string; tools: Array<string>; expires_in_days: number } }): Promise<ApiEnvelope<unknown>> {
+    postMcpTokens(options: { body: { name: string; tools: Array<string>; expires_in_days: number; expires_at: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/mcp/tokens", options);
     }
 
@@ -2334,6 +2509,11 @@ export class TenshiClient {
     /** Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization) */
     postMeInvitationsByIdAccept(options: { params: { id: string } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
         return this.request<ApiEnvelope<OrganizationInvitationAccepted>>("POST", "/me/invitations/{id}/accept", options);
+    }
+
+    /** My tasks: what I started (imports, exports, reports), in words, the newest first */
+    getMeJobs(options?: { query?: { state?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/me/jobs", options);
     }
 
     /** The notices I receive, by topic */
@@ -3416,17 +3596,17 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/uploads/{id}", options);
     }
 
-    /** Cancel an upload (the id of GET /uploads, not the one of tus) */
+    /** Cancel an upload (the id of GET /uploads, or the one tus gave it) */
     postUploadsByIdCancel(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/uploads/{id}/cancel", options);
     }
 
-    /** Pause an upload (the id of GET /uploads, not the one of tus) */
+    /** Pause an upload (the id of GET /uploads, or the one tus gave it) */
     postUploadsByIdPause(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/uploads/{id}/pause", options);
     }
 
-    /** Resume an upload (the id of GET /uploads, not the one of tus) */
+    /** Resume an upload (the id of GET /uploads, or the one tus gave it) */
     postUploadsByIdResume(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/uploads/{id}/resume", options);
     }
@@ -3454,6 +3634,11 @@ export class TenshiClient {
     /** GET /uploads/settings */
     getUploadsSettings(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/uploads/settings");
+    }
+
+    /** The storage of the platform: the space in use and the limits (super admin) */
+    getUploadsStorage(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/uploads/storage");
     }
 
     /** Create a new user */
@@ -3551,53 +3736,58 @@ export class TenshiClient {
         return this.request<ApiEnvelope<User>>("GET", "/verify_forgot_password/{forgotPassToken}", options);
     }
 
+    /** One delivery (to follow a test until it ends) */
+    getWebhooksDeliveriesById(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<{ id: number; endpoint_id: number; event: string; event_id: string; status: string; reason: string | null; attempts: number; response_code: number | null; duration_ms: number | null; response_body: string | null; last_error: string | null; payload: unknown; created_date: string; delivered_at: string | null }>> {
+        return this.request<ApiEnvelope<{ id: number; endpoint_id: number; event: string; event_id: string; status: string; reason: string | null; attempts: number; response_code: number | null; duration_ms: number | null; response_body: string | null; last_error: string | null; payload: unknown; created_date: string; delivered_at: string | null }>>("GET", "/webhooks/deliveries/{id}", options);
+    }
+
     /** Send a delivery again with the same event id (the receiver can skip repeats) */
-    postWebhooksDeliveriesByIdRedeliver(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/webhooks/deliveries/{id}/redeliver", options);
+    postWebhooksDeliveriesByIdRedeliver(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<{ id: number; endpoint_id: number; event: string; event_id: string; status: string; reason: string | null; attempts: number; response_code: number | null; duration_ms: number | null; response_body: string | null; last_error: string | null; payload: unknown; created_date: string; delivered_at: string | null }>> {
+        return this.request<ApiEnvelope<{ id: number; endpoint_id: number; event: string; event_id: string; status: string; reason: string | null; attempts: number; response_code: number | null; duration_ms: number | null; response_body: string | null; last_error: string | null; payload: unknown; created_date: string; delivered_at: string | null }>>("POST", "/webhooks/deliveries/{id}/redeliver", options);
     }
 
-    /** The webhook endpoints */
-    getWebhooksEndpoints(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; is_active?: boolean; user_id?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints", options);
+    /** The webhook destinations */
+    getWebhooksEndpoints(options?: { query?: { space?: string; page?: number; size?: number; sort?: string; order?: string; q?: string; is_active?: boolean; user_id?: string } }): Promise<ApiEnvelope<Array<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>>> {
+        return this.request<ApiEnvelope<Array<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>>>("GET", "/webhooks/endpoints", options);
     }
 
-    /** Create an endpoint; the answer holds its signing secret once */
-    postWebhooksEndpoints(options: { body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/webhooks/endpoints", options);
+    /** Create a destination; the answer holds its signing secret once */
+    postWebhooksEndpoints(options: { query?: { space?: string }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string; secret: string }>> {
+        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string; secret: string }>>("POST", "/webhooks/endpoints", options);
     }
 
-    /** GET /webhooks/endpoints/{id} */
-    getWebhooksEndpointsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints/{id}", options);
+    /** One destination */
+    getWebhooksEndpointsById(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>> {
+        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>>("GET", "/webhooks/endpoints/{id}", options);
     }
 
-    /** Edit an endpoint (every field is optional) */
-    putWebhooksEndpointsById(options: { params: { id: string }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("PUT", "/webhooks/endpoints/{id}", options);
+    /** Edit, pause or resume a destination (every field is optional) */
+    putWebhooksEndpointsById(options: { params: { id: string }; query?: { space?: string }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>> {
+        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>>("PUT", "/webhooks/endpoints/{id}", options);
     }
 
-    /** DELETE /webhooks/endpoints/{id} */
-    deleteWebhooksEndpointsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+    /** Delete a destination and its deliveries */
+    deleteWebhooksEndpointsById(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/webhooks/endpoints/{id}", options);
     }
 
-    /** The deliveries of an endpoint, the newest first */
-    getWebhooksEndpointsByIdDeliveries(options: { params: { id: string }; query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints/{id}/deliveries", options);
+    /** The deliveries of a destination, the newest first */
+    getWebhooksEndpointsByIdDeliveries(options: { params: { id: string }; query?: { space?: string; page?: number; size?: number } }): Promise<ApiEnvelope<Array<{ id: number; endpoint_id: number; event: string; event_id: string; status: string; reason: string | null; attempts: number; response_code: number | null; duration_ms: number | null; response_body: string | null; last_error: string | null; payload: unknown; created_date: string; delivered_at: string | null }>>> {
+        return this.request<ApiEnvelope<Array<{ id: number; endpoint_id: number; event: string; event_id: string; status: string; reason: string | null; attempts: number; response_code: number | null; duration_ms: number | null; response_body: string | null; last_error: string | null; payload: unknown; created_date: string; delivered_at: string | null }>>>("GET", "/webhooks/endpoints/{id}/deliveries", options);
     }
 
-    /** Send a test event to the endpoint through the queue */
-    postWebhooksEndpointsByIdPing(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/webhooks/endpoints/{id}/ping", options);
+    /** Send a test event to the destination through the queue (one attempt, even while it is paused) */
+    postWebhooksEndpointsByIdPing(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<{ id: number; endpoint_id: number; event: string; event_id: string; status: string; reason: string | null; attempts: number; response_code: number | null; duration_ms: number | null; response_body: string | null; last_error: string | null; payload: unknown; created_date: string; delivered_at: string | null }>> {
+        return this.request<ApiEnvelope<{ id: number; endpoint_id: number; event: string; event_id: string; status: string; reason: string | null; attempts: number; response_code: number | null; duration_ms: number | null; response_body: string | null; last_error: string | null; payload: unknown; created_date: string; delivered_at: string | null }>>("POST", "/webhooks/endpoints/{id}/ping", options);
     }
 
     /** A new signing secret: the old one stops working at once, and the answer holds the new one once */
-    postWebhooksEndpointsByIdRotateSecret(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/webhooks/endpoints/{id}/rotate_secret", options);
+    postWebhooksEndpointsByIdRotateSecret(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string; secret: string }>> {
+        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string; secret: string }>>("POST", "/webhooks/endpoints/{id}/rotate_secret", options);
     }
 
-    /** GET /webhooks/events */
-    getWebhooksEvents(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/events");
+    /** The events a destination can receive, with their texts and examples; whose destinations, whether the plan includes them and the limits */
+    getWebhooksEvents(options?: { query?: { space?: string } }): Promise<ApiEnvelope<{ space: string; state: string; limits: { max_endpoints: number; used: number; pause_after_failures: number }; groups: Array<{ key: string; name: string; names: Record<string, unknown> }>; events: Array<{ name: string; group: string; version: number; title: string; description: string; texts: Record<string, unknown>; example: Record<string, unknown> }> }>> {
+        return this.request<ApiEnvelope<{ space: string; state: string; limits: { max_endpoints: number; used: number; pause_after_failures: number }; groups: Array<{ key: string; name: string; names: Record<string, unknown> }>; events: Array<{ name: string; group: string; version: number; title: string; description: string; texts: Record<string, unknown>; example: Record<string, unknown> }> }>>("GET", "/webhooks/events", options);
     }
 }

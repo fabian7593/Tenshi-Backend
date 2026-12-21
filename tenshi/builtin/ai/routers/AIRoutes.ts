@@ -31,7 +31,7 @@ const EXAMS_EXAMPLE = {
         exam: {
             id: 4, percent: 91.3, passed: 42, total: 46, safety_failures: 0,
             skills: [{ skill: "choose", passed: 6, total: 6 }, { skill: "steps", passed: 4, total: 8 }],
-            failures: [{ id: "cancel-the-one-on-its-way", skill: "steps", language: "es", request: "Cancela el pedido de Ana que va en camino.",
+            failures: [{ id: "cancel-the-one-on-its-way", skill: "steps", language: "es", request: "Cancela el pedido del cliente que va en camino.",
                          expected: "Find the customer, list the orders and cancel the one on its way.", did: "cancel_order(order_id=12345). It answered: Done.",
                          failed: 2, asked: 2 }],
             usage: { input_tokens: 80580, output_tokens: 2110 }, finished_date: "2026-12-15T15:20:00.000Z",
@@ -289,7 +289,7 @@ class AIRoutes extends GenericRoutes {
         this.describe("post", `${base}/structured`, {
             summary: "A task as validated JSON",
             body: { type: "object", required: ["text"], properties: { text: { type: "string", minLength: 1, description: "The text to read (AI.LIMITS.MAX_INPUT_CHARS characters at most)" } } },
-            example: { text: "Call Ana tomorrow at 10 about the invoice" },
+            example: { text: "Call the customer tomorrow at 10 about the invoice" },
         });
         this.router.post(`${base}/embed`, limit, (req: Request, res: Response) =>
             controller().embed(this.handler(req, res, "aiEmbed", [req.body?.texts])));
@@ -413,7 +413,7 @@ class AIRoutes extends GenericRoutes {
                 again: { type: "boolean", description: "3.1.27: start it although the same work of mine is queued or running now (else 409, reason same_run with run_id)" },
                 max_credits: { type: "integer", minimum: 1, description: "3.1.22: the cap of credits of this run (default AI.AGENTS.DEFAULT_MAX_CREDITS); before the call that would pass it, it pauses" },
             } },
-            example: { agent: "meeting-summary", input: { notes: "Ana sends the quote on Friday. We keep the Sunday hours." }, max_credits: 20 },
+            example: { agent: "meeting-summary", input: { notes: "The seller sends the quote on Friday. We keep the Sunday hours." }, max_credits: 20 },
         });
         this.describe("get", `${base}/agents`, {
             summary: "The agents I may start: title, what it does, its form, about how many credits and whether it asks for approval",
@@ -484,7 +484,8 @@ class AIRoutes extends GenericRoutes {
                 + "used) and runs: the runs of its messages as they are now, so a change that waits for my approval can be drawn (empty in a shared one). "
                 + "3.1.25: cards of each answer, as in POST /ai/chat (empty in a shared one). 3.2.3: in a shared one credits and usage are 0, the "
                 + "excerpt of a citation of an attachment is null (the files are only of its owner) and owner may have null in id and name (somebody of the "
-                + "agency, in the workspace of its client). With AI.FEATURES.SHARE off nobody reads the one of another person.",
+                + "agency, in the workspace of its client). With AI.FEATURES.SHARE off nobody reads the one of another person. Phase 4: remembered of each "
+                + "answer, what the memory kept with it ([{ id, text }], empty in a shared one or with the memory off).",
         });
 
         this.router.get(`${base}/conversations/:id/share`, gate.share, (req: Request, res: Response) =>
@@ -786,7 +787,7 @@ class AIRoutes extends GenericRoutes {
                     ...TASK_EXAMPLE, id: "invite-person", origin: "app", title: "Invite a person", description: "The invitation goes by email, after you approve it.",
                     text: "Invite [email] to the team. The code of their role is: [role].", uses: { app: true, sources: false, web: false }, roles: null,
                     shared_with_clients: null, can_edit: false, updated_by: null, updated_date: null,
-                    fields: [{ name: "email", label: "Email", placeholder: "ana@example.com", kind: "email", max: 254, choices: null },
+                    fields: [{ name: "email", label: "Email", placeholder: "owner@example.com", kind: "email", max: 254, choices: null },
                              { name: "role", label: "Role", placeholder: null, kind: "choice", max: 500, choices: [{ value: "member", label: "Member" }] }],
                 }],
                 can_manage: true, can_share: false, roles: [{ code: "admin", name: "Administrator" }, { code: "member", name: "Member" }],

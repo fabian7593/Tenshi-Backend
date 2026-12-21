@@ -47,12 +47,12 @@ const RESULT = {
     query: QUERY, dataset: { name: "ai_usage", label: "Use of the AI" }, reach: "all", chart: "bar",
     columns: [{ key: "person", role: "group", type: "text", label: "Person", operation: null, grain: null },
               { key: "sum:credits", role: "measure", type: "number", label: "Credits", operation: "sum", grain: null }],
-    rows: [["Ana Mora", 320], ["Luis Vega", 145]], previous: null, range: { from: "2026-12-01", to: "2026-12-31" }, zone: "UTC", truncated: false,
+    rows: [["Member A", 320], ["Member B", 145]], previous: null, range: { from: "2026-12-01", to: "2026-12-31" }, zone: "UTC", truncated: false,
 };
 const WIDGET = { id: "credits", title: "Credits by person", size: "medium", query: QUERY };
 const DASHBOARD = {
     id: "7", origin: "company", title: "Use of the AI", description: "Who uses the AI, and for what.", charts: 1, roles: null, shared_with_clients: false, can_edit: true,
-    updated_by: "Ana Mora", updated_date: "2026-12-15T15:20:00.000Z",
+    updated_by: "Example Owner", updated_date: "2026-12-15T15:20:00.000Z",
 };
 const DASHBOARD_BODY = {
     type: "object", required: ["scope", "title"],

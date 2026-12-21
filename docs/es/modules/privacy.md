@@ -88,9 +88,9 @@ curl http://localhost:3000/privacy/export \
     "sections": {
       "profile": {
         "id": "01e5c477-744e-4fee-89c0-c821ee8c4002",
-        "first_name": "Ana",
+        "first_name": "Example",
         "last_name": "Example",
-        "email": "ana@example.com",
+        "email": "owner@example.com",
         "role_code": "CUSTOMER",
         "language": "en",
         "account_status": "active",

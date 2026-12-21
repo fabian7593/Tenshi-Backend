@@ -11,9 +11,21 @@
       "files": {
         "module": [
           "tenshi/builtin/config/ConfigModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/config/routers/ModulesRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/config/controllers/ModulesController.ts"
         ]
       },
-      "routes": [],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/app/modules",
+          "access": "module.read"
+        }
+      ],
       "events": [
         "config.changed"
       ],
@@ -1278,10 +1290,14 @@
           "tenshi/builtin/log/LogsModule.ts"
         ],
         "routers": [
-          "tenshi/builtin/log/routers/LogRoutes.ts"
+          "tenshi/builtin/log/routers/LogRoutes.ts",
+          "tenshi/builtin/log/routers/LogSearchRoutes.ts"
         ],
         "controllers": [
           "tenshi/builtin/log/controllers/LogController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/log/services/LogSearchService.ts"
         ],
         "repositories": [
           "tenshi/builtin/log/repositories/LogRepository.ts"
@@ -1297,6 +1313,11 @@
           "method": "GET",
           "path": "/Log/get_by_filters",
           "access": "role:LOG"
+        },
+        {
+          "method": "GET",
+          "path": "/logs",
+          "access": "log.get_all"
         }
       ],
       "events": [],
@@ -1320,17 +1341,41 @@
           "tenshi/builtin/email/EmailModule.ts"
         ],
         "routers": [
+          "tenshi/builtin/email/routers/EmailOperationsRoutes.ts",
           "tenshi/builtin/email/routers/EmailRoutes.ts"
         ],
         "controllers": [
-          "tenshi/builtin/email/controllers/EmailController.ts"
+          "tenshi/builtin/email/controllers/EmailController.ts",
+          "tenshi/builtin/email/controllers/EmailOperationsController.ts"
         ],
         "services": [
+          "tenshi/builtin/email/services/AnnouncementService.ts",
           "tenshi/builtin/email/services/EmailDeliveryService.ts",
+          "tenshi/builtin/email/services/EmailStatusService.ts",
           "tenshi/builtin/email/services/UserEmailService.ts"
         ]
       },
       "routes": [
+        {
+          "method": "GET",
+          "path": "/email/announcements",
+          "access": "send_mail.create"
+        },
+        {
+          "method": "GET",
+          "path": "/email/announcements/audiences",
+          "access": "send_mail.create"
+        },
+        {
+          "method": "POST",
+          "path": "/email/announcements/preview",
+          "access": "send_mail.create"
+        },
+        {
+          "method": "POST",
+          "path": "/email/announcements/send",
+          "access": "send_mail.create"
+        },
         {
           "method": "POST",
           "path": "/email/resubscribe/{token}",
@@ -1348,6 +1393,16 @@
         },
         {
           "method": "GET",
+          "path": "/email/settings",
+          "access": "send_mail.create"
+        },
+        {
+          "method": "POST",
+          "path": "/email/test",
+          "access": "send_mail.create"
+        },
+        {
+          "method": "GET",
           "path": "/email/unsubscribe/{token}",
           "access": "public"
         },
@@ -1362,8 +1417,12 @@
           "access": "public"
         }
       ],
-      "events": [],
-      "tables": [],
+      "events": [
+        "email.announcement_sent"
+      ],
+      "tables": [
+        "email_announcements"
+      ],
       "tests": [
         "test/unit/EmailTransporters.test.ts",
         "test/e2e/EmailProviders.e2e.test.ts"
@@ -1633,6 +1692,11 @@
           "method": "POST",
           "path": "/jobs/{id}/retry",
           "access": "role:JOB"
+        },
+        {
+          "method": "GET",
+          "path": "/me/jobs",
+          "access": "login"
         }
       ],
       "events": [],
@@ -1662,61 +1726,73 @@
         ],
         "controllers": [
           "tenshi/builtin/webhooks/controllers/WebhookController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/webhooks/services/WebhookNotices.ts",
+          "tenshi/builtin/webhooks/services/WebhookTenancy.ts"
         ]
       },
       "routes": [
         {
+          "method": "GET",
+          "path": "/webhooks/deliveries/{id}",
+          "access": "webhook.manage"
+        },
+        {
           "method": "POST",
           "path": "/webhooks/deliveries/{id}/redeliver",
-          "access": "role:WEBHOOK"
+          "access": "webhook.manage"
         },
         {
           "method": "GET",
           "path": "/webhooks/endpoints",
-          "access": "role:WEBHOOK"
+          "access": "webhook.manage"
         },
         {
           "method": "POST",
           "path": "/webhooks/endpoints",
-          "access": "role:WEBHOOK"
+          "access": "webhook.manage"
         },
         {
           "method": "DELETE",
           "path": "/webhooks/endpoints/{id}",
-          "access": "role:WEBHOOK"
+          "access": "webhook.manage"
         },
         {
           "method": "GET",
           "path": "/webhooks/endpoints/{id}",
-          "access": "role:WEBHOOK"
+          "access": "webhook.manage"
         },
         {
           "method": "PUT",
           "path": "/webhooks/endpoints/{id}",
-          "access": "webhook.update"
+          "access": "webhook.manage"
         },
         {
           "method": "GET",
           "path": "/webhooks/endpoints/{id}/deliveries",
-          "access": "role:WEBHOOK"
+          "access": "webhook.manage"
         },
         {
           "method": "POST",
           "path": "/webhooks/endpoints/{id}/ping",
-          "access": "role:WEBHOOK"
+          "access": "webhook.manage"
         },
         {
           "method": "POST",
           "path": "/webhooks/endpoints/{id}/rotate_secret",
-          "access": "role:WEBHOOK"
+          "access": "webhook.manage"
         },
         {
           "method": "GET",
           "path": "/webhooks/events",
-          "access": "role:WEBHOOK"
+          "access": "webhook.manage"
         }
       ],
-      "events": [],
+      "events": [
+        "payment.succeeded",
+        "webhook.endpoint_paused"
+      ],
       "tables": [
         "webhook_deliveries",
         "webhook_endpoints"
@@ -1738,9 +1814,11 @@
           "tenshi/builtin/preferences/PreferencesModule.ts"
         ],
         "routers": [
+          "tenshi/builtin/preferences/routers/FeatureFlagRoutes.ts",
           "tenshi/builtin/preferences/routers/PreferenceRoutes.ts"
         ],
         "controllers": [
+          "tenshi/builtin/preferences/controllers/FeatureFlagController.ts",
           "tenshi/builtin/preferences/controllers/PreferenceController.ts"
         ]
       },
@@ -1749,6 +1827,11 @@
           "method": "GET",
           "path": "/features",
           "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/features/flags",
+          "access": "module.read"
         },
         {
           "method": "GET",
@@ -2473,10 +2556,12 @@
           "tenshi/builtin/ai/VectorModule.ts"
         ],
         "routers": [
+          "tenshi/builtin/ai/routers/AIMemoryRoutes.ts",
           "tenshi/builtin/ai/routers/AIRoutes.ts"
         ],
         "controllers": [
-          "tenshi/builtin/ai/controllers/AIController.ts"
+          "tenshi/builtin/ai/controllers/AIController.ts",
+          "tenshi/builtin/ai/controllers/AIMemoryController.ts"
         ],
         "services": [
           "tenshi/builtin/ai/services/AIAppService.ts",
@@ -2489,6 +2574,7 @@
           "tenshi/builtin/ai/services/AIFormService.ts",
           "tenshi/builtin/ai/services/AIInstructionsService.ts",
           "tenshi/builtin/ai/services/AIKnowledgeService.ts",
+          "tenshi/builtin/ai/services/AIMemoryService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRulesService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
@@ -2729,10 +2815,12 @@
           "tenshi/builtin/ai/VectorModule.ts"
         ],
         "routers": [
+          "tenshi/builtin/ai/routers/AIMemoryRoutes.ts",
           "tenshi/builtin/ai/routers/AIRoutes.ts"
         ],
         "controllers": [
-          "tenshi/builtin/ai/controllers/AIController.ts"
+          "tenshi/builtin/ai/controllers/AIController.ts",
+          "tenshi/builtin/ai/controllers/AIMemoryController.ts"
         ],
         "services": [
           "tenshi/builtin/ai/services/AIAppService.ts",
@@ -2745,6 +2833,7 @@
           "tenshi/builtin/ai/services/AIFormService.ts",
           "tenshi/builtin/ai/services/AIInstructionsService.ts",
           "tenshi/builtin/ai/services/AIKnowledgeService.ts",
+          "tenshi/builtin/ai/services/AIMemoryService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRulesService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
@@ -2951,6 +3040,56 @@
           "access": "role:AI"
         },
         {
+          "method": "DELETE",
+          "path": "/ai/memory",
+          "access": "ai.memory"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/memory",
+          "access": "ai.memory"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/memory",
+          "access": "ai.memory"
+        },
+        {
+          "method": "DELETE",
+          "path": "/ai/memory/{id}",
+          "access": "ai.memory"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/memory/{id}",
+          "access": "ai.memory"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/memory/answers/{id}",
+          "access": "ai.memory"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/memory/chats/{id}",
+          "access": "ai.memory"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/memory/company",
+          "access": "ai.knowledge"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/memory/company",
+          "access": "ai.knowledge"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/memory/switch",
+          "access": "ai.memory"
+        },
+        {
           "method": "GET",
           "path": "/ai/rules",
           "access": "role:AI"
@@ -3057,6 +3196,7 @@
         "ai_conversation.shared",
         "ai_instructions.updated",
         "ai_knowledge.updated",
+        "ai_memory.company_updated",
         "ai_model.exam_started",
         "ai_rules.updated",
         "ai_run.canceled",
@@ -3072,6 +3212,8 @@
         "ai_conversations",
         "ai_feedback",
         "ai_instructions",
+        "ai_memories",
+        "ai_memory_switches",
         "ai_messages",
         "ai_model_exams",
         "ai_run_steps",
@@ -3341,6 +3483,8 @@
       "events": [
         "schedule.created",
         "schedule.deleted",
+        "schedule.failed",
+        "schedule.finished",
         "schedule.updated"
       ],
       "tables": [
@@ -3406,7 +3550,22 @@
         },
         {
           "method": "GET",
+          "path": "/imports/{id}/errors.csv",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "GET",
           "path": "/imports/importers",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "GET",
+          "path": "/imports/importers/{name}",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "POST",
+          "path": "/imports/preview",
           "access": "role:UPLOAD"
         },
         {
@@ -3458,6 +3617,11 @@
           "method": "GET",
           "path": "/uploads/settings",
           "access": "role:UPLOAD"
+        },
+        {
+          "method": "GET",
+          "path": "/uploads/storage",
+          "access": "upload.storage"
         }
       ],
       "events": [
@@ -3560,6 +3724,21 @@
         },
         {
           "method": "GET",
+          "path": "/mcp/connect",
+          "access": "mcp.connect"
+        },
+        {
+          "method": "GET",
+          "path": "/mcp/organization",
+          "access": "mcp.organization"
+        },
+        {
+          "method": "PUT",
+          "path": "/mcp/organization",
+          "access": "mcp.organization"
+        },
+        {
+          "method": "GET",
           "path": "/mcp/servers",
           "access": "mcp.manage"
         },
@@ -3613,6 +3792,7 @@
         "mcp.auth_failed",
         "mcp.external_call_refused",
         "mcp.external_tool_called",
+        "mcp.organization_changed",
         "mcp.token_created",
         "mcp.token_revoked",
         "mcp.tool_called",
@@ -3623,12 +3803,111 @@
         "mcp_server.updated"
       ],
       "tables": [
+        "mcp_organization_settings",
         "mcp_servers",
         "mcp_tokens"
       ],
       "tests": [
         "test/unit/McpModuleParts.test.ts",
         "test/e2e/Mcp.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "customer_chat",
+      "description": "A chat for the visitors of the website of each company, answered by the AI from the sources of the company",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [
+        "ai",
+        "rag"
+      ],
+      "folder": "tenshi/builtin/customer_chat",
+      "files": {
+        "module": [
+          "tenshi/builtin/customer_chat/CustomerChatModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/customer_chat/routers/CustomerChatRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/customer_chat/controllers/CustomerChatController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/customer_chat/services/CustomerChatAccess.ts",
+          "tenshi/builtin/customer_chat/services/CustomerChatNotices.ts",
+          "tenshi/builtin/customer_chat/services/CustomerChatPurge.ts",
+          "tenshi/builtin/customer_chat/services/CustomerChatService.ts",
+          "tenshi/builtin/customer_chat/services/CustomerChatStore.ts",
+          "tenshi/builtin/customer_chat/services/CustomerChatTenancy.ts",
+          "tenshi/builtin/customer_chat/services/CustomerChatVisitorService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/customer-chat",
+          "access": "login"
+        },
+        {
+          "method": "PUT",
+          "path": "/customer-chat",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/customer-chat/conversations",
+          "access": "login"
+        },
+        {
+          "method": "DELETE",
+          "path": "/customer-chat/conversations/{id}",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/customer-chat/conversations/{id}",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/customer-chat/key",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/customer-chat/public/{key}",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/customer-chat/public/{key}/email",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/customer-chat/public/{key}/messages",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/customer-chat/public/{key}/messages",
+          "access": "public"
+        }
+      ],
+      "events": [
+        "customer_chat.conversation_deleted",
+        "customer_chat.key_rotated",
+        "customer_chat.message_left",
+        "customer_chat.updated"
+      ],
+      "tables": [
+        "customer_chat_conversations",
+        "customer_chat_messages",
+        "customer_chat_settings"
+      ],
+      "tests": [
+        "test/unit/CustomerChat.test.ts",
+        "test/e2e/CustomerChat.e2e.test.ts"
       ]
     }
   ]

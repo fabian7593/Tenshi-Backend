@@ -85,7 +85,7 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             responseExample: { ...invitationExample, resend_count: 1, token: "inv_7f3c9a1e5b", accept_url: "https://app.example.com/accept-invitation/inv_7f3c9a1e5b", email_sent: true },
         });
         // get, get_all and delete also say who invited (a text to show; the delivery of add and resend does not)
-        const namedExample = { ...invitationExample, invited_by_name: "Ana Rojas" };
+        const namedExample = { ...invitationExample, invited_by_name: "Example Owner" };
         this.describe("get", `${base}/get_all`, { summary: "The invitations of the active organization (status: pending, accepted, expired or canceled)",
             description: "invited_by is the id of who invited and invited_by_name their first and last name (null when nobody did or the account no longer exists). " +
                 "There is no search or order by the name.",
@@ -104,7 +104,7 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             response: { type: "array", items: MY_INVITATION },
             responseExample: [{
                 id: 12, organization_id: invitationExample.organization_id, organization_name: "Example Inc.", role_code: "member",
-                role_name: "Member", invited_by_name: "Ana Ejemplo", expires_at: "2026-01-22T10:30:00.000Z",
+                role_name: "Member", invited_by_name: "Example Owner", expires_at: "2026-01-22T10:30:00.000Z",
             }],
         });
         this.describe("post", `/me/invitations/:id/accept`, {

@@ -27,7 +27,7 @@ const PAYMENT_EXAMPLE = {
 
 /** What the platform sees of it: who paid (2.1w) */
 const ADMIN_PAYMENT_EXAMPLE = {
-    ...PAYMENT_EXAMPLE, organization: { id: "0b7c1f7e-6a57-4d0e-8a53-3f4e0f0b9a11", name: "Acme Inc." },
+    ...PAYMENT_EXAMPLE, organization: { id: "0b7c1f7e-6a57-4d0e-8a53-3f4e0f0b9a11", name: "Example Bakery Inc." },
     payer: { id: PAYMENT_EXAMPLE.user_id, name: "Sam Lee", email: "sam@example.com" },
 };
 
@@ -37,7 +37,7 @@ const RECEIPT_SUMMARY_EXAMPLE = {
 
 const RECEIPT_EXAMPLE = {
     ...RECEIPT_SUMMARY_EXAMPLE,
-    seller: { name: "Acme Inc.", tax_id: "3-101-123456", address: ["Calle 1", "San Jose, CR"], email: "billing@acme.example" },
+    seller: { name: "Example Bakery Inc.", tax_id: "3-101-123456", address: ["Calle 1", "San Jose, CR"], email: "billing@bakery.example" },
     buyer: { name: "Sam Lee", tax_id: null, address: [], email: "sam@example.com" },
     lines: [{ description: "Pro (monthly)", quantity: 1, amount: 700, amount_display: "7.00" }],
     discount: 0, credit_applied: 0,

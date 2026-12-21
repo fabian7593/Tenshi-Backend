@@ -78,6 +78,14 @@ export type TenantRowOwner = {
  */
 export type TenantEntity = ModuleEntity | { entity: ModuleEntity; column?: string; ownedBy?: TenantRowOwner };
 
+/** A move of the data between single and multi-tenant mode, as a module sees it (see tenancyMoved). */
+export interface TenancyMove {
+    /** The mode the data goes to */
+    to: "multi" | "single";
+    /** Runs SQL inside the transaction of the move */
+    query: (sql: string, params?: unknown[]) => Promise<any>;
+}
+
 /** A column name: letters, digits and "_" (it is written in the SQL of the filter). */
 export const COLUMN_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
@@ -297,6 +305,13 @@ export interface TenshiModuleDefinition {
      * needs it to put the rows of every account in its own organization.
      */
     tenantEntities?: TenantEntity[];
+    /**
+     * Phase 4: what the module rewrites itself when `tenancy:to-multi` or `tenancy:to-single` moves the data, after the
+     * tenant columns are filled and the sources of the RAG moved, in the same transaction (a key that names the account
+     * in single mode and the organization in multi, like the space of the chat for the customers). Raw SQL on the names
+     * of the tables: the module may be off or never installed (check that its tables exist). Returns the rows it moved.
+     */
+    tenancyMoved?: (move: TenancyMove) => Promise<number>;
     /**
      * The module works only while this answers true (its routes answer 404, its jobs and subscribers
      * stop), even when it is on and loaded. For a core module whose tables exist in every

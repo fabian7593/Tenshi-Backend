@@ -66,10 +66,10 @@ class AgencyRoutes extends GenericRoutes {
         const userId = "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f";
         const pathId = { type: "string", format: "uuid", description: "The id of the client workspace (a company whose agency is the active one)" };
         const off = "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. ";
-        const workspace = { id: clientId, name: "Acme Bakery", status: "active", slug: "acme-bakery-5a7c", transferred: false, collaborator_role: null,
+        const workspace = { id: clientId, name: "Example Bakery", status: "active", slug: "example-bakery-5a7c", transferred: false, collaborator_role: null,
                             paused: false, paused_reason: null, created_date: "2026-01-15T10:30:00.000Z" };
         const rule = { agency_role: "member", client_role: "member", scope: "assigned", updated_by: userId, updated_date: "2026-01-15T10:30:00.000Z" };
-        const assignment = { user_id: userId, first_name: "Ana", last_name: "Rojas", email: "ana.rojas@example.com", assigned_by: userId, created_date: "2026-01-15T10:30:00.000Z" };
+        const assignment = { user_id: userId, first_name: "Example", last_name: "Member", email: "member@example.com", assigned_by: userId, created_date: "2026-01-15T10:30:00.000Z" };
         const access = { agency_name: "Example Agency", state: "collaborator", collaborator_role: "member", transferred_at: "2026-02-01T09:00:00.000Z" };
 
         this.describe("get", `${base}/clients`, {
@@ -87,7 +87,7 @@ class AgencyRoutes extends GenericRoutes {
                 "Without billing, TENANCY.MAX_CLIENT_WORKSPACES does.",
             errors: [402],
             body: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 150 } } },
-            example: { name: "Acme Bakery" }, response: CLIENT_WORKSPACE, responseExample: workspace,
+            example: { name: "Example Bakery" }, response: CLIENT_WORKSPACE, responseExample: workspace,
         });
         this.describe("get", `${base}/clients/overview`, {
             summary: "Read-only overview of the client workspaces: members, state, plan and subscription, with totals",
@@ -97,7 +97,7 @@ class AgencyRoutes extends GenericRoutes {
             paged: true, response: CLIENT_OVERVIEW,
             responseExample: {
                 totals: { clients: 1, by_status: { active: 1, paused: 0, suspended: 0, closed: 0 }, paused: 0, members: 3, by_plan: [{ plan_code: "agency", plan_name: "Agency", count: 1 }] },
-                items: [{ id: clientId, name: "Acme Bakery", status: "active", transferred: false, covered_by_agency: true, members: { used: 3, limit: 10 },
+                items: [{ id: clientId, name: "Example Bakery", status: "active", transferred: false, covered_by_agency: true, members: { used: 3, limit: 10 },
                           plan: { code: "agency", name: "Agency" }, subscription_status: null, paused: false, paused_reason: null, created_date: "2026-01-15T10:30:00.000Z" }],
             },
         });
@@ -157,7 +157,7 @@ class AgencyRoutes extends GenericRoutes {
                     confirm: { type: "string", description: "The exact name of the workspace" },
                 },
             },
-            example: { email: "carla.mora@example.com", confirm: "Acme Bakery" }, response: CLIENT_WORKSPACE, responseExample: { ...workspace, transferred: true },
+            example: { email: "baker@example.com", confirm: "Example Bakery" }, response: CLIENT_WORKSPACE, responseExample: { ...workspace, transferred: true },
         });
         this.describe("post", `${base}/clients/:id/pause`, {
             summary: "Pause a client workspace: nobody enters it, it does not count against client_workspaces, and nothing is deleted",
@@ -182,7 +182,7 @@ class AgencyRoutes extends GenericRoutes {
                 "Enter one with POST /me/organization { organization_id }: the entry is audited. A paused one is listed with paused true (entering it answers 409 workspace_paused). " +
                 "404 sub_accounts_off with the switch off.",
             paged: true, response: { type: "array", items: ENTERABLE_CLIENT },
-            responseExample: [{ id: clientId, name: "Acme Bakery", status: "active", agency_id: agencyId, agency_name: "Example Agency", agency_role: "member", client_role: "member", paused: false }],
+            responseExample: [{ id: clientId, name: "Example Bakery", status: "active", agency_id: agencyId, agency_name: "Example Agency", agency_role: "member", client_role: "member", paused: false }],
         });
         this.describe("get", `${base}/agency_access`, {
             summary: "Client side: what the agency that handed this workspace over may do in it",

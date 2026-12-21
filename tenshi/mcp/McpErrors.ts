@@ -19,6 +19,8 @@ export type McpErrorCode =
     | "not_found"
     | "conflict"
     /** MCP.ENCRYPTION_KEY is missing and a server needs credentials */
-    | "not_configured";
+    | "not_configured"
+    /** Phase 4: the company of the session does not let its people connect their own AI */
+    | "organization_off";
 
 export class McpError extends RuleError<McpErrorCode> {}

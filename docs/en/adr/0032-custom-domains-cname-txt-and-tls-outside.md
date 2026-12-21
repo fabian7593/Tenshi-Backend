@@ -23,9 +23,9 @@ This is the standard of the industry: Vercel, Shopify, Cloudflare for SaaS and H
 
 ## Alternatives considered
 
-- **The main domain (`acme.com`) with an A record.** The DNS does not allow a CNAME there, so the customer would write the IP of the SaaS and every change of server would break every customer. Many also have a web page there.
+- **The main domain (`agency.com`) with an A record.** The DNS does not allow a CNAME there, so the customer would write the IP of the SaaS and every change of server would break every customer. Many also have a web page there.
 - **Only the CNAME as the proof** (if it points here, it is theirs). Simpler, but it fails behind a proxy, and an old CNAME that the customer forgot lets another account take the name (a "subdomain takeover").
-- **Verifying with a file or an email.** A file needs the domain to point here before it is proved; an email to `admin@acme.com` reaches nobody in most companies.
+- **Verifying with a file or an email.** A file needs the domain to point here before it is proved; an email to `admin@agency.com` reaches nobody in most companies.
 - **Issuing the certificates inside Tenshi (ACME).** Private keys in the database, the renewals, the limits of the authority and the ports 80 and 443 in the app: the work that Caddy already does well, with a much larger risk.
 - **A wildcard certificate of the SaaS.** It covers `*.mysaas.com`, never the domain of a customer.
 

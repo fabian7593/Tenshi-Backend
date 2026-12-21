@@ -267,6 +267,34 @@ export interface TenshiEventMap {
     "credits.exhausted": CreditsExhaustedPayload;
     "credits.expiring": { walletId: number; ownerType: string; ownerId: string; organizationId: string | null; credits: number; /** The first date of them */ expiresAt: string;
                           context: EventContext };
+
+    // Phase 4, events offered as outgoing webhooks (WEBHOOKS.EVENTS; their catalog: tenshi/webhooks/WebhookCatalog.ts). Ids and small facts only
+    "import.finished": ImportEndedPayload;
+    "import.failed": ImportEndedPayload;
+    // A run of agents waits for a person to approve what it wants to do; a run ended (completed, failed, closed or canceled)
+    "ai_run.waiting_approval": { runId: string; name: string; userId: string | null; organizationId: string | null; context: EventContext };
+    "ai_run.finished": { runId: string; name: string; userId: string | null; organizationId: string | null; status: "completed" | "failed" | "closed" | "canceled";
+                         partial: boolean; context: EventContext };
+    // One time of a schedule ended: ready (or waiting for an approval of the person), or it could not run
+    "schedule.finished": { scheduleId: number; runId: string; kind: string; userId: string; organizationId: string | null; status: string; context: EventContext };
+    "schedule.failed": { scheduleId: number; runId: string; kind: string; userId: string; organizationId: string | null; reason: string; turnedOff: boolean; context: EventContext };
+    /** Spec 130 (5.10): a visitor of the chat for the customers left an email to be written to (module customer_chat). Never the email nor the text. */
+    "customer_chat.message_left": { conversationId: string; organizationId: string | null; /** Single mode: the account whose chat it is (its webhooks get it) */ userId: string | null;
+                                    context: EventContext };
+    // A webhook destination paused by itself after WEBHOOKS.PAUSE_AFTER_FAILURES failed deliveries in a row (internal: its admins are told)
+    "webhook.endpoint_paused": { endpointId: number; userId: string; organizationId: string | null; failures: number; context: EventContext };
+}
+
+/** An import of a file ended (module uploads): how many rows, never their content. */
+export interface ImportEndedPayload {
+    importId: number;
+    importer: string;
+    userId: string;
+    organizationId: string | null;
+    processedRows: number;
+    importedRows: number;
+    failedRows: number;
+    context: EventContext;
 }
 
 /** A payment somebody of the platform has to look at, and why (tenshi/billing/TellPlatform.ts). */
@@ -392,6 +420,8 @@ export interface PaymentEventPayload {
     flow: string;
     purpose: string;
     planCode: string | null;
+    /** Phase 4: the company of the payment (multi-tenant), so its webhooks receive it */
+    organizationId?: string | null;
     context: EventContext;
 }
 

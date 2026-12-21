@@ -454,7 +454,7 @@ curl -X PUT "http://localhost:3000/notification/edit?id=31" ... \
   -d '{ "subject": "Welcome aboard! {plan} is yours", "email_message": "Thank you for trusting us. {details}" }'
 ```
 
-Ana (English, plan Pro) gets: *"Welcome aboard! Pro is yours"* and *"Thank you for trusting us. Your Pro plan is active from today. Your next payment, $7.00, is on January 10, 2027. You can see or change your plan on your billing page."* Yui keeps the Japanese text of Tenshi: you changed only the English one.
+A customer (English, plan Pro) gets: *"Welcome aboard! Pro is yours"* and *"Thank you for trusting us. Your Pro plan is active from today. Your next payment, $7.00, is on January 10, 2027. You can see or change your plan on your billing page."* A customer who reads Japanese keeps the Japanese text of Tenshi: you changed only the English one.
 
 **The variables.** `{plan}` is replaced by the plan of each person, in their language. Every version answers the ones it may have, with an example, so the editor can show them as buttons:
 
@@ -504,6 +504,33 @@ The invitation routes **do send the email** now (`organizationInvitationEmail`):
 
 **The sender name of a company (2.1l.1).** With `TENANCY.ORG_BRANDING` on, the invitation email names the company with its display name, and when the company has the `white_label` level the email also comes from that name: `sendAccountEmail` and `sendTemplatedEmail` take an optional `fromName`, which goes through the same cleaning as any sender name (line breaks, quotes and angle brackets removed). The **address** never changes: it is the one of `EMAIL.EMAIL_FROM`, because sending from an address the app does not control fails SPF and DKIM. Only invitations use it; receipts, security emails and platform notices keep the platform's name. See [Multi-tenant 3.6](multi-tenant.md#36-branding-and-white-label-21l1).
 
+### 3.2 The Email screen and the announcements (phase 4)
+
+The super admin has an **Email** screen in the web. Everything it uses needs `send_mail.create`, a permission of the platform: the owner or the admin of a company never has it, so they never see whether the email of the platform works, nor its announcements.
+
+| Route | What it does |
+|---|---|
+| `GET /email/settings` | Whether email works, in words: `state` is `connected` (a provider with its settings), `not_configured` (the provider lacks a host or a key: nothing goes out), `log` (nothing goes out on purpose) or `outbox` (saved in a folder, development only). It also says the sender, whether emails go through the queue, whether bounces are tracked, what this process sent and failed since it started, and how many addresses do not get news (unsubscribed, bounced, complained). Never a secret. |
+| `POST /email/test` | Sends a test email **now** (not through the queue) to the address of who asks, in their language. `sent: false` means the provider refused it; the log of the server says why. |
+| `GET /email/announcements` | The announcements sent, the newest first: subject, languages, audience, state (`queued`, `sending`, `sent`, `failed`), how many people and how many got it. |
+| `GET /email/announcements/audiences` | What an announcement can go to: `everyone`, `plans` (with the module billing) and `companies` (with companies). It lists the plans with their names and finds companies by name (`?company=`). |
+| `POST /email/announcements/preview` | Changes nothing. Says how many people get it, how many are left out and why, how many get each language, and the email of each language exactly as it will look. |
+| `POST /email/announcements/send` | Saves it and hands it to the queue (job `email.announcement`, queue `email`; at once when the module queue is off). Audited as `email.announcement_sent`. `409 { reason: "no_recipients" }` when nobody would get it. |
+
+**An example.** A project management SaaS ships a new report. The super admin writes "What is new this month" in English and "Novedades del mes" in Spanish, chooses the people of the plan Pro, and sees in the preview: 135 people in the plan, 120 get it (80 in English, 40 in Spanish), 15 left out because they unsubscribed from the news. They send it; the list says "Sending", then "Sent: 120 of 120".
+
+**Who gets an announcement.** An announcement is **news**, never a transactional email, so it follows the rules of [Delivery state, news and unsubscribe](#delivery-state-news-and-unsubscribe):
+
+- only active accounts with a confirmed email;
+- never who unsubscribed from the news, nor an address that bounced or complained (`users.email_status` must be `ok`);
+- with `EMAIL.ANNOUNCEMENT_CONSENT` set (for example `"marketing"`), only who gave that consent and did not revoke it (table `consents`). Empty (the default): everybody who did not unsubscribe. Use it where the law asks for an explicit yes before marketing emails;
+- each person reads it in their language; when that language has no text, in the default language; else in the first one written;
+- every email carries the one-click unsubscribe link.
+
+The audience is read again when the job runs: who unsubscribed after the preview is left out. The job sends in batches of 200 people ordered by id and saves where it got to after each batch, so a retry of the queue continues there and nobody gets it twice. The job carries only the id of the announcement; the texts stay in the table `email_announcements`.
+
+**Is this how real SaaS do it?** Yes, in a small way: Intercom, Mailchimp and Customer.io all separate the "product updates" from the transactional emails, show the size of the audience before sending and respect the unsubscribe. Tenshi does not try to be a marketing tool: no campaigns, no A/B tests, no opens. For that, connect one of those tools.
+
 ## 4. Why it was built this way
 
 - **Decision:** the email provider is an interface plus a factory, and a provider with missing settings degrades to `log`. See [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md): each module declares its routes and permissions in one place (`defineModule`), and the email provider follows the same Adapter + Factory shape as the database adapters.
@@ -535,6 +562,9 @@ The invitation routes **do send the email** now (`organizationInvitationEmail`):
 | `test/e2e/ImportantNoticesMulti.e2e.test.ts` | with companies: each change of the access of a member, told only to them; credits that ran out, told to who pays; a new owner and the one before; who leaves alone gets nothing. |
 | `test/unit/ImportantNotices.test.ts` | the texts of these notices and their buttons, in the five languages. |
 | `test/e2e/AuditPrivacy.e2e.test.ts` | `user.registered: the notification module sends the welcome notification by itself (async subscriber)`. |
+| `test/e2e/EmailOperations.e2e.test.ts` | `a client reads none of the screens of the platform`; `the super admin sees whether email works, in words and numbers, never a secret`; `the test email goes to the address of who asks, now`; `the preview counts who gets an announcement, leaves out who unsubscribed and shows each language`; `with EMAIL.ANNOUNCEMENT_CONSENT only who gave that consent counts`. |
+| `test/e2e/EmailOperationsMulti.e2e.test.ts` | `REQUIRED: the owner of a company reads nothing of the platform, nor of another company`; `an announcement to company A reaches its people in their language through the queue, never company B`. |
+| `test/unit/EmailOperations.test.ts` | `announcements: what a body may say` (the texts, the audience, the language of each person). |
 
 ## 7. For interviews
 

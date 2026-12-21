@@ -61,10 +61,20 @@ const PUBLIC_ROUTES: Record<string, string> = {
     'GET /mcp': 'the MCP endpoint checks its own credentials (API key or OAuth token) inside',
     'POST /mcp': 'the MCP endpoint checks its own credentials (API key or OAuth token) inside',
     'DELETE /mcp': 'the MCP endpoint checks its own credentials (API key or OAuth token) inside',
+    'GET /customer-chat/public/{key}': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
+    'GET /customer-chat/public/{key}/messages': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
+    'POST /customer-chat/public/{key}/messages': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
+    'POST /customer-chat/public/{key}/email': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
 };
 
 /** The routes any signed-in person may call, each with the reason. Every route under /me/ is the same case. */
 const LOGIN_ONLY: Record<string, string> = {
+    'GET /customer-chat': 'in a company the service checks ai.customer_chat (the owner and the admins); without companies each account manages its own chat',
+    'PUT /customer-chat': 'in a company the service checks ai.customer_chat (the owner and the admins); without companies each account manages its own chat',
+    'POST /customer-chat/key': 'in a company the service checks ai.customer_chat (the owner and the admins); without companies each account manages its own chat',
+    'GET /customer-chat/conversations': 'in a company the service checks ai.customer_chat (the owner and the admins); without companies each account manages its own chat',
+    'GET /customer-chat/conversations/{id}': 'in a company the service checks ai.customer_chat (the owner and the admins); without companies each account manages its own chat',
+    'DELETE /customer-chat/conversations/{id}': 'in a company the service checks ai.customer_chat (the owner and the admins); without companies each account manages its own chat',
     'POST /auth/2fa/confirm': 'the person turns on their own second factor',
     'POST /auth/2fa/disable': 'the person turns off their own second factor',
     'POST /auth/2fa/setup': 'the person starts their own second factor',
@@ -118,6 +128,7 @@ const ORGANIZATION_KEYS: Record<string, string> = {
     'organization.invite': 'the company invites people',
     'organization.member_manage': 'the company manages its members',
     'organization.member_read': 'the company reads its members',
+    'mcp.organization': 'the company decides whether its people connect their own AI (its own row of mcp_organization_settings)',
     'organization.role_manage': 'the owner manages the roles of the own company',
     'organization.transfer': 'the owner passes the company to another member',
     'organization.update': 'the company edits itself',
@@ -125,12 +136,13 @@ const ORGANIZATION_KEYS: Record<string, string> = {
     'role.get_all': 'lists the roles a person of the company may give',
     'schedule.use': 'a person schedules for themselves, in the company they are in',
     'ui.organizations': 'the screen of the company',
+    'webhook.manage': 'the company manages its own webhook destinations (rows of the company: tenantEntities of the module webhooks)',
 };
 
 /** Actions on what belongs to the platform or to every company: they must never be "organization" (the hole of 2.1k.3). */
 const PLATFORM_ACTIONS = [
     /^plan\./, /^plan_price\./, /^coupon\./, /^subscription\./, /^credit_pack\./, /^ai_credit_rate\./, /^credit_action_price\./, /^credits\./,
-    /^user\./, /^role\.(assign|manage)$/, /^payment\./, /^webhook\./, /^job\./, /^cache\./, /^audit\./, /^log\./,
+    /^user\./, /^role\.(assign|manage)$/, /^payment\./, /^job\./, /^cache\./, /^audit\./, /^log\./,
     /^organization\.(get_all|suspend|support_access)$/, /^embeddings\./, /^session\./, /^send_mail\./,
 ];
 
@@ -225,7 +237,8 @@ describeWithDb('e2e: who may call what (every route has a way in, no platform ac
         // Rows without tenantEntities: the roles are a list of the application; report_dashboards and schedules carry the space of
         // the company ("org:<id>"), like the tasks of the AI, and every query of their service is bound to it (Reports.e2e and
         // Schedules.e2e: 404 from another company)
-        const exceptions = new Set(['role.get_all', 'report.manage', 'schedule.use']);
+        // mcp.organization: one row per company, keyed by the company of the token (McpConnect.e2e: company B never changes A)
+        const exceptions = new Set(['role.get_all', 'report.manage', 'schedule.use', 'mcp.organization']);
         const hole = catalog
             .filter(entry => entry.scope === 'organization' && !exceptions.has(entry.key) && !tenantModules.has(entry.module))
             .map(entry => `${entry.key} (module ${entry.module})`);

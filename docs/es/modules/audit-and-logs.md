@@ -200,6 +200,9 @@ La lista de seguridad incluye los inicios de sesión (buenos y malos), los cierr
 | `GET /audit` | `audit.get_all` (solo administrador) | Filtros: `user_id`, `actor_id`, `action`, `entity`, `entity_id`, `request_id`, `security=true\|false`, `from`, `to` (ISO 8601; una fecha inválida da 400), `page`, `size`. Lo más nuevo primero. |
 | `POST /log/add` | módulo de rol `LOG` | Obligatorios: `method`, `class`, `message`. |
 | `GET /log/get_by_filters` | módulo de rol `LOG` | Filtros: `environment`, `user_id`, `type`, `page`, `size`. |
+| `GET /logs` | `log.get_all` (de la plataforma: nunca el admin de una empresa) | Para la pantalla de Logs del super admin. Filtros: `from`, `to` (un día como `2026-12-20` es el día entero, o ISO 8601), `level` (`error`, `warning`, `info`), `q` (un texto del mensaje, el método, la clase o la acción), `person` (un email o parte de él, o un id de usuario), `page`, `size`. Lo más nuevo primero, con `pagination`. Cada fila: el nivel, el mensaje, la persona de la que trata (nombre y email) y sus detalles técnicos aparte. Una fecha o un nivel mal escritos dan 400 con `reason`. |
+
+**El nivel de una línea del log.** La tabla no tiene una columna para eso, así que `GET /logs` lo lee del tipo y del estado HTTP: **error** es el tipo `ERROR` (o `SERVICE_UNAVAILABLE`, `BAD_GATEWAY`, `AI_UNAVAILABLE`) o un estado de 500 o más; **aviso** es el tipo `WARN` o un rechazo (`UNAUTHORIZED`, `NOT_FOUND`, `VALIDATIONS`... o un estado de 400 a 499); **info** es el resto (un inicio de sesión, un trabajo, un éxito). Ejemplo: al dueño de un SaaS le llega la queja «no puedo pagar»; abre Logs, escribe el email de la persona, elige «Errores» y ve el cobro fallido de las 10:42 con sus detalles plegados.
 
 **Log frente a auditoría.**
 
@@ -240,6 +243,8 @@ La lista de seguridad incluye los inicios de sesión (buenos y malos), los cierr
 | `test/unit/Conventions.test.ts` | `every audited action of a module is named like the event it records`. |
 | `test/integration/UserAndLogs.test.ts` | `writes masked and truncated logs to the database`. |
 | `test/e2e/TwoFactor.e2e.test.ts` | `the audit has the 2FA changes and the failed codes; the secret is never in it`. |
+| `test/e2e/EmailOperations.e2e.test.ts` | `searches the logs by text, level, person and dates, the person in words and the details apart`. |
+| `test/unit/EmailOperations.test.ts` | `logs: the level of a line and the dates of the search`. |
 
 ## 7. Para entrevistas
 

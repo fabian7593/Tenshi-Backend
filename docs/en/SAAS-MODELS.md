@@ -41,13 +41,15 @@ Not sure? Take the simplest one that covers your **first ten customers**, or let
 
 Most mistakes start here, so fix these names first.
 
-| Who | What they do | Do they pay? |
-|---|---|---|
-| **Super admin** | The owner of the SaaS: you. Creates the plans and the prices, sees every company, every payment and the metrics, can suspend a company or enter it as support | No. **They collect** |
-| **Owner of a company** | A person who signs up in your SaaS to get what it offers: your customer. Creates the company, chooses the plan and, if your SaaS has teams, invites the team. Can own several companies with the same account | **Yes**, for each company |
-| **Team** (admins and members) | The team of that person: they work in the company with the role they were given. Not every SaaS has teams: in one for one person (the `personal` model) there is nobody else | No, unless they create a company of their own |
-| **Owner of an agency** | Only in a SaaS where one account manages several businesses. The same as an owner, but the company has clients, and each client gets a workspace | **Yes**, one plan that covers its clients (or each client pays: you decide) |
-| **People of a client** | Only with agencies. Sign in to the workspace of their own business. They never see the agency, nor the other clients | Not to you. They pay the agency, outside Tenshi (unless `SUB_ACCOUNT_BILLING` is `each`) |
+| Who | What they can do | What they should do | Do they pay? |
+|---|---|---|---|
+| **Super admin** | The owner of the SaaS: you. Creates the plans and the prices, sees every company, every payment and the metrics, can suspend a company or enter it as support | Run the business: plans, prices, credits, support. Never work inside a customer's company without a reason | No. **They collect** |
+| **Owner of a company** | A person who signs up in your SaaS to get what it offers: your customer. Creates the company, chooses the plan and, if your SaaS has teams, invites the team. Can own several companies with the same account | Choose the plan, invite the team, decide the settings of the company (its AI, its integrations) | **Yes**, for each company |
+| **Admin of a company** | Helps the owner: invites and removes people, gives roles, changes the settings of the company. Cannot delete the company nor change its owner | Keep the team and the settings in order, so the owner does not have to | No |
+| **Member** | Does the work the SaaS is for, with the permissions of their role. In a SaaS for one person there are no members | Use the product. Ask an admin for what their role does not include | No, unless they create a company of their own |
+| **Owner of an agency** | Only in a SaaS where one account manages several businesses. The same as an owner, but the company has clients, and each client gets a workspace | Create a workspace per client and decide who of the agency works in each | **Yes**, one plan that covers its clients (or each client pays: you decide) |
+| **People of a client** | Only with agencies. Sign in to the workspace of their own business. They never see the agency, nor the other clients | Work in their own workspace | Not to you. They pay the agency, outside Tenshi (unless `SUB_ACCOUNT_BILLING` is `each`) |
+| **The customer of your customer** | Has **no account and no role**. Visits the website of a company and uses what the company puts there, such as the chat for customers | Ask; leave their email when the AI cannot answer | Not to you: they are the customers of the company |
 
 Four rules that clear almost every doubt:
 
@@ -55,6 +57,19 @@ Four rules that clear almost every doubt:
 2. **The company owns the plan and the data, not the person.** If a person of the team leaves, the plan and the work stay. (In the `personal` model there are no companies: there, the person owns both.)
 3. **A client workspace is a company that belongs to another one.** Inside it there are people, data and roles of its own. The client is not the owner of the agency and cannot see it.
 4. **A seat is the place of one person who can enter.** Buy 5 seats, and 5 people enter. A pending invitation also holds a seat.
+
+### Which kind of SaaS is yours
+
+| Kind | Who pays and who uses it | Real examples | Shape in Tenshi |
+|---|---|---|---|
+| **B2C** (to people) | One person pays and uses it | Spotify, Duolingo, Canva for one person | `personal` |
+| **B2B** (to companies) | A company pays; its team uses it | Slack, Notion, HubSpot | `team` |
+| **B2B for agencies** | An agency pays and serves its clients, who sign in too | GoHighLevel | `agency` |
+| **B2B2C** (to companies and their customers) | A company pays; its own customers use a part of it, without an account | Shopify, Intercom, Calendly | `team` with the chat for customers and webhooks |
+
+An example of B2B2C: a SaaS for restaurants. The restaurant pays you (B2B); the people who visit its website ask the
+chat "do you have gluten-free dishes?" (the customers of your customer). Who decides what each one sees is in
+[Who decides what](WHO-DECIDES-WHAT.md).
 
 ### Who pays whom
 
@@ -432,7 +447,7 @@ The skill `tenshi-ai-setup` asks all of this one question at a time, and the det
 | Each company makes its own roles | `ORG_CUSTOM_ROLES: true` |
 | The logo and the color of each company | `ORG_BRANDING: "basic"` and the feature `branding` in the plan |
 | An agency with its own name, without yours | `ORG_BRANDING: "white_label"` and the feature `white_label` |
-| The app on the domain of the customer (`app.acme.com`) | `CUSTOM_DOMAINS`, `CUSTOM_DOMAIN_TARGET` and the feature `custom_domain`. The customer creates two DNS records and presses "Verify" ([Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q)) |
+| The app on the domain of the customer (`app.agency.com`) | `CUSTOM_DOMAINS`, `CUSTOM_DOMAIN_TARGET` and the feature `custom_domain`. The customer creates two DNS records and presses "Verify" ([Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q)) |
 | The names of your plans, packs and actions in each language | `translations`, in each one ([Languages](modules/i18n.md#your-plans-packs-and-actions-in-several-languages-21r2)) |
 | The system notices in your own words, per language, and go back to the original | [Notifications](modules/notifications-and-email.md#the-system-notices-with-your-own-text-21r2) |
 | Prices in several currencies | A price for each currency. A change of plan is only between prices of the same one |
@@ -451,7 +466,7 @@ The skill `tenshi-ai-setup` asks all of this one question at a time, and the det
 | **A price for each client workspace** | A price is for a plan or for a seat | Plans by tiers with `client_workspaces` |
 | **An agency inside another agency** | One level only: with two, nobody could tell who pays or who sees what | One agency for each reseller |
 | **Send emails from the domain of the customer** | Each customer would have to prove its domain to your email service | The name of the sender is the one of the company. The address is yours |
-| **The main domain of the customer** (`acme.com`) | The rules of the DNS do not allow it with this record | A subdomain (`app.acme.com`) |
+| **The main domain of the customer** (`agency.com`) | The rules of the DNS do not allow it with this record | A subdomain (`app.agency.com`) |
 | **Corporate sign-in (SAML) and accounts created by the customer's directory (SCIM)** | Only big companies ask for it, and each one configures it differently | Sign-in with Google, GitHub and LinkedIn exists (module `oauth`, off by default), and you can add a provider that speaks OpenID Connect |
 | **Calculate the taxes or issue the electronic invoice of a country** | Each country has its own rules | The receipt is a numbered PDF with your tax data and the customer's. For the official invoice, connect the service of your country |
 | **Arabic, Hebrew and other languages written from right to left** | The emails and the PDF receipts are not ready for them | The five languages of Tenshi, or another one that is written from left to right |

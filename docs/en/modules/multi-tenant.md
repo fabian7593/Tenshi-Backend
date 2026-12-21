@@ -29,7 +29,7 @@ Mode is chosen in `tenshi-config.json` (`TENANCY.MODE`, `"single"` or `"multi"`)
 ```bash
 curl -X POST http://localhost:3000/organization/add \
   -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
-  -H "Content-Type: application/json" -d '{ "name": "Acme" }'
+  -H "Content-Type: application/json" -d '{ "name": "Example Bakery" }'
 ```
 
 ```json
@@ -37,7 +37,7 @@ curl -X POST http://localhost:3000/organization/add \
   "status": { "id": 1, "message": "Success", "http_code": 200 },
   "data": {
     "id": "52a8713a-14e3-41fe-817f-1570202c51af",
-    "name": "Acme",
+    "name": "Example Bakery",
     "status": "active",
     "created_by": "e49b7dad-9e37-408f-a4e0-6e0cdb04c53f",
     "closed_date": null,
@@ -54,7 +54,7 @@ curl -X POST http://localhost:3000/organization/add \
 {
   "status": { "id": 1, "message": "Success", "http_code": 200 },
   "data": [
-    { "organization_id": "52a8713a-14e3-41fe-817f-1570202c51af", "name": "Acme",
+    { "organization_id": "52a8713a-14e3-41fe-817f-1570202c51af", "name": "Example Bakery",
       "role_code": "org_owner", "role_name": "Organization owner", "last_used_at": null, "current": false,
       "status": "active", "suspended_reason": null }
   ],
@@ -95,9 +95,9 @@ The new access token carries the organization and the role **in it**:
   "org": "52a8713a-14e3-41fe-817f-1570202c51af", "org_role": "org_owner", "iat": 1795997479, "exp": 1796027479 }
 ```
 
-`role` is still the role of the platform; `org_role` is the role inside Acme. The `GET /me/permissions` of this token answers the permissions of `org_owner` (level 70).
+`role` is still the role of the platform; `org_role` is the role inside the bakery. The `GET /me/permissions` of this token answers the permissions of `org_owner` (level 70).
 
-**Step 3. The data is isolated.** The test suite declares a small tenant table (`test_tenant_note`, a fixture that only exists in the tests; your own tables are declared as shown in section 3). The owner of Acme creates a note and **tries to write it for another organization** by sending `tenant_id` in the body:
+**Step 3. The data is isolated.** The test suite declares a small tenant table (`test_tenant_note`, a fixture that only exists in the tests; your own tables are declared as shown in section 3). The owner of the bakery creates a note and **tries to write it for another organization** by sending `tenant_id` in the body:
 
 ```bash
 curl -X POST http://localhost:3000/test_tenant_note/add ... \
@@ -193,6 +193,9 @@ export const ordersModule = defineModule({
     // or: tenantEntities: [{ entity: Order, column: "organization_id" }],
     // and say whose a row is, for `tenancy:to-multi --strategy=per-user` (section 3.4):
     // tenantEntities: [{ entity: Order, ownedBy: { userColumn: "user_id" } }],
+    // a key that names the account in single mode and the company in multi (like the space of the chat for the
+    // customers) is rewritten by the module itself, inside the same move:
+    // tenancyMoved: async ({ to, query }) => { /* UPDATE ... */ return rowsMoved; },
 });
 ```
 
@@ -299,7 +302,7 @@ The admin role follows the mode: `npm run tenancy:to-multi` and `tenancy:to-sing
 | In one line | One organization for everybody | One organization per customer |
 | For | An internal app (one team) | A SaaS whose customers each pay for their own plan |
 | Organizations | One (the existing one is reused). Its owner is the super admin (`--owner`, `--name`) | One per account that is not the super admin and not yet in an organization; the account is its owner; the name is the first and last name, else the part of the email before the `@` (150 characters at most) |
-| Rows without organization | All go to the one organization | Each goes to the organization of the account it belongs to (see `ownedBy` below) |
+| Rows without organization | All go to the one organization, except the webhook destinations of the super admin: they stay the platform's and keep receiving the events of every company | Each goes to the organization of the account it belongs to (see `ownedBy` below) |
 | Billing | To the organization its user owns | The same: each subscription, wallet, trial, coupons and counters go to the organization of its account |
 | The super admin | Owner of the organization | Gets no organization (it operates the platform) |
 
@@ -460,21 +463,21 @@ The admin and the owner get `client_read` and `client_manage`; only the owner ge
 | `400` | `[{ field, code: "invalid", params: { reason: "agency_member" } }]` | A person of the agency cannot own the client's workspace. |
 | `409` | `{ reason: "organization_limit" }` | The new owner owns the most companies already. |
 
-**An example from start to end.** An agency "North Studio" (owner Ana, admin Ben, member Cris) has a client bakery:
+**An example from start to end.** A design agency (its owner, an admin and a member) has a client bakery:
 
 ```text
-Ana  POST /organization/clients { "name": "Acme Bakery" }            -> workspace W1, no members
-Ana  PUT  /organization/agency_rules { "agency_role": "owner",  "client_role": "admin",  "scope": "all" }
-Ben  PUT  /organization/agency_rules { "agency_role": "member", "client_role": "member", "scope": "assigned" }
-Cris POST /me/organization { "organization_id": "W1" }               -> 403 not_member (not assigned)
-Ben  POST /organization/clients/W1/assignments { "user_id": "Cris" } -> Cris may enter as member
-Cris POST /me/organization { "organization_id": "W1" }               -> 200, organization_role "member"
-Ana  DELETE /organization_member/delete?id=Cris-in-agency            -> Cris's token in W1 answers 401 at once
-Ana  POST /me/organization { "organization_id": "W1" }               -> Ana enters the workspace (owner -> admin)
-Ana  POST /organization_invitation/add { "email": "baker@example.com" }   -> the baker is invited to W1
-Baker POST /organization_invitation/accept { "token": "..." }        -> the baker is a member of W1
-Ana  POST /organization/clients/W1/transfer { "email": "baker@example.com", "confirm": "Acme Bakery" }   -> the baker is the owner
-Baker PUT /organization/agency_access { "role_code": "member" }      -> the agency stays, as a member
+Owner  POST /organization/clients { "name": "Example Bakery" }        -> workspace W1, no members
+Owner  PUT  /organization/agency_rules { "agency_role": "owner",  "client_role": "admin",  "scope": "all" }
+Admin  PUT  /organization/agency_rules { "agency_role": "member", "client_role": "member", "scope": "assigned" }
+Member POST /me/organization { "organization_id": "W1" }              -> 403 not_member (not assigned)
+Admin  POST /organization/clients/W1/assignments { "user_id": "<member>" } -> the member may enter as member
+Member POST /me/organization { "organization_id": "W1" }              -> 200, organization_role "member"
+Owner  DELETE /organization_member/delete?id=<member-in-agency>      -> the member's token in W1 answers 401 at once
+Owner  POST /me/organization { "organization_id": "W1" }              -> the owner enters the workspace (owner -> admin)
+Owner  POST /organization_invitation/add { "email": "baker@example.com" }   -> the baker is invited to W1
+Baker  POST /organization_invitation/accept { "token": "..." }        -> the baker is a member of W1
+Owner  POST /organization/clients/W1/transfer { "email": "baker@example.com", "confirm": "Example Bakery" }   -> the baker is the owner
+Baker  PUT  /organization/agency_access { "role_code": "member" }     -> the agency stays, as a member
 ```
 
 **Which one do I choose? `parent` or `each`?**
@@ -530,19 +533,19 @@ Tests: `test/e2e/PlanFit.e2e.test.ts` (the pause and its doors, the swap, the tr
 
 ### 3.9 Custom domain (2.1q)
 
-**In one sentence:** a company opens your whole app at an address of its own, `app.acme.com`, with its logo and its colors, and its people never see yours.
+**In one sentence:** a company opens your whole app at an address of its own, `app.agency.com`, with its logo and its colors, and its people never see yours.
 
-**An example.** You sell a SaaS at `app.mysaas.com`. The agency *Acme* buys your top plan, writes `app.acme.com` in its brand page, copies two records to the place where it bought its domain, and presses "Verify". From then on its clients sign in at `https://app.acme.com`, see the logo of Acme and no "powered by", and the invitations it sends open there too.
+**An example.** You sell a SaaS at `app.mysaas.com`. An agency buys your top plan, writes `app.agency.com` in its brand page, copies two records to the place where it bought its domain, and presses "Verify". From then on its clients sign in at `https://app.agency.com`, see the logo of the agency and no "powered by", and the invitations it sends open there too.
 
 **What the customer does**, once, in about five minutes plus the time the DNS takes (minutes, sometimes hours):
 
-1. Writes its domain. It must be a **subdomain** (`app.acme.com`, `portal.acme.com`), not the main one (`acme.com`).
+1. Writes its domain. It must be a **subdomain** (`app.agency.com`, `portal.agency.com`), not the main one (`agency.com`).
 2. Creates the **two records** that the app shows, where it manages its domain (Cloudflare, GoDaddy, Namecheap...):
 
    | Type | Name | Value | What it is for |
    |------|------|-------|----------------|
-   | `CNAME` | `app.acme.com` | `domains.mysaas.com` | It brings the visits to your app. |
-   | `TXT` | `_tenshi-verify.app.acme.com` | a long code | It proves that the domain is theirs. |
+   | `CNAME` | `app.agency.com` | `domains.mysaas.com` | It brings the visits to your app. |
+   | `TXT` | `_tenshi-verify.app.agency.com` | a long code | It proves that the domain is theirs. |
 
 3. Presses "Verify". If a record is missing or has another value, the app says which one and what it found.
 
@@ -550,10 +553,10 @@ Tests: `test/e2e/PlanFit.e2e.test.ts` (the pause and its doors, the swap, the tr
 
 | Possible | Not possible (and why) |
 |----------|------------------------|
-| The whole app on their domain, with their logo, color and name | **The main domain** (`acme.com`): a CNAME is not allowed there by the rules of the DNS. They can redirect `acme.com` to `app.acme.com` at their provider. |
+| The whole app on their domain, with their logo, color and name | **The main domain** (`agency.com`): a CNAME is not allowed there by the rules of the DNS. They can redirect `agency.com` to `app.agency.com` at their provider. |
 | No "powered by" (`hide_powered_by`) | **Sending email from their domain**: it needs SPF and DKIM records for each customer at your email provider. The sender **name** is theirs; the address is still yours. |
 | The links of their invitations on their domain | **A domain for the API**: the API has one address. Only the app (the front end) changes its name. |
-| The same people, plans and permissions as always | **One session for two domains**: a browser keeps the session of each address apart. Who signed in at `app.mysaas.com` signs in again at `app.acme.com`. |
+| The same people, plans and permissions as always | **One session for two domains**: a browser keeps the session of each address apart. Who signed in at `app.mysaas.com` signs in again at `app.agency.com`. |
 | A client workspace of an agency without a domain of its own uses the one of its agency for its invitations | **The sign-in with Google, Apple...** comes back to your main domain (`OAUTH.FRONTEND_REDIRECT_URL`): those providers only accept addresses registered before. |
 | A payment made at their domain comes back to their domain (`return_host`, below) | **The renewals and the notices of billing** keep your main domain: nobody is in front of a screen when they are sent. |
 
@@ -606,18 +609,18 @@ With Caddy there is nothing else to do. With Cloudflare or Vercel, your code lis
 
 With the switch off the first three answer `404 custom_domains_off`. The two public ones answer the **same** `404` for a domain that nobody has, is pending or failed, or whose company is closed, suspended, paused or on a plan without it: a stranger learns nothing. They say `Cache-Control: public, max-age=30`, so your front end may keep the answer for 30 seconds. `GET /app/capabilities` has `saas.custom_domains`.
 
-**Example: the client of an agency signs in at the domain of the agency.** Ben works at "Bakery", a client workspace of "North Agency", and opens `app.north.com`. Your web asks `GET /me/organizations/by-domain?host=app.north.com` and gets one row: Bakery, with `kind: "standard"` and `agency: null`, as always. It lets him in, and nothing in the answer says that North is his agency. If North hands Bakery over, the same question answers `[]` from that moment. The people of North see the agency in this list; the workspaces they enter are in `GET /me/client_workspaces`.
+**Example: the client of an agency signs in at the domain of the agency.** A member of a bakery, a client workspace of an agency, opens `app.agency.com`. Your web asks `GET /me/organizations/by-domain?host=app.agency.com` and gets one row: Bakery, with `kind: "standard"` and `agency: null`, as always. It lets them in, and nothing in the answer says that it is their agency. If the agency hands the bakery over, the same question answers `[]` from that moment. The people of the agency see the agency in this list; the workspaces they enter are in `GET /me/client_workspaces`.
 
 #### A payment comes back to the domain where it was made
 
-The page where the customer pays (Stripe, PayPal, Tilopay) is not yours: at the end it sends the browser to an address that Tenshi gave. By default it is `PAYMENTS.RETURN_URL`, on your main domain, where somebody who signed in at `app.acme.com` has no session. So your web says where the person is:
+The page where the customer pays (Stripe, PayPal, Tilopay) is not yours: at the end it sends the browser to an address that Tenshi gave. By default it is `PAYMENTS.RETURN_URL`, on your main domain, where somebody who signed in at `app.agency.com` has no session. So your web says where the person is:
 
 ```
 POST /me/subscription
-{ "plan_code": "pro", "provider": "stripe", "flow": "redirect", "return_host": "app.acme.com" }
+{ "plan_code": "pro", "provider": "stripe", "flow": "redirect", "return_host": "app.agency.com" }
 
-Paid     -> https://app.acme.com/billing/return?payment=PAY-7KQ2M9XWAB
-Canceled -> https://app.acme.com/billing/plans?canceled=1&payment=PAY-7KQ2M9XWAB
+Paid     -> https://app.agency.com/billing/return?payment=PAY-7KQ2M9XWAB
+Canceled -> https://app.agency.com/billing/plans?canceled=1&payment=PAY-7KQ2M9XWAB
 ```
 
 - **It is optional**, and goes in the body of every route that may open the page of a provider: `POST /me/subscription`, `/me/subscription/renew`, `/me/subscription/change`, `/me/subscription/seats` and `/me/credits/packs/{id}/purchase`. Send the host of the visit always; on your main domain it changes nothing.

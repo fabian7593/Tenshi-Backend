@@ -16,6 +16,7 @@ import { routesOf } from '@TenshiJS/middlewares/PublicRoutes';
 import { APPLICATION_TAG, routeRegistry } from '@TenshiJS/openapi/RouteRegistry';
 import { collectRoutes } from '@TenshiJS/openapi/RouteCollector';
 import { forgetDocument } from '@TenshiJS/openapi/OpenApiService';
+import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import * as RouteProbe from '@TenshiJS/openapi/RouteProbe';
 import GenericRepository from '@TenshiJS/generics/Repository/GenericRepository';
 import RequestHandlerBuilder from '@TenshiJS/generics/RequestHandler/RequestHandlerBuilder';
@@ -257,7 +258,11 @@ describeWithDb('e2e E: the contract of the API (OpenAPI, Swagger UI, Postman, Ty
         const documented = operationsOf(document);
         const mounted = [...routesOf(app)!.flatMap(route => [...route.methods].map(method =>
             `${method} ${route.pattern.replace(/:[A-Za-z0-9_]+/g, '{x}')}`))].sort();
-        const inactive = routeRegistry.routes(['organizations']).map(route =>
+        // Mounted but off: organizations in single mode, and a module installed in this database that MODULES turns off
+        // (its routes stay behind the 404 gate and the document leaves them out)
+        const off = routeRegistry.claimedModules().filter(name => moduleRegistry.has(name) && !moduleRegistry.isActive(name));
+        expect(off).toContain('organizations');
+        const inactive = routeRegistry.routes(off).map(route =>
             `${route.method.toUpperCase()} ${route.path.replace(/:[A-Za-z0-9_]+/g, '{x}')}`).sort();
 
         expect(inactive.length).toBeGreaterThan(10);

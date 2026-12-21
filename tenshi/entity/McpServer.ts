@@ -55,6 +55,13 @@ export class McpServer {
   @Column({ type: "mediumtext", nullable: true, default: null })
   tool_definitions: string | null;
 
+  /**
+   * Phase 4: JSON list of every tool the server offered at the last sync, [{ name, description, refused }], so the
+   * admin chooses among them; only the allowed ones get their definition (tool_definitions)
+   */
+  @Column({ type: "mediumtext", nullable: true, default: null })
+  remote_tools: string | null;
+
   @Column({ type: "datetime", nullable: true, default: null })
   synced_date: Date | null;
 

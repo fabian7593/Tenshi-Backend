@@ -184,7 +184,7 @@ Three e2e tests audit the access of the whole application (2.1m and 3.1.26). The
 - public, listed in `PUBLIC_ROUTES` **with its reason** (a health probe, a link of an email whose token is the proof, a provider webhook checked by its signature);
 - login only (any signed-in person), listed in `LOGIN_ONLY` with its reason, or under `/me/` (always the data of the person of the token).
 
-The same file checks the **scope** of the permissions: a platform action (plans, coupons, subscriptions, credit packs, users, payments, webhooks, jobs, audit...) can never have the scope `organization`, because then the admin of one company could give itself a plan (the hole of 2.1k.3); and every permission with the scope `organization` must be in `ORGANIZATION_KEYS` or belong to a module of `ORGANIZATION_ROLE_MODULES`, with the reason.
+The same file checks the **scope** of the permissions: a platform action (plans, coupons, subscriptions, credit packs, users, payments, jobs, audit...) can never have the scope `organization`, because then the admin of one company could give itself a plan (the hole of 2.1k.3); and every permission with the scope `organization` must be in `ORGANIZATION_KEYS` or belong to a module of `ORGANIZATION_ROLE_MODULES`, with the reason.
 
 **To add a public route:** add `'METHOD /path/{param}': 'why nobody needs to sign in'` to `PUBLIC_ROUTES`. The key is the one the test prints (the method in capitals and the path as in `openapi.json`). If you cannot write a reason of one honest sentence, the route should not be public. A signed-in route that is not under `/me/` goes to `LOGIN_ONLY` the same way. The test also fails when an entry no longer matches a route, so the lists do not rot.
 

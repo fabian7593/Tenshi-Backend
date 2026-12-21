@@ -119,7 +119,7 @@ Cerca de 25, y **el mismo usuario recibe siempre la misma versión** (el grupo s
 
 **Paso 4: cambia y vuelve atrás.** `POST /prompts/support.reply/activate` con `{ "version": 2 }` da `active_version: 2, previous_version: 1` y termina el experimento. `POST /prompts/support.reply/rollback` da `active_version: 1, previous_version: null`: de vuelta en un solo paso.
 
-**Paso 5: mira el texto final sin llamar a un modelo.** `POST /prompts/support.reply/render` con `{ "variables": { "name": "<Ana> & co", "company": "ACME" } }`:
+**Paso 5: mira el texto final sin llamar a un modelo.** `POST /prompts/support.reply/render` con `{ "variables": { "name": "<Owner> & co", "company": "THE BAKERY" } }`:
 
 ```json
 {
@@ -129,7 +129,7 @@ Cerca de 25, y **el mismo usuario recibe siempre la misma versión** (el grupo s
     "version": 1,
     "variant": "active",
     "origin": "database",
-    "text": "You help &lt;Ana&gt; &amp; co of ACME. Be brief.",
+    "text": "You help &lt;Owner&gt; &amp; co of THE BAKERY. Be brief.",
     "model": null,
     "temperature": 0.2,
     "output_schema": null
@@ -138,7 +138,7 @@ Cerca de 25, y **el mismo usuario recibe siempre la misma versión** (el grupo s
 }
 ```
 
-`{{name}}` se escapó (`&lt;Ana&gt;`), `{{{company}}}` pasó tal cual. Una variable que falta da un 400 claro, nunca un hueco vacío:
+`{{name}}` se escapó (`&lt;Owner&gt;`), `{{{company}}}` pasó tal cual. Una variable que falta da un 400 claro, nunca un hueco vacío:
 
 ```json
 { "status": { "id": 6, "message": "Validations Error", "http_code": 400 }, "data": null, "info": "The prompt needs a value for: company" }

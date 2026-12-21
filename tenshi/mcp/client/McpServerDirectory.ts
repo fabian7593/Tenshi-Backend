@@ -69,6 +69,23 @@ export function allowedToolsOf(server: Pick<McpServer, "tools">): AllowedTool[] 
         .map(item => ({ name: item.name, approval: item.approval === true }));
 }
 
+/** One tool a server offered at its last sync (phase 4): refused says why it cannot be allowed (null: it can). */
+export interface OfferedTool {
+    name: string;
+    description: string;
+    refused: string | null;
+}
+
+/** Every tool the last sync found on [server] (empty: never synced). */
+export function offeredToolsOf(server: Pick<McpServer, "remote_tools">): OfferedTool[] {
+    return parseList<any>(server.remote_tools)
+        .filter(item => item && typeof item.name === "string")
+        .map(item => ({
+            name: item.name, description: typeof item.description === "string" ? item.description : "",
+            refused: typeof item.refused === "string" ? item.refused : null,
+        }));
+}
+
 /** The definitions the last sync kept (only of allowed tools). */
 export function definitionsOf(server: Pick<McpServer, "tool_definitions">): ToolDefinition[] {
     return parseList<ToolDefinition>(server.tool_definitions).filter(item => item && typeof item.name === "string");

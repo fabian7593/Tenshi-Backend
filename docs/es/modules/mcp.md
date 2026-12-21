@@ -357,10 +357,10 @@ mcpTools: [ { name: "ai_chat", operation: "POST /ai/chat", permission: "ai.creat
 
 ### (e) Tokens del servidor MCP
 
-- **Crear:** `POST /mcp/tokens { name, tools?, expires_in_days? }` con un JWT normal y el permiso `mcp.connect` (los roles admin y client lo tienen). El token es `tmcp_` + 256 bits al azar; solo se guardan su SHA-256 y sus primeros 12 caracteres; se muestra una sola vez.
+- **Crear:** `POST /mcp/tokens { name, tools?, expires_in_days? | expires_at? }` con un JWT normal y el permiso `mcp.connect` (los roles admin y client lo tienen). El token es `tmcp_` + 256 bits al azar; solo se guardan su SHA-256 y sus primeros 12 caracteres; se muestra una sola vez.
 - **Alcances:** `tools` es una lista de nombres de herramientas (mira `GET /mcp/tools`). Un alcance reduce; nunca da más de lo que da el rol. Sin alcance: todas las herramientas que el rol puede usar.
-- **Vencimiento:** `expires_in_days`, como máximo `MCP.SERVER.TOKEN_DAYS` (90, que también es el valor por defecto). Un usuario puede tener como máximo `MCP.SERVER.MAX_TOKENS_PER_USER` (10) tokens funcionando a la vez (409 si no).
-- **Se revisa en cada petición:** que exista, no esté revocado ni vencido; que el usuario esté activo y **no haya cerrado todas las sesiones después de crear el token** (`POST /auth/logout_all` o un reinicio de contraseña mata todos los tokens MCP de ese usuario); que en modo multi-tenant el usuario siga siendo miembro activo de la organización del token; y que el rol tenga `mcp.connect`. Una revisión fallida es HTTP 401 `The MCP token is not valid` (sin pista de por qué) y un evento de auditoría `mcp.auth_failed`.
+- **Vencimiento:** `expires_in_days` o una fecha de fin `expires_at`, como máximo `MCP.SERVER.TOKEN_DAYS` (90, que también es el valor por defecto). Un usuario puede tener como máximo `MCP.SERVER.MAX_TOKENS_PER_USER` (10) tokens funcionando a la vez (409 si no).
+- **Se revisa en cada petición:** que exista, no esté revocado ni vencido; que el usuario esté activo y **no haya cerrado todas las sesiones después de crear el token** (`POST /auth/logout_all` o un reinicio de contraseña mata todos los tokens MCP de ese usuario); que en modo multi-tenant el usuario siga siendo miembro activo de la organización del token; y que el rol tenga `mcp.connect`. Una revisión fallida es HTTP 401 `The MCP token is not valid` (sin pista de por qué) y un evento de auditoría `mcp.auth_failed`. Dos rechazos dicen por qué, con 403, porque la persona puede hacer algo: el rol perdió `mcp.connect`, o la empresa del token apagó "Conecta tu IA" (mira (f)).
 - **Revocar:** `DELETE /mcp/tokens/:id`, con efecto inmediato.
 - **Conectar un cliente por HTTP.** En la configuración de tu cliente MCP (el archivo exacto depende del cliente) pon la URL y el encabezado:
 
@@ -382,18 +382,36 @@ mcpTools: [ { name: "ai_chat", operation: "POST /ai/chat", permission: "ai.creat
 
 (`--silent` evita que npm imprima su propio banner dentro del flujo.)
 
+### (f) Conecta tu IA y Herramientas de IA (las pantallas de la fase 4)
+
+Dos pantallas de la web usan estas rutas. Quién usa cada una:
+
+| Pantalla | Quién | Qué hace | Ejemplo en un SaaS conocido |
+|---|---|---|---|
+| **Conecta tu IA** (cuenta) | Cualquier persona con `mcp.connect` (miembro, admin, dueño) | Crea un token con un nombre y una fecha de fin, lo copia una vez, lo pega en Claude Desktop o Cursor, ve dónde se usó por última vez y lo revoca. | Los "personal access tokens" de GitHub o Notion. |
+| **Conecta tu IA** (empresa) | El dueño o un admin de la empresa (`mcp.organization`) | Enciende o apaga, para toda la empresa, que su gente conecte su propia IA. | El interruptor de Slack que deja a un espacio de trabajo bloquear apps de terceros. |
+| **Herramientas de IA** (plataforma) | El super admin (`mcp.manage`) | Agrega un servidor MCP externo, lo sincroniza, elige qué herramientas suyas pueden llamar los agentes de la app y lo quita. | La página de "conectores" del admin de un espacio de trabajo. |
+
+- **`GET /mcp/connect`** responde en una llamada lo que la pantalla necesita: `server_url` (la dirección que usan los clientes, de `MCP.SERVER.PUBLIC_URL`; `null` cuando está vacío, y entonces la web muestra la dirección de la API que conoce), `token_days`, `max_tokens`, `tokens_in_use` (tokens que funcionan de la persona en todas sus empresas, el número que cuenta el límite) y `organization` (`null` sin empresa; si no, `{ "tokens_allowed": true|false }`).
+- **La fecha de fin.** `POST /mcp/tokens` también acepta `expires_at` (fecha y hora, por ejemplo `2027-01-31T23:59:59Z`) en lugar de `expires_in_days`: después de ahora y como máximo `MCP.SERVER.TOKEN_DAYS` días adelante. Mandar los dos es un 400.
+- **La empresa de la sesión.** En modo multi-tenant `GET /mcp/tokens` lista solo los tokens creados en la empresa de la sesión (sin empresa, los creados sin una), y `DELETE /mcp/tokens/:id` de un token de otra empresa es un 404. Un token siempre se crea en la empresa de la sesión y solo funciona ahí. En modo single-tenant no cambia nada.
+- **Dónde se usó por última vez.** Cuando un cliente saluda (`initialize`), su nombre (`clientInfo.name`, por ejemplo `claude-ai` o `cursor-vscode`) se guarda como `last_client` junto a `last_used_at`, como texto plano de 100 caracteres como máximo.
+- **El interruptor de una empresa.** `GET /mcp/organization` y `PUT /mcp/organization { "tokens_allowed": false }` (permiso `mcp.organization`, alcance organización, roles dueño y admin). Una empresa que nunca decidió lo permite (sin fila en `mcp_organization_settings`). Apagado: no se crean tokens nuevos ahí (403, razón `organization_off`), y todos los tokens creados ahí se detienen **al instante** con 403 y una frase que el cliente puede mostrar: `Your company does not let its people connect their own AI now (its owner or an admin can turn it on)`. Los tokens no se revocan: al encenderlo de nuevo vuelven a funcionar. Cada cambio es un evento de auditoría de seguridad `mcp.organization_changed` (`changes: { connect_allowed }`).
+- **Las herramientas que ofrece un servidor.** Un servidor se puede agregar sin `tools`. `POST /mcp/servers/:id/sync` guarda la lista de todas las herramientas que ofreció el servidor (`offered: [{ name, description, refused, allowed }]` en las respuestas): `refused` dice por qué una nunca se puede permitir (por ejemplo, su descripción trae instrucciones para el modelo), `allowed` si está en la lista de permitidos. El super admin elige con `PUT /mcp/servers/:id { "tools": [...] }` (una lista vacía está bien) y sincroniza de nuevo: solo las herramientas permitidas y sincronizadas llegan a los agentes. Una URL nueva olvida la lista.
+
 ### Rutas y permisos
 
 | Ruta | Permiso | Quién |
 |---|---|---|
 | `POST /mcp` | Token MCP + rol con `mcp.connect` | Un cliente MCP |
-| `GET /mcp/tools`, `GET/POST /mcp/tokens`, `DELETE /mcp/tokens/:id` | `mcp.connect` | Admin, client |
+| `GET /mcp/tools`, `GET /mcp/connect`, `GET/POST /mcp/tokens`, `DELETE /mcp/tokens/:id` | `mcp.connect` | Admin, client |
+| `GET/PUT /mcp/organization` | `mcp.organization` (alcance organización) | Dueño, admin de la empresa |
 | `GET/POST /mcp/servers`, `GET/PUT/DELETE /mcp/servers/:id`, `POST /mcp/servers/:id/sync` | `mcp.manage` | Admin |
 | Usar herramientas externas en una ejecución de agente | `mcp.use_tools` | Admin por defecto |
 
-Se auditan como eventos de seguridad: `mcp.tool_called` (nombres de los argumentos, nunca sus valores), `mcp.tool_denied`, `mcp.auth_failed`, `mcp.token_created`, `mcp.token_revoked`, `mcp_server.created|updated|deleted|synced`, `mcp.external_tool_called`, `mcp.external_call_refused`.
+Se auditan como eventos de seguridad: `mcp.tool_called` (nombres de los argumentos, nunca sus valores), `mcp.tool_denied`, `mcp.auth_failed`, `mcp.token_created`, `mcp.token_revoked`, `mcp_server.created|updated|deleted|synced`, `mcp.external_tool_called`, `mcp.external_call_refused`, `mcp.organization_changed`.
 
-Configuración (mira [CONFIGURATION.md](../CONFIGURATION.md)): `MODULES.mcp` (false), `MCP.ENCRYPTION_KEY` (env `TENSHI_MCP_ENCRYPTION_KEY`), `MCP.SERVER.{RATE_LIMIT 60/min, TOKEN_DAYS 90, MAX_TOKENS_PER_USER 10, TIMEOUT_MS 120000, MAX_RESULT_CHARS 100000}`, `MCP.CLIENT.{TIMEOUT_MS 15000, MAX_RESPONSE_BYTES 1000000, MAX_RESULT_CHARS 8000, BLOCK_PRIVATE_NETWORKS "auto", ALLOWED_HOSTS []}`.
+Configuración (mira [CONFIGURATION.md](../CONFIGURATION.md)): `MODULES.mcp` (false), `MCP.ENCRYPTION_KEY` (env `TENSHI_MCP_ENCRYPTION_KEY`), `MCP.SERVER.{PUBLIC_URL "", RATE_LIMIT 60/min, TOKEN_DAYS 90, MAX_TOKENS_PER_USER 10, TIMEOUT_MS 120000, MAX_RESULT_CHARS 100000}`, `MCP.CLIENT.{TIMEOUT_MS 15000, MAX_RESPONSE_BYTES 1000000, MAX_RESULT_CHARS 8000, BLOCK_PRIVATE_NETWORKS "auto", ALLOWED_HOSTS []}`.
 
 ## 4. Por qué se hizo así
 
@@ -409,7 +427,7 @@ Configuración (mira [CONFIGURATION.md](../CONFIGURATION.md)): `MODULES.mcp` (fa
 ## 5. Qué protege
 
 - **Una base de datos robada** no da tokens MCP que funcionen (solo hashes) ni credenciales externas (están cifradas y atadas al nombre del servidor).
-- **Un token robado** queda limitado por el alcance, el vencimiento y la revocación, y muere con `logout_all`. Nunca da más que el rol del usuario. Un token de la organización A no puede leer datos de B (la ruta se ejecuta en el tenant del token; salir de la organización apaga el token).
+- **Un token robado** queda limitado por el alcance, el vencimiento y la revocación, y muere con `logout_all`. Nunca da más que el rol del usuario. Un token de la organización A no puede leer datos de B (la ruta se ejecuta en el tenant del token; salir de la organización apaga el token), y el dueño de una empresa puede detener al instante todos los tokens de su gente.
 - **SSRF y fugas de credenciales:** solo URLs de la lista de permitidos, direcciones privadas bloqueadas en producción, sin redirecciones, https en producción.
 - **Inyección de prompts («prompt injection») a través de una herramienta:** los resultados se encierran como datos, las descripciones se revisan, las herramientas con efectos secundarios necesitan a una persona.
 - **Exceso de autonomía:** aprobación por herramienta, permiso `mcp.use_tools`, y la pausa guarda los argumentos exactos que la persona está aprobando.
@@ -423,6 +441,8 @@ Configuración (mira [CONFIGURATION.md](../CONFIGURATION.md)): `MODULES.mcp` (fa
 |---|---|
 | `test/e2e/Mcp.e2e.test.ts` | `a user creates MCP tokens: shown once, listed without the token...`; `lists only the declared tools the role may use`; `refuses a request without a valid token (401, audited)...`; `a call runs its route as the user: audited, and the credits of the AI are charged (402 without them)`; `the admin keeps the allowlist of external servers: ... the credentials are never answered`. |
 | `test/e2e/McpMulti.e2e.test.ts` | `the same user does not see the data of an organization with the token of another one`; `leaving an organization stops the token of that organization at once`. |
+| `test/e2e/McpConnect.e2e.test.ts` | `REQUIRED: a token of company A never reads nor changes anything of company B, and never does more than its person may`; `a company turns off the tokens of its people...`; `AI tools: the super admin adds a server without tools, syncs it, chooses among the tools it offers...`. |
+| `test/unit/McpConnect.test.ts` | La fecha de fin, el interruptor de una empresa (403 con palabras), los tokens de la empresa de la sesión, `last_client`, `offered`, `MCP.SERVER.PUBLIC_URL`. |
 | `test/integration/Mcp.test.ts` | `a server out of the allowlist, an inactive one and a tool it does not allow are refused before any connection`; `gives the agents one tool per allowed and synced tool; the approval of a person pauses the run`; `a tool answer with injected instructions changes nothing...`; `the tools run only for a user who has mcp.use_tools in the run`. |
 | `test/unit/McpServerParts.test.ts` | `describe: the MCP tokens` (`are checked on every request: unknown, revoked, expired...`); `the identity of a user without a JWT` (sessions closed); `every tool the modules of the application declare has its route in openapi.json`; `describe: the stdio bridge for development`. |
 | `test/unit/McpClientParts.test.ts` | `refuses a bad name, a schema too big and a description with instructions for the model ("tool poisoning")`; `keeps the credentials encrypted for one server, and they only decrypt for it`; `checks the URL of a server like the URL of a webhook (SSRF)`; `never follows a redirect...`. |

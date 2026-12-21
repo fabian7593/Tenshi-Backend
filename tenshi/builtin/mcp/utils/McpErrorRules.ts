@@ -15,6 +15,7 @@ export const MCP_RULES: RuleTable = {
         not_configured: { status: ConstStatusJson.SERVICE_UNAVAILABLE, key: ConstMessagesJson.MCP_NOT_CONFIGURED },
         not_allowed: ConstStatusJson.FORBIDDEN,
         tool_not_allowed: ConstStatusJson.FORBIDDEN,
+        organization_off: ConstStatusJson.FORBIDDEN,
         remote_error: ConstStatusJson.BAD_GATEWAY,
         unreachable: ConstStatusJson.BAD_GATEWAY,
     },

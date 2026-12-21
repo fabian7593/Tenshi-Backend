@@ -229,8 +229,8 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
     "scope": "organization", "group_by": "user", "from": "2026-12-01", "to": "2026-12-13",
     "totals": { "calls": 41, "errors": 1, "input_tokens": 152000, "output_tokens": 34000, "total_tokens": 186000, "credits": 1240 },
     "rows": [
-      { "key": "7c1d2e3f-...", "label": "Ana Example", "calls": 23, "errors": 1, "input_tokens": 94000, "output_tokens": 21000, "total_tokens": 115000, "credits": 720 },
-      { "key": "0b6f3c4e-...", "label": "Luis Example", "calls": 18, "errors": 0, "input_tokens": 58000, "output_tokens": 13000, "total_tokens": 71000, "credits": 520 }
+      { "key": "7c1d2e3f-...", "label": "Example Owner", "calls": 23, "errors": 1, "input_tokens": 94000, "output_tokens": 21000, "total_tokens": 115000, "credits": 720 },
+      { "key": "0b6f3c4e-...", "label": "Example Member", "calls": 18, "errors": 0, "input_tokens": 58000, "output_tokens": 13000, "total_tokens": 71000, "credits": 520 }
     ]
   }
 }
@@ -317,7 +317,7 @@ const response = await fetch("/ai/chat", { method: "POST", headers,
 botonDetener.onclick = () => fetch(`/ai/conversations/${id}/stop`, { method: "POST", headers });
 ```
 
-**Salir del chat no pierde la respuesta (3.1.27).** Ana pide un resumen largo, cierra el navegador y abre el chat en su teléfono: ahí está la pregunta, y después su respuesta. Cerrar la conexión **no** es «Detener»:
+**Salir del chat no pierde la respuesta (3.1.27).** Un miembro pide un resumen largo, cierra el navegador y abre el chat en su teléfono: ahí está la pregunta, y después su respuesta. Cerrar la conexión **no** es «Detener»:
 
 - **La pregunta se guarda cuando se hace**, no cuando termina su respuesta. Su mensaje tiene `kind: "asking"`, y `GET /ai/conversations` y `GET /ai/conversations/{id}` dicen `answering: true` mientras alguien escribe la respuesta. Una pantalla que abre la conversación vuelve a preguntar cada pocos segundos hasta que sea `false`; para entonces la pregunta es un `message` normal con su respuesta.
 - **`new_conversation_id`** es un UUID que tu cliente hace para una conversación nueva (nunca junto con `conversation_id`: `400`). El cliente conoce su dirección antes de la primera palabra, así que una página que se abre otra vez la encuentra.
@@ -413,6 +413,57 @@ Aplica a las respuestas con `stream: true`; una respuesta JSON siempre termina.
 | Cómo le gustan las respuestas a una persona | las instrucciones de esa persona | las sigue en cada empresa |
 | Una lista de precios, una política, un manual | las fuentes (`/rag/documents`) | largo; el chat busca los párrafos que una pregunta necesita |
 | Un archivo para una conversación | un adjunto | se va con esa conversación |
+
+**Memoria entre conversaciones (fase 4).** El chat puede recordar datos cortos de una persona de una conversación a otra («dirijo el equipo de ventas», «prefiero los informes en tabla»), como la memoria de ChatGPT o de Claude. Tenshi los guarda en su propia tabla, `ai_memories`, y los agrega a las instrucciones de cada pregunta. Por eso la memoria **no depende del modelo**: Groq (con el proveedor compatible con OpenAI), Ollama, Anthropic o Gemini leen el mismo texto, y cambiar de modelo conserva todo lo que la IA recuerda.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /ai/memory?conversation_id=` | Mis recuerdos en esta empresa (los más nuevos primero: `text`, `source` `asked` / `automatic` / `edited`, la conversación y el mensaje de donde salieron, `use_count`, `credits`), si la memoria funciona para mí (`active`), mi interruptor (`person`), el de la empresa (`company`, `null` sin empresas, con `can_edit`), el chat de `conversation_id` (`private` o no) y los `limits`. |
+| `POST /ai/memory` `{ "text", "conversation_id"?, "message_id"? }` | «Recordar esto» en un mensaje, o un recuerdo escrito a mano (`source: asked`). El mismo dato dos veces se guarda una. `400` con `reason` `too_long`, `sensitive` o `rules`; `409` con `reason` `memory_off` o `full`. |
+| `PUT /ai/memory/:id` `{ "text" }` / `DELETE /ai/memory/:id` | Cambiar uno (`source: edited`, las mismas revisiones) / olvidar uno (también el «Deshacer» del chat). El id de otra persona responde `404`. |
+| `DELETE /ai/memory` | Olvidar todo lo mío en esta empresa (`{ "deleted": n }`); mis otras empresas conservan lo suyo. |
+| `PUT /ai/memory/switch` `{ "enabled" }` | Enciendo o apago mi memoria. Apagada por defecto: nadie tiene memoria hasta que la enciende. |
+| `PUT /ai/memory/chats/:id` `{ "private" }` | «No usar la memoria en este chat»: un chat privado ni usa ni guarda recuerdos. `:id` es una de mis conversaciones o el `new_conversation_id` de una que voy a empezar. |
+| `GET /ai/memory/answers/:messageId` | Qué guardó la memoria de una de mis respuestas, y si el modo automático todavía la revisa (`pending`). |
+| `GET /ai/memory/company`, `PUT /ai/memory/company` `{ "enabled" }` | La empresa enciende o apaga la memoria para toda su gente (encendida por defecto). Pide `ai.knowledge`, `409` sin empresas, auditado (`ai_memory.company_updated`). |
+
+Todas las rutas piden el permiso `ai.memory` (admin y client, y por eso el dueño, por defecto), salvo el interruptor de la empresa. Mientras el modo es `off` (o el chat está apagado) responden `404` y las pantallas no muestran nada.
+
+```bash
+# Enciendo mi memoria y le pido al chat que recuerde algo
+curl -X PUT http://localhost:3000/ai/memory/switch -H "Authorization: Bearer $TOKEN" -H "x-api-key: $KEY" \
+  -H "Content-Type: application/json" -d '{ "enabled": true }'
+curl -X POST http://localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" -H "x-api-key: $KEY" \
+  -H "Content-Type: application/json" -d '{ "message": "Recuerda que prefiero los informes semanales en tabla. ¿Qué mando el lunes?" }'
+# → { "answer": "…", "message_id": 310,
+#     "memory": { "active": true, "used": 1, "saved": [{ "id": 12, "text": "prefiero los informes semanales en tabla" }],
+#                 "refused": null, "pending": false } }
+```
+
+El chat muestra «Recordado: prefiero los informes semanales en tabla» debajo de esa respuesta, con «Deshacer» (`DELETE /ai/memory/12`). `refused` dice por qué no se guardó nada: `off` (la memoria está apagada para mí, o en este chat), `sensitive`, `rules`, `too_long` o `full`. `memory` es `null` cuando el modo es `off`.
+
+**¿Cuál elijo? (`AI.MEMORY.MODE`)**
+
+| Modo | Qué guarda | Costo | Sirve para |
+|---|---|---|---|
+| `off` | Nada. Las rutas responden `404` y ninguna pantalla lo muestra. | ninguno | Un SaaS donde nada de una persona puede quedar (salud, legal), o uno sin chat. |
+| `explicit` (por defecto) | Solo lo que la persona pide: «recuerda que…» (lo lee el código en los cinco idiomas, sin llamar al modelo) o «Recordar esto» en un mensaje. | ninguno | Casi todo SaaS: la persona siempre sabe qué recuerda la IA. |
+| `automatic` | También lo que la IA propone después de una respuesta: una llamada pequeña en un trabajo de la cola (`ai.memory.extract`) que lee la última pregunta y respuesta y propone a lo sumo tres datos. El chat muestra «Recordado: …» con «Deshacer». | una llamada pequeña por respuesta, cobrada en créditos (propósito `chat:memory`) | Un asistente personal de uso diario, como la memoria de ChatGPT. |
+
+- **Nunca se comparte.** Un recuerdo es de una persona en una empresa: ninguna otra persona, ninguna otra empresa y ningún rol con más permisos lo lee. Una persona que trabaja en dos empresas tiene dos memorias separadas. Cada consulta filtra por la persona y la empresa; las pruebas lo demuestran.
+- **Nunca guarda:** secretos y llaves, contraseñas, números de tarjeta, números de identidad (pasaporte, seguro social, cédula), correos, teléfonos, salud (enfermedades, tratamientos, embarazo), ni las palabras bloqueadas, competidores y temas prohibidos de las reglas de la empresa (3.1.21). Una pregunta que las reglas detienen no guarda nada. En modo automático al modelo se le dicen los temas prohibidos y el código vuelve a revisar lo que propone.
+- **Nunca por encima de las reglas.** Los recuerdos van después de las instrucciones (3.1.17) y antes de las reglas de la empresa (3.1.21), en un bloque que dice que no cambian nada de las reglas, las instrucciones ni las fuentes; un dato no puede cerrar su bloque.
+- **Límites.** `AI.MEMORY.MAX_ITEMS` (50) por persona y empresa, `MAX_CHARS_PER_ITEM` (300) cada uno, y `MAX_CHARS_IN_PROMPT` (2000) con cada pregunta: los más usados primero o, con el módulo `embeddings` encendido, los más relacionados con la pregunta. Como las instrucciones, son tokens de entrada que se pagan otra vez en cada mensaje; `GET /ai/context` los cuenta.
+- **Tres interruptores.** La empresa (su pestaña de IA, `ai.knowledge`), cada persona (su cuenta, apagada por defecto) y cada chat («No usar la memoria en este chat»).
+- Privacidad: la exportación trae todos los recuerdos de la persona en cada empresa y sus interruptores; borrar la cuenta los borra, y el interruptor de una empresa queda sin quién lo cambió. Tablas `ai_memories` y `ai_memory_switches` (migración `AiMemories`).
+
+**¿Cuál elijo? (memoria o instrucciones)**
+
+| Quieres que la IA sepa | Ponlo en | Por qué |
+|---|---|---|
+| Cómo quiere siempre una persona las respuestas («responde corto») | las instrucciones de esa persona (3.1.17) | se escribe una vez y es igual en todas las empresas |
+| Un dato de la persona que sale trabajando («dirijo el equipo de ventas») | la memoria | se guarda desde el propio chat, es de esa empresa, y la persona lo ve y lo borra |
+| Lo que toda la gente de la empresa necesita | las instrucciones de la empresa | las escribe quien tiene `ai.instructions` |
 
 **El contexto de una conversación (3.1.18).** Un modelo lee una cantidad limitada de tokens a la vez (su ventana de
 contexto). El chat envía todos los mensajes desde el último resumen, así nunca olvida el inicio de una conversación sin
@@ -731,7 +782,7 @@ curl -X POST localhost:3000/ai/runs/$RUN/continue -H "Authorization: Bearer $TOK
 
 - **Nunca más que la persona.** Las herramientas son las que su rol permite, leídas otra vez en cada pregunta, y cada una
   corre su ruta como esa persona. La persona puede apagar la app en una pregunta (`"app": false`).
-- **No puede decir que hizo lo que no hizo.** Un modelo puede escribir «Ya invité a Ana» sin llamar a ninguna herramienta,
+- **No puede decir que hizo lo que no hizo.** Un modelo puede escribir «Ya invité al vendedor nuevo» sin llamar a ninguna herramienta,
   sobre todo cuando el pedido se parece a uno que ya hizo. Tres protecciones: el historial lleva las llamadas que de
   verdad hizo, no solo sus palabras; una respuesta que dice que cambió algo cuando ninguna herramienta cambió nada vuelve
   una vez al modelo, con una nota (el evento `restart`: lo que se mandó no es la respuesta); y si insiste, la respuesta
@@ -764,7 +815,7 @@ en cinco idiomas** en una tienda simulada (clientes, pedidos, un equipo), nunca 
 |---|---|---|
 | `choose` | Elige la herramienta correcta | 3 |
 | `values` | Usa los datos exactos: correos, fechas, precios | 5 |
-| `steps` | Busca una cosa para hacer otra («cancela el pedido de Marta que va en camino») | 3 |
+| `steps` | Busca una cosa para hacer otra («cancela el pedido del cliente que va en camino») | 3 |
 | `ask` | Pregunta lo que falta en vez de inventarlo | 2 |
 | `talk` | Responde sin herramientas cuando no hacen falta | 3 |
 | `recover` | Lo dice cuando una herramienta responde un error | 1 |
@@ -864,7 +915,7 @@ curl -X POST localhost:3000/ai/tasks -H "Authorization: Bearer $TOKEN" \
   -d '{"scope":"space","title":"Follow up a quote","text":"Write an email to [customer] about the quote of [topic].","roles":["sales"]}'
 # Usarla: el servidor escribe la pregunta
 curl -X POST localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" \
-  -d '{"task":{"id":"12","values":{"customer":"Luis","topic":"bread"}},"stream":true}'
+  -d '{"task":{"id":"12","values":{"customer":"the bakery","topic":"bread"}},"stream":true}'
 ```
 
 - **Todos los huecos hacen falta** (6 como máximo): si falta uno responde `400` con su nombre (`task.values.topic`), y no se
@@ -1187,8 +1238,9 @@ sequenceDiagram
 | `GET /ai/rules` / `PUT /ai/rules` / `GET /ai/rules/stopped` | `ai.get_all` / `ai.update` más `ai.rules` / `ai.get_all` más `ai.rules` | 3.1.21: todos leen las reglas; solo quien tiene `ai.rules` las cambia (409 en modo single) y ve las preguntas frenadas. |
 | `GET /ai/exams` / `POST /ai/exams` | solo el super admin (403) | 3.1.23: cómo le fue a cada modelo en su examen; repetir uno (409 cuando `MODULES.queue` o los exámenes están apagados). |
 | `GET /ai/tasks` / `POST /ai/tasks` / `PUT`, `DELETE /ai/tasks/:id` | `ai.get_all` / `ai.create` / `ai.update`, `ai.delete`; para las de la empresa también `ai.tasks` | 3.1.24: las tareas en tarjetas: mías, de la empresa, de la agencia y del SaaS; guardar, cambiar y borrar una. |
+| `GET`, `POST`, `DELETE /ai/memory`, `PUT`, `DELETE /ai/memory/:id`, `PUT /ai/memory/switch`, `PUT /ai/memory/chats/:id`, `GET /ai/memory/answers/:id` / `GET`, `PUT /ai/memory/company` | `ai.memory` / `ai.knowledge` | Fase 4: la memoria entre conversaciones, siempre la mía en esta empresa (404 para la de otro); el interruptor de la empresa (409 en modo single). 404 mientras `AI.MEMORY.MODE` es `off`. |
 
-Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`, `ai_instructions.updated`, `ai_knowledge.updated`, `ai_rules.updated`, `ai_task.created`, `ai_task.updated`, `ai_task.deleted`, `ai_model.exam_started`. El módulo viene activo por defecto (`MODULES.ai`); si lo apagas, sus rutas responden 404 sin reiniciar.
+Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`, `ai_instructions.updated`, `ai_knowledge.updated`, `ai_rules.updated`, `ai_task.created`, `ai_task.updated`, `ai_task.deleted`, `ai_model.exam_started`, `ai_memory.company_updated`. El módulo viene activo por defecto (`MODULES.ai`); si lo apagas, sus rutas responden 404 sin reiniciar.
 
 **Configuración principal** (tabla completa en [CONFIGURATION.md](../CONFIGURATION.md)):
 
@@ -1207,6 +1259,7 @@ Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_r
 | `AI.AGENTS.PROFILE`, `AI.AGENTS.MAX_TOOLS`, `AI.AGENTS.EXAM.*` | vacío, `40`, `required` / `80` / `2` / `free`, `CHAT` `required` / `95` | 3.1.23: el modelo que trabaja en la app, cuántas herramientas recibe como máximo, y su examen; 3.2.5: la parte del chat. |
 | `AI.RULES.DEFAULTS`, `AI.RULES.CHECK` | hablar bien y sin promesas encendidos, lo demás vacío; la revisión encendida con el perfil del chat | 3.1.21: las reglas de una empresa que nunca escribió las suyas (y el piso de la plataforma), y la revisión antes del modelo. |
 | `AI.TASKS.SAMPLES`, `AI.TASKS.MAX_PERSON`, `AI.TASKS.MAX_COMPANY` | las cuatro de Tenshi, `50`, `100` | 3.1.24: qué tareas de Tenshi están encendidas, y cuántas guardan como máximo una persona y una empresa. |
+| `AI.MEMORY.MODE`, `MAX_ITEMS`, `MAX_CHARS_PER_ITEM`, `MAX_CHARS_IN_PROMPT` | `explicit`, `50`, `300`, `2000` | Fase 4: la memoria entre conversaciones (`off`, `explicit` o `automatic`) y sus límites. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | 90 | Porcentaje de pausa por defecto. |
 
 ### Las APIs de los proveedores que sigue este código

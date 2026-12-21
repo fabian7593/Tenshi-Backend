@@ -37,7 +37,7 @@ describe('UPLOADS configuration', () => {
     it('fills every key with its default', () => {
         expect(normalizeUploadsConfig(undefined)).toEqual({
             CHUNK_SIZE_MB: 8, RESUMABLE_THRESHOLD_MB: 10, DEFAULT_MAX_FILE_MB: 1024, EXPIRATION_HOURS: 24, SIGNED_URL_MINUTES: 15,
-            SIGNING_SECRET: '', IMPORT_BATCH_SIZE: 500, IMPORT_MAX_ERRORS: 500, EXTRACT_MAX_MB: 50, EXTRACT_MAX_CHARS: 2000000,
+            SIGNING_SECRET: '', IMPORT_BATCH_SIZE: 500, IMPORT_MAX_ERRORS: 500, IMPORT_PREVIEW_ROWS: 1000, EXTRACT_MAX_MB: 50, EXTRACT_MAX_CHARS: 2000000,
         });
     });
 

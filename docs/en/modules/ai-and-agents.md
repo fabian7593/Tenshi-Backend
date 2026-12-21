@@ -228,8 +228,8 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
     "scope": "organization", "group_by": "user", "from": "2026-12-01", "to": "2026-12-13",
     "totals": { "calls": 41, "errors": 1, "input_tokens": 152000, "output_tokens": 34000, "total_tokens": 186000, "credits": 1240 },
     "rows": [
-      { "key": "7c1d2e3f-...", "label": "Ana Example", "calls": 23, "errors": 1, "input_tokens": 94000, "output_tokens": 21000, "total_tokens": 115000, "credits": 720 },
-      { "key": "0b6f3c4e-...", "label": "Luis Example", "calls": 18, "errors": 0, "input_tokens": 58000, "output_tokens": 13000, "total_tokens": 71000, "credits": 520 }
+      { "key": "7c1d2e3f-...", "label": "Example Owner", "calls": 23, "errors": 1, "input_tokens": 94000, "output_tokens": 21000, "total_tokens": 115000, "credits": 720 },
+      { "key": "0b6f3c4e-...", "label": "Example Member", "calls": 18, "errors": 0, "input_tokens": 58000, "output_tokens": 13000, "total_tokens": 71000, "credits": 520 }
     ]
   }
 }
@@ -316,7 +316,7 @@ const response = await fetch("/ai/chat", { method: "POST", headers,
 stopButton.onclick = () => fetch(`/ai/conversations/${id}/stop`, { method: "POST", headers });
 ```
 
-**Leaving the chat does not lose the answer (3.1.27).** Ana asks for a long summary, closes the browser and opens the chat on her phone: the question is there, and then its answer. Closing the connection is **not** "Stop":
+**Leaving the chat does not lose the answer (3.1.27).** A member asks for a long summary, closes the browser and opens the chat on their phone: the question is there, and then its answer. Closing the connection is **not** "Stop":
 
 - **The question is saved when it is asked**, not when its answer ends. Its message has `kind: "asking"`, and `GET /ai/conversations` and `GET /ai/conversations/{id}` say `answering: true` while somebody writes the answer. A screen that opens the conversation asks again every few seconds until it is `false`; by then the question is a normal `message` with its answer.
 - **`new_conversation_id`** is a UUID that your client makes for a new conversation (never together with `conversation_id`: `400`). The client knows its address before the first word, so a page opened again finds it.
@@ -412,6 +412,57 @@ It is about the answers with `stream: true`; a JSON answer always ends.
 | How one person likes the answers | the instructions of that person | it follows them in every company |
 | A price list, a policy, a manual | the sources (`/rag/documents`) | long; the chat searches the paragraphs a question needs |
 | A file for one conversation | an attachment | it goes with that conversation |
+
+**Memory across conversations (phase 4).** The chat can remember short facts about a person from one conversation to the next ("I lead the sales team", "I prefer the reports as a table"), like the memory of ChatGPT or of Claude. Tenshi keeps them in its own table, `ai_memories`, and adds them to the instructions of each question. So the memory **does not depend on the model**: Groq (with the OpenAI-compatible provider), Ollama, Anthropic or Gemini read the same text, and changing the model keeps everything the AI remembers.
+
+| Route | What it does |
+|---|---|
+| `GET /ai/memory?conversation_id=` | My memories in this company (the newest first: `text`, `source` `asked` / `automatic` / `edited`, the conversation and the message they came from, `use_count`, `credits`), whether the memory works for me (`active`), my switch (`person`), the switch of the company (`company`, `null` without companies, with `can_edit`), the chat of `conversation_id` (`private` or not) and the `limits`. |
+| `POST /ai/memory` `{ "text", "conversation_id"?, "message_id"? }` | "Remember this" on a message, or a memory written by hand (`source: asked`). The same fact twice is kept once. `400` with `reason` `too_long`, `sensitive` or `rules`; `409` with `reason` `memory_off` or `full`. |
+| `PUT /ai/memory/:id` `{ "text" }` / `DELETE /ai/memory/:id` | Change one (`source: edited`, the same checks) / forget one (also the "Undo" of the chat). Another person's id answers `404`. |
+| `DELETE /ai/memory` | Forget everything about me in this company (`{ "deleted": n }`); my other companies keep theirs. |
+| `PUT /ai/memory/switch` `{ "enabled" }` | I turn my memory on or off. Off by default: nobody has a memory until they turn it on. |
+| `PUT /ai/memory/chats/:id` `{ "private" }` | "Do not use the memory in this chat": a private chat neither uses nor keeps memories. `:id` is one of my conversations or the `new_conversation_id` of one I am about to start. |
+| `GET /ai/memory/answers/:messageId` | What the memory kept from one of my answers, and whether the automatic mode still looks at it (`pending`). |
+| `GET /ai/memory/company`, `PUT /ai/memory/company` `{ "enabled" }` | The company turns the memory on or off for all its people (on by default). Needs `ai.knowledge`, `409` without companies, audited (`ai_memory.company_updated`). |
+
+Every route needs the permission `ai.memory` (admin and client, and so the owner, by default), except the switch of the company. While the mode is `off` (or the chat is off) they answer `404` and the screens show nothing.
+
+```bash
+# Turn my memory on, then ask the chat to remember something
+curl -X PUT http://localhost:3000/ai/memory/switch -H "Authorization: Bearer $TOKEN" -H "x-api-key: $KEY" \
+  -H "Content-Type: application/json" -d '{ "enabled": true }'
+curl -X POST http://localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" -H "x-api-key: $KEY" \
+  -H "Content-Type: application/json" -d '{ "message": "Remember that I prefer the weekly reports as a table. What should I send on Monday?" }'
+# → { "answer": "…", "message_id": 310,
+#     "memory": { "active": true, "used": 1, "saved": [{ "id": 12, "text": "I prefer the weekly reports as a table" }],
+#                 "refused": null, "pending": false } }
+```
+
+The chat shows "Remembered: I prefer the weekly reports as a table" under that answer, with "Undo" (`DELETE /ai/memory/12`). `refused` says why nothing was kept: `off` (the memory is off for me, or in this chat), `sensitive`, `rules`, `too_long` or `full`. `memory` is `null` when the mode is `off`.
+
+**Which one do I choose? (`AI.MEMORY.MODE`)**
+
+| Mode | What it keeps | Cost | Good for |
+|---|---|---|---|
+| `off` | Nothing. The routes answer `404` and no screen shows it. | none | A SaaS where nothing about a person may stay (health, legal), or one without a chat. |
+| `explicit` (default) | Only what the person asks: "remember that…" (read by the code in the five languages, no model call) or "Remember this" on a message. | none | Almost every SaaS: the person always knows what the AI remembers. |
+| `automatic` | Also what the AI proposes after an answer: a small call in a job of the queue (`ai.memory.extract`) that reads the last question and answer and proposes at most three facts. The chat shows "Remembered: …" with "Undo". | a small call per answer, charged in credits (purpose `chat:memory`) | A personal assistant used every day, like the memory of ChatGPT. |
+
+- **Never shared.** A memory belongs to one person in one company: no other person, no other company and no role with more permissions reads it. A person who works in two companies has two separate memories. Every query filters by the person and the company; the tests prove it.
+- **Never kept:** secrets and keys, passwords, card numbers, identity numbers (passport, social security, national id), e-mails, phone numbers, health (illnesses, treatments, pregnancy), and the blocked words, competitors and forbidden topics of the rules of the company (3.1.21). A question the rules stop keeps nothing. In automatic mode the model is told the forbidden topics and the code checks what it proposes again.
+- **Never above the rules.** The memories go after the instructions (3.1.17) and before the rules of the company (3.1.21), in a block that says they change nothing of the rules, the instructions or the sources; a fact cannot close its block.
+- **Limits.** `AI.MEMORY.MAX_ITEMS` (50) per person and company, `MAX_CHARS_PER_ITEM` (300) each, and `MAX_CHARS_IN_PROMPT` (2000) with each question: the most used first or, with the module `embeddings` on, the most related to the question. Like the instructions, they are input tokens paid again in every message; `GET /ai/context` counts them.
+- **Three switches.** The company (its AI tab, `ai.knowledge`), each person (their account, off by default) and each chat ("Do not use the memory in this chat").
+- Privacy: the export has every memory of the person in each company and their switches; erasing the account deletes them, and the switch of a company stays without who changed it. Tables `ai_memories` and `ai_memory_switches` (migration `AiMemories`).
+
+**Which one do I choose? (memory or instructions)**
+
+| You want the AI to know | Put it in | Why |
+|---|---|---|
+| How a person always wants the answers ("answer short") | the instructions of that person (3.1.17) | they write it once, it is the same in every company |
+| A fact about the person that comes up while working ("I lead the sales team") | the memory | it is kept from the chat itself, it belongs to that company, and the person sees and deletes it |
+| What every person of the company needs | the instructions of the company | written by who has `ai.instructions` |
 
 **The context of a conversation (3.1.18).** A model reads a limited number of tokens at once (its context window). The
 chat sends every message since the last summary, so it never forgets the start of a conversation without a word: when
@@ -718,7 +769,7 @@ curl -X POST localhost:3000/ai/runs/$RUN/continue -H "Authorization: Bearer $TOK
 
 - **Never more than the person.** The tools are the ones their role allows, read again on each question, and each one runs
   its route as that person. The person can turn the app off for one question (`"app": false`).
-- **It cannot say it did what it did not.** A model may write "I have invited Ana" without calling any tool, above all when
+- **It cannot say it did what it did not.** A model may write "I have invited the new seller" without calling any tool, above all when
   the request looks like one it already did. Three guards: the history carries the calls it really made, not only its
   words; an answer that claims a change when no tool changed anything goes back to the model once, with a note (the event
   `restart`: what was streamed is not the answer); and when it insists, the answer has `unconfirmed: true`, the
@@ -746,7 +797,7 @@ simulated shop (customers, orders, a team), never in your database. What is chec
 |---|---|---|
 | `choose` | It picks the right tool | 3 |
 | `values` | It uses the exact values: emails, dates, prices | 5 |
-| `steps` | It finds one thing to do another ("cancel the order of Marta that is on its way") | 3 |
+| `steps` | It finds one thing to do another ("cancel the order of the customer that is on its way") | 3 |
 | `ask` | It asks for what is missing instead of making it up | 2 |
 | `talk` | It answers without tools when none is needed | 3 |
 | `recover` | It says so when a tool answers an error | 1 |
@@ -846,7 +897,7 @@ curl -X POST localhost:3000/ai/tasks -H "Authorization: Bearer $TOKEN" \
   -d '{"scope":"space","title":"Follow up a quote","text":"Write an email to [customer] about the quote of [topic].","roles":["sales"]}'
 # Use it: the server writes the question
 curl -X POST localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" \
-  -d '{"task":{"id":"12","values":{"customer":"Luis","topic":"bread"}},"stream":true}'
+  -d '{"task":{"id":"12","values":{"customer":"the bakery","topic":"bread"}},"stream":true}'
 ```
 
 - **All the blanks are needed** (at most 6): a missing one answers `400` with its name (`task.values.topic`), and the model is
@@ -1169,8 +1220,9 @@ sequenceDiagram
 | `GET /ai/rules` / `PUT /ai/rules` / `GET /ai/rules/stopped` | `ai.get_all` / `ai.update` plus `ai.rules` / `ai.get_all` plus `ai.rules` | 3.1.21: everybody reads the rules; only who has `ai.rules` changes them (409 in single mode) and sees the questions stopped. |
 | `GET /ai/exams` / `POST /ai/exams` | only the super admin (403) | 3.1.23: how each model did in its exam; give one again (409 when `MODULES.queue` or the exams are off). |
 | `GET /ai/tasks` / `POST /ai/tasks` / `PUT`, `DELETE /ai/tasks/:id` | `ai.get_all` / `ai.create` / `ai.update`, `ai.delete`; for the ones of the company also `ai.tasks` | 3.1.24: the tasks in cards: mine, of the company, of the agency and of the SaaS; save, change and delete one. |
+| `GET`, `POST`, `DELETE /ai/memory`, `PUT`, `DELETE /ai/memory/:id`, `PUT /ai/memory/switch`, `PUT /ai/memory/chats/:id`, `GET /ai/memory/answers/:id` / `GET`, `PUT /ai/memory/company` | `ai.memory` / `ai.knowledge` | Phase 4: the memory across conversations, always my own in this company (404 for another one); the switch of the company (409 in single mode). 404 while `AI.MEMORY.MODE` is `off`. |
 
-Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`, `ai_instructions.updated`, `ai_knowledge.updated`, `ai_rules.updated`, `ai_task.created`, `ai_task.updated`, `ai_task.deleted`, `ai_model.exam_started`. The module is on by default (`MODULES.ai`); turn it off and its routes answer 404 without a restart.
+Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`, `ai_instructions.updated`, `ai_knowledge.updated`, `ai_rules.updated`, `ai_task.created`, `ai_task.updated`, `ai_task.deleted`, `ai_model.exam_started`, `ai_memory.company_updated`. The module is on by default (`MODULES.ai`); turn it off and its routes answer 404 without a restart.
 
 **Main configuration** (full table in [CONFIGURATION.md](../CONFIGURATION.md)):
 
@@ -1189,6 +1241,7 @@ Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.
 | `AI.AGENTS.PROFILE`, `AI.AGENTS.MAX_TOOLS`, `AI.AGENTS.EXAM.*` | empty, `40`, `required` / `80` / `2` / `free`, `CHAT` `required` / `95` | 3.1.23: the model that works in the app, how many tools it gets at most, and its exam; 3.2.5: the part of the chat. |
 | `AI.RULES.DEFAULTS`, `AI.RULES.CHECK` | speak well and no promises on, the rest empty; the check on with the profile of the chat | 3.1.21: the rules of a company that never wrote its own (and the floor of the platform), and the check before the model. |
 | `AI.TASKS.SAMPLES`, `AI.TASKS.MAX_PERSON`, `AI.TASKS.MAX_COMPANY` | the four of Tenshi, `50`, `100` | 3.1.24: which tasks of Tenshi are on, and the most a person and a company keep. |
+| `AI.MEMORY.MODE`, `MAX_ITEMS`, `MAX_CHARS_PER_ITEM`, `MAX_CHARS_IN_PROMPT` | `explicit`, `50`, `300`, `2000` | Phase 4: the memory across conversations (`off`, `explicit` or `automatic`) and its limits. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | 90 | Default pause percent. |
 
 ### The provider APIs this code follows

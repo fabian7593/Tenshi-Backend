@@ -11,6 +11,7 @@ Every guide has the same shape: what it is, a small real example, how it works, 
 | [What you can build with Tenshi](WHAT-YOU-CAN-BUILD.md) | For everybody, without technical words: who is who, what you can sell, how you charge, what it does not include |
 | [Getting started](GETTING-STARTED.md) | Install, `npm run tenshi init`, first requests, your first feature from a spec |
 | [SaaS models](SAAS-MODELS.md) | Per person, team, agency or a list of brands: a real product of each one, its switches, how to charge, what you can do and what you cannot |
+| [Who decides what](WHO-DECIDES-WHAT.md) | The four levels that turn things on (the project, the super admin, a company, a person) and the inventory of every switch |
 | [Choose the shape of your product](PRODUCT-SHAPES.md) | A plain SaaS or a SaaS with companies: how to choose at the start, how to change later, what the web shows |
 | [Learning path](LEARNING-PATH.md) | The ten steps from basics to advanced, with tests to study |
 | [Glossary](GLOSSARY.md) | Every term in one line |
@@ -60,6 +61,7 @@ Every guide has the same shape: what it is, a small real example, how it works, 
 | [Prompts and evals](modules/prompts-and-evals.md) | Versions, A/B, measuring quality |
 | [Reports and dashboards](modules/reports.md) | The data asked by hand, in words or in the chat |
 | [Schedules](modules/schedules.md) | Tasks and dashboards that run by themselves |
+| [Customer chat](modules/customer-chat.md) | A chat on the website of each company, for its own customers |
 
 ## Operation
 | Document | What you find |

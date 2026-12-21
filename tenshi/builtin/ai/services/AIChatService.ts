@@ -39,6 +39,7 @@ import { translate } from "@TenshiJS/i18n/Texts";
 import { systemContext } from "@TenshiJS/events/EventContext";
 import type { ToolCard } from "@TenshiJS/modules/defineModule";
 import type { TaskUsed } from "@TenshiJS/builtin/ai/services/AITaskService";
+import { aiMemoryService, MemoryTurn } from "@TenshiJS/builtin/ai/services/AIMemoryService";
 
 /*
     The sample chat with memory (POST /ai/chat). Each message is stored in the conversation of the
@@ -179,6 +180,8 @@ interface Question {
     task: TaskUsed | null;
     /** 3.1.26: the cap of the run that waits for an approval (a scheduled task), or null */
     maxCredits: number | null;
+    /** Phase 4: the memory across conversations of this question (null: off) */
+    memory?: MemoryTurn | null;
 }
 
 /** The title of a new conversation: its first question, or the task with its values ("Invite a person: ana@example.com"). */
@@ -332,7 +335,9 @@ export class AIChatService {
         // company go last, which nothing before them can undo (they count with the instructions for the room of the context)
         const ownInstructions = await this.instructionsOf(viewer);
         const rulesText = await aiRulesService().systemBlock(ruled.rules, ruled.call.language, ruled.checked);
-        const instructions = [ownInstructions ?? "", rulesText].filter(part => part !== "").join("\n\n");
+        // Phase 4: what the AI remembers about the person goes after the instructions and before the rules
+        const memoryText = question.memory?.block ?? "";
+        const instructions = [ownInstructions ?? "", memoryText, rulesText].filter(part => part !== "").join("\n\n");
         // 3.1.23: how to use the app, after the prompt of the chat
         const appText = app === null ? "" : await aiAppService().systemBlock(viewer, ruled.call.language, grounding.knowledge.general);
         const base = [prompt.toRequest([]).system ?? "", appText].filter(part => part !== "").join("\n\n");
@@ -346,7 +351,7 @@ export class AIChatService {
         const history = conversation
             ? await this.store().history(conversation.id, conversation.summary_until_id ?? null, question.replaces?.question.id ?? null, app !== null) : [];
         const request = prompt.toRequest([...history, { role: "user", content }]);
-        const system = [base, ownInstructions ?? "", summaryBlock(conversation?.summary ?? null), rulesText].filter(part => part !== "").join("\n\n");
+        const system = [base, ownInstructions ?? "", memoryText, summaryBlock(conversation?.summary ?? null), rulesText].filter(part => part !== "").join("\n\n");
         return {
             request: { ...request, system },
             context: { ...prompt.context({ purpose: "chat", userId: viewer.userId }), tier, maxInputChars: this.context().windowChars(profile),
@@ -365,7 +370,8 @@ export class AIChatService {
         const conversation = await this.store().findOwned(input.conversation_id, viewer);
         const prompt = await prompts.get(input.prompt).render({}, { userId, role: null });
         const appText = await aiAppService().systemBlock(viewer, await languageOfUser(userId), input.general);
-        return [prompt.toRequest([]).system ?? "", appText, await this.instructionsOf(viewer) ?? "", summaryBlock(conversation?.summary ?? null)]
+        const memoryText = await aiMemoryService().blockFor(viewer, input.conversation_id) ?? "";
+        return [prompt.toRequest([]).system ?? "", appText, await this.instructionsOf(viewer) ?? "", memoryText, summaryBlock(conversation?.summary ?? null)]
             .filter(part => part !== "").join("\n\n");
     }
 
@@ -392,7 +398,8 @@ export class AIChatService {
         const prompt = await prompts.get(CHAT_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
         // 3.1.21: the rules of the company go with every question, as the instructions
         const rules = await aiRulesService().systemBlock(await aiRulesService().effective(), await languageOfUser(viewer.userId));
-        const instructions = [await this.instructionsOf(viewer) ?? "", rules].filter(part => part !== "").join("\n\n");
+        const memoryText = await aiMemoryService().blockFor(viewer, conversation?.id ?? null) ?? "";
+        const instructions = [await this.instructionsOf(viewer) ?? "", memoryText, rules].filter(part => part !== "").join("\n\n");
         const measure = await this.context().measure(conversation, profile, prompt.toRequest([]).system ?? "", instructions);
         const settings = config.AI.CHAT.CONTEXT;
         return {
@@ -687,12 +694,15 @@ export class AIChatService {
             ? { stop: await aiRulesService().checkWords(ruled.rules, question.message), credits: 0, checked: true }
             : await aiRulesService().checkQuestion(viewer, ruled.rules, question.message, knowledge.app ? { ...ruled.call, subject: "agent_task" } : ruled.call);
         if (checked.stop !== null) return this.outOfBounds(viewer, conversation, ruled, checked.stop, checked.credits);
-        question = { ...question, rulesCredits: checked.credits };
+        // Phase 4: what the person asks to remember is kept (the question passed the rules), and their memory goes with it
+        const memory = await aiMemoryService().forQuestion(viewer, conversationId, question.message, !input.regenerate && question.task === null && input.ownText !== true,
+            ruled.rules);
+        question = { ...question, rulesCredits: checked.credits, memory };
         ruled.checked = checked.checked;
         const grounding = await this.groundingFor(viewer, conversation?.id ?? null, knowledge, question.message, stop);
         const app = await this.appOf(viewer, knowledge, pickOf(input), question.message, ruled.call.language);
         // Nothing found (with the general knowledge and the app off): no piece is sent, only "done" with this answer
-        if (!knowledge.general && sourceCount(grounding) === 0 && app === null) return this.nothingFound(conversation, grounding, question);
+        if (!knowledge.general && sourceCount(grounding) === 0 && app === null) return { ...this.nothingFound(conversation, grounding, question), memory: aiMemoryService().answerOf(memory) };
         const usedProfile = app?.profile ?? profile;
         const prepared = await this.requestFor(viewer, conversation, question, input.tier, grounding, usedProfile, ruled, app);
         const request = { ...prepared.request, signal: stop };
@@ -706,7 +716,9 @@ export class AIChatService {
             const answer = await aiAppService().ask(viewer, app, question.message, request, prepared.context, {
                 onDelta, onTool: (name, status) => live?.onTool?.(name, status, conversationId), onRestart: () => live?.onRestart?.(conversationId),
             });
-            if (answer.pending !== null) return this.waitForApproval(viewer, open, question, answer, app, grounding, prepared, input.eventContext ?? null);
+            if (answer.pending !== null) {
+                return { ...await this.waitForApproval(viewer, open, question, answer, app, grounding, prepared, input.eventContext ?? null), memory: aiMemoryService().answerOf(memory) };
+            }
             ({ result, tools, unconfirmed, cards } = answer);
             // A fact of the app is not in the files: the model cites it anyway when it got both
             const sources = [...grounding.hits.map(hit => hit.content), ...grounding.web.map(page => `${page.title}\n${page.snippet}`)];
@@ -719,8 +731,12 @@ export class AIChatService {
         // 3.1.21: the pieces already sent are replaced by "done" when the answer broke the rules
         const kept = await this.keepRules(viewer, ruled, result);
         if (app === null && kept.broke === null) kept.result = confirmedOnly(kept.result, grounding, knowledge.general, ruled.call.language);
-        return this.saveAndAnswer(open, question, kept.result, grounding, prepared.context, prepared.summary, kept.broke,
+        const answered = await this.saveAndAnswer(open, question, kept.result, grounding, prepared.context, prepared.summary, kept.broke,
             { tools, unconfirmed: unconfirmed && kept.broke === null, cards: kept.broke === null ? cards : [] });
+        // Phase 4: "Remembered: …" points to the answer, and the automatic mode looks at it (not at an answer out of bounds)
+        const remembered = kept.broke === null ? await aiMemoryService().afterAnswer(memory, answered.message_id, { profile: usedProfile, tier: input.tier ?? null })
+            : aiMemoryService().answerOf(memory);
+        return { ...answered, memory: remembered };
     }
 }
 

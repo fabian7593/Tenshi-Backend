@@ -142,7 +142,7 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
 });
 
 const CONTEXT_EXAMPLE = {
-    user: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", email: "ana@example.com", name: "Ana Ejemplo" },
+    user: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", email: "owner@example.com", name: "Example Owner" },
     role: { code: "admin", name: "Administrator", description: "Manages an organization: its members, invitations, roles inside it, billing and settings.", level: 60, system_key: "admin" },
     organization: { id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", name: "Example Inc.", role: "admin", closes_at: null, kind: "standard" },
     agency_access: null,

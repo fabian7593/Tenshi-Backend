@@ -19,7 +19,11 @@ const AUTH_MESSAGES: Record<McpAuthFailure, string> = {
     expired: "The MCP token is not valid",
     user_inactive: "The MCP token is not valid",
     no_permission: "Your role cannot connect MCP clients (it needs the permission mcp.connect)",
+    organization_off: "Your company does not let its people connect their own AI now (its owner or an admin can turn it on)",
 };
+
+/** The refusals that say what is missing (403); every other one is only "not valid" (401). */
+const FORBIDDEN_REASONS: ReadonlyArray<McpAuthFailure> = ["no_permission", "organization_off"];
 
 /** The id of the message of a request (to answer an error to it), or null. */
 function idOf(body: unknown): string | number | null {
@@ -58,8 +62,9 @@ export default class McpProtocolController extends ActionController {
                     });
                 }
                 res.setHeader("WWW-Authenticate", 'Bearer realm="mcp"');
-                const status = result.reason === "no_permission" ? 403 : 401;
-                const code = result.reason === "no_permission" ? JSON_RPC_ERRORS.FORBIDDEN : JSON_RPC_ERRORS.UNAUTHORIZED;
+                const forbidden = FORBIDDEN_REASONS.includes(result.reason);
+                const status = forbidden ? 403 : 401;
+                const code = forbidden ? JSON_RPC_ERRORS.FORBIDDEN : JSON_RPC_ERRORS.UNAUTHORIZED;
                 res.status(status).json(rpcError(idOf(req.body), code, AUTH_MESSAGES[result.reason]));
                 return;
             }

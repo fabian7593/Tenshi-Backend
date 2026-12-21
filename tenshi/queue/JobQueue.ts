@@ -61,6 +61,13 @@ export interface EnqueueOptions extends JobTypeOptions {
     idempotencyKey?: string | null;
     /** The manager of a transaction in course: the job is written inside it */
     manager?: EntityManager | null;
+    /**
+     * A task a person started (an import, an export, a report): it shows in their My tasks, and only in the company it
+     * was started in. Leave it out for the work of the system (emails, webhooks): nobody sees those but the super admin.
+     */
+    startedBy?: { userId: string; organizationId: string | null } | null;
+    /** What the task is about, in words for that person ("customers.csv"); 200 characters at most */
+    title?: string | null;
 }
 
 /** The answer of enqueue(): the job, and whether it is new (false = the idempotency key existed). */
@@ -129,6 +136,9 @@ export class JobQueue {
             maxAttempts,
             runAt,
             idempotencyKey: key,
+            userId: options.startedBy?.userId ? String(options.startedBy.userId).slice(0, 100) : null,
+            organizationId: options.startedBy?.organizationId ? String(options.startedBy.organizationId).slice(0, 36) : null,
+            title: options.title ? String(options.title).slice(0, 200) : null,
         });
         return { id: job.id, created, job };
     }

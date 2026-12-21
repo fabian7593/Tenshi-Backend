@@ -289,6 +289,8 @@ Turning **on** a module that this process did not load at start also needs a res
 
 In code, `isFeatureEnabled("new_dashboard", { id, role })`, or protect a route with `requireFeature("new_dashboard")` (`tenshi/middlewares/FeatureFlagMiddleware.ts`): when off, the route answers a 404, as if it did not exist.
 
+**The Feature flags screen (phase 4).** `GET /features/flags` (permission `module.read`, the same as the Modules screen: of the platform, never the admin of a company) lists every flag of `FEATURE_FLAGS` and every feature of a plan, described: `reach` is `off`, `everyone`, `some` (some roles, some people, a share and/or the plans that include it) or `plans_only` (only in a plan). It names the roles and the plans in the language of the request and counts the people of `USERS`, never their ids. It is read only on purpose: a flag changes in the configuration of the project, reviewed like code, so nobody turns on half a feature from a screen. Example: an online course SaaS tests a new player with 20 % of the students; the super admin sees "New player: some people, 20 % of the people" and knows where it is decided.
+
 ### Health
 
 `tenshi/builtin/health/routers/HealthRoutes.ts`. The module sets `mountsBeforeSecurity: true`, so the routes are before the maintenance mode, the rate limit, the JWT and the API key. They are protocol routes, marked `noProbe()` in the contract generator. `/ready` waits at most 2 seconds for the database. During a graceful shutdown (SIGTERM) it answers `503 shutting_down`, so the balancer stops sending traffic while the requests in course finish.
@@ -345,6 +347,8 @@ The table `units_dynamic_central`: `code`, `name`, `type`, `father_code`, `value
 | `test/e2e/Platform.e2e.test.ts` | `GET /health (liveness, no database) and GET /ready (database ping) need no JWT nor API key`; `while shutting down /ready answers 503 and the pool is closed at the end`. |
 | `test/e2e/ModulesReview.e2e.test.ts` | `udc: the types come from the modules and UDC.TYPES (checked on create and edit), metadata is a JSON object`. |
 | `test/e2e/Cache.e2e.test.ts` | `the lists of the UDC are served from the cache, and every change shows at once`. |
+| `test/e2e/EmailOperations.e2e.test.ts` | `describes each feature flag in words, without the ids of the people`. |
+| `test/unit/EmailOperations.test.ts` | `feature flags described for people`. |
 
 ## 7. For interviews
 

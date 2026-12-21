@@ -1,4 +1,4 @@
-import { AIConfig, AIProviderConnectionConfig, AI_APP_LEVELS, AI_CHAT_PICKERS, AI_EXAM_AUTO, AI_EXAM_MODES, AI_KNOWLEDGE_MODES, AI_RULES_HARMFUL, AI_USAGE_VISIBILITIES, AI_WEB_PROVIDERS } from "tenshi/config/ConfigManager";
+import { AIConfig, AIProviderConnectionConfig, AI_APP_LEVELS, AI_CHAT_PICKERS, AI_EXAM_AUTO, AI_EXAM_MODES, AI_KNOWLEDGE_MODES, AI_MEMORY_MODES, AI_RULES_HARMFUL, AI_USAGE_VISIBILITIES, AI_WEB_PROVIDERS } from "tenshi/config/ConfigManager";
 
 /*
     How a profile of the configuration becomes the settings of one provider.
@@ -146,7 +146,14 @@ export function aiConfigProblems(ai: AIConfig): string[] {
     if (!(AI_USAGE_VISIBILITIES as readonly string[]).includes(ai.USAGE.CUSTOMERS_SEE)) {
         problems.push(`AI.USAGE.CUSTOMERS_SEE must be one of ${AI_USAGE_VISIBILITIES.join(", ")} (it is "${ai.USAGE.CUSTOMERS_SEE}")`);
     }
-    return [...problems, ...tierConfigProblems(ai), ...pickerConfigProblems(ai), ...marginConfigProblems(ai), ...knowledgeConfigProblems(ai), ...rulesConfigProblems(ai), ...agentConfigProblems(ai)];
+    return [...problems, ...tierConfigProblems(ai), ...pickerConfigProblems(ai), ...marginConfigProblems(ai), ...knowledgeConfigProblems(ai), ...rulesConfigProblems(ai), ...agentConfigProblems(ai), ...memoryConfigProblems(ai)];
+}
+
+/** Phase 4: the mode of the memory across conversations must be one Tenshi knows (a typo never keeps what it should not). */
+function memoryConfigProblems(ai: AIConfig): string[] {
+    const mode = ai.MEMORY?.MODE;
+    if (mode === undefined || (AI_MEMORY_MODES as readonly string[]).includes(mode)) return [];
+    return [`AI.MEMORY.MODE must be one of ${AI_MEMORY_MODES.join(", ")} (it is "${mode}")`];
 }
 
 /** 3.1.19: the policy defaults and the search of the web must be ones Tenshi knows, and leave something to answer with. */

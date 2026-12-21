@@ -28,15 +28,15 @@ No confundas las dos palabras:
 
 ### Ejemplo: un SaaS personal que quiere equipos (`per-user`)
 
-- **Antes.** Un registro de hábitos con tres clientes: Ana, Luis y Marta. Cada uno tiene su plan, sus créditos y sus hábitos. No hay empresas.
+- **Antes.** Un registro de hábitos con tres clientes. Cada uno tiene su plan, sus créditos y sus hábitos. No hay empresas.
 - **Corres.** `npm run tenancy:to-multi -- --strategy=per-user`, luego pones `TENANCY.MODE` en `"multi"` y reinicias.
-- **Después.** Tres empresas, llamadas Ana, Luis y Marta. Cada cliente es el **dueño** de su empresa y puede invitar gente. El plan, los créditos y los datos de cada cliente pasan a la empresa de ese cliente. Tú, el super admin, no recibes empresa: operas la plataforma. Lo que no tiene un dueño claro no se toca y sale en pantalla para que decidas.
+- **Después.** Tres empresas, una por cliente, cada una con el nombre de su cliente. Cada cliente es el **dueño** de su empresa y puede invitar gente. El plan, los créditos y los datos de cada cliente pasan a la empresa de ese cliente. Tú, el super admin, no recibes empresa: operas la plataforma. Lo que no tiene un dueño claro no se toca y sale en pantalla para que decidas.
 
 ### Ejemplo: una app interna que necesita empresas (`shared`)
 
 - **Antes.** Una herramienta que usan las 12 personas de una empresa. El jefe es el super admin.
-- **Corres.** `npm run tenancy:to-multi -- --strategy=shared --owner=jefe@acme.test --name="Acme"`, luego pones `TENANCY.MODE` en `"multi"` y reinicias.
-- **Después.** Una empresa, «Acme», con las 12 personas como miembros (con los mismos roles de antes) y el jefe como dueño. Todos los datos y el plan son de Acme. Desde ahora se pueden crear más empresas.
+- **Corres.** `npm run tenancy:to-multi -- --strategy=shared --owner=jefe@empresa.test --name="La empresa"`, luego pones `TENANCY.MODE` en `"multi"` y reinicias.
+- **Después.** Una empresa, «La empresa», con las 12 personas como miembros (con los mismos roles de antes) y el jefe como dueño. Todos los datos y el plan son de ella. Desde ahora se pueden crear más empresas.
 
 ¿No estás seguro? Elige `personal`: puedes pasar a `multi` después sin perder datos ([sección 9](#9-cambiar-la-forma-después)). El detalle técnico empieza en la sección 1.
 
@@ -139,7 +139,7 @@ Todos están bajo `TENANCY` en `tenshi-config.json`. Aplican solo en `multi` (`G
 | `SEATS` | `true` | El límite `members` del plan cuenta miembros más invitaciones pendientes. Necesita `billing`. |
 | `ORG_CUSTOM_ROLES` | `false` | Cada empresa edita sus plantillas de rol y crea roles propios. |
 | `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, nombre para mostrar) o `white_label` (además oculta «powered by», un slug, el nombre del remitente). [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1). |
-| `CUSTOM_DOMAINS` | `false` | Una empresa con marca blanca abre la aplicación en un dominio suyo (`app.acme.com`). Necesita `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q). |
+| `CUSTOM_DOMAINS` | `false` | Una empresa con marca blanca abre la aplicación en un dominio suyo (`app.agency.com`). Necesita `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q). |
 | `SUB_ACCOUNTS` | `false` | La forma agencia: espacios de cliente bajo una empresa. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-cliente-21l2). |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (paga la agencia) o `each` (paga cada espacio). Solo se lee con `SUB_ACCOUNTS` encendido. |
 | `AGENCY_OWNER_ACCESS` | `"all"` | `all`: el primer espacio le da al rol dueño de la agencia el rol admin en todos los espacios (una regla editable); `none`: ninguna regla hasta que alguien escriba una. Solo se lee con `SUB_ACCOUNTS` encendido. |

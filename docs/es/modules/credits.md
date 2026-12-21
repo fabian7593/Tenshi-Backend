@@ -245,7 +245,7 @@ Paso a paso:
 
 - **Se acabaron, una vez.** La primera llamada que no alcanza les avisa, y no se manda nada más hasta que entren créditos otra vez. No se manda mientras una compra automática viene en camino. Cuando hay una encendida pero no puede ayudar, el aviso dice por qué: llegó a su `max_per_month`, o a su `overage_limit`. El miembro que estaba usando la IA no recibe aviso, porque lo lee en la pantalla; el dueño estaba en otra parte. Sin empresas es la misma persona, así que no hay aviso.
 - **Vencen pronto, una vez por paquete.** `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = apagado) dice cuántos días antes. De un paquete que dura 25 días se avisa en el último tercio de su vida, no el día en que se compra. Los paquetes que vencen juntos van en un solo aviso. Los créditos mensuales de un plan nunca se avisan: vuelven cada mes, y un aviso cada mes es ruido.
-- *Ejemplo.* A Acme le quedan 3 créditos y una pregunta necesita 12. Ana, que preguntó, ve «no quedan créditos». Luis, el dueño, recibe «Acme se quedó sin créditos de IA» con un botón que abre los créditos de Acme, aunque estuviera trabajando en otra empresa suya.
+- *Ejemplo.* A una panadería le quedan 3 créditos y una pregunta necesita 12. El miembro que preguntó ve «no quedan créditos». El dueño recibe «La panadería se quedó sin créditos de IA» con un botón que abre los créditos de la panadería, aunque estuviera trabajando en otra empresa suya.
 
 Todos los avisos de tu SaaS y cómo escribirlos con tus palabras: [qué avisos manda tu SaaS](notifications-and-email.md#qué-avisos-manda-tu-saas-3127).
 
@@ -265,7 +265,7 @@ Todos los avisos de tu SaaS y cómo escribirlos con tus palabras: [qué avisos m
 | Que la empresa nunca gaste más que su presupuesto, pase lo que pase | `wallet`: el presupuesto de un mes | 2 000 créditos al mes para toda la panadería |
 | Que cada vendedor tenga su parte, así una persona no se lo usa todo | `role` `sales`: 300 | cada persona de Ventas, 300 al mes |
 | Que los clientes de un portal no usen IA | `role` `client`: 0 | «sin IA» para ese rol |
-| Que una persona tenga más (o menos) que su rol | `user`: esa persona, 800 | Lucía tiene 800 en vez de 300 |
+| Que una persona tenga más (o menos) que su rol | `user`: esa persona, 800 | Quien más la usa tiene 800 en vez de 300 |
 | Sin límites: el saldo es el único límite | nada (lo de siempre) | un equipo pequeño que se tiene confianza |
 
 Topes por rol con una excepción por persona es lo que hacen Microsoft 365 Copilot y GitHub Copilot para empresas; un presupuesto para toda la cuenta es lo que OpenAI y Anthropic ofrecen como límite de gasto mensual.

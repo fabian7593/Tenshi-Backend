@@ -39,7 +39,7 @@ for you. The guides below explain the *why* of each area; this page is only the 
   [QUEUE](#queue) · [WEBHOOKS](#webhooks) · [MCP](#mcp) · [FEATURE_FLAGS](#feature_flags) ·
   [PREFERENCES](#preferences) · [UDC](#udc) · [PLANS](#plans) · [CREDITS](#credits) · [CACHE](#cache) ·
   [UPLOADS](#uploads) · [OPENAPI](#openapi) · [PAYMENTS](#payments) · [REPORTS](#reports) ·
-  [SCHEDULES](#schedules) · [Removed keys](#removed-keys)
+  [SCHEDULES](#schedules) · [CUSTOMER_CHAT](#customer_chat) · [Removed keys](#removed-keys)
 - [Process environment variables](#process-environment-variables)
 - [Related guides](#related-guides)
 
@@ -328,7 +328,7 @@ Defaults:
 |-------|---------|
 | **Core**, always on | `MODULES.audit`, `MODULES.auth`, `MODULES.config`, `MODULES.health`, `MODULES.logs`, `MODULES.privacy`, `MODULES.roles`, `MODULES.users` |
 | **On** when not named | `MODULES.billing`, `MODULES.cache`, `MODULES.document`, `MODULES.email`, `MODULES.notification`, `MODULES.openapi`, `MODULES.organizations` (it only works when `TENANCY.MODE` is `"multi"`), `MODULES.preferences`, `MODULES.queue`, `MODULES.udc`, `MODULES.uploads` |
-| **Off** when not named | `MODULES.ai`, `MODULES.credits`, `MODULES.embeddings`, `MODULES.mcp`, `MODULES.oauth`, `MODULES.payments`, `MODULES.prompts`, `MODULES.rag`, `MODULES.reports`, `MODULES.schedules`, `MODULES.semantic`, `MODULES.vector`, `MODULES.webhooks` |
+| **Off** when not named | `MODULES.ai`, `MODULES.credits`, `MODULES.customer_chat`, `MODULES.embeddings`, `MODULES.mcp`, `MODULES.oauth`, `MODULES.payments`, `MODULES.prompts`, `MODULES.rag`, `MODULES.reports`, `MODULES.schedules`, `MODULES.semantic`, `MODULES.vector`, `MODULES.webhooks` |
 
 The development file turns on `MODULES.ai`, `MODULES.rag`, `MODULES.prompts`, `MODULES.billing`,
 `MODULES.payments`, `MODULES.webhooks`, `MODULES.queue`, `MODULES.uploads`, `MODULES.openapi`, `MODULES.udc`,
@@ -558,7 +558,7 @@ Single or multi-tenant. See [Multi-tenant](modules/multi-tenant.md). `npm run se
 | `TENANCY.SUPPORT_ACCESS` | string (`off`, `read`, `write`) | `"read"` | live | — | What the platform console's "enter as support" (`POST /organization/support_session`) may do inside a company. `off`: the route answers `404` and open visits end at once. `read`: only `GET` and `HEAD` answer (`403 support_read_only` for the rest). `write`: everything the owner can do except `organization.transfer` and `organization.close`, every change audited with `via: "support"`. **Deployment config on purpose: no route or screen changes it**, so a stolen super admin account cannot widen its own access. A value that is not one of the three falls back to `read`. Shown in `saas.support_access` of `GET /app/capabilities` (`"off"` in single mode); `tenshi init` asks for it in multi mode (`--support-access=`). Which one to pick: [Multi-tenant](modules/multi-tenant.md), section 3.5. |
 | `TENANCY.SUPPORT_SESSION_MINUTES` | number (5 to 480) | `60` | live | — | How long a support visit lasts. After it, requests answer `401 support_visit_ended` and the refresh token is refused. Deployment config, never a screen. Shown in `saas.support_session_minutes` of `GET /app/capabilities`, so a web can say how long the visit lasts. |
 | `TENANCY.ORG_BRANDING` | string | `"off"` | live | — | The branding of a company (`multi` mode only): `off` nothing, `basic` logo, accent color, display name and its name in the invitation emails, `white_label` also hides "powered by", gives a slug and a public read, and the sender name of its emails. A plan needs the feature `branding` / `white_label` when billing is on. See [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1). |
-| `TENANCY.CUSTOM_DOMAINS` | boolean | `false` | live | — | A company with white label may open the whole app on a domain of its own (`app.acme.com`). Only with `ORG_BRANDING: "white_label"` and a `CUSTOM_DOMAIN_TARGET`: anything else stops the start (and a live change is refused). A plan needs the feature `custom_domain` when billing is on. Turning it off deletes nothing. See [Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q). |
+| `TENANCY.CUSTOM_DOMAINS` | boolean | `false` | live | — | A company with white label may open the whole app on a domain of its own (`app.agency.com`). Only with `ORG_BRANDING: "white_label"` and a `CUSTOM_DOMAIN_TARGET`: anything else stops the start (and a live change is refused). A plan needs the feature `custom_domain` when billing is on. Turning it off deletes nothing. See [Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q). |
 | `TENANCY.CUSTOM_DOMAIN_TARGET` | string | `""` | live | — | The name the customers point their domain to with a CNAME (`domains.mysaas.com`): a name of yours whose DNS leads to the server of your front end. A host name, without `https://` nor a path. Required with `CUSTOM_DOMAINS`. Changing it changes the record every customer must have: keep the old one working. |
 | `TENANCY.SUB_ACCOUNTS` | boolean | `false` | live | — | The agency shape (`multi` only): a company has client workspaces, and its team enters them through rules. Off: nothing exists and the routes answer `404 sub_accounts_off`. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). |
 | `TENANCY.MAX_CLIENT_WORKSPACES` | number (0 to 10000) | `25` | live | — | The most client workspaces one agency may have when the billing module is **off** (with billing on, the plan limit `client_workspaces` decides, in both billing modes). `0` = no limit. Over it: `402 client_workspaces_limit`. Only read with `SUB_ACCOUNTS` on. |
@@ -603,6 +603,7 @@ See [Notifications and email](modules/notifications-and-email.md).
 | `EMAIL.USE_QUEUE` | boolean | `false` | live | — | `true` = emails become jobs of the durable queue (`email.send`) with retries. Needs `MODULES.queue`. |
 | `EMAIL.WELCOME_EMAIL` | boolean | `false` | live | `TENSHI__EMAIL__WELCOME_EMAIL` | `true` = a welcome email goes out the first time an account is confirmed. |
 | `EMAIL.NEW_DEVICE_ALERT` | boolean | `false` | live | `TENSHI__EMAIL__NEW_DEVICE_ALERT` | `true` = a login from a user agent the user has not used before sends a "new login" email (never on the first login of an account). |
+| `EMAIL.ANNOUNCEMENT_CONSENT` | string | `""` | live | — | The type of consent (`PRIVACY.CONSENT_TYPES`, table `consents`) a person must have given to get the announcements of the super admin. Empty = everybody who did not unsubscribe from the news. A type nobody has given means nobody gets them. |
 | `EMAIL.BRAND` | object | see below | live | — | The look of every email. Keys: `NAME` (default `COMPANY.NAME`), `LOGO_URL` (optional http(s) image; without it the name is text), `ACCENT` (button color, default `"#38BDF8"`), `ACCENT_TEXT` (`"auto"` picks black or white, whichever has more WCAG contrast over `ACCENT`; or a fixed hex color), `HEADER_BACKGROUND` (default `"#05070A"`) and `FOOTER_TEXT`. `config check` fails on a color that is not `#RRGGBB`, on a fixed `ACCENT_TEXT` under 4.5:1 contrast and on a `LOGO_URL` that is not http(s). |
 | `EMAIL.LINKS` | object | see below | live | — | Where the buttons of the emails lead. `MODE`: `"frontend"` (default: `COMPANY.FRONT_END_HOST` plus a path) or `"backend"` (the routes of this server, for a project without front end). Paths with `{token}`: `CONFIRM_ACCOUNT` (`/confirm/{token}`), `RESET_PASSWORD` (`/reset-password/{token}`), `CONFIRM_EMAIL` (`/confirm-email/{token}`), `UNSUBSCRIBE` (`/unsubscribe/{token}`), `ACCEPT_INVITATION` (`/accept-invitation/{token}`); `FORGOT_PASSWORD` (`/forgot-password`, no token), `LOGIN` (default `COMPANY.LOGIN_URL`), `BILLING` (`/billing`, the page where the owner pays: the "Pay now" button of the notice to pay each period), `PLANS` (`/billing/plans`, the button of the notice that something was paused because the plan got smaller), `COMPANIES` (`/account/companies`, where a person sees the companies they belong to: the notices about their access and about the owner of a company), `BRAND` (`/org/brand`, the page of the brand and the custom domain), `CREDITS` (3.1.27, `/credits`, the page of the AI credits: the notices that they ran out or will expire) and `REVIEW_PAYMENT` (3.1.27, `/platform/payments/{id}`, the page of one payment for the people of the platform: a transfer to review, or a payment that needs a person; `{id}` is the number of the payment). A notice about one company opens its page through `/open?company=<id>&to=<path>`, so your front end needs that page when a person can have several companies. A full http(s) address is used as it is. The same buttons go to the bell of the app (`action_url` of `GET /usernotification/mine`) as a path, so the person stays on the domain they are in. `config check` warns when the mode is `"frontend"` without an http(s) `COMPANY.FRONT_END_HOST`, or a path has no `{token}`. |
 
@@ -681,6 +682,8 @@ For example, the cap of credits of an agent is `"AI": { "AGENTS": { "DEFAULT_MAX
 | `AI.CHAT.PICKER` | `tiers` / `models` | `tiers` | live | — | 3.2.2: what a person picks in the chat. `tiers`: a level, Standard or Advanced AI, and the models stay hidden. `models`: one of the models of `AI.TIERS`, each with what it costs next to the first one (×1, ×4). One of the two, never both; any other value stops the start. See [AI and agents](modules/ai-and-agents.md). |
 | `AI.CHAT.MAX_ATTACHMENTS` | number | `5` (`0` allowed) | live | — | 3.1.9: the files one conversation keeps at a time (module `rag`); one more answers `409`. `0` turns the attachments off. |
 | `AI.INSTRUCTIONS.SPACE_MAX_CHARS`, `AI.INSTRUCTIONS.PERSON_MAX_CHARS` | number | `4000`, `1500` | live | — | 3.1.17: the longest instructions of the chat of a space (a company, an agency, a client workspace) and of a person. They go with every question, so each character is paid again in every message. |
+| `AI.MEMORY.MODE` | `off` / `explicit` / `automatic` | `explicit` | live | — | Phase 4: the memory across conversations. `off`: nothing is kept nor used, its routes answer `404`. `explicit`: only what the person asks ("remember that…", "Remember this"). `automatic`: also what the AI proposes after an answer, a small call charged in credits. Each person still turns it on (off by default) and a company may turn it off for its people. Another value is refused at start. |
+| `AI.MEMORY.MAX_ITEMS`, `AI.MEMORY.MAX_CHARS_PER_ITEM`, `AI.MEMORY.MAX_CHARS_IN_PROMPT` | number | `50`, `300`, `2000` | live | — | Phase 4: the most memories a person keeps in each company, the longest one (at most `1000`), and the characters of them that go with each question (the most used first, or the most related with the module `embeddings`). They are paid again in every message, like the instructions. |
 | `AI.TASKS.SAMPLES` | list | `["team-summary", "invite-person", "write-email", "ask-files"]` | live | — | 3.1.24: the tasks in cards of Tenshi that are on (`GET /ai/tasks`); `[]` turns them off. The ones of your SaaS (`registerAITask`) do not go here. |
 | `AI.TASKS.MAX_PERSON`, `AI.TASKS.MAX_COMPANY` | number | `50`, `100` | live | — | 3.1.24: the most tasks a person and a company keep; one more answers `409` (`too_many_tasks`). |
 | `AI.KNOWLEDGE.DEFAULTS.<KIND>.MODE`, `.DEFAULT` | `off` / `on` / `choice`, boolean | `SOURCES` and `GENERAL` `choice` on, `WEB` `choice` off | live | — | 3.1.19: what the AI may use when a company never chose (and the only policy in single mode): `SOURCES` (the files of the company and the ones attached), `GENERAL` (what the model knows) and `WEB` (a search of the web). `off` and `on` lock the kind; `choice` leaves it to each person, starting with `DEFAULT`. A company changes it with `PUT /ai/knowledge` (permission `ai.knowledge`). At least one kind must not be `off`. |
@@ -848,7 +851,7 @@ Social login. See [Authentication and OAuth](modules/auth.md). The module `oauth
 | `OAUTH.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of the social login routes per client. |
 | `OAUTH.RATE_LIMIT.MAX_REQUESTS` | number | `30` | live | — | Requests inside the window. |
 | `OAUTH.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
-| `OAUTH.PROVIDERS.<NAME>.ENABLED` | boolean | `false` | live | — | Turns one provider on (`GOOGLE`, `GITHUB`, `LINKEDIN`, or any provider the project registered with `registerOAuthProvider`: its name in capitals, `-` written `_`, so `acme-id` is `ACME_ID`). Off = its routes answer 404. The three `TENSHI_OAUTH_<NAME>_*` variables work for every registered provider. |
+| `OAUTH.PROVIDERS.<NAME>.ENABLED` | boolean | `false` | live | — | Turns one provider on (`GOOGLE`, `GITHUB`, `LINKEDIN`, or any provider the project registered with `registerOAuthProvider`: its name in capitals, `-` written `_`, so `example-id` is `EXAMPLE_ID`). Off = its routes answer 404. The three `TENSHI_OAUTH_<NAME>_*` variables work for every registered provider. |
 | `OAUTH.PROVIDERS.<NAME>.CLIENT_ID` | string | `""` | live | `TENSHI_OAUTH_<NAME>_CLIENT_ID` | Client id of your app at the provider. |
 | `OAUTH.PROVIDERS.<NAME>.CLIENT_SECRET` | string (secret) | `""` | live | `TENSHI_OAUTH_<NAME>_CLIENT_SECRET` | Client secret. |
 | `OAUTH.PROVIDERS.<NAME>.REDIRECT_URI` | string (URL) | `""` | live | `TENSHI_OAUTH_<NAME>_REDIRECT_URI` | The callback of Tenshi registered at the provider: `<backend>/auth/oauth/<name>/callback`. |
@@ -920,7 +923,7 @@ Outgoing webhooks. See [Webhooks](modules/webhooks.md). The module `webhooks` is
 
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|
-| `WEBHOOKS.EVENTS` | string array | `payment.succeeded`, `payment.failed`, `payment.refunded`, `subscription.activated`, `subscription.renewed`, `subscription.past_due`, `subscription.canceled`, `subscription.expired` | live | — | Events of the event bus offered as webhooks. |
+| `WEBHOOKS.EVENTS` | string array | `payment.succeeded`, `payment.failed`, `payment.refunded`, `subscription.activated`, `subscription.renewed`, `subscription.past_due`, `subscription.canceled`, `subscription.expired`, `organization.member_added`, `organization.member_removed`, `organization.invitation_accepted`, `import.finished`, `import.failed`, `ai_run.waiting_approval`, `ai_run.finished`, `schedule.finished`, `schedule.failed`, `customer_chat.message_left` | live | — | Events of the event bus offered as webhooks (the catalog, `GET /webhooks/events`). An event of the app is declared with `declareWebhookEvent` and listed here. |
 | `WEBHOOKS.ENCRYPTION_KEY` | string (secret) | `""` | live | `TENSHI_WEBHOOKS_ENCRYPTION_KEY` | Encrypts the secrets of the endpoints. Required in production when the module is on. |
 | `WEBHOOKS.TIMEOUT_MS` | number | `10000` | live | — | The most one delivery may take. |
 | `WEBHOOKS.MAX_ATTEMPTS` | number | `6` | live | — | Attempts of one delivery (through the queue, with backoff). |
@@ -928,7 +931,10 @@ Outgoing webhooks. See [Webhooks](modules/webhooks.md). The module `webhooks` is
 | `WEBHOOKS.BLOCK_PRIVATE_NETWORKS` | `"auto"` or boolean | `"auto"` | live | — | SSRF guard: private, loopback and link-local addresses are refused (`auto` = only in production). |
 | `WEBHOOKS.ALLOWED_HOSTS` | string array | `[]` | live | — | Host names or IPs allowed even when they are private (lower-cased). |
 | `WEBHOOKS.RETENTION_DAYS` | number | `30` | live | — | Deliveries older than this are deleted daily (`0` = keep). |
-| `WEBHOOKS.MAX_ENDPOINTS_PER_USER` | number | `10` | live | — | Endpoints one user may register. |
+| `WEBHOOKS.MAX_ENDPOINTS_PER_USER` | number | `10` | live | — | Destinations one person may register without companies (and the platform, for the super admin). |
+| `WEBHOOKS.MAX_ENDPOINTS_PER_ORGANIZATION` | number | `10` | live | — | Destinations of one company, all its admins together. |
+| `WEBHOOKS.PAUSE_AFTER_FAILURES` | number | `20` | live | — | Deliveries failed in a row before a destination pauses by itself and its admins get a notice (`0` = never). |
+| `WEBHOOKS.BY_PLAN` | boolean | `true` | live | — | With billing on, only plans whose features include `webhooks` may use them (the super admin decides in the plan); `false` = everyone may. The destinations of the platform are never limited. |
 
 ### MCP
 
@@ -939,6 +945,7 @@ declare (at `POST /mcp` with an MCP token), and as an MCP client of the external
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|
 | `MCP.ENCRYPTION_KEY` | string (secret) | `""` | live | `TENSHI_MCP_ENCRYPTION_KEY` | Encrypts the credentials of the external MCP servers (empty = a server cannot have credentials). |
+| `MCP.SERVER.PUBLIC_URL` | string | `""` | live | — | The address MCP clients use to reach `POST /mcp` (`https://api.example.com/mcp`), shown on the screen "Connect your AI". Only an absolute `http(s)` address without a user or a password; anything else counts as empty. Empty: the web shows the address of the API it knows. |
 | `MCP.SERVER.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of the requests of one user to `POST /mcp`, on top of `SERVER.RATE_LIMIT`. |
 | `MCP.SERVER.RATE_LIMIT.MAX_REQUESTS` | number | `60` | live | — | Requests inside the window. |
 | `MCP.SERVER.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
@@ -1085,6 +1092,7 @@ limit `uploads.max_file_mb` in the database. See [Uploads (tus), files and impor
 | `UPLOADS.SIGNING_SECRET` | string (secret) | `""` (= derived from `JWT.MAIN_TOKEN.SECRET_KEY`) | live | `TENSHI_UPLOADS_SIGNING_SECRET` | Secret of the signed addresses of the local storage. |
 | `UPLOADS.IMPORT_BATCH_SIZE` | integer | `500` | live | — | Rows of a CSV import saved in one transaction. |
 | `UPLOADS.IMPORT_MAX_ERRORS` | integer | `500` (`0` allowed) | live | — | Row errors an import keeps in its report (the count of failed rows is always exact). |
+| `UPLOADS.IMPORT_PREVIEW_ROWS` | integer | `1000` (1 to 100000) | live | — | Rows the preview of an import reads and checks before anything is saved (`POST /imports/preview`): the person sees the rows that would fail and why. A bigger file is checked in full by the import itself. |
 | `UPLOADS.EXTRACT_MAX_MB` | number | `50` | live | — | Largest PDF or DOCX whose text is extracted (the file is read into memory). |
 | `UPLOADS.EXTRACT_MAX_CHARS` | integer | `2000000` | live | — | Characters of text kept per extraction. |
 
@@ -1219,6 +1227,19 @@ See [Schedules](modules/schedules.md). The module `schedules` is off when the fi
 | `SCHEDULES.RATE_LIMIT.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS` | true / false, number | `true`, `10`, `60` | live | — | How many times a person may press "run now" in that time. |
 
 The credits one time may use come from the agents: `AI.AGENTS.DEFAULT_MAX_CREDITS` (what is proposed) and `AI.AGENTS.MAX_CREDITS` (the most).
+
+### CUSTOMER_CHAT
+
+See [The chat for the customers of your customer](modules/customer-chat.md). The module `customer_chat` is off when the file does not name it, and it needs the modules `ai` and `rag`. What each company sets (greeting, color, sources, websites, its own monthly limit) is on its screen; these keys are what no company may go beyond.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `CUSTOMER_CHAT.BY_PLAN` | true / false | `true` | live | — | With the module `billing` on, a company has the chat only when its plan lists the feature `customer_chat`; the limit `customer_chat_conversations_per_month` of the plan caps its month. `false`: every company, without the feature. |
+| `CUSTOMER_CHAT.MAX_MESSAGE_CHARS` | number | `500` | live | — | The longest message of a visitor (50 to 4000); a longer one answers `400` (`too_long`). |
+| `CUSTOMER_CHAT.MAX_MESSAGES_PER_CONVERSATION` | number | `30` | live | — | The messages of a visitor in one conversation (at most 200); after them the chat only offers to leave an email. |
+| `CUSTOMER_CHAT.MAX_ORIGINS` | number | `10` | live | — | The websites one company may list (at most 50). |
+| `CUSTOMER_CHAT.KEEP_DAYS` | number | `90` | live | — | The days a conversation stays after its last message; the daily job `tenshi:purge-customer-chat` deletes older ones. `0`: always. |
+| `CUSTOMER_CHAT.RATE_LIMIT.VISITOR`, `.ADDRESS` (`.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS`) | true / false, number | `true`, `10`, `60` and `true`, `30`, `60` | live | — | The messages of one visitor and of one address (IP) in that time, on top of `SERVER.RATE_LIMIT`; one more answers `429` (`too_many`). |
 
 ### Removed keys
 

@@ -4,6 +4,7 @@ import '@index/appModules';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { claimEveryModule } from '@TenshiJS/openapi/OpenApiService';
+import { routeRegistry } from '@TenshiJS/openapi/RouteRegistry';
 import { buildOpenApiDocument } from '@TenshiJS/openapi/OpenApiBuilder';
 import { PostmanScenarios, postmanFromOpenApi } from './PostmanFromOpenApi';
 import { clientFromOpenApi } from './TypeScriptClient';
@@ -41,8 +42,10 @@ export async function fullOpenApiDocument() {
     const switches = { ...config.MODULES };
     moduleRegistry.list().forEach(definition => { config.MODULES[definition.name] = true; });
     try {
-        claimEveryModule();
-        return await buildOpenApiDocument();
+        // In the order the modules are registered, whatever claimed first (a test app mounts health before the rest)
+        const claimed = claimEveryModule();
+        const others = routeRegistry.claimedModules().filter(name => !claimed.includes(name));
+        return await buildOpenApiDocument({ modules: [...claimed, ...others] });
     } finally {
         config.MODULES = switches;
     }

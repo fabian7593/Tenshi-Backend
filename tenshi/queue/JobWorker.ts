@@ -8,6 +8,7 @@ import { PermanentJobError } from "tenshi/queue/JobErrors";
 import { backoffDelayMs } from "tenshi/queue/Backoff";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { isModuleActive } from "tenshi/modules/ModuleRegistry";
+import { settledOutcomeOf } from "tenshi/queue/TaskKinds";
 
 /*
     The worker of one process: it takes jobs from the table and runs their handlers.
@@ -166,7 +167,9 @@ export class JobWorker {
                 throw new Error(`No handler is registered for the job type "${job.type}" in this process (jobQueue.register)`);
             }
             await registered.handler(JSON.parse(job.payload), context);
-            await this.repository.complete(job.id, this.workerId);
+            const completed = await this.repository.complete(job.id, this.workerId);
+            // Phase 4: an import that failed as a whole ended well for the queue; the person must read "failed"
+            if (completed) await this.settleOutcome(job);
         } catch (error) {
             const permanent = error instanceof PermanentJobError;
             const retryAt = !permanent && attempt < maxAttempts
@@ -180,6 +183,16 @@ export class JobWorker {
             }
         } finally {
             clearInterval(heartbeat);
+        }
+    }
+
+    /** Keeps "failed" in jobs.outcome when the work of [job] failed as a whole (never fails the job: it already ended). */
+    private async settleOutcome(job: Job): Promise<void> {
+        try {
+            const outcome = await settledOutcomeOf(job);
+            if (outcome !== null) await this.repository.setOutcome(job.id, outcome);
+        } catch {
+            // The task still shows its state from its outcome when it is read
         }
     }
 

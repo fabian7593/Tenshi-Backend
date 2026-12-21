@@ -7,7 +7,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 
 | Module | Kind | Needs | Routes | Tables |
 |--------|------|-------|--------|--------|
-| config | core | - | 0 | 1 |
+| config | core | - | 1 | 1 |
 | health | core | - | 2 | 0 |
 | auth | core | - | 28 | 3 |
 | oauth | optional | - | 7 | 1 |
@@ -16,15 +16,15 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | organizations | optional, on by default | - | 65 | 7 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 20 | 2 |
-| logs | core | - | 2 | 1 |
-| email | optional, on by default | - | 6 | 0 |
+| logs | core | - | 3 | 1 |
+| email | optional, on by default | - | 12 | 1 |
 | document | optional, on by default | - | 9 | 1 |
 | audit | core | - | 1 | 1 |
 | privacy | core | - | 6 | 1 |
 | cache | optional, on by default | - | 3 | 0 |
-| queue | optional, on by default | - | 4 | 1 |
-| webhooks | optional | queue | 10 | 2 |
-| preferences | optional, on by default | - | 3 | 1 |
+| queue | optional, on by default | - | 5 | 1 |
+| webhooks | optional | queue | 11 | 2 |
+| preferences | optional, on by default | - | 4 | 1 |
 | billing | optional, on by default | - | 42 | 18 |
 | payments | optional | billing, queue | 28 | 7 |
 | credits | optional | billing | 28 | 9 |
@@ -32,13 +32,14 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
 | prompts | optional | - | 13 | 2 |
-| ai | optional | - | 59 | 10 |
+| ai | optional | - | 69 | 12 |
 | rag | optional | queue | 12 | 3 |
 | reports | optional | - | 10 | 1 |
 | schedules | optional | queue | 8 | 2 |
-| uploads | optional, on by default | document, queue | 17 | 3 |
+| uploads | optional, on by default | document, queue | 21 | 3 |
 | openapi | optional, on by default | - | 3 | 0 |
-| mcp | optional | - | 13 | 2 |
+| mcp | optional | - | 16 | 3 |
+| customer_chat | optional | ai, rag | 10 | 3 |
 
 ## config
 
@@ -46,10 +47,13 @@ The configuration (hot reload) and the state of the modules
 
 - folder: `tenshi/builtin/config`
 - module: ConfigModule.ts
+- routers: ModulesRoutes.ts
+- controllers: ModulesController.ts
 - tests: test/unit/ConfigReload.test.ts, test/e2e/HotReload.e2e.test.ts
 - events: config.changed
 - tables: tenshi_modules
-- routes: -
+- routes (who may call them):
+  - GET /app/modules [module.read]
 
 ## health
 
@@ -326,8 +330,9 @@ The logs of the backend and of the requests
 
 - folder: `tenshi/builtin/log`
 - module: LogsModule.ts
-- routers: LogRoutes.ts
+- routers: LogRoutes.ts, LogSearchRoutes.ts
 - controllers: LogController.ts
+- services: LogSearchService.ts
 - repositories: LogRepository.ts
 - tests: test/unit/BarridoModules.test.ts, test/integration/UserAndLogs.test.ts
 - events: -
@@ -335,6 +340,7 @@ The logs of the backend and of the requests
 - routes (who may call them):
   - POST /Log/add [log.create]
   - GET /Log/get_by_filters [role:LOG]
+  - GET /logs [log.get_all]
 
 ## email
 
@@ -342,16 +348,22 @@ Send emails to the users from the API
 
 - folder: `tenshi/builtin/email`
 - module: EmailModule.ts
-- routers: EmailRoutes.ts
-- controllers: EmailController.ts
-- services: EmailDeliveryService.ts, UserEmailService.ts
+- routers: EmailOperationsRoutes.ts, EmailRoutes.ts
+- controllers: EmailController.ts, EmailOperationsController.ts
+- services: AnnouncementService.ts, EmailDeliveryService.ts, EmailStatusService.ts, UserEmailService.ts
 - tests: test/unit/EmailTransporters.test.ts, test/e2e/EmailProviders.e2e.test.ts
-- events: -
-- tables: -
+- events: email.announcement_sent
+- tables: email_announcements
 - routes (who may call them):
+  - GET /email/announcements [send_mail.create]
+  - GET /email/announcements/audiences [send_mail.create]
+  - POST /email/announcements/preview [send_mail.create]
+  - POST /email/announcements/send [send_mail.create]
   - POST /email/resubscribe/{token} [public]
   - POST /email/send_email [role:SEND_MAIL]
   - POST /email/send_email_all_users [role:SEND_MAIL]
+  - GET /email/settings [send_mail.create]
+  - POST /email/test [send_mail.create]
   - GET /email/unsubscribe/{token} [public]
   - POST /email/unsubscribe/{token} [public]
   - POST /email/webhooks/{provider} [public]
@@ -445,6 +457,7 @@ The durable job queue (retries, backoff, dead jobs)
   - GET /jobs/{id} [role:JOB]
   - POST /jobs/{id}/cancel [role:JOB]
   - POST /jobs/{id}/retry [role:JOB]
+  - GET /me/jobs [login]
 
 ## webhooks
 
@@ -454,20 +467,22 @@ Outgoing webhooks signed with HMAC, with retries
 - module: WebhooksModule.ts
 - routers: WebhookRoutes.ts
 - controllers: WebhookController.ts
+- services: WebhookNotices.ts, WebhookTenancy.ts
 - tests: test/unit/WebhookBasics.test.ts, test/e2e/Webhooks.e2e.test.ts
-- events: -
+- events: payment.succeeded, webhook.endpoint_paused
 - tables: webhook_deliveries, webhook_endpoints
 - routes (who may call them):
-  - POST /webhooks/deliveries/{id}/redeliver [role:WEBHOOK]
-  - GET /webhooks/endpoints [role:WEBHOOK]
-  - POST /webhooks/endpoints [role:WEBHOOK]
-  - DELETE /webhooks/endpoints/{id} [role:WEBHOOK]
-  - GET /webhooks/endpoints/{id} [role:WEBHOOK]
-  - PUT /webhooks/endpoints/{id} [webhook.update]
-  - GET /webhooks/endpoints/{id}/deliveries [role:WEBHOOK]
-  - POST /webhooks/endpoints/{id}/ping [role:WEBHOOK]
-  - POST /webhooks/endpoints/{id}/rotate_secret [role:WEBHOOK]
-  - GET /webhooks/events [role:WEBHOOK]
+  - GET /webhooks/deliveries/{id} [webhook.manage]
+  - POST /webhooks/deliveries/{id}/redeliver [webhook.manage]
+  - GET /webhooks/endpoints [webhook.manage]
+  - POST /webhooks/endpoints [webhook.manage]
+  - DELETE /webhooks/endpoints/{id} [webhook.manage]
+  - GET /webhooks/endpoints/{id} [webhook.manage]
+  - PUT /webhooks/endpoints/{id} [webhook.manage]
+  - GET /webhooks/endpoints/{id}/deliveries [webhook.manage]
+  - POST /webhooks/endpoints/{id}/ping [webhook.manage]
+  - POST /webhooks/endpoints/{id}/rotate_secret [webhook.manage]
+  - GET /webhooks/events [webhook.manage]
 
 ## preferences
 
@@ -475,13 +490,14 @@ The preferences of each user and the feature flags
 
 - folder: `tenshi/builtin/preferences`
 - module: PreferencesModule.ts
-- routers: PreferenceRoutes.ts
-- controllers: PreferenceController.ts
+- routers: FeatureFlagRoutes.ts, PreferenceRoutes.ts
+- controllers: FeatureFlagController.ts, PreferenceController.ts
 - tests: test/unit/FeaturesAndPreferences.test.ts, test/e2e/PlatformAdmin.e2e.test.ts
 - events: -
 - tables: user_preferences
 - routes (who may call them):
   - GET /features [login]
+  - GET /features/flags [module.read]
   - GET /me/preferences [login]
   - PUT /me/preferences [login]
 
@@ -630,9 +646,9 @@ Vector support of MariaDB 11.7+ (the vectors of the module embeddings and of the
 
 - folder: `tenshi/builtin/ai`
 - module: AIModule.ts, VectorModule.ts
-- routers: AIRoutes.ts
-- controllers: AIController.ts
-- services: AIAppService.ts, AIAttachmentsService.ts, AIBasicService.ts, AIChatContext.ts, AIChatService.ts, AIExamService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIKnowledgeService.ts, AIRecordsService.ts, AIRulesService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts, AITaskService.ts, RunRulesHooks.ts
+- routers: AIMemoryRoutes.ts, AIRoutes.ts
+- controllers: AIController.ts, AIMemoryController.ts
+- services: AIAppService.ts, AIAttachmentsService.ts, AIBasicService.ts, AIChatContext.ts, AIChatService.ts, AIExamService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIKnowledgeService.ts, AIMemoryService.ts, AIRecordsService.ts, AIRulesService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts, AITaskService.ts, RunRulesHooks.ts
 - tests: test/unit/AIModule.test.ts, test/e2e/AI.e2e.test.ts
 - events: ai.conversation_shared, ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started
 - tables: ai_chunks
@@ -702,12 +718,12 @@ Chat, structured output, embeddings, agents and RAG
 
 - folder: `tenshi/builtin/ai`
 - module: AIModule.ts, VectorModule.ts
-- routers: AIRoutes.ts
-- controllers: AIController.ts
-- services: AIAppService.ts, AIAttachmentsService.ts, AIBasicService.ts, AIChatContext.ts, AIChatService.ts, AIExamService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIKnowledgeService.ts, AIRecordsService.ts, AIRulesService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts, AITaskService.ts, RunRulesHooks.ts
+- routers: AIMemoryRoutes.ts, AIRoutes.ts
+- controllers: AIController.ts, AIMemoryController.ts
+- services: AIAppService.ts, AIAttachmentsService.ts, AIBasicService.ts, AIChatContext.ts, AIChatService.ts, AIExamService.ts, AIFeedbackService.ts, AIFormService.ts, AIInstructionsService.ts, AIKnowledgeService.ts, AIMemoryService.ts, AIRecordsService.ts, AIRulesService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts, AITaskService.ts, RunRulesHooks.ts
 - tests: test/unit/AIModule.test.ts, test/e2e/AI.e2e.test.ts
-- events: ai.conversation_shared, ai.guardrail_blocked, ai_conversation.shared, ai_instructions.updated, ai_knowledge.updated, ai_model.exam_started, ai_rules.updated, ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started, ai_task.created, ai_task.deleted, ai_task.updated
-- tables: ai_conversation_shares, ai_conversations, ai_feedback, ai_instructions, ai_messages, ai_model_exams, ai_run_steps, ai_runs, ai_tasks, ai_usage
+- events: ai.conversation_shared, ai.guardrail_blocked, ai_conversation.shared, ai_instructions.updated, ai_knowledge.updated, ai_memory.company_updated, ai_model.exam_started, ai_rules.updated, ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started, ai_task.created, ai_task.deleted, ai_task.updated
+- tables: ai_conversation_shares, ai_conversations, ai_feedback, ai_instructions, ai_memories, ai_memory_switches, ai_messages, ai_model_exams, ai_run_steps, ai_runs, ai_tasks, ai_usage
 - routes (who may call them):
   - GET /ai/agents [role:AI]
   - POST /ai/chat [role:AI]
@@ -748,6 +764,16 @@ Chat, structured output, embeddings, agents and RAG
   - GET /ai/knowledge [role:AI]
   - PUT /ai/knowledge [role:AI]
   - GET /ai/margins [role:AI]
+  - DELETE /ai/memory [ai.memory]
+  - GET /ai/memory [ai.memory]
+  - POST /ai/memory [ai.memory]
+  - DELETE /ai/memory/{id} [ai.memory]
+  - PUT /ai/memory/{id} [ai.memory]
+  - GET /ai/memory/answers/{id} [ai.memory]
+  - PUT /ai/memory/chats/{id} [ai.memory]
+  - GET /ai/memory/company [ai.knowledge]
+  - PUT /ai/memory/company [ai.knowledge]
+  - PUT /ai/memory/switch [ai.memory]
   - GET /ai/rules [role:AI]
   - PUT /ai/rules [role:AI]
   - GET /ai/rules/stopped [role:AI]
@@ -828,7 +854,7 @@ Tasks of the AI and dashboards that run by themselves for each person
 - controllers: ScheduleController.ts
 - services: ScheduleNotices.ts, ScheduleService.ts, ScheduleStore.ts, ScheduleWorker.ts
 - tests: test/unit/Schedules.test.ts, test/e2e/Schedules.e2e.test.ts
-- events: schedule.created, schedule.deleted, schedule.updated
+- events: schedule.created, schedule.deleted, schedule.failed, schedule.finished, schedule.updated
 - tables: schedule_runs, schedules
 - routes (who may call them):
   - GET /schedules [schedule.use]
@@ -858,7 +884,10 @@ Large files: resumable uploads, downloads with Range, CSV imports and text extra
   - GET /imports [role:UPLOAD]
   - POST /imports [role:UPLOAD]
   - GET /imports/{id} [role:UPLOAD]
+  - GET /imports/{id}/errors.csv [role:UPLOAD]
   - GET /imports/importers [role:UPLOAD]
+  - GET /imports/importers/{name} [role:UPLOAD]
+  - POST /imports/preview [role:UPLOAD]
   - GET /uploads [role:UPLOAD]
   - GET /uploads/{id} [role:UPLOAD]
   - POST /uploads/{id}/cancel [role:UPLOAD]
@@ -869,6 +898,7 @@ Large files: resumable uploads, downloads with Range, CSV imports and text extra
   - HEAD /uploads/files/{id} [login]
   - PATCH /uploads/files/{id} [login]
   - GET /uploads/settings [role:UPLOAD]
+  - GET /uploads/storage [upload.storage]
 
 ## openapi
 
@@ -896,12 +926,15 @@ The Model Context Protocol: Tenshi as an MCP server of the tools the modules dec
 - controllers: McpProtocolController.ts, McpServerController.ts, McpTokenController.ts
 - services: McpServerAdminService.ts, McpTokenAdminService.ts
 - tests: test/unit/McpModuleParts.test.ts, test/e2e/Mcp.e2e.test.ts
-- events: mcp.auth_failed, mcp.external_call_refused, mcp.external_tool_called, mcp.token_created, mcp.token_revoked, mcp.tool_called, mcp.tool_denied, mcp_server.created, mcp_server.deleted, mcp_server.synced, mcp_server.updated
-- tables: mcp_servers, mcp_tokens
+- events: mcp.auth_failed, mcp.external_call_refused, mcp.external_tool_called, mcp.organization_changed, mcp.token_created, mcp.token_revoked, mcp.tool_called, mcp.tool_denied, mcp_server.created, mcp_server.deleted, mcp_server.synced, mcp_server.updated
+- tables: mcp_organization_settings, mcp_servers, mcp_tokens
 - routes (who may call them):
   - DELETE /mcp [public]
   - GET /mcp [public]
   - POST /mcp [public]
+  - GET /mcp/connect [mcp.connect]
+  - GET /mcp/organization [mcp.organization]
+  - PUT /mcp/organization [mcp.organization]
   - GET /mcp/servers [mcp.manage]
   - POST /mcp/servers [mcp.manage]
   - DELETE /mcp/servers/{id} [mcp.manage]
@@ -912,3 +945,27 @@ The Model Context Protocol: Tenshi as an MCP server of the tools the modules dec
   - POST /mcp/tokens [mcp.connect]
   - DELETE /mcp/tokens/{id} [mcp.connect]
   - GET /mcp/tools [mcp.connect]
+
+## customer_chat
+
+A chat for the visitors of the website of each company, answered by the AI from the sources of the company
+
+- folder: `tenshi/builtin/customer_chat`
+- module: CustomerChatModule.ts
+- routers: CustomerChatRoutes.ts
+- controllers: CustomerChatController.ts
+- services: CustomerChatAccess.ts, CustomerChatNotices.ts, CustomerChatPurge.ts, CustomerChatService.ts, CustomerChatStore.ts, CustomerChatTenancy.ts, CustomerChatVisitorService.ts
+- tests: test/unit/CustomerChat.test.ts, test/e2e/CustomerChat.e2e.test.ts
+- events: customer_chat.conversation_deleted, customer_chat.key_rotated, customer_chat.message_left, customer_chat.updated
+- tables: customer_chat_conversations, customer_chat_messages, customer_chat_settings
+- routes (who may call them):
+  - GET /customer-chat [login]
+  - PUT /customer-chat [login]
+  - GET /customer-chat/conversations [login]
+  - DELETE /customer-chat/conversations/{id} [login]
+  - GET /customer-chat/conversations/{id} [login]
+  - POST /customer-chat/key [login]
+  - GET /customer-chat/public/{key} [public]
+  - POST /customer-chat/public/{key}/email [public]
+  - GET /customer-chat/public/{key}/messages [public]
+  - POST /customer-chat/public/{key}/messages [public]

@@ -553,7 +553,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"first_name\": \"Ana\",\n    \"last_name\": \"Example\",\n    \"email\": \"ana@example.com\",\n    \"password\": \"{{password}}\",\n    \"consents\": [\n        {\n            \"type\": \"terms\",\n            \"version\": \"2026-01\"\n        },\n        {\n            \"type\": \"privacy\",\n            \"version\": \"2026-01\"\n        }\n    ],\n    \"plan_intent\": {\n        \"plan_code\": \"pro\",\n        \"price_id\": 12\n    }\n}",
+              "raw": "{\n    \"first_name\": \"Example\",\n    \"last_name\": \"Owner\",\n    \"email\": \"owner@example.com\",\n    \"password\": \"{{password}}\",\n    \"consents\": [\n        {\n            \"type\": \"terms\",\n            \"version\": \"2026-01\"\n        },\n        {\n            \"type\": \"privacy\",\n            \"version\": \"2026-01\"\n        }\n    ],\n    \"plan_intent\": {\n        \"plan_code\": \"pro\",\n        \"price_id\": 12\n    }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -587,7 +587,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"ana@example.com\"\n}",
+              "raw": "{\n    \"email\": \"owner@example.com\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2203,7 +2203,7 @@
                 "{{conversation_id}}"
               ]
             },
-            "description": "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents. 3.1.11: a conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null. 3.1.15: credits of each answer. 3.1.16: usage of each answer (input_tokens: what the model read, the question with the history and the instructions; output_tokens: what it wrote), 0 for a question. 3.1.23: unconfirmed (it says that it changed something and nothing was) and tools of each answer (the ones of the app it used) and runs: the runs of its messages as they are now, so a change that waits for my approval can be drawn (empty in a shared one). 3.1.25: cards of each answer, as in POST /ai/chat (empty in a shared one). 3.2.3: in a shared one credits and usage are 0, the excerpt of a citation of an attachment is null (the files are only of its owner) and owner may have null in id and name (somebody of the agency, in the workspace of its client). With AI.FEATURES.SHARE off nobody reads the one of another person."
+            "description": "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents. 3.1.11: a conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null. 3.1.15: credits of each answer. 3.1.16: usage of each answer (input_tokens: what the model read, the question with the history and the instructions; output_tokens: what it wrote), 0 for a question. 3.1.23: unconfirmed (it says that it changed something and nothing was) and tools of each answer (the ones of the app it used) and runs: the runs of its messages as they are now, so a change that waits for my approval can be drawn (empty in a shared one). 3.1.25: cards of each answer, as in POST /ai/chat (empty in a shared one). 3.2.3: in a shared one credits and usage are 0, the excerpt of a citation of an attachment is null (the files are only of its owner) and owner may have null in id and name (somebody of the agency, in the workspace of its client). With AI.FEATURES.SHARE off nobody reads the one of another person. Phase 4: remembered of each answer, what the memory kept with it ([{ id, text }], empty in a shared one or with the memory off)."
           },
           "response": []
         },
@@ -3433,6 +3433,360 @@
           "response": []
         },
         {
+          "name": "What the AI remembers about me",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory"
+              ]
+            },
+            "description": "Phase 4: my memories in this company (the newest first), whether the memory works for me (active: I turned it on and the company allows it), the switches and the limits. mode: explicit (only what I ask to remember) or automatic (also what the AI proposes after an answer, charged in credits). company: null without companies; can_edit says whether I may change it (ai.knowledge). chat: with conversation_id, whether that chat is private. source of each one: asked, automatic or edited. 404 while the memory is off (AI.MEMORY.MODE off, or the chat off)."
+          },
+          "response": []
+        },
+        {
+          "name": "Remember this",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"text\": \"Prefers the weekly reports as a table\",\n    \"conversation_id\": \"4f0f0f6e-0d1a-4c55-8a7e-6a1f2b3c4d5e\",\n    \"message_id\": 310\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Phase 4: keeps one short fact for me in this company (source asked), like \"Remember this\" on a message of the chat. The same fact again is not kept twice. 400 when it cannot be kept (reason: too_long, sensitive (secrets, passwords, card or identity numbers, e-mails, phones, health) or rules (a blocked word, a competitor or a forbidden topic of the company)); 409 when my memory is off (reason memory_off) or full (reason full, AI.MEMORY.MAX_ITEMS)."
+          },
+          "response": []
+        },
+        {
+          "name": "Forget everything about me",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory"
+              ]
+            },
+            "description": "Phase 4: deletes every memory of mine in this company (the ones of my other companies stay). It cannot be undone."
+          },
+          "response": []
+        },
+        {
+          "name": "Change one of my memories",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory/{{memory_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory",
+                "{{memory_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"text\": \"Prefers the weekly reports as a table, with totals\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Phase 4: its source becomes edited. 400 when it cannot be kept (reason: too_long, sensitive (secrets, passwords, card or identity numbers, e-mails, phones, health) or rules (a blocked word, a competitor or a forbidden topic of the company)); 404 for one that is not mine."
+          },
+          "response": []
+        },
+        {
+          "name": "Forget one memory",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory/{{memory_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory",
+                "{{memory_id}}"
+              ]
+            },
+            "description": "Phase 4: one of mine (also the Undo of \"Remembered: …\" in the chat). 404 for one that is not mine."
+          },
+          "response": []
+        },
+        {
+          "name": "What the memory kept from one answer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory/answers/{{answer_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory",
+                "answers",
+                "{{answer_id}}"
+              ]
+            },
+            "description": "Phase 4: the chat asks it after an answer whose memory.pending is true (automatic mode) until pending is false, to show \"Remembered: …\" with Undo. credits: what the automatic call cost. 404 for a message that is not mine."
+          },
+          "response": []
+        },
+        {
+          "name": "Do not use the memory in this chat",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory/chats/{{chat_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory",
+                "chats",
+                "{{chat_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"private\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Phase 4: a private chat neither uses nor keeps memories. :id is one of my conversations, or the new_conversation_id of one I am about to start. 404 for a conversation of another person."
+          },
+          "response": []
+        },
+        {
+          "name": "Whether the company lets its people use the memory",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory/company",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory",
+                "company"
+              ]
+            },
+            "description": "Phase 4: on by default; each person still turns it on for themselves. 409 without companies (reason no_company)."
+          },
+          "response": []
+        },
+        {
+          "name": "Turn the memory on or off for the whole company",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory/company",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory",
+                "company"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"enabled\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Phase 4: off, the AI of the company neither keeps nor uses the memories of its people (what they kept stays theirs, until they delete it). Audited (ai_memory.company_updated). 409 without companies (reason no_company)."
+          },
+          "response": []
+        },
+        {
+          "name": "Turn my memory on or off",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/memory/switch",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "memory",
+                "switch"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"enabled\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Phase 4: each person decides (off until they turn it on). Off: nothing is kept nor used; what was kept stays until I delete it."
+          },
+          "response": []
+        },
+        {
           "name": "The rules of the AI here: what it talks about and what it never does",
           "request": {
             "method": "GET",
@@ -3623,7 +3977,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"agent\": \"meeting-summary\",\n    \"input\": {\n        \"notes\": \"Ana sends the quote on Friday. We keep the Sunday hours.\"\n    },\n    \"max_credits\": 20\n}",
+              "raw": "{\n    \"agent\": \"meeting-summary\",\n    \"input\": {\n        \"notes\": \"The seller sends the quote on Friday. We keep the Sunday hours.\"\n    },\n    \"max_credits\": 20\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3920,7 +4274,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"text\": \"Call Ana tomorrow at 10 about the invoice\"\n}",
+              "raw": "{\n    \"text\": \"Call the customer tomorrow at 10 about the invoice\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4201,6 +4555,42 @@
               ]
             },
             "description": "scope=mine (default) is my own usage (in multi-tenant mode, in the active organization); scope=organization is every person of the active organization and needs the permission ai.usage_organization; scope=platform is every organization and only for the super admin. The customers see credits, tokens and the profile; the provider and the model only when AI.USAGE.CUSTOMERS_SEE is \"models\" (group_by=model answers 403 otherwise); cost_usd and average_ms (3.2.3: how long an answer takes, without the calls that failed) only for the platform. The days are those of the clock of the server (UTC on a server in UTC). Without dates the period is this month until today, and it is at most 366 days. group_by=prompt (3.1.10, the platform only) compares the versions of the prompts (with GET /ai/feedback/summary, how useful each one was). Added in 3.1.1."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "config",
+      "description": "The configuration (hot reload) and the state of the modules",
+      "item": [
+        {
+          "name": "The modules of the application: which are on, and since when",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/app/modules",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "app",
+                "modules"
+              ]
+            },
+            "description": "For the read-only Modules screen of the super admin. MODULES of tenshi-config.json is the only place that turns a module on or off (live, no restart for most); this list only shows it. state: on (it works), off (MODULES turns it off, or it is off by default), needs_restart (MODULES turns it on, but its tables were not loaded at the start: restart the server), not_in_mode (on, but this kind of SaaS does not use it: organizations in single mode). core: always on. since: when it was turned on or off, as tenshi_modules recorded it (null when unknown). description is the one the module declares, in English."
           },
           "response": []
         }
@@ -4985,7 +5375,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"legal_name\": \"Acme S.A.\",\n    \"tax_id\": \"3-101-123456\",\n    \"address_line1\": \"Avenida Central 100\",\n    \"city\": \"San Jose\",\n    \"country\": \"CR\",\n    \"email\": \"billing@acme.example\"\n}",
+              "raw": "{\n    \"legal_name\": \"Example Bakery S.A.\",\n    \"tax_id\": \"3-101-123456\",\n    \"address_line1\": \"Avenida Central 100\",\n    \"city\": \"San Jose\",\n    \"country\": \"CR\",\n    \"email\": \"billing@bakery.example\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6299,6 +6689,337 @@
       ]
     },
     {
+      "name": "customer_chat",
+      "description": "A chat for the visitors of the website of each company, answered by the AI from the sources of the company",
+      "item": [
+        {
+          "name": "The chat for the customers of the company",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat"
+              ]
+            },
+            "description": "Spec 130 (5.10): state on, off or not_in_plan (the plan of the company does not include it: nothing shows to visitors). settings.public_key is null until the first save. usage: the conversations of this month (UTC) and the lower of the limit of the plan and the one of the company. files: the sources it may read. In a company it needs ai.customer_chat (the owner and the admins); in single mode each account has its own chat."
+          },
+          "response": []
+        },
+        {
+          "name": "Set up the chat for the customers",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"enabled\": true,\n    \"greeting\": \"Hi! Ask me about our menu and our hours.\",\n    \"color\": \"#0f766e\",\n    \"sources\": \"chosen\",\n    \"source_ids\": [\n        12,\n        15\n    ],\n    \"origins\": [\n        \"https://www.example.com\"\n    ],\n    \"hosted_page\": true,\n    \"monthly_limit\": 500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The whole settings again (a field it does not send takes its default). 400 with the field that is not valid; 402 not_in_plan to turn it on when the plan does not include it. In a company it needs ai.customer_chat (the owner and the admins); in single mode each account has its own chat."
+          },
+          "response": []
+        },
+        {
+          "name": "The conversations of the visitors",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat/conversations",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat",
+                "conversations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The last first (page, size up to 50). place: website or page (its own page). In a company it needs ai.customer_chat (the owner and the admins); in single mode each account has its own chat."
+          },
+          "response": []
+        },
+        {
+          "name": "One conversation of a visitor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat/conversations/{{conversation_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat",
+                "conversations",
+                "{{conversation_id}}"
+              ]
+            },
+            "description": "With its messages (role visitor or assistant; kind question, answer, unknown, out_of_bounds, unavailable or limit) and the email the visitor left. 404 when it is not of this company. In a company it needs ai.customer_chat (the owner and the admins); in single mode each account has its own chat."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete a conversation of a visitor",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat/conversations/{{conversation_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat",
+                "conversations",
+                "{{conversation_id}}"
+              ]
+            },
+            "description": "With its messages, for good. 404 when it is not of this company. In a company it needs ai.customer_chat (the owner and the admins); in single mode each account has its own chat."
+          },
+          "response": []
+        },
+        {
+          "name": "A new public key for the chat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat/key",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat",
+                "key"
+              ]
+            },
+            "description": "The line pasted on the website with the old key stops working: paste the new one. 409 not_set_up before the first save. In a company it needs ai.customer_chat (the owner and the admins); in single mode each account has its own chat."
+          },
+          "response": []
+        },
+        {
+          "name": "What the chat of a company needs to open (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/customer-chat/public/{{key}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat",
+                "public",
+                "{{key}}"
+              ]
+            },
+            "description": "No JWT, no API key: the public key of the company. 404 when the key does not exist, the chat is off or the plan does not include it (the same answer for all). origins: the websites where it may open (the web puts them in the frame-ancestors of the page)."
+          },
+          "response": []
+        },
+        {
+          "name": "A visitor leaves an email to be written to (public)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-embed-origin",
+                "value": "{{x_embed_origin}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat/public/{{key}}/email",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat",
+                "public",
+                "{{key}}",
+                "email"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"session\": \"Wm9vX2V4YW1wbGVfdG9rZW5fb2ZfYV92aXNpdG9yXzEyMzQ1Njc4\",\n    \"email\": \"visitor@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The company is told the first time (the bell and an email to who manages the chat) and the event customer_chat.message_left goes to its webhooks (never the email). 404 no_conversation without a session."
+          },
+          "response": []
+        },
+        {
+          "name": "The conversation of a visitor (public)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-visitor-session",
+                "value": "{{x_visitor_session}}",
+                "type": "text"
+              },
+              {
+                "key": "x-embed-origin",
+                "value": "{{x_embed_origin}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat/public/{{key}}/messages",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat",
+                "public",
+                "{{key}}",
+                "messages"
+              ]
+            },
+            "description": "The messages of the conversation of the token of the browser, to show it again after a reload. 403 origin_not_allowed from a website the company did not list."
+          },
+          "response": []
+        },
+        {
+          "name": "A visitor asks the chat of a company (public)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-embed-origin",
+                "value": "{{x_embed_origin}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat/public/{{key}}/messages",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat",
+                "public",
+                "{{key}}",
+                "messages"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"session\": null,\n    \"message\": \"Do you have gluten-free dishes?\",\n    \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "It answers only from the sources the company chose, with its rules always on, and charges the credits of the company. kind: answer, unknown (the sources do not say it), out_of_bounds (the rules: answer is their message), unavailable (no month left or no credits: nothing charged) or limit (the conversation is full). offer_email: show the field to leave an email. session: the token the browser keeps (send it back). 400 message too_long; 403 origin_not_allowed; 429 too_many (per visitor and per address)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "openapi",
       "description": "The contract of the API: OpenAPI 3.1 document and Swagger UI",
       "item": [
@@ -6755,6 +7476,158 @@
       "description": "Send emails to the users from the API",
       "item": [
         {
+          "name": "The announcements sent, the newest first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/email/announcements",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "announcements"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "What an announcement can be sent to",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/email/announcements/audiences",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "announcements",
+                "audiences"
+              ]
+            },
+            "description": "kinds: everyone, plans (with the module billing) and companies (with companies). plans: every plan with its name in the language of Accept-Language. companies: up to 20, by name (?company= searches the name)."
+          },
+          "response": []
+        },
+        {
+          "name": "How many people get an announcement, and the email in each language",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/email/announcements/preview",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "announcements",
+                "preview"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"audience\": {\n        \"kind\": \"plans\",\n        \"ids\": [\n            \"pro\"\n        ]\n    },\n    \"texts\": {\n        \"en\": {\n            \"subject\": \"What is new this month\",\n            \"body\": \"Reports by week are here.\"\n        },\n        \"es\": {\n            \"subject\": \"Novedades del mes\",\n            \"body\": \"Ya están los reportes por semana.\"\n        }\n    }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Changes nothing. The news rules apply: who unsubscribed, bounced or complained is left out, and with EMAIL.ANNOUNCEMENT_CONSENT who did not give it. by_language: how many get each text (a person whose language has no text gets the default language, else the first one written). previews: the email of each language as I would get it (html and plain text). 400 data { reason: \"invalid_texts\" | \"invalid_audience\" }."
+          },
+          "response": []
+        },
+        {
+          "name": "Send an announcement (through the queue)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/email/announcements/send",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "announcements",
+                "send"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"audience\": {\n        \"kind\": \"plans\",\n        \"ids\": [\n            \"pro\"\n        ]\n    },\n    \"texts\": {\n        \"en\": {\n            \"subject\": \"What is new this month\",\n            \"body\": \"Reports by week are here.\"\n        },\n        \"es\": {\n            \"subject\": \"Novedades del mes\",\n            \"body\": \"Ya están los reportes por semana.\"\n        }\n    }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Saved and handed to the queue (job email.announcement; sent at once when the module queue is off), one email per person in their language, with the one-click unsubscribe. The audience is read again when it is sent: who unsubscribed in between is left out. A retry continues where it stopped, so nobody gets it twice. Audited (email.announcement_sent). 409 data { reason: \"no_recipients\" } when nobody would get it."
+          },
+          "response": []
+        },
+        {
           "name": "Subscribe to the news emails again",
           "request": {
             "method": "POST",
@@ -6802,7 +7675,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"ana@example.com\",\n    \"subject\": \"Welcome\",\n    \"body_message\": \"Thanks for joining.\"\n}",
+              "raw": "{\n    \"email\": \"owner@example.com\",\n    \"subject\": \"Welcome\",\n    \"body_message\": \"Thanks for joining.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6874,6 +7747,66 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Whether email works (for the Email screen of the super admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/email/settings",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "settings"
+              ]
+            },
+            "description": "Never a secret. state: connected (a provider with its settings: emails go out), not_configured (the provider lacks a host or a key: nothing goes out), log (EMAIL.PROVIDER \"log\": nothing goes out on purpose) or outbox (saved in a folder, development only). since_start counts what this process sent, failed and did not send (an address that unsubscribed or bounced). people counts the addresses that do not get news."
+          },
+          "response": []
+        },
+        {
+          "name": "Send a test email to my own address",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/email/test",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "test"
+              ]
+            },
+            "description": "Sent now (never through the queue), in my language. sent false: the provider refused it (the log of the server says why). With state log or outbox nothing leaves the server. At most 10 sends a minute (with the announcements)."
           },
           "response": []
         },
@@ -6951,7 +7884,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"type\": \"email.bounced\",\n    \"data\": {\n        \"to\": [\n            \"ana@example.com\"\n        ],\n        \"bounce\": {\n            \"type\": \"Permanent\"\n        }\n    }\n}",
+              "raw": "{\n    \"type\": \"email.bounced\",\n    \"data\": {\n        \"to\": [\n            \"owner@example.com\"\n        ],\n        \"bounce\": {\n            \"type\": \"Permanent\"\n        }\n    }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7213,7 +8146,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "The import is a task of the person who starts it: it shows in their My tasks (GET /me/jobs), with the name of the file."
           },
           "response": []
         },
@@ -7247,6 +8181,37 @@
           "response": []
         },
         {
+          "name": "Download the rows with errors of an import: the rows as they were in the file, with a last column that says what is wrong",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/imports/{{import_id}}/errors.csv",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "imports",
+                "{{import_id}}",
+                "errors.csv"
+              ]
+            },
+            "description": "Fix them and import this same file again. Only the wrong rows the import kept (UPLOADS.IMPORT_MAX_ERRORS); when the file is no longer in the storage, each line has its number and its problem. A text that begins with = + - or @ never runs as a formula. The answer is the file itself (text/csv, UTF-8)."
+          },
+          "response": []
+        },
+        {
           "name": "GET /imports/importers",
           "request": {
             "method": "GET",
@@ -7272,6 +8237,76 @@
                 "importers"
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "One importer: what it fills and its columns, in my language (the step \"match the columns\")",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/imports/importers/{{name}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "imports",
+                "importers",
+                "{{name}}"
+              ]
+            },
+            "description": "label: what it fills (\"Customers\"); each column: field (what it fills), header (the name the file usually has; aliases: other names that match by themselves), label and hint (for the person, in the language of Accept-Language), required."
+          },
+          "response": []
+        },
+        {
+          "name": "Preview an import: which column fills each field and the rows that would fail and why, before anything is saved",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/imports/preview",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "imports",
+                "preview"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"importer\": \"customers\",\n    \"upload_id\": 12,\n    \"columns\": {\n        \"email\": \"E-mail address\"\n    }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Reads up to UPLOADS.IMPORT_PREVIEW_ROWS rows (complete: false when the file has more) and checks each one as the import will. missing: the required fields without a column (the import cannot start until they have one; the rows are not checked then). problems: the first 50 wrong rows (the line of the file and what is wrong); sample: the first good rows. A row the database refuses when it is saved (a duplicate) is only known by the import."
           },
           "response": []
         },
@@ -7350,7 +8385,7 @@
           "response": []
         },
         {
-          "name": "Cancel an upload (the id of GET /uploads, not the one of tus)",
+          "name": "Cancel an upload (the id of GET /uploads, or the one tus gave it)",
           "request": {
             "method": "POST",
             "header": [
@@ -7380,7 +8415,7 @@
           "response": []
         },
         {
-          "name": "Pause an upload (the id of GET /uploads, not the one of tus)",
+          "name": "Pause an upload (the id of GET /uploads, or the one tus gave it)",
           "request": {
             "method": "POST",
             "header": [
@@ -7410,7 +8445,7 @@
           "response": []
         },
         {
-          "name": "Resume an upload (the id of GET /uploads, not the one of tus)",
+          "name": "Resume an upload (the id of GET /uploads, or the one tus gave it)",
           "request": {
             "method": "POST",
             "header": [
@@ -7621,6 +8656,36 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "The storage of the platform: the space in use and the limits (super admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/uploads/storage",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "uploads",
+                "storage"
+              ]
+            },
+            "description": "used_bytes and files: the finished uploads still kept; in_progress: the uploads not finished yet (active or paused); top_owners: the companies (a person in a SaaS without companies) that use the most; limits: the configuration (UPLOADS); plans: the largest file of each plan (max_file_mb null: the plan has no limit of its own, default_max_file_mb applies), empty without the module billing."
+          },
+          "response": []
         }
       ]
     },
@@ -7653,6 +8718,36 @@
                 "features"
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Every feature flag, described (read only, for the super admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/features/flags",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "features",
+                "flags"
+              ]
+            },
+            "description": "FEATURE_FLAGS of the configuration is the only place that changes a flag; this list only shows it. reach: off (ENABLED false: nobody, the plans neither), everyone, some (some roles, some people, a share of the people and/or the plans that include it) or plans_only (not in FEATURE_FLAGS: only the plans that include it). people is how many user ids FEATURE_FLAGS lists (never the ids). Role and plan names in the language of Accept-Language. Needs module.read (the permission of GET /app/modules)."
           },
           "response": []
         },
@@ -7825,6 +8920,16 @@
               ],
               "query": [
                 {
+                  "key": "state",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "organization_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "page",
                   "value": "",
                   "disabled": true
@@ -7875,7 +8980,8 @@
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "state filters by the state in words (waiting = pending or failed, working, done, failed = dead, canceled); organization_id by the company a task was started in. Each job also says who started it (started_by, its name) and in which company (organization), and its state in words with what its work gave (kind, state, retrying, reason, result)."
           },
           "response": []
         },
@@ -7967,6 +9073,53 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "My tasks: what I started (imports, exports, reports), in words, the newest first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/jobs",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "jobs"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Only the tasks started in the company of the session (outside a company, the ones started outside one); never the jobs of the system (emails, webhooks) or of other people. state: waiting (retrying: true when it failed and tries again by itself), working, done, failed (reason: what happened, in words a person can act on; null when the queue knows only a technical error) or canceled. kind: import, export, report... (task when the module did not say). result: small counts ({ rows, added, failed } for an import); link: what it made ({ kind: \"import\", id })."
+          },
+          "response": []
         }
       ]
     },
@@ -8038,6 +9191,47 @@
                 "get_by_filters"
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Search the logs (for the Logs screen of the super admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/logs",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "logs"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The newest first, paginated like every list. from and to: a day (2026-12-20, the whole day) or a moment (ISO 8601). level: error (the type ERROR or a status of 500 or more), warning (a refusal: a status from 400 to 499 or the type WARN) or info (the rest). q: a text in the message, the method, the class or the action. person: an email (or a part of it) or a user id. Each row has the person it was about (name and email) and its technical details apart. 400 data { reason: \"invalid_date\" | \"invalid_level\" }."
           },
           "response": []
         }
@@ -8115,6 +9309,102 @@
               "path": [
                 "mcp"
               ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "What \"Connect your AI\" needs: the address of the MCP server, the most days and tokens, my tokens that work, the switch of my company",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/mcp/connect",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "mcp",
+                "connect"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Whether the people of the company of the session may connect their own AI",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/mcp/organization",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "mcp",
+                "organization"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Lets the people of the company connect their own AI, or not (off: no new token, and the ones they have stop until it is on again)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/mcp/organization",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "mcp",
+                "organization"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"tokens_allowed\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -8338,12 +9628,12 @@
                 "sync"
               ]
             },
-            "description": "A tool whose description has instructions for the model is refused. The answer lists every tool of the server."
+            "description": "A tool whose description has instructions for the model is refused. The answer lists every tool of the server, and the server keeps that list (offered) to choose its allowed tools."
           },
           "response": []
         },
         {
-          "name": "My MCP tokens (never the token itself: only its start)",
+          "name": "My MCP tokens (never the token itself: only its start); with companies, the ones of the company of the session",
           "request": {
             "method": "GET",
             "header": [
@@ -9168,7 +10458,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"ana@example.com\",\n    \"role_code\": \"member\"\n}",
+              "raw": "{\n    \"email\": \"owner@example.com\",\n    \"role_code\": \"member\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -10262,7 +11552,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"name\": \"Acme Bakery\"\n}",
+              "raw": "{\n    \"name\": \"Example Bakery\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -10512,7 +11802,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"carla.mora@example.com\",\n    \"confirm\": \"Acme Bakery\"\n}",
+              "raw": "{\n    \"email\": \"baker@example.com\",\n    \"confirm\": \"Example Bakery\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -11823,7 +13113,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"first_name\": \"Ana\",\n    \"last_name\": \"Example\",\n    \"phone_number\": \"+506 5555 0000\",\n    \"language\": \"es\"\n}",
+              "raw": "{\n    \"first_name\": \"Example\",\n    \"last_name\": \"Owner\",\n    \"phone_number\": \"+506 5555 0000\",\n    \"language\": \"es\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -16310,6 +17600,43 @@
       "description": "Outgoing webhooks signed with HMAC, with retries",
       "item": [
         {
+          "name": "One delivery (to follow a test until it ends)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/webhooks/deliveries/{{deliverie_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "webhooks",
+                "deliveries",
+                "{{deliverie_id}}"
+              ],
+              "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Send a delivery again with the same event id (the receiver can skip repeats)",
           "request": {
             "method": "POST",
@@ -16335,13 +17662,20 @@
                 "deliveries",
                 "{{deliverie_id}}",
                 "redeliver"
+              ],
+              "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
           "response": []
         },
         {
-          "name": "The webhook endpoints",
+          "name": "The webhook destinations",
           "request": {
             "method": "GET",
             "header": [
@@ -16366,6 +17700,11 @@
                 "endpoints"
               ],
               "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                },
                 {
                   "key": "page",
                   "value": "",
@@ -16407,7 +17746,7 @@
           "response": []
         },
         {
-          "name": "Create an endpoint; the answer holds its signing secret once",
+          "name": "Create a destination; the answer holds its signing secret once",
           "request": {
             "method": "POST",
             "header": [
@@ -16430,11 +17769,18 @@
               "path": [
                 "webhooks",
                 "endpoints"
+              ],
+              "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"url\": \"https://example.com/hooks/tenshi\",\n    \"events\": [\n        \"payment.paid\"\n    ],\n    \"description\": \"Billing system\"\n}",
+              "raw": "{\n    \"url\": \"https://example.com/hooks/tenshi\",\n    \"events\": [\n        \"payment.succeeded\"\n    ],\n    \"description\": \"Billing system\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -16445,7 +17791,7 @@
           "response": []
         },
         {
-          "name": "GET /webhooks/endpoints/{id}",
+          "name": "One destination",
           "request": {
             "method": "GET",
             "header": [
@@ -16469,13 +17815,20 @@
                 "webhooks",
                 "endpoints",
                 "{{endpoint_id}}"
+              ],
+              "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
           "response": []
         },
         {
-          "name": "Edit an endpoint (every field is optional)",
+          "name": "Edit, pause or resume a destination (every field is optional)",
           "request": {
             "method": "PUT",
             "header": [
@@ -16499,6 +17852,13 @@
                 "webhooks",
                 "endpoints",
                 "{{endpoint_id}}"
+              ],
+              "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             },
             "body": {
@@ -16514,7 +17874,7 @@
           "response": []
         },
         {
-          "name": "DELETE /webhooks/endpoints/{id}",
+          "name": "Delete a destination and its deliveries",
           "request": {
             "method": "DELETE",
             "header": [
@@ -16538,13 +17898,20 @@
                 "webhooks",
                 "endpoints",
                 "{{endpoint_id}}"
+              ],
+              "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
           "response": []
         },
         {
-          "name": "The deliveries of an endpoint, the newest first",
+          "name": "The deliveries of a destination, the newest first",
           "request": {
             "method": "GET",
             "header": [
@@ -16572,6 +17939,11 @@
               ],
               "query": [
                 {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "page",
                   "value": "",
                   "disabled": true
@@ -16587,7 +17959,7 @@
           "response": []
         },
         {
-          "name": "Send a test event to the endpoint through the queue",
+          "name": "Send a test event to the destination through the queue (one attempt, even while it is paused)",
           "request": {
             "method": "POST",
             "header": [
@@ -16612,6 +17984,13 @@
                 "endpoints",
                 "{{endpoint_id}}",
                 "ping"
+              ],
+              "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -16643,13 +18022,20 @@
                 "endpoints",
                 "{{endpoint_id}}",
                 "rotate_secret"
+              ],
+              "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
           "response": []
         },
         {
-          "name": "GET /webhooks/events",
+          "name": "The events a destination can receive, with their texts and examples; whose destinations, whether the plan includes them and the limits",
           "request": {
             "method": "GET",
             "header": [
@@ -16672,6 +18058,13 @@
               "path": [
                 "webhooks",
                 "events"
+              ],
+              "query": [
+                {
+                  "key": "space",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -16883,6 +18276,10 @@
       "value": ""
     },
     {
+      "key": "answer_id",
+      "value": ""
+    },
+    {
       "key": "attachment_id",
       "value": ""
     },
@@ -16892,6 +18289,10 @@
     },
     {
       "key": "authorization",
+      "value": ""
+    },
+    {
+      "key": "chat_id",
       "value": ""
     },
     {
@@ -17009,6 +18410,10 @@
     {
       "key": "member_email",
       "value": "ana.ejemplo@example.com"
+    },
+    {
+      "key": "memory_id",
+      "value": ""
     },
     {
       "key": "message_id",
@@ -17229,6 +18634,14 @@
     {
       "key": "version",
       "value": "1"
+    },
+    {
+      "key": "x_embed_origin",
+      "value": ""
+    },
+    {
+      "key": "x_visitor_session",
+      "value": ""
     }
   ]
 }

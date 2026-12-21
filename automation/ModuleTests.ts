@@ -17,6 +17,7 @@ export const MODULE_TESTS: Readonly<Record<string, readonly [string, string, Reg
     billing: ['unit/BillingBasics.test.ts', 'integration/Billing.test.ts', /plan|subscription/i],
     cache: ['unit/Cache.test.ts', 'integration/Cache.test.ts', /cache/i],
     config: ['unit/ConfigReload.test.ts', 'e2e/HotReload.e2e.test.ts', /config/i],
+    customer_chat: ['unit/CustomerChat.test.ts', 'e2e/CustomerChat.e2e.test.ts', /customer/i],
     credits: ['unit/Credits.test.ts', 'integration/Credits.test.ts', /credit/i],
     document: ['unit/FileStorage.test.ts', 'e2e/ModulesReview.e2e.test.ts', /document|file/i],
     email: ['unit/EmailTransporters.test.ts', 'e2e/EmailProviders.e2e.test.ts', /email|mail/i],

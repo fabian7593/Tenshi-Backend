@@ -9,7 +9,8 @@ import { CHECKSUM_JOB, uploadService } from "@TenshiJS/uploads/UploadService";
 import { deleteTusFile } from "@TenshiJS/uploads/TusServer";
 import { registerImportJob } from "@TenshiJS/imports/ImportService";
 import { registerExtractionJob } from "@TenshiJS/extraction/ExtractionService";
-import UploadRoutes, { UPLOAD_MODULE } from "@TenshiJS/builtin/uploads/routers/UploadRoutes";
+import UploadRoutes, { UPLOAD_MODULE, UPLOAD_STORAGE_PERMISSION } from "@TenshiJS/builtin/uploads/routers/UploadRoutes";
+import { registerImportTaskKind } from "@TenshiJS/imports/ImportTask";
 import { createDocumentFromUpload } from "@TenshiJS/builtin/uploads/targets/DocumentTarget";
 import { uploadPrivacyHandler } from "@TenshiJS/builtin/uploads/privacy/UploadPrivacy";
 
@@ -47,11 +48,17 @@ export const uploadsModule = defineModule({
         registerExtractionJob(queue);
         queue.register(CHECKSUM_JOB, async (payload: { uploadId: string }) => uploadService().computeAndKeepChecksum(payload.uploadId), { queue: "files" });
     },
-    onLoad: () => registerUploadTarget(DEFAULT_UPLOAD_TARGET, createDocumentFromUpload),
+    onLoad: () => {
+        registerUploadTarget(DEFAULT_UPLOAD_TARGET, createDocumentFromUpload);
+        // An import is a task of the person who starts it (My tasks), with what it really gave
+        registerImportTaskKind();
+    },
     privacy: [uploadPrivacyHandler],
     permissions: [
         // The clients upload their own files (scope "own")
         { module: UPLOAD_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Upload large files and follow, pause, resume or cancel them", grantTo: ["admin", "client"] },
+        // Phase 4: the storage of the whole platform and its limits (Operations, Files of the super admin)
+        { key: UPLOAD_STORAGE_PERMISSION, description: "See the storage in use of the whole platform and the limits of the files", scope: "platform" },
     ],
     auditedActions: ["upload.paused", "upload.resumed", "upload.canceled"],
 });

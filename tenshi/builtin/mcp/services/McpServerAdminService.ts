@@ -22,6 +22,8 @@ import { ServerInput } from "@TenshiJS/builtin/mcp/validations/McpValidations";
       - a sync (POST /mcp/servers/:id/sync) reads tools/list and keeps the checked definitions of the
         allowed tools; changing the URL forgets them (another server needs another review), and a tool
         added to the list is offered after the next sync;
+      - phase 4: a sync also keeps the list of every tool the server offered (remote_tools: name, description,
+        why it was refused), so the admin chooses the allowed ones among them; a server may start with none;
       - removing a server is a logical delete: Tenshi stops calling it at once, the row stays;
       - every change is one transaction with a security event of the audit trail (never the credentials).
 */
@@ -74,7 +76,7 @@ export class McpServerAdminService {
                     name: input.name, url, description: input.description ?? null, auth_type: authType,
                     auth_header: authType === "header" ? input.authHeader : null,
                     credentials_encrypted: needsCredentials(authType) ? encryptCredentials(input.name!, input.credentials!) : null,
-                    tools: JSON.stringify(input.tools ?? []), tool_definitions: null, synced_date: null,
+                    tools: JSON.stringify(input.tools ?? []), tool_definitions: null, remote_tools: null, synced_date: null,
                     timeout_ms: input.timeoutMs ?? config.MCP.CLIENT.TIMEOUT_MS, is_active: input.isActive ?? true,
                     user_id: context.actorId, is_deleted: false, created_date: now,
                 }));
@@ -104,6 +106,7 @@ export class McpServerAdminService {
                 set("url", url);
                 // Another server needs another review of its tools
                 set("tool_definitions", null, "forgotten");
+                set("remote_tools", null, "forgotten");
                 set("synced_date", null);
             }
             if (input.description !== undefined) set("description", input.description);
@@ -159,6 +162,7 @@ export class McpServerAdminService {
             // Only the tools still allowed (the list may have changed during the sync)
             const allowed = new Set(allowedToolsOf(locked).map(tool => tool.name));
             locked.tool_definitions = JSON.stringify(outcome.definitions.filter(definition => allowed.has(definition.name)));
+            locked.remote_tools = JSON.stringify(outcome.tools.map(tool => ({ name: tool.name, description: tool.description, refused: tool.refused })));
             locked.synced_date = new Date();
             locked.updated_date = locked.synced_date;
             await manager.save(McpServer, locked);

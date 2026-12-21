@@ -41,6 +41,7 @@ import { schedulesModule } from '@TenshiJS/builtin/schedules/SchedulesModule';
 import { uploadsModule } from '@TenshiJS/builtin/uploads/UploadsModule';
 import { openapiModule } from '@TenshiJS/builtin/openapi/OpenApiModule';
 import { mcpModule } from '@TenshiJS/builtin/mcp/McpModule';
+import { customerChatModule } from '@TenshiJS/builtin/customer_chat/CustomerChatModule';
 
 // Sample modules
 import { udcModule } from '@TenshiJS/builtin/udc/UdcModule';
@@ -58,6 +59,7 @@ export const APP_MODULES: ReadonlyArray<Readonly<TenshiModuleDefinition>> = Obje
     udcModule, notificationModule, logsModule, emailModule, documentModule, auditModule, privacyModule, cacheModule,
     queueModule, webhooksModule, preferencesModule, billingModule, paymentsModule, creditsModule,
     vectorModule, embeddingsModule, semanticModule, promptsModule, aiModule, ragModule, reportsModule, schedulesModule, uploadsModule, openapiModule, mcpModule,
+    customerChatModule,
     // tenshi:generated-modules
 ]);
 

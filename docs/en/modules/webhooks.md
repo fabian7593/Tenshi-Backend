@@ -1,7 +1,7 @@
 # Webhooks
 
 > **Modules covered:** `webhooks`
-> **Level:** intermediate  ·  **Reading time:** 12 min
+> **Level:** intermediate  ·  **Reading time:** 18 min
 
 ## Contents
 
@@ -16,7 +16,9 @@
 
 ## 1. What it is and what it is for
 
-A webhook is an HTTP call that **your server makes to someone else's server** when something happens ("a payment succeeded"). The module `webhooks` lets each user register a URL and choose events. When the event happens, Tenshi sends a **signed** `POST` to that URL, through the [queue](queue-and-jobs.md), so it is retried if the receiver is down.
+A webhook is an HTTP call that **your server makes to someone else's server** when something happens ("a payment succeeded"). The module `webhooks` lets the people who manage a space (a company, a person without companies, or the platform) register a URL, called a **destination**, and choose events. When the event happens, Tenshi sends a **signed** `POST` to that URL, through the [queue](queue-and-jobs.md), so it is retried if the receiver is down.
+
+With webhooks your SaaS connects to anything without you writing one integration per tool: the customer pastes the address that Zapier, Make, n8n, a chat channel or their own server gives them. Big products work the same way: Stripe, GitHub and Shopify all send signed webhooks to the addresses their customers register. Section [3.1](#31-whose-destinations-and-who-decides) says whose destinations they are and who decides what.
 
 These are **outgoing** webhooks (Tenshi calls you). The webhooks that payment providers send *to* Tenshi are a different thing, covered in [Payments](payments.md).
 
@@ -41,6 +43,11 @@ curl -X POST http://localhost:3000/webhooks/endpoints \
     "description": "my CRM",
     "events": ["payment.succeeded", "payment.refunded"],
     "is_active": true,
+    "organization_id": null,
+    "state": "working",
+    "off_reason": null,
+    "consecutive_failures": 0,
+    "failing_since": null,
     "created_date": "2026-11-30T00:12:33.000Z",
     "updated_date": "2026-11-30T00:12:33.000Z",
     "secret": "<whsec_...>"
@@ -51,8 +58,10 @@ curl -X POST http://localhost:3000/webhooks/endpoints \
 
 | Field | Meaning |
 |---|---|
-| `events` | What the endpoint wants. `["*"]` means all. Allowed names: `GET /webhooks/events` (the keys of `WEBHOOKS.EVENTS`: `payment.succeeded`, `payment.failed`, `payment.refunded`, `subscription.activated`, `subscription.renewed`, `subscription.past_due`, `subscription.canceled`, `subscription.expired`). |
-| `is_active` | Turn it off with `PUT /webhooks/endpoints/:id { "is_active": false }`; pending deliveries are then canceled. |
+| `events` | What the endpoint wants. `["*"]` means all. Allowed names: the catalog, `GET /webhooks/events` (section [3.2](#32-the-catalog-of-events)). |
+| `is_active` | Pause it with `PUT /webhooks/endpoints/:id { "is_active": false }` (pending deliveries are then canceled) and resume it with `true`. |
+| `organization_id` | The company the destination belongs to (with companies), or `null` (a person without companies, or the platform). |
+| `state` | `working`; `failing` (the last delivery failed, since `failing_since`); `paused` (by a person); `paused_by_itself` (after `WEBHOOKS.PAUSE_AFTER_FAILURES` deliveries failed in a row, `off_reason: "failures"`). |
 | `secret` | `whsec_` plus 256 random bits. **Shown only once** (on create and on rotate). Tenshi stores it encrypted; a later `GET` does not return it. |
 
 A private address is refused when you save it (SSRF protection):
@@ -168,14 +177,15 @@ In any other language the check is: split the header into `t` and `v1`; compute 
 
 | Route | What |
 |---|---|
-| `GET /webhooks/events` | The events one can subscribe to. |
-| `GET/POST /webhooks/endpoints` | List (own, or any with `?user_id=` for the admin) / create. |
+| `GET /webhooks/events` | The catalog: the events of this space with their texts and examples, whose destinations they are (`space`), whether the plan includes webhooks (`state`) and the limits. |
+| `GET/POST /webhooks/endpoints` | List the destinations of the space / create one. |
 | `GET/PUT/DELETE /webhooks/endpoints/:id` | Read / change (`url`, `events`, `description`, `is_active`) / delete with its log. |
 | `POST /webhooks/endpoints/:id/rotate_secret`, `.../ping` | New secret / test delivery. |
 | `GET /webhooks/endpoints/:id/deliveries` | The log. |
-| `POST /webhooks/deliveries/:id/redeliver` | Send again. |
+| `GET /webhooks/deliveries/:id` | One delivery (the screen follows a test until it ends); `reason` says in a code why it did not arrive. |
+| `POST /webhooks/deliveries/:id/redeliver` | Send again (`409` with `reason: "paused"` while the destination is paused). |
 
-All use the permission module `WEBHOOK` (`CREATE`, `UPDATE`, `DELETE`, `GET_BY_ID`, `GET_ALL`). A user only sees their own endpoints (another user's id answers 404); the admin sees all.
+All use the permission `webhook.manage` (scope `organization`, given to the roles `admin` and `owner`). Each one works on the destinations of **its space**; a destination of another space answers 404, as if it did not exist. The super admin works on the platform space; with `?space=platform` it says so explicitly (anyone else gets 403).
 
 ## 3. How it works inside
 
@@ -198,9 +208,10 @@ sequenceDiagram
 
 1. **Subscribe.** The module subscribes the dispatcher to every event in `WEBHOOKS.EVENTS` (and again when the config changes, no restart).
 2. **Dispatch.** For each active endpoint that listens to the event: one row in `webhook_deliveries` and one queue job `webhook.deliver` (queue name `webhooks`, idempotency key `webhook-delivery:<id>`, `maxAttempts = WEBHOOKS.MAX_ATTEMPTS`).
-3. **Who receives what.** An endpoint of the admin gets every event; any other endpoint only events about its own owner (`payload.userId`). Nobody receives another user's payments.
+3. **Who receives what.** A destination of a company receives only the events whose `payload.organizationId` is that company, whoever created it. A destination of the platform (the super admin) receives every event, of every company. A destination of a person without companies receives only the events about that person (`payload.userId`). When the plans decide (`WEBHOOKS.BY_PLAN`), a company or person whose plan does not include the feature `webhooks` receives nothing.
 4. **Send.** `tenshi/webhooks/WebhookSender.ts` posts the body with a timeout, **never follows redirects** (a 3xx counts as a failure) and reads only the first bytes of the answer.
-5. **Retry.** Status 2xx = `succeeded`. Anything else throws, so the queue retries with exponential backoff. After the last attempt the delivery is `failed` (and the job `dead`). An endpoint deleted or turned off cancels its pending deliveries. A URL refused by the SSRF guard, or a secret that cannot be decrypted, is **not retried** (`PermanentJobError`).
+5. **Retry.** Status 2xx = `succeeded`. Anything else throws, so the queue retries with exponential backoff. After the last attempt the delivery is `failed` (and the job `dead`). An endpoint deleted or paused cancels its pending deliveries. A URL refused by the SSRF guard, or a secret that cannot be decrypted, is **not retried** (`PermanentJobError`).
+6. **Pause by itself.** Each delivery that ends `failed` adds one to `consecutive_failures`; one that arrives sets it back to 0. When it reaches `WEBHOOKS.PAUSE_AFTER_FAILURES` (20 by default), the destination pauses (`off_reason: "failures"`) and its admins get the notice `WEBHOOK_PAUSED` once (the owner and admins of the company, or the person, or the super admin), with a button to the screen. A test ("ping") never counts, and it is sent even while the destination is paused, so the admin can check the fix before resuming.
 
 **SSRF guard** (`tenshi/webhooks/SsrfGuard.ts`). SSRF = server-side request forgery: the user chooses the URL but *our server* makes the call, so without care they could aim it at `http://169.254.169.254` (cloud metadata) or `http://localhost:3306`. The guard checks the URL when it is saved **and again at connect time** (`guardedLookup`): the IP that was checked is the IP used, so DNS rebinding cannot swap it. It refuses loopback, private, link-local, carrier-grade NAT, multicast and reserved ranges, also IPv4 hidden inside IPv6, and in production only `https` and no `user:password@`.
 
@@ -209,15 +220,110 @@ sequenceDiagram
 | Key | Default | Meaning |
 |---|---|---|
 | `MODULES.webhooks` | `true` | Depends on `queue`. Off: routes answer 404. |
-| `WEBHOOKS.EVENTS` | the 8 events above | Events that can be subscribed. |
+| `WEBHOOKS.EVENTS` | the 18 events of the catalog | Events that can be subscribed (section 3.2). |
 | `WEBHOOKS.ENCRYPTION_KEY` | dev-only value | Encrypts the endpoint secrets. Set it in production with the env var `TENSHI_WEBHOOKS_ENCRYPTION_KEY`. Empty: endpoints cannot be created (503). Changing it makes old secrets unreadable. |
 | `WEBHOOKS.TIMEOUT_MS` | `10000` | Whole-call timeout. |
 | `WEBHOOKS.MAX_ATTEMPTS` | `6` | Tries before `failed`. |
 | `WEBHOOKS.MAX_RESPONSE_BYTES` | `2048` | How much of the answer is stored. |
 | `WEBHOOKS.BLOCK_PRIVATE_NETWORKS` | `"auto"` | `"auto"` = block in production only. |
 | `WEBHOOKS.ALLOWED_HOSTS` | `[]` | Hosts allowed even if private (a trusted internal service). |
-| `WEBHOOKS.MAX_ENDPOINTS_PER_USER` | `10` | Limit per user. |
+| `WEBHOOKS.MAX_ENDPOINTS_PER_USER` | `10` | Limit for a person without companies, and for the platform. |
+| `WEBHOOKS.MAX_ENDPOINTS_PER_ORGANIZATION` | `10` | Limit per company (all its admins together). |
+| `WEBHOOKS.PAUSE_AFTER_FAILURES` | `20` | Deliveries failed in a row before a destination pauses by itself. `0` = never. |
+| `WEBHOOKS.BY_PLAN` | `true` | With billing on, the plans decide: only plans whose features include `webhooks` can use them. `false` = everyone may. |
 | `WEBHOOKS.RETENTION_DAYS` | `30` | The daily job `tenshi:purge-webhook-deliveries` deletes older rows. |
+
+### 3.1 Whose destinations, and who decides
+
+A destination lives in one of three **spaces**. Tenshi picks the space from who is asking, never from the request body:
+
+| The SaaS | Space | Who manages it | Where on the screen | What it receives |
+|---|---|---|---|---|
+| With companies (B2B: a team pays, like Slack, Notion or HubSpot) | The company | Its owner and its admins (`webhook.manage`) | Company, Webhooks | Only the events of that company |
+| Without companies (B2C: one person pays and uses it, like Spotify or Duolingo) | The person | Each person whose role has `webhook.manage` | Account, Webhooks | Only the events about that person |
+| Any | The platform | The super admin (you, the owner of the SaaS) | Platform, Integrations, Webhooks | Every event, of every company |
+
+A destination of a company **belongs to the company**, not to the admin who created it: the other admins see it and change it, it keeps working when its creator leaves the team, and its secret is encrypted with a key bound to the company. When companies are off, a destination is the person's, as before.
+
+**Who is who** (with companies):
+
+| Role | Who it is | What it can do with webhooks | What it should do |
+|---|---|---|---|
+| Super admin | The owner of the SaaS | Its own destinations, which receive every company; decide which plans include webhooks | Send payments and new subscriptions to its own accounting sheet or CRM |
+| Owner of a company | The customer who pays | The destinations of its company | Connect its tools: a spreadsheet, a chat channel, its own server |
+| Admin of a company | A trusted person of the team | The same as the owner | Keep the destinations working; resume one that paused |
+| Member | A person who uses the product | Nothing: it does not see the addresses or the secrets | Use the product; its actions produce the events |
+
+Without companies there is no company level: by default `webhook.manage` goes to the roles `admin` and `owner`. A B2C SaaS that wants each person to connect their own tools gives `webhook.manage` to the client role in the roles screen.
+
+**Who decides what.** Four levels; each one only narrows what the level above allows:
+
+| Level | Who | What it decides about webhooks |
+|---|---|---|
+| 1. The project | Whoever builds and runs the SaaS | Whether webhooks exist (`MODULES.webhooks`) and which events exist (`WEBHOOKS.EVENTS`, plus the events of the app, section 3.3) |
+| 2. The super admin | The owner of the SaaS | Which plans include webhooks: the feature `webhooks` of each plan (only when `WEBHOOKS.BY_PLAN` is `true` and billing is on) |
+| 3. A company | Its owner or an admin | Its destinations, the events of each one, and pausing or resuming each one |
+| 4. A person | Each one | Without companies, their own destinations; with companies, nothing here |
+
+Off in the project means it does not exist: the routes answer 404 and the web shows it nowhere. **Not in the plan is not the same as off:** the routes answer, `GET /webhooks/events` says `state: "not_in_plan"`, creating or testing a destination answers `403` with `data: { reason: "not_in_plan", feature: "webhooks" }`, the screen shows "Change plan", and no event is delivered to that company until its plan includes webhooks. Its destinations stay; it can see and delete them. The destinations of the platform are never limited by a plan.
+
+### 3.2 The catalog of events
+
+`GET /webhooks/events` answers, in the language of the person (`Accept-Language`):
+
+```json
+{
+  "space": "organization",
+  "state": "on",
+  "limits": { "max_endpoints": 10, "used": 1, "pause_after_failures": 20 },
+  "groups": [{ "key": "team", "name": "Team", "names": { "en": "Team", "es": "Equipo" } }],
+  "events": [
+    {
+      "name": "organization.member_added", "group": "team", "version": 1,
+      "title": "Someone joined the team",
+      "description": "A person became a member of the company, by an invitation or added by an admin.",
+      "texts": { "en": { "title": "...", "description": "..." }, "es": { "title": "...", "description": "..." } },
+      "example": { "id": "evt_...", "type": "organization.member_added", "created_at": "...", "data": { "organizationId": "...", "userId": "..." } }
+    }
+  ]
+}
+```
+
+| Group | Events |
+|---|---|
+| Payments | `payment.succeeded`, `payment.failed`, `payment.refunded` |
+| Subscriptions | `subscription.activated`, `subscription.renewed`, `subscription.past_due`, `subscription.canceled`, `subscription.expired` |
+| Team (only with companies) | `organization.member_added`, `organization.member_removed`, `organization.invitation_accepted` |
+| Imports | `import.finished`, `import.failed` |
+| AI and tasks | `ai_run.waiting_approval`, `ai_run.finished`, `schedule.finished`, `schedule.failed` |
+| The chat for customers | `customer_chat.message_left` |
+
+An event whose module is off (for example `import.*` without `uploads`) is not offered. Every payload carries only ids and small facts, plus `organizationId`; never a secret, an email or a whole record: the receiver asks the API for the rest. The texts live in `tenshi/data/json/i18n/webhooks.<language>.json`; the names and examples in `tenshi/webhooks/WebhookCatalog.ts`.
+
+### 3.3 Add an event of your app
+
+A developer makes an event of their own app go out as a webhook in three steps. Example: a booking SaaS for restaurants sends `reservation.created`.
+
+1. **Declare it** in the module, with its group, texts and an example (`onLoad` of `defineModule` is a good place):
+
+   ```ts
+   import { declareWebhookEvent, declareWebhookGroup } from "@TenshiJS/webhooks";
+
+   declareWebhookGroup("reservations", { en: "Reservations", es: "Reservas" });
+   declareWebhookEvent({
+       name: "reservation.created", group: "reservations", version: 1,
+       texts: {
+           en: { title: "A reservation was made", description: "A guest booked a table." },
+           es: { title: "Se hizo una reserva", description: "Un cliente reservó una mesa." },
+       },
+       example: { reservationId: 81, organizationId: "6f1c2b8e-...", people: 4 },
+   });
+   ```
+
+2. **Publish it** on the event bus with `organizationId` (with companies) and `userId`, so it reaches the right destinations: `eventBus.publish("reservation.created", { reservationId, people, userId, organizationId, context })`.
+3. **List it** in `WEBHOOKS.EVENTS` of `tenshi-config.json`. A language without texts reads the English ones; an event nobody described goes to the group "Other" with its name as title.
+
+The skill `tenshi-module` asks which events of a new module go out as webhooks.
 
 ## 4. Why it was built this way
 
@@ -231,13 +337,18 @@ sequenceDiagram
 
 **Decision: no redirects.** A public URL could answer `302 http://10.0.0.5/`; treating any 3xx as a failure closes that door.
 
+**Decision: a destination of a company belongs to the company,** and an event reaches it by the `organizationId` of the event, not by the person who created the destination. *Discarded:* keeping destinations personal inside a company, which leaves the team blind when its creator leaves, and lets an event of company A reach an admin's destination because the same person also works in company B. *Cost:* every event that a company should receive must carry `organizationId`.
+
+**Decision: pause by itself after many failures in a row,** with one notice. A receiver that is gone for good would otherwise fill the queue with retries forever and nobody would know. Stripe and GitHub do the same with endpoints that keep failing. A test never counts, so a failing test cannot pause a destination.
+
 ## 5. What it protects
 
 - **Forged or tampered webhooks:** HMAC-SHA256 with the endpoint secret; the receiver compares in constant time.
 - **Replay:** the timestamp is signed and the tolerance is 5 minutes.
 - **SSRF and DNS rebinding:** the double check and no redirects (above).
 - **A slow or hostile receiver:** timeout, capped response size, `MAX_ENDPOINTS_PER_USER`.
-- **Data leaks between users:** an endpoint gets only events about its owner; another user's endpoint answers 404; the secret is never returned after creation and never logged.
+- **Data leaks between companies and users:** a destination of a company gets only the events of that company; one of a person only the events about that person; a destination of another space answers 404; the secret is never returned after creation and never logged.
+- **A receiver that is gone:** the destination pauses by itself after `PAUSE_AFTER_FAILURES` failed deliveries in a row and its admins are told.
 - **Duplicate deliveries:** one job per delivery (idempotency key) and a stable `event_id` for the receiver.
 - **Retry storms:** exponential backoff with jitter from the queue; permanent errors skip retries.
 
@@ -246,6 +357,8 @@ sequenceDiagram
 | File | What to look for |
 |---|---|
 | `test/unit/WebhookBasics.test.ts` | `describe('Tenshi-Signature')`: `verifies the body, the secret and the age of the timestamp`. `describe('SSRF guard')`: `refuses loopback, private, link-local, CGNAT, reserved and multicast addresses, also IPv4 inside IPv6`; `the lookup of the connection checks again (no DNS rebinding)`. `describe('the HTTP sender')`: `a 5xx, a redirect, a timeout, a refused connection and an invalid URL are failures`. |
+| `test/unit/WebhookCatalog.test.ts` | `every event Tenshi offers has a group, a title and a description in every language, and an example`; `an application declares its own events and groups; one nobody described goes to "other"`; `counts only deliveries that ended failed; at the limit it pauses once and tells it; a test never counts`. |
+| `test/e2e/WebhooksMulti.e2e.test.ts` | `REQUIRED: a destination of company A never receives an event of company B (and the API never shows it)`; `the limit is per company`; `a destination that keeps failing pauses by itself after PAUSE_AFTER_FAILURES deliveries and its admins are told`; `the plans decide: a company whose plan does not include webhooks sees "not in plan" and gets nothing`. |
 | `test/e2e/Webhooks.e2e.test.ts` | `a ping is signed with the secret of the endpoint; the receiver verifies it`; `an event goes to the endpoints that want it: the owner of the payment and the admin, never another user`; `a receiver that fails is retried until the last attempt; the delivery fails and can be sent again`; `rotating the secret: the old one stops verifying`; `SSRF at the moment of the connection`. |
 
 ## 7. For interviews
@@ -282,4 +395,4 @@ npx jest test/e2e/Webhooks.e2e.test.ts --runInBand
 Read `a ping is signed with the secret of the endpoint; the receiver verifies it`: the test starts a small HTTP receiver, creates an endpoint, pings it, runs the queue and verifies the header with `verifyWebhookSignature`.
 
 ---
-**Previous:** [Schedules](schedules.md) · **Next:** [Uploads (tus), files and imports](uploads.md) · **Index:** [Documentation index](../README.md)
+**Previous:** [The chat for the customers of your customer](customer-chat.md) · **Next:** [Uploads (tus), files and imports](uploads.md) · **Index:** [Documentation index](../README.md)

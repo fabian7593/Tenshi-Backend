@@ -4,6 +4,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import { noProbe } from "@TenshiJS/openapi/RouteProbe";
 import { MCP_CONNECT_PERMISSION } from "@TenshiJS/mcp/server/McpTokens";
+import { MCP_ORGANIZATION_PERMISSION } from "@TenshiJS/mcp/server/McpOrganizationAccess";
 import McpProtocolController from "@TenshiJS/builtin/mcp/controllers/McpProtocolController";
 import McpTokenController from "@TenshiJS/builtin/mcp/controllers/McpTokenController";
 
@@ -19,6 +20,11 @@ export const MCP_PATH = "/mcp";
  *   GET    /mcp/tokens        my MCP tokens (never the token itself)                         (mcp.connect)
  *   POST   /mcp/tokens        { name, tools?, expires_in_days? } -> the token, shown once     (mcp.connect)
  *   DELETE /mcp/tokens/:id    revokes one of my tokens                                        (mcp.connect)
+ *   GET    /mcp/connect       phase 4: the address, the limits and the switch of my company   (mcp.connect)
+ *   GET    /mcp/organization  phase 4: whether the people of my company may connect their AI (mcp.organization)
+ *   PUT    /mcp/organization  { tokens_allowed }                                              (mcp.organization)
+ *
+ * Multi-tenant, the tokens listed and revoked are the ones of the company of the session.
  *
  * POST /mcp is a protocol route: public for the security middleware (its MCP token is checked by its
  * first step), limited per user by MCP.SERVER.RATE_LIMIT, and never probed by the OpenAPI generator.
@@ -31,8 +37,8 @@ class McpRoutes extends GenericRoutes {
     }
 
     /** The request handler of a route of a user who connects MCP clients. */
-    private handler(req: Request, res: Response, method: string): RequestHandler {
-        return new RequestHandlerBuilder(res, req).setMethod(method).requirePermission(MCP_CONNECT_PERMISSION).build();
+    private handler(req: Request, res: Response, method: string, permission: string = MCP_CONNECT_PERMISSION): RequestHandler {
+        return new RequestHandlerBuilder(res, req).setMethod(method).requirePermission(permission).build();
     }
 
     protected initializeRoutes() {
@@ -69,21 +75,37 @@ class McpRoutes extends GenericRoutes {
         this.router.get(`${base}/tokens`, (req: Request, res: Response) => controller().list(this.handler(req, res, "getMcpTokens")));
         this.router.post(`${base}/tokens`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertMcpToken")));
         this.router.delete(`${base}/tokens/:id`, (req: Request, res: Response) => controller().revoke(this.handler(req, res, "revokeMcpToken")));
+        this.router.get(`${base}/connect`, (req: Request, res: Response) => controller().connect(this.handler(req, res, "getMcpConnect")));
+        this.router.get(`${base}/organization`, (req: Request, res: Response) =>
+            controller().organization(this.handler(req, res, "getMcpOrganization", MCP_ORGANIZATION_PERMISSION)));
+        this.router.put(`${base}/organization`, (req: Request, res: Response) =>
+            controller().setOrganization(this.handler(req, res, "updateMcpOrganization", MCP_ORGANIZATION_PERMISSION)));
 
         this.describe("get", `${base}/tools`, { summary: "The tools and prompts my role may use with an MCP client (what tools/list and prompts/list answer)" });
-        this.describe("get", `${base}/tokens`, { summary: "My MCP tokens (never the token itself: only its start)" });
+        this.describe("get", `${base}/tokens`, { summary: "My MCP tokens (never the token itself: only its start); with companies, the ones of the company of the session" });
         this.describe("post", `${base}/tokens`, {
             summary: "A new MCP token for an MCP client: it is answered once (token), copy it then",
-            description: "tools limits the token to some tools (GET /mcp/tools); without it, every tool your role may use. It lives " +
-                "expires_in_days days (MCP.SERVER.TOKEN_DAYS at most). It stops when it is revoked, when your account is not active and when you close all your sessions.",
+            description: "tools limits the token to some tools (GET /mcp/tools); without it, every tool your role may use. It ends on " +
+                "expires_at, or after expires_in_days days (MCP.SERVER.TOKEN_DAYS at most). It stops when it is revoked, when your account is not active " +
+                "and when you close all your sessions. With companies it works only in the company of the session, and not while that company turns it off.",
             body: { type: "object", required: ["name"], properties: {
                 name: { type: "string", description: "A name for the MCP client (\"My assistant\")" },
                 tools: { type: "array", items: { type: "string" } },
                 expires_in_days: { type: "integer", minimum: 1 },
+                expires_at: { type: "string", format: "date-time", description: "The end date, at most MCP.SERVER.TOKEN_DAYS days ahead (instead of expires_in_days)" },
             } },
             example: { name: "My assistant", tools: ["ai_chat"], expires_in_days: 30 },
         });
         this.describe("delete", `${base}/tokens/:id`, { summary: "Revokes one of my MCP tokens: it stops working at once" });
+        this.describe("get", `${base}/connect`, {
+            summary: "What \"Connect your AI\" needs: the address of the MCP server, the most days and tokens, my tokens that work, the switch of my company",
+        });
+        this.describe("get", `${base}/organization`, { summary: "Whether the people of the company of the session may connect their own AI" });
+        this.describe("put", `${base}/organization`, {
+            summary: "Lets the people of the company connect their own AI, or not (off: no new token, and the ones they have stop until it is on again)",
+            body: { type: "object", required: ["tokens_allowed"], properties: { tokens_allowed: { type: "boolean" } } },
+            example: { tokens_allowed: false },
+        });
     }
 }
 

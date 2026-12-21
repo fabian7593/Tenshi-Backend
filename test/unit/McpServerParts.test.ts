@@ -73,7 +73,7 @@ describe('the configuration MCP', () => {
         const defaults = normalizeMcpConfig(undefined);
         expect(defaults).toEqual({
             ENCRYPTION_KEY: '',
-            SERVER: { RATE_LIMIT: { ENABLED: true, MAX_REQUESTS: 60, WINDOW_SECONDS: 60 }, TOKEN_DAYS: 90, MAX_TOKENS_PER_USER: 10, TIMEOUT_MS: 120000, MAX_RESULT_CHARS: 100000 },
+            SERVER: { RATE_LIMIT: { ENABLED: true, MAX_REQUESTS: 60, WINDOW_SECONDS: 60 }, TOKEN_DAYS: 90, MAX_TOKENS_PER_USER: 10, TIMEOUT_MS: 120000, MAX_RESULT_CHARS: 100000, PUBLIC_URL: '' },
             CLIENT: { TIMEOUT_MS: 15000, MAX_RESPONSE_BYTES: 1_000_000, MAX_RESULT_CHARS: 8000, BLOCK_PRIVATE_NETWORKS: 'auto', ALLOWED_HOSTS: [] },
         });
         const written = normalizeMcpConfig({ ENCRYPTION_KEY: 'k', SERVER: { TOKEN_DAYS: 99999, RATE_LIMIT: { ENABLED: 'false' } },

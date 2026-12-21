@@ -13,12 +13,22 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { uploadService } from "@TenshiJS/uploads/UploadService";
 import { deleteTusFile } from "@TenshiJS/uploads/TusServer";
 import { importService } from "@TenshiJS/imports/ImportService";
-import { csvImporterNames } from "@TenshiJS/imports/CsvImporters";
+import { csvImporterNames, describeImporter, getCsvImporter } from "@TenshiJS/imports/CsvImporters";
+import { previewImport } from "@TenshiJS/imports/ImportPreview";
+import { importErrorsFile } from "@TenshiJS/imports/ImportErrorsFile";
+import { storageOverview } from "@TenshiJS/uploads/StorageOverview";
 import { extractionService } from "@TenshiJS/extraction/ExtractionService";
 import { UPLOAD_RULES } from "@TenshiJS/builtin/uploads/utils/UploadErrorRules";
 import { extractionToResponse, importToResponse, readUploadRef, uploadToResponse } from "@TenshiJS/builtin/uploads/dtos/UploadDTO";
 
 const STATES: ReadonlyArray<string> = ["active", "paused", "complete", "expired", "canceled"];
+
+/** The upload of the path: its row id (a whole number) or the id tus gave it (phase 4: the tray knows only that one). */
+function uploadRefParam(raw: unknown): number | string | null {
+    const text = String(raw ?? "");
+    if (/^[1-9]\d{0,9}$/.test(text)) return Number(text);
+    return /^[A-Za-z0-9_-]{8,64}$/.test(text) ? text : null;
+}
 
 /** The status of the answer of each refusal. */
 /**
@@ -76,7 +86,7 @@ export default class UploadController extends ActionController {
     /** POST /uploads/:id/pause | resume | cancel */
     async change(reqHandler: RequestHandler, what: "pause" | "resume" | "cancel"): Promise<any> {
         return this.run(reqHandler, what === "cancel" ? ConstFunctions.DELETE : ConstFunctions.UPDATE, async ({ viewer, httpExec }) => {
-            const id = idParam(reqHandler.getRequest());
+            const id = uploadRefParam(reqHandler.getRequest().params?.id);
             if (id === null) return httpExec.paramsError();
             const service = uploadService();
             const actor = { userId: viewer.userId, scope: scopeOf(viewer) };
@@ -101,15 +111,62 @@ export default class UploadController extends ActionController {
             httpExec.successAction(csvImporterNames(), ConstHTTPRequest.GET_ALL_SUCCESS));
     }
 
-    /** POST /imports { importer, upload_id } */
+    /** GET /imports/importers/:name: what an importer fills and its columns, in the language of the person (the step "match the columns") */
+    async importer(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) => {
+            const importer = getCsvImporter(String(reqHandler.getRequest().params?.name ?? "").slice(0, 100));
+            if (importer === null) return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.NOT_FOUND, "Unknown importer");
+            return httpExec.successAction(describeImporter(importer, this.textLanguage(reqHandler)), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    /** POST /imports/preview { importer, upload_id, columns? }: the rows that would fail and why, before anything is saved */
+    async previewImport(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.CREATE, async ({ viewer, httpExec }) => {
+            const body = reqHandler.getRequest().body ?? {};
+            const uploadId = readUploadRef(body.upload_id);
+            if (typeof body.importer !== "string" || uploadId === null) return httpExec.paramsError();
+            const preview = await previewImport(viewer.userId, body.importer, uploadId, body.columns, this.textLanguage(reqHandler));
+            return httpExec.successAction(preview, ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    /** POST /imports { importer, upload_id, columns? } */
     async createImport(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ viewer, httpExec }) => {
             const body = reqHandler.getRequest().body;
             const uploadId = readUploadRef(body.upload_id);
             if (typeof body.importer !== "string" || uploadId === null) return httpExec.paramsError();
-            const row = await importService().create(viewer.userId, body.importer, uploadId);
+            const row = await importService().create(viewer.userId, body.importer, uploadId, body.columns);
             return httpExec.successAction(importToResponse(row), ConstHTTPRequest.INSERT_SUCCESS);
         });
+    }
+
+    /** GET /imports/:id/errors.csv: the rows with errors as they were in the file, with what is wrong (the file itself) */
+    async importErrors(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.GET_BY_ID, async ({ viewer, httpExec }) => {
+            const id = idParam(reqHandler.getRequest());
+            if (id === null) return httpExec.paramsError();
+            const file = await importErrorsFile(await importService().get(viewer.userId, scopeOf(viewer), id));
+            const bytes = Buffer.from(file.text, "utf8");
+            const res = reqHandler.getResponse();
+            res.setHeader("Content-Type", "text/csv; charset=utf-8");
+            res.setHeader("Content-Disposition", `attachment; filename="${file.name}"`);
+            res.setHeader("Content-Length", String(bytes.length));
+            res.setHeader("Cache-Control", "private, no-store");
+            res.status(200).end(bytes);
+            return undefined;
+        });
+    }
+
+    //*************************************** */
+    //   The storage of the platform
+    //*************************************** */
+
+    /** GET /uploads/storage: the space in use and the limits, for the super admin (upload.storage) */
+    async storage(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) =>
+            httpExec.successAction(await storageOverview(), ConstHTTPRequest.GET_ALL_SUCCESS));
     }
 
     /** GET /imports?page=&size= */

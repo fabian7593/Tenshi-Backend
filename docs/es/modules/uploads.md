@@ -247,6 +247,41 @@ El trabajo es un job de la cola. Cuando termina, `GET /imports/344` (el archivo 
 
 `line` cuenta las líneas del archivo, y la línea 1 es el encabezado. Una fila mala nunca detiene a las demás.
 
+**Paso 8b. Los cuatro pasos de una pantalla de importación (fase 4).** Una pantalla importa en cuatro pasos: el archivo, las columnas, una revisión y la importación. El importador le da a cada columna un nombre que una persona lee y una línea de ayuda, un texto o uno por idioma (inglés cuando un idioma no tiene):
+
+```ts
+registerCsvImporter({
+    name: "customers",
+    label: { en: "customers", es: "clientes" },
+    columns: [
+        { field: "name", header: "name", label: { en: "Name", es: "Nombre" }, required: true },
+        { field: "email", header: "email", aliases: ["mail"], label: "Email",
+          hint: { en: "Where the invitation goes", es: "Adónde llega la invitación" } },
+    ],
+    entity: Customer,
+});
+```
+
+- `GET /imports/importers/customers` lo da en el idioma de `Accept-Language`: su `label`, y cada columna con `field`, `header`, `aliases`, `label`, `hint` y `required`. Un nombre desconocido es un 404.
+- `POST /imports/preview` con `{ "importer", "upload_id", "columns" }` **no guarda nada**. `columns` dice qué encabezado del archivo llena cada campo (`{ "email": "Mail" }`, y `""` deja fuera un campo opcional); vacío, cada campo toma la columna con su encabezado o uno de sus alias. Lee como máximo `UPLOADS.IMPORT_PREVIEW_ROWS` filas (`complete: false` cuando el archivo tiene más) y responde:
+
+```json
+{
+  "headers": ["Name", "Mail"],
+  "columns": [
+    { "field": "name", "label": "Name", "required": true, "header": "Name" },
+    { "field": "email", "label": "Email", "required": false, "header": "Mail" }
+  ],
+  "missing": [], "rows_checked": 4, "complete": true, "good_rows": 3, "failed_rows": 1,
+  "problems": [ { "line": 4, "errors": ["name is required"] } ]
+}
+```
+
+- `POST /imports` recibe las mismas `columns`; la importación las guarda (`columns`) junto con el nombre del archivo (`file_name`).
+- `GET /imports/344/errors.csv` da las filas con errores tal como estaban en el archivo, con una columna más, `errors`, que dice qué está mal (UTF-8 con BOM, para que una hoja de cálculo lo abra bien; una celda que una hoja de cálculo ejecutaría como fórmula queda protegida). La persona corrige esas filas e importa ese archivo otra vez.
+- Solo la persona que inició una importación, en la misma organización, recibe su revisión, sus conteos y sus filas con errores; cualquier otra recibe 404.
+- La importación es una tarea de la persona: aparece en `GET /me/jobs` con el nombre del archivo como título y «120 agregadas, 3 con errores» como resultado ([Cola y trabajos](queue-and-jobs.md)). Una importación que falla por completo (el archivo no tiene ningún encabezado que el importador conozca, por ejemplo) es una tarea **fallida** con ese motivo.
+
 **Paso 9. Texto de un PDF o DOCX.** `POST /extractions { "upload_id": <id de fila o id de tus> }` pone un job en la cola; después `GET /extractions/:id?text=true`:
 
 ```json
@@ -295,6 +330,7 @@ sequenceDiagram
 - **Destinos («targets»):** una subida terminada ejecuta un **destino** (`registerUploadTarget("avatar", async (upload) => ... return id)`). El predeterminado es `document`, que crea una fila de `documents` que apunta al mismo archivo guardado (el id de tus `uploads/<hex>` también es `Document.file_name`: no se copia nada). El cliente elige otro con el metadato `target`.
 - **Descargas:** `tenshi/uploads/RangeResponse.ts` responde `200`, `206`, `416` y `HEAD` para almacenamiento local y S3 (`IFileStorage.stat()` y `read(key, range)`). Las URL firmadas usan un token HMAC `<document>.<expiry>` (`tenshi/uploads/SignedDownloads.ts`); con S3, una URL prefirmada.
 - **CSV:** un analizador RFC 4180 en flujo («streaming», `tenshi/imports/CsvParser.ts`), el registro de importadores y el job `tenshi:csv-import`. Las filas se guardan en lotes de `IMPORT_BATCH_SIZE`, cada lote en **una transacción**; si un lote falla se reintenta fila por fila para señalar las malas. El mismo job ejecutado dos veces no guarda nada dos veces.
+- **Almacenamiento (fase 4):** `GET /uploads/storage` (permiso `upload.storage`, de la plataforma: el super admin) suma las subidas de toda la plataforma: el espacio en uso, los archivos, las subidas en curso, los diez dueños que más usan (organizaciones, o personas en una app sin ellas), los límites de `UPLOADS` y el archivo más grande de cada plan (`tenshi/uploads/StorageOverview.ts`). Pausar, reanudar y cancelar (`POST /uploads/:id/pause|resume|cancel`) reciben el id de la fila o el id que tus le dio a la subida.
 - **Extracción:** el job `tenshi:text-extract` usa `unpdf` (PDF) y `mammoth` (DOCX). Ambos son opcionales: sin ellos la extracción termina con el error claro `LIBRARY_MISSING`.
 
 **El módulo `document`** es el CRUD clásico de los archivos en el almacenamiento: `POST /document/add` (multipart), `GET /document/get_all`, `GET /document/file`, `GET /document/signed_url`, `GET /document/signed/:token` (público, el token es la credencial), etcétera. Los archivos pequeños todavía pueden usarlo directamente; `RESUMABLE_THRESHOLD_MB` le dice al cliente cuándo pasar a tus.
@@ -311,6 +347,7 @@ sequenceDiagram
 | `UPLOADS.SIGNED_URL_MINUTES` | `15` | Duración de una URL firmada. |
 | `UPLOADS.SIGNING_SECRET` | `""` | Firma las URL (variable de entorno `TENSHI_UPLOADS_SIGNING_SECRET`); vacío = se deriva del secreto del JWT. |
 | `UPLOADS.IMPORT_BATCH_SIZE` / `IMPORT_MAX_ERRORS` | `500` / `500` | Filas por transacción / máximo de errores que se guardan en el reporte. |
+| `UPLOADS.IMPORT_PREVIEW_ROWS` | `1000` | Filas que lee la revisión de una importación antes de guardar nada (fase 4). |
 | `UPLOADS.EXTRACT_MAX_MB` / `EXTRACT_MAX_CHARS` | `50` / `2000000` | Límites de la extracción de texto. |
 
 **Rutas y permisos.** `upload.create | get_all | get_by_id | update | delete` (módulo `UPLOAD`, los clientes con alcance «own» (solo lo propio), los administradores ven todo dentro de su organización). Las rutas están listadas en el comentario de `tenshi/builtin/uploads/routers/UploadRoutes.ts`. Las rutas de tus son rutas de protocolo marcadas con `noProbe()` y descritas con `describe()` para que aparezcan en OpenAPI ([OpenAPI y el generador](openapi-and-generator.md)).
@@ -343,6 +380,7 @@ El almacenamiento S3 usa el AWS SDK para JavaScript v3. Desde la versión 3.729 
 - **Archivos de otras personas:** toda petición sobre una subida revisa al dueño (y la organización), y responde 404 para no revelar que existe; los permisos del documento se aplican cuando se **pide** una URL firmada.
 - **Filtración de enlaces:** las URL firmadas duran poco y delatan cualquier alteración (HMAC); un token alterado o vencido da 403.
 - **Importaciones escritas a medias:** una transacción por lote, una fila mala nunca detiene al resto, y un job que se vuelve a ejecutar no guarda nada dos veces.
+- **Importaciones y tareas de otras empresas (fase 4):** la revisión, la importación, sus filas con errores y su tarea responden solo a la persona que la inició, en la misma organización; cualquier otra recibe 404, y el admin de una empresa nunca lista los trabajos de la plataforma (403).
 - **Explosiones de memoria:** el CSV se lee en flujo; la extracción lee el archivo en memoria pero solo hasta `EXTRACT_MAX_MB`; el texto se corta en `EXTRACT_MAX_CHARS` (`truncated: true`).
 - **CORS:** `Range` y los encabezados de tus están permitidos y expuestos, solo para los orígenes permitidos.
 
@@ -355,6 +393,8 @@ Límites conocidos: el bloqueo («lock») de tus es por proceso (`MemoryLocker`)
 | `test/e2e/Uploads.e2e.test.ts` | `sends a file in parts, resumes from the right offset after a cut and makes a document` (también Range 206/416); `gives a signed address that works without a token until it expires, and refuses an altered or expired one`; `verifies the checksum of each part (tus extension) and refuses a wrong one`; `refuses an upload larger than the limit of the plan, at the creation and on every part`; `cleans up the abandoned uploads ... and never touches a finished one`; `imports a CSV as a job with progress, a report of the bad rows ...`; `extracts the text of a PDF and of a DOCX as a job`. |
 | `test/e2e/UploadsS3.e2e.test.ts` | `refuses parts under 5 MB with S3 and says so`; `sends a big file as a multipart upload, resumes it after a cut and serves it with Range` (usa el servidor S3 falso de `test/support/FakeS3Server.ts`). |
 | `test/e2e/UploadsMulti.e2e.test.ts` | `the organization A neither sees nor continues nor changes the uploads of the organization B`. |
+| `test/e2e/FilesImportsTasksMulti.e2e.test.ts` | `an import in four steps: the columns, the preview, the import with the matched columns, the counts`; `the rows with errors download as a CSV: the row as it was, with what is wrong`; `REQUIRED: the company B never sees or touches the uploads, imports or tasks of the company A`; `pause, resume and cancel work with the id tus gave the upload`. |
+| `test/unit/ImportsAndTasks.test.ts` | `describe('the columns a person matches')`; `describe('the preview of an import')`; `describe('the file of the rows with errors')` (una celda nunca se ejecuta como fórmula). |
 | `test/unit/UploadsHelpers.test.ts` | `describe('decideRange')`; `describe('signed downloads')`; `describe('CsvParser')` (comillas, CRLF, pedazos de cualquier tamaño); `describe('CSV importers')`; `describe('the tus packages are optional')`. |
 | `test/unit/TextExtraction.test.ts` | `reads the text and the pages of a PDF`; `says a damaged PDF or DOCX cannot be read`. |
 

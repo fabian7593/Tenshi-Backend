@@ -159,7 +159,7 @@ export function paymentEvent(payment: Payment, context: EventContext = systemCon
     return {
         paymentId: payment.id, reference: payment.reference, userId: payment.user_id, amount: Number(payment.amount),
         currency: payment.currency, provider: payment.provider, flow: payment.flow, purpose: payment.purpose,
-        planCode: payment.plan_code, context,
+        planCode: payment.plan_code, organizationId: payment.organization_id ?? null, context,
     };
 }
 

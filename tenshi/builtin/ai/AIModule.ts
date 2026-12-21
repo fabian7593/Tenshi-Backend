@@ -24,6 +24,11 @@ import { registerConversationEmbeddingSource, registerConversationIndex } from "
 import { registerScheduleKind } from "@TenshiJS/schedules/ScheduleKinds";
 import { taskSchedule } from "@TenshiJS/builtin/ai/schedules/TaskSchedule";
 import { AI_DATASETS } from "@TenshiJS/builtin/ai/reports/AIDatasets";
+import { AiMemory } from "@TenshiJS/ai/entities/AiMemory";
+import AIMemoryRoutes from "@TenshiJS/builtin/ai/routers/AIMemoryRoutes";
+import { registerMemoryExtraction } from "@TenshiJS/builtin/ai/services/AIMemoryService";
+import { AI_MEMORY_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIMemoryText";
+import { aiMemoryPrivacyHandler } from "@TenshiJS/builtin/ai/privacy/AIMemoryPrivacy";
 
 /**
  * Module ai: chat, structured output, embeddings, agents and RAG over several providers
@@ -37,13 +42,15 @@ export const aiModule = defineModule({
     name: "ai",
     version: "2.0.0",
     description: "Chat, structured output, embeddings, agents and RAG",
-    routes: () => [new AIRoutes()],
+    routes: () => [new AIRoutes(), new AIMemoryRoutes()],
     disabledMessage: ConstMessagesJson.AI_DISABLED,
     entities: [...AI_ENTITIES],
     // Whose a row is: the account that made the run or opened the conversation (tenancy:to-multi --strategy=per-user)
     tenantEntities: [
         { entity: AiRun, ownedBy: { userColumn: "user_id" } },
         { entity: AiConversation, ownedBy: { userColumn: "user_id" } },
+        // Phase 4: what the AI remembers about a person, in each company
+        { entity: AiMemory, ownedBy: { userColumn: "user_id" } },
     ],
     migrations: [coreModuleMigrationsDir("ai")],
     // The answers of the calls that ask for it (AICacheOptions) are cached: the admin of the cache knows the namespace.
@@ -72,6 +79,8 @@ export const aiModule = defineModule({
         queue.register(MODEL_EXAM_JOB, handleModelExamJob, { queue: "ai" });
         // 3.1.13: the vectors of the new messages, for the search by meaning
         registerConversationIndex(queue);
+        // Phase 4: the automatic mode of the memory across conversations
+        registerMemoryExtraction(queue);
     },
     jobs: [
         // No run stays open for ever: the ones nobody works on are paused ("stalled") or failed
@@ -79,7 +88,7 @@ export const aiModule = defineModule({
         // 3.1.23: the models of the agents nobody examined yet (AI.AGENTS.EXAM.AUTO)
         { name: "tenshi:ai-exams", cron: "* * * * *", handler: async () => { await examineNewModels(); } },
     ],
-    privacy: [aiPrivacyHandler],
+    privacy: [aiPrivacyHandler, aiMemoryPrivacyHandler],
     // 3.1.25: what it opens to the reports (module reports)
     datasets: AI_DATASETS,
     permissions: [
@@ -101,9 +110,13 @@ export const aiModule = defineModule({
             key: AI_TASKS_PERMISSION, scope: "organization", grantTo: ["admin", "owner"],
             description: "Write the tasks of the company, the ones its people use with one click in the chat (POST, PUT and DELETE /ai/tasks)",
         },
+        {
+            key: AI_MEMORY_PERMISSION, scope: "organization", grantTo: ["admin", "client"],
+            description: "See, add, change and delete what the AI remembers about me from one conversation to the next (phase 4; /ai/memory)",
+        },
     ],
     // A call refused by a guardrail (a prompt injection...) is a security event
-    auditedActions: ["ai_run.started", "ai_run.continued", "ai_run.closed", "ai_run.canceled", "ai.guardrail_blocked", "ai_conversation.shared", "ai_instructions.updated", "ai_knowledge.updated", "ai_rules.updated", "ai_task.created", "ai_task.updated", "ai_task.deleted", "ai_model.exam_started"],
+    auditedActions: ["ai_run.started", "ai_run.continued", "ai_run.closed", "ai_run.canceled", "ai.guardrail_blocked", "ai_conversation.shared", "ai_instructions.updated", "ai_knowledge.updated", "ai_rules.updated", "ai_task.created", "ai_task.updated", "ai_task.deleted", "ai_model.exam_started", "ai_memory.company_updated"],
     // What the MCP server of Tenshi offers of this module (module mcp): its routes, with their permission and credits
     mcpTools: [
         {

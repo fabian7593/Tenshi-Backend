@@ -368,6 +368,11 @@ interface EmailConfig {
     WELCOME_EMAIL: boolean;
     /** true = an email warns of a login from a device the user never used (default false) */
     NEW_DEVICE_ALERT: boolean;
+    /**
+     * Phase 4: the consent (one of PRIVACY.CONSENT_TYPES, e.g. "marketing") a person must have given, and not taken back, to get the
+     * announcements of the super admin. "" (default): everybody who did not unsubscribe from the news gets them.
+     */
+    ANNOUNCEMENT_CONSENT: string;
 }
 
 export interface EmailBrandConfig {
@@ -452,6 +457,12 @@ export interface WebhooksConfig {
     RETENTION_DAYS: number;
     /** Endpoints one user may register */
     MAX_ENDPOINTS_PER_USER: number;
+    /** Phase 4: destinations one company may have (multi-tenant) */
+    MAX_ENDPOINTS_PER_ORGANIZATION: number;
+    /** Phase 4: deliveries that failed in a row (after their retries) before a destination pauses by itself (0 = never) */
+    PAUSE_AFTER_FAILURES: number;
+    /** Phase 4: while the module billing is on, a plan must include the feature "webhooks" (the super admin decides which plans) */
+    BY_PLAN: boolean;
 }
 
 /** The limit of the requests of one user to POST /mcp (MCP.SERVER.RATE_LIMIT). */
@@ -495,6 +506,25 @@ export interface SchedulesConfig {
     RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
 }
 
+/**
+ * Spec 130 (5.10): the chat for the customers of each company (module customer_chat), the visitors of its website with no account. What a
+ * company sets itself (greeting, color, sources, websites, its own monthly limit) is in the database; this is what nobody may go beyond.
+ */
+export interface CustomerChatConfig {
+    /** With the module billing on, a company has the chat only when its plan lists the feature "customer_chat" (false: every company) */
+    BY_PLAN: boolean;
+    /** The longest message of a visitor, in characters (a short question, not a document) */
+    MAX_MESSAGE_CHARS: number;
+    /** The messages of a visitor in one conversation; after them the chat only offers to leave an email */
+    MAX_MESSAGES_PER_CONVERSATION: number;
+    /** The websites (origins) one company may list */
+    MAX_ORIGINS: number;
+    /** The days a conversation stays after its last message (0: always) */
+    KEEP_DAYS: number;
+    /** The messages of one visitor (VISITOR) and of one address (ADDRESS) in a window, on top of SERVER.RATE_LIMIT */
+    RATE_LIMIT: { VISITOR: RouteLimitConfig; ADDRESS: RouteLimitConfig };
+}
+
 /** Tenshi as an MCP server: its tools are routes the modules declare (see tenshi/mcp/server). */
 export interface McpServerConfig {
     /** Requests of one user to POST /mcp in a window (on top of SERVER.RATE_LIMIT) */
@@ -507,6 +537,8 @@ export interface McpServerConfig {
     TIMEOUT_MS: number;
     /** The longest text of a tool result (the rest is cut) */
     MAX_RESULT_CHARS: number;
+    /** Phase 4: the address MCP clients use to reach POST /mcp ("https://api.example.com/mcp"); empty: the web shows the one of the API it knows */
+    PUBLIC_URL: string;
 }
 
 /** Tenshi as an MCP client of the external servers of the allowlist (see tenshi/mcp/client). */
@@ -753,6 +785,8 @@ export interface UploadsConfig {
     IMPORT_BATCH_SIZE: number;
     /** Row errors an import keeps in its report (the count of failed rows is always exact) */
     IMPORT_MAX_ERRORS: number;
+    /** Rows the preview of an import reads and checks before anything is saved (POST /imports/preview) */
+    IMPORT_PREVIEW_ROWS: number;
     /** Largest PDF or DOCX (MB) whose text is extracted (the file is read into memory) */
     EXTRACT_MAX_MB: number;
     /** Characters of text kept per extraction */
@@ -921,6 +955,22 @@ export const AI_RULES_HARMFUL = ["standard", "strict"] as const;
 export type AIRulesHarmful = typeof AI_RULES_HARMFUL[number];
 /** 3.1.14: whether a free plan may use the models that cost money (AI.FREE_PLAN_PAID_MODELS). */
 export const AI_FREE_PLAN_PAID_MODELS = ["packs", "never"] as const;
+/** Phase 4 (d18): how the AI remembers across conversations (AI.MEMORY.MODE): never, only what the person asks, or also what it proposes. */
+export const AI_MEMORY_MODES = ["off", "explicit", "automatic"] as const;
+export type AIMemoryMode = typeof AI_MEMORY_MODES[number];
+
+/**
+ * Phase 4 (d16 to d19), the memory across conversations (tenshi/builtin/ai/services/AIMemoryService.ts). MODE: "off", "explicit" (only what the
+ * person asks to remember) or "automatic" (also what the AI proposes after an answer: a small call charged in credits). MAX_ITEMS: what a person
+ * keeps in each company; MAX_CHARS_PER_ITEM: the longest one; MAX_CHARS_IN_PROMPT: what goes with each question (the most used first, or the
+ * most related to the question with the search by meaning on).
+ */
+export interface AIMemoryConfig {
+    MODE: AIMemoryMode;
+    MAX_ITEMS: number;
+    MAX_CHARS_PER_ITEM: number;
+    MAX_CHARS_IN_PROMPT: number;
+}
 
 /** AI.FEATURES: each piece on (true) or off (false). */
 export interface AIFeaturesConfig {
@@ -1107,6 +1157,8 @@ export interface AIConfig {
      * they go with every question, so each character is paid again in every message.
      */
     INSTRUCTIONS: { SPACE_MAX_CHARS: number; PERSON_MAX_CHARS: number };
+    /** Phase 4: what the AI remembers about a person from one conversation to the next (see AIMemoryConfig) */
+    MEMORY: AIMemoryConfig;
     /**
      * 3.1.24, the tasks in cards (tenshi/builtin/ai/services/AITaskService.ts): SAMPLES, the ones of Tenshi that are on
      * ("team-summary", "invite-person", "write-email", "ask-files"; [] = none), and the most a person and a company keep.
@@ -1530,6 +1582,7 @@ export interface AppConfig {
     MCP: McpConfig;
     REPORTS: ReportsConfig;
     SCHEDULES: SchedulesConfig;
+    CUSTOMER_CHAT: CustomerChatConfig;
     /**
      * The modules that are on: { "payments": true, "ai": false } (see tenshi/modules). A module it does
      * not name uses its default. The single place that turns a module on or off.
@@ -1945,6 +1998,7 @@ export function normalizeConfig(config: any): AppConfig {
     config.EMAIL.OUTBOX_DIR = typeof config.EMAIL.OUTBOX_DIR === "string" && config.EMAIL.OUTBOX_DIR.trim() !== "" ? config.EMAIL.OUTBOX_DIR : "./.tenshi/outbox";
     config.EMAIL.WELCOME_EMAIL = flag(config.EMAIL.WELCOME_EMAIL, false);
     config.EMAIL.NEW_DEVICE_ALERT = flag(config.EMAIL.NEW_DEVICE_ALERT, false);
+    config.EMAIL.ANNOUNCEMENT_CONSENT = typeof config.EMAIL.ANNOUNCEMENT_CONSENT === "string" ? config.EMAIL.ANNOUNCEMENT_CONSENT.trim() : "";
     const text = (value: unknown, fallback: string): string => typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
     const brand = config.EMAIL.BRAND ?? {};
     config.EMAIL.BRAND = {
@@ -2006,6 +2060,7 @@ export function normalizeConfig(config: any): AppConfig {
     config.MCP = normalizeMcpConfig(config.MCP);
     config.REPORTS = normalizeReportsConfig(config.REPORTS);
     config.SCHEDULES = normalizeSchedulesConfig(config.SCHEDULES);
+    config.CUSTOMER_CHAT = normalizeCustomerChatConfig(config.CUSTOMER_CHAT);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, BILLING_ROUTES_WITHOUT_JWT);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, BILLING_ROUTES_WITHOUT_API_KEY);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, FILE_ROUTES_WITHOUT_JWT);
@@ -2014,6 +2069,8 @@ export function normalizeConfig(config: any): AppConfig {
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, OPENAPI_ROUTES_WITHOUT_API_KEY);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, MCP_ROUTES_WITHOUT_JWT);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, MCP_ROUTES_WITHOUT_API_KEY);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, CUSTOMER_CHAT_ROUTES_WITHOUT_JWT);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, CUSTOMER_CHAT_ROUTES_WITHOUT_API_KEY);
 
     // Optional features
     config.VECTOR = {
@@ -2170,6 +2227,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
             SPACE_MAX_CHARS: Math.floor(positiveNumber(instructions.SPACE_MAX_CHARS, 4000)),
             PERSON_MAX_CHARS: Math.floor(positiveNumber(instructions.PERSON_MAX_CHARS, 1500)),
         },
+        MEMORY: memoryConfig(ai.MEMORY),
         TASKS: {
             SAMPLES: Array.isArray(tasks.SAMPLES) ? uniqueTexts(tasks.SAMPLES, 50) : ["team-summary", "invite-person", "write-email", "ask-files"],
             MAX_PERSON: Math.floor(positiveNumber(tasks.MAX_PERSON, 50)),
@@ -2208,6 +2266,20 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         PLAN_FEATURES: planFeaturePieces(ai.PLAN_FEATURES),
         FREE_PLAN_PAID_MODELS: (AI_FREE_PLAN_PAID_MODELS as readonly string[]).includes(String(ai.FREE_PLAN_PAID_MODELS))
             ? String(ai.FREE_PLAN_PAID_MODELS) as AIConfig["FREE_PLAN_PAID_MODELS"] : "packs",
+    };
+}
+
+/**
+ * Phase 4: AI.MEMORY with every key filled: "explicit", 50 memories of at most 300 characters, 2,000 of them with each question (a mode it does
+ * not know is kept: aiConfigProblems refuses it). A memory is at most 1,000 characters: the column holds no more.
+ */
+function memoryConfig(raw: unknown): AIMemoryConfig {
+    const memory = objectOrEmpty(raw);
+    return {
+        MODE: (memory.MODE === undefined ? "explicit" : String(memory.MODE).trim().toLowerCase()) as AIMemoryMode,
+        MAX_ITEMS: Math.floor(positiveNumber(memory.MAX_ITEMS, 50)),
+        MAX_CHARS_PER_ITEM: Math.min(1000, Math.floor(positiveNumber(memory.MAX_CHARS_PER_ITEM, 300))),
+        MAX_CHARS_IN_PROMPT: Math.floor(positiveNumber(memory.MAX_CHARS_IN_PROMPT, 2000)),
     };
 }
 
@@ -2797,6 +2869,18 @@ export const OPENAPI_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = OPENAPI_ROU
 export const MCP_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(["/mcp"]);
 export const MCP_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = MCP_ROUTES_WITHOUT_JWT;
 
+/** MCP.SERVER.PUBLIC_URL: an absolute http(s) address without a user, a password or a trailing "/"; anything else is "". */
+function publicMcpUrl(value: unknown): string {
+    const text = typeof value === "string" ? value.trim().replace(/\/+$/, "") : "";
+    if (text === "") return "";
+    try {
+        const url = new URL(text);
+        return (url.protocol === "https:" || url.protocol === "http:") && url.username === "" && url.password === "" ? text.slice(0, 2000) : "";
+    } catch {
+        return "";
+    }
+}
+
 /** MCP with every key filled: tokens of 90 days, 60 requests a minute, external calls of 15 s at most. */
 export function normalizeMcpConfig(raw: unknown): McpConfig {
     const mcp = objectOrEmpty(raw);
@@ -2816,6 +2900,7 @@ export function normalizeMcpConfig(raw: unknown): McpConfig {
             MAX_TOKENS_PER_USER: Math.floor(positiveNumber(server.MAX_TOKENS_PER_USER, 10)),
             TIMEOUT_MS: positiveNumber(server.TIMEOUT_MS, 120000),
             MAX_RESULT_CHARS: Math.floor(positiveNumber(server.MAX_RESULT_CHARS, 100000)),
+            PUBLIC_URL: publicMcpUrl(server.PUBLIC_URL),
         },
         CLIENT: {
             TIMEOUT_MS: positiveNumber(client.TIMEOUT_MS, 15000),
@@ -2841,6 +2926,30 @@ export function normalizeSchedulesConfig(raw: unknown): SchedulesConfig {
             ENABLED: flag(rateLimit.ENABLED, true),
             MAX_REQUESTS: positiveNumber(rateLimit.MAX_REQUESTS, 10),
             WINDOW_SECONDS: positiveNumber(rateLimit.WINDOW_SECONDS, 60),
+        },
+    };
+}
+
+/**
+ * The door of the chat for the customers of a company is public: a visitor has no account (no JWT) and the widget runs on the website of
+ * the company (no API key). The module customer_chat checks by itself the public key of the company, its websites and the limits.
+ */
+export const CUSTOMER_CHAT_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(["/customer-chat/public/*"]);
+export const CUSTOMER_CHAT_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = CUSTOMER_CHAT_ROUTES_WITHOUT_JWT;
+
+/** CUSTOMER_CHAT with every key filled: messages of 500 characters, 30 per conversation, 10 websites, 90 days. */
+export function normalizeCustomerChatConfig(raw: unknown): CustomerChatConfig {
+    const chat = objectOrEmpty(raw);
+    const rateLimit = objectOrEmpty(chat.RATE_LIMIT);
+    return {
+        BY_PLAN: flag(chat.BY_PLAN, true),
+        MAX_MESSAGE_CHARS: Math.min(4000, Math.max(50, Math.floor(positiveNumber(chat.MAX_MESSAGE_CHARS, 500)))),
+        MAX_MESSAGES_PER_CONVERSATION: Math.min(200, Math.floor(positiveNumber(chat.MAX_MESSAGES_PER_CONVERSATION, 30))),
+        MAX_ORIGINS: Math.min(50, Math.floor(positiveNumber(chat.MAX_ORIGINS, 10))),
+        KEEP_DAYS: Math.floor(nonNegativeNumber(chat.KEEP_DAYS, 90)),
+        RATE_LIMIT: {
+            VISITOR: routeLimit(rateLimit.VISITOR, 10, 60),
+            ADDRESS: routeLimit(rateLimit.ADDRESS, 30, 60),
         },
     };
 }
@@ -2900,6 +3009,11 @@ export function normalizeQueueConfig(raw: unknown): QueueConfig {
 export const DEFAULT_WEBHOOK_EVENTS: ReadonlyArray<string> = Object.freeze([
     "payment.succeeded", "payment.failed", "payment.refunded",
     "subscription.activated", "subscription.renewed", "subscription.past_due", "subscription.canceled", "subscription.expired",
+    // Phase 4: the team, the imports, the AI and the chat for the customers of a company
+    "organization.member_added", "organization.member_removed", "organization.invitation_accepted",
+    "import.finished", "import.failed",
+    "ai_run.waiting_approval", "ai_run.finished", "schedule.finished", "schedule.failed",
+    "customer_chat.message_left",
 ]);
 
 /** WEBHOOKS with every key filled: off when the section is missing. */
@@ -2916,6 +3030,9 @@ export function normalizeWebhooksConfig(raw: unknown): WebhooksConfig {
         ALLOWED_HOSTS: textList(webhooks.ALLOWED_HOSTS, []).map(host => host.toLowerCase()),
         RETENTION_DAYS: nonNegativeNumber(webhooks.RETENTION_DAYS, 30),
         MAX_ENDPOINTS_PER_USER: positiveNumber(webhooks.MAX_ENDPOINTS_PER_USER, 10),
+        MAX_ENDPOINTS_PER_ORGANIZATION: positiveNumber(webhooks.MAX_ENDPOINTS_PER_ORGANIZATION, 10),
+        PAUSE_AFTER_FAILURES: nonNegativeNumber(webhooks.PAUSE_AFTER_FAILURES, 20),
+        BY_PLAN: flag(webhooks.BY_PLAN, true),
     };
 }
 
@@ -3070,6 +3187,7 @@ export function normalizeUploadsConfig(raw: unknown): UploadsConfig {
         SIGNING_SECRET: typeof uploads.SIGNING_SECRET === "string" ? uploads.SIGNING_SECRET : "",
         IMPORT_BATCH_SIZE: Math.max(1, Math.floor(positiveNumber(uploads.IMPORT_BATCH_SIZE, 500))),
         IMPORT_MAX_ERRORS: Math.floor(nonNegativeNumber(uploads.IMPORT_MAX_ERRORS, 500)),
+        IMPORT_PREVIEW_ROWS: Math.max(1, Math.min(100_000, Math.floor(positiveNumber(uploads.IMPORT_PREVIEW_ROWS, 1000)))),
         EXTRACT_MAX_MB: positiveNumber(uploads.EXTRACT_MAX_MB, 50),
         EXTRACT_MAX_CHARS: Math.floor(positiveNumber(uploads.EXTRACT_MAX_CHARS, 2_000_000)),
     };

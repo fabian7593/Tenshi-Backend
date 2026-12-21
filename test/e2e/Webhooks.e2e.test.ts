@@ -21,12 +21,14 @@ import { verifyWebhookSignature } from '@TenshiJS/webhooks/WebhookSignature';
 import { purgeOldWebhookDeliveries } from '@TenshiJS/webhooks';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
-import { useAnalystRole } from '../support/rbac';
+import { grantForTest, useAnalystRole } from '../support/rbac';
 
 /*
     Outgoing webhooks end to end, against an HTTP receiver of the test: the endpoints of each user,
     the signature the receiver checks, who receives which event, retries until the delivery fails,
     the re-delivery, the secret rotation and the SSRF protection (when saving and when connecting).
+    A SaaS without companies: each person has their own destinations, the super admin the ones of the platform (phase 4; with
+    companies see WebhooksMulti.e2e.test.ts). The plans do not decide here (WEBHOOKS.BY_PLAN false).
 */
 
 const run = newRunId();
@@ -49,6 +51,7 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
     const ids: Record<string, string> = {};
     const as = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
     const worker = new JobWorker({ settings: () => ({ ...config.QUEUE, CONCURRENCY: 4, BACKOFF_BASE_MS: 10, BACKOFF_MAX_MS: 20 }) });
+    let revokeManage: () => Promise<void> = async () => undefined;
     /** Runs the queue until every delivery of this suite is finished (retries wait their backoff). */
     const deliverAll = async () => {
         const ds = await Database.getInstance();
@@ -74,9 +77,11 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
         await new Promise<void>(resolve => receiver.listen(0, '127.0.0.1', () => resolve()));
         base = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}`;
 
-        Object.assign(config.WEBHOOKS, { ENABLED: true, BLOCK_PRIVATE_NETWORKS: true, ALLOWED_HOSTS: ['127.0.0.1'], MAX_ATTEMPTS: 3, MAX_ENDPOINTS_PER_USER: 3 });
+        Object.assign(config.WEBHOOKS, { ENABLED: true, BLOCK_PRIVATE_NETWORKS: true, ALLOWED_HOSTS: ['127.0.0.1'], MAX_ATTEMPTS: 3, MAX_ENDPOINTS_PER_USER: 3, BY_PLAN: false });
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
         app = await createApp();
+        // A database whose sample "Analyst" role is older than phase 4 does not have the permission of the webhooks yet
+        revokeManage = await grantForTest(ANALYST, ['webhook.manage']);
         const ds = await Database.getInstance();
         for (const [who, role] of [['analyst', ANALYST], ['analyst2', ANALYST], ['customer', 'CUSTOMER']]) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {
@@ -94,6 +99,7 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
 
     afterAll(async () => {
         await worker.stop(2000);
+        await revokeManage();
         Object.assign(config.WEBHOOKS, webhooksBackup);
         const ds = await Database.getInstance();
         const endpointIds = (await ds.getRepository(WebhookEndpoint).find({ where: { user_id: In(Object.values(ids)) }, select: ['id'] })).map(e => e.id);
@@ -118,7 +124,13 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
 
     it('a role without the module gets 403; the URL, the events and the limit are checked; the secret is shown once', async () => {
         expect((await api().get('/webhooks/endpoints').set(as('customer'))).status).toBe(403);
-        expect((await api().get('/webhooks/events').set(as('analyst'))).body.data.events).toEqual(config.WEBHOOKS.EVENTS);
+        const catalog = (await api().get('/webhooks/events').set(as('analyst'))).body.data;
+        expect(catalog).toEqual(expect.objectContaining({ space: 'personal', state: 'on', limits: expect.objectContaining({ max_endpoints: 3, used: 0 }) }));
+        const names = catalog.events.map((event: any) => event.name);
+        expect(names).toEqual(expect.arrayContaining(['payment.succeeded', 'payment.failed', 'subscription.renewed']));
+        // Without companies the events of a team are not offered
+        expect(names).not.toContain('organization.member_added');
+        expect(names.every((name: string) => config.WEBHOOKS.EVENTS.includes(name))).toBe(true);
         const privateUrl = await create('analyst', { url: 'http://10.0.0.5/hooks', events: ['payment.succeeded'] });
         expect(privateUrl.status).toBe(400);
         expect(privateUrl.body.info).toMatch(/private or local address/);
@@ -148,13 +160,19 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
         expect(JSON.stringify(read.body)).not.toContain('v1.');
     });
 
-    it('each user sees its own endpoints (another one answers 404); the admin sees every one', async () => {
+    it('each user sees its own endpoints (another one answers 404); the super admin sees the ones of the platform', async () => {
         const own = await api().get('/webhooks/endpoints').set(as('analyst'));
         expect(own.body.data.map((endpoint: any) => endpoint.id)).toEqual([endpoints.analyst]);
+        expect(own.body.data[0]).toEqual(expect.objectContaining({ organization_id: null, state: 'working', consecutive_failures: 0, failing_since: null }));
         expect((await api().get(`/webhooks/endpoints/${endpoints.analyst}`).set(as('analyst2'))).status).toBe(404);
         expect((await api().put(`/webhooks/endpoints/${endpoints.analyst}`).set(as('analyst2')).send({ description: 'mine now' })).status).toBe(404);
-        expect((await api().get(`/webhooks/endpoints?user_id=${ids.analyst}`).set(as('admin'))).body.data.map((endpoint: any) => endpoint.id)).toEqual([endpoints.analyst]);
-        expect((await api().get(`/webhooks/endpoints/${endpoints.analyst}`).set(as('admin'))).status).toBe(200);
+        const platform = await api().get('/webhooks/endpoints').set(as('admin'));
+        expect(platform.body.data.map((endpoint: any) => endpoint.id)).toContain(endpoints.admin);
+        expect(platform.body.data.map((endpoint: any) => endpoint.id)).not.toContain(endpoints.analyst);
+        expect((await api().get(`/webhooks/endpoints/${endpoints.analyst}`).set(as('admin'))).status).toBe(404);
+        expect((await api().get('/webhooks/events').set(as('admin'))).body.data.space).toBe('platform');
+        // ?space=platform is only for the super admin
+        expect((await api().get('/webhooks/endpoints?space=platform').set(as('analyst'))).status).toBe(403);
         expect((await api().get('/webhooks/endpoints/abc').set(as('admin'))).status).toBe(400);
         const updated = await api().put(`/webhooks/endpoints/${endpoints.analyst2}`).set(as('analyst2')).send({ description: 'Ventas', events: ['payment.succeeded'] });
         expect(updated.body.data).toEqual(expect.objectContaining({ description: 'Ventas', events: ['payment.succeeded'] }));
@@ -202,14 +220,25 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
 
     it('a receiver that fails is retried until the last attempt; the delivery fails and can be sent again', async () => {
         const failing = await create('analyst2', { url: `${base}/fail`, events: ['payment.succeeded'] });
+        // A test is tried once, so the screen can say at once whether it arrived
         const ping = await api().post(`/webhooks/endpoints/${failing.body.data.id}/ping`).set(as('analyst2'));
         await deliverAll();
         const ds = await Database.getInstance();
-        const delivery = await ds.getRepository(WebhookDelivery).findOneByOrFail({ id: ping.body.data.id });
+        const tested = await api().get(`/webhooks/deliveries/${ping.body.data.id}`).set(as('analyst2'));
+        expect(tested.body.data).toEqual(expect.objectContaining({ status: 'failed', attempts: 1, response_code: 500, reason: 'answered_error' }));
+        expect((await api().get(`/webhooks/deliveries/${ping.body.data.id}`).set(as('analyst'))).status).toBe(404);
+        // A real event is retried until the last attempt
+        await eventBus.publish('payment.succeeded', { paymentId: 2, reference: 'PAY-FAIL', userId: ids.analyst2, amount: 700, currency: 'USD', provider: 'fake',
+                                                      flow: 'direct', purpose: 'subscription', planCode: 'pro', context: systemContext() });
+        await deliverAll();
+        const delivery = await ds.getRepository(WebhookDelivery).findOneByOrFail({ endpoint_id: failing.body.data.id, event: 'payment.succeeded' });
         expect(delivery).toEqual(expect.objectContaining({ status: 'failed', attempts: 3, response_code: 500, response_body: 'broken' }));
         const job = await ds.getRepository(Job).findOneByOrFail({ idempotency_key: `webhook-delivery:${delivery.id}` });
         expect(job).toEqual(expect.objectContaining({ status: 'dead', attempts: 3 }));
         expect(received.filter(item => item.headers['tenshi-delivery'] === String(delivery.id))).toHaveLength(3);
+        // It fails since the first attempt that failed, and one delivery failed in a row
+        const read = await api().get(`/webhooks/endpoints/${failing.body.data.id}`).set(as('analyst2'));
+        expect(read.body.data).toEqual(expect.objectContaining({ state: 'failing', consecutive_failures: 1, failing_since: expect.any(String) }));
 
         const again = await api().post(`/webhooks/deliveries/${delivery.id}/redeliver`).set(as('analyst2'));
         expect(again.body.data).toEqual(expect.objectContaining({ event_id: delivery.event_id, status: 'pending' }));
@@ -218,10 +247,16 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
         // Third endpoint of analyst2... the limit (3 here) refuses a fourth
         await create('analyst2', { url: `${base}/ok?n=3`, events: ['payment.failed'] });
         expect((await create('analyst2', { url: `${base}/ok?n=4`, events: ['payment.failed'] })).status).toBe(409);
-        // The endpoint is turned off: its pending delivery is canceled
-        await api().put(`/webhooks/endpoints/${failing.body.data.id}`).set(as('analyst2')).send({ is_active: false });
+        // The endpoint is paused by its owner: its pending delivery is canceled, and it cannot be sent again until it is resumed
+        const paused = await api().put(`/webhooks/endpoints/${failing.body.data.id}`).set(as('analyst2')).send({ is_active: false });
+        expect(paused.body.data).toEqual(expect.objectContaining({ is_active: false, state: 'paused', off_reason: null }));
         await deliverAll();
         expect((await ds.getRepository(WebhookDelivery).findOneByOrFail({ id: again.body.data.id })).status).toBe('canceled');
+        const refused = await api().post(`/webhooks/deliveries/${delivery.id}/redeliver`).set(as('analyst2'));
+        expect(refused.status).toBe(409);
+        expect(refused.body.data).toEqual(expect.objectContaining({ reason: 'paused' }));
+        const resumed = await api().put(`/webhooks/endpoints/${failing.body.data.id}`).set(as('analyst2')).send({ is_active: true });
+        expect(resumed.body.data).toEqual(expect.objectContaining({ is_active: true, state: 'working', consecutive_failures: 0, failing_since: null }));
     });
 
     it('rotating the secret: the old one stops verifying', async () => {

@@ -209,8 +209,8 @@ flowchart TD
 
 | Scope | Permissions |
 |-------|-------------|
-| `platform` | `user.*`, `audit.get_all`, `role.manage`, `role.assign`, `session.*`, `organization.get_all`, `plan.*`, `plan_price.*`, `coupon.*`, `subscription.*` (gifting or extending a plan), `credits.*`, `credit_pack.*`, `ai_credit_rate.*`, `credit_action_price.*` (what each action costs in credits), `cache.*`, `job.*`, `webhook.*`, `payment.*`, `embeddings.*`, `ai_prompt.*`, `mcp.*`, `document.*`, `notification.*`, `ui.audit`, `ui.roles`, `ui.sessions`, the rest of the modules without tenant entities |
-| `organization` | `organization.update`, `organization.invite`, `organization.member_read`, `organization.member_manage`, `organization.billing`, `ui.organizations`, `role.get_all`, `ai.*`, `rag.*`, `upload.*` |
+| `platform` | `user.*`, `audit.get_all`, `role.manage`, `role.assign`, `session.*`, `organization.get_all`, `plan.*`, `plan_price.*`, `coupon.*`, `subscription.*` (gifting or extending a plan), `credits.*`, `credit_pack.*`, `ai_credit_rate.*`, `credit_action_price.*` (what each action costs in credits), `cache.*`, `job.*`, `payment.*`, `embeddings.*`, `ai_prompt.*`, `mcp.*`, `document.*`, `notification.*`, `ui.audit`, `ui.roles`, `ui.sessions`, the rest of the modules without tenant entities |
+| `organization` | `organization.update`, `organization.invite`, `organization.member_read`, `organization.member_manage`, `organization.billing`, `ui.organizations`, `role.get_all`, `ai.*`, `rag.*`, `upload.*`, `webhook.manage` |
 | `organization`, only the owner | `organization.close`, `organization.transfer` |
 
 `GET /me/context` answers the role, its permissions (key and scope `all` or `own`) and the `ui.*` keys of the session in one call (the same source as `GET /me/permissions`). Its `role` has `code`, `name`, `description` (2.1x), `level` and `system_key`: `name` and `description` come in the language of `Accept-Language` for the roles Tenshi ships, and exactly as written for a role a company made; `description` is `null` when the role has none, and the web then writes its own text (the account menu and the profile use it to explain the role).

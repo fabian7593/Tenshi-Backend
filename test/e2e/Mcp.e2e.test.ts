@@ -307,8 +307,9 @@ describeWithDb('e2e: Tenshi as an MCP server (single mode) and the allowlist of 
         expect(created.body.data).toEqual(expect.objectContaining({ name: `${run}x`, has_credentials: true, auth_header: 'X-Api-Key', is_active: true }));
         expect(JSON.stringify(created.body)).not.toContain(`key-${run}`);
         const id = created.body.data.id;
-        for (const bad of [{ ...body, name: 'Bad Name' }, { ...body, tools: [] }, { ...body, auth_header: 'content-type' }, { ...body, timeout_ms: 5 },
-                           { ...body, tools: [{ name: 'a' }, { name: 'a' }] }, { ...body, url: '' }, { ...body, is_active: 'yes' }, { name: `${run}y`, url: fakeMcp.url() }]) {
+        // Phase 4: a server may start without tools (they are chosen after a sync), so an empty list is not an error
+        for (const bad of [{ ...body, name: 'Bad Name' }, { ...body, auth_header: 'content-type' }, { ...body, timeout_ms: 5 },
+                           { ...body, tools: [{ name: 'a' }, { name: 'a' }] }, { ...body, url: '' }, { ...body, is_active: 'yes' }]) {
             expect([JSON.stringify(bad).slice(0, 60), (await api().post('/mcp/servers').set(as('admin')).send(bad)).status]).toEqual([JSON.stringify(bad).slice(0, 60), 400]);
         }
         expect((await api().post('/mcp/servers').set(as('admin')).send(body)).status).toBe(409);

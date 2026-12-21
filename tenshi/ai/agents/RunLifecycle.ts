@@ -82,11 +82,26 @@ export class RunLifecycle {
             if (!(await this.runs.moveRun(run.id, from, changes as any, leaseToken, manager))) return false;
             if (run.conversation_id) await this.conversations.append(run.conversation_id, messages);
             await eventBus.publish(event as any, { id: run.id, name: run.name, userId: run.user_id, organizationId: run.tenant_id, context, ...extra } as any);
+            await publishRunOutcome(run, event, extra, context);
             return true;
         });
         if (moved) await releaseRunCredits(run.id);
         return moved;
     }
+}
+
+/**
+ * Phase 4: the two facts of a run the outgoing webhooks offer (WEBHOOKS.EVENTS), in plain names: it waits for a person to approve
+ * something, or it ended (how). Ids and small facts only.
+ */
+async function publishRunOutcome(run: AiRun, event: string, extra: Record<string, unknown>, context: EventContext): Promise<void> {
+    const base = { runId: run.id, name: run.name, userId: run.user_id ?? null, organizationId: run.tenant_id ?? null, context };
+    if (event === "ai_run.paused") {
+        if (extra.reason === "approval") await eventBus.publish("ai_run.waiting_approval", base);
+        return;
+    }
+    const status = event === "ai_run.completed" ? "completed" : event === "ai_run.failed" ? "failed" : event === "ai_run.closed" ? "closed" : "canceled";
+    await eventBus.publish("ai_run.finished", { ...base, status, partial: status === "closed" || status === "canceled" });
 }
 
 /**

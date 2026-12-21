@@ -60,7 +60,7 @@ describeWithDb('the map of the project', () => {
         const markdown = renderMapMarkdown(await buildProjectMap(ROOT));
         expect(markdown.startsWith('# Project map\n')).toBe(true);
         expect(markdown).toContain('| billing | optional, on by default | - |');
-        expect(markdown).toContain('| config | core | - | 0 |');
+        expect(markdown).toContain('| health | core | - | 2 | 0 |');
         expect(markdown).toContain('- routes: -');
         expect(markdown).toContain('  - GET /health [public]');
         expect(JSON.parse((await mapFiles(ROOT))[1].content).generatedBy).toBe('npm run tenshi map');

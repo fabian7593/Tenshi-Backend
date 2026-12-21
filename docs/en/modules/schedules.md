@@ -37,7 +37,7 @@ Each person schedules **for themselves**. A schedule belongs to one person in on
 curl -X POST http://localhost:3000/schedules \
   -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
   -d '{ "kind": "task", "target_id": "write-email",
-        "options": { "values": { "recipient": "Ana", "topic": "what we did this week" } },
+        "options": { "values": { "recipient": "the team", "topic": "what we did this week" } },
         "frequency": "weekly", "days": [1, 5], "time": "18:00", "time_zone": "America/Costa_Rica",
         "max_credits": 40, "email": true }'
 ```
@@ -96,14 +96,14 @@ flowchart LR
 
 **Yes.** A schedule is a row in the database (`schedules`), not something of the browser, and who runs it is the worker of your server. The person may close the page, turn off the computer or have an expired session: it makes no difference. What must be on is the **server**, with the jobs (`JOBS.ENABLED`) and the module `queue`.
 
-Ana, who manages the team of a company, schedules "summarize what is pending" every weekday at 8:00:
+The admin of a company, who manages its team, schedules "summarize what is pending" every weekday at 8:00:
 
 | What happens | At 8:00 |
 |---|---|
-| On Sunday night she closes her laptop | On Monday it runs. At 8:01 she has the notice, and the email if she asked for it |
-| On Tuesday her role changes, and it sees fewer things | On Wednesday it runs with the role of **that moment**: the summary only has what she may see now. Nothing is kept from the day she scheduled it |
+| On Sunday night they close their laptop | On Monday it runs. At 8:01 they have the notice, and the email if they asked for it |
+| On Tuesday their role changes, and it sees fewer things | On Wednesday it runs with the role of **that moment**: the summary only has what they may see now. Nothing is kept from the day they scheduled it |
 | On Thursday somebody deletes that task of the company | It does not run: `failed`, `not_available` |
-| On Friday she leaves the company | It does not run: `failed`, `no_access`. The schedule turns itself off, and nothing is sent to her |
+| On Friday they leave the company | It does not run: `failed`, `no_access`. The schedule turns itself off, and nothing is sent to them |
 | The server was stopped from 7:50 to 8:20 | It runs at 8:20, once. After `SCHEDULES.LATE_HOURS` (12) hours it is skipped: `late` |
 
 > **Is this standard?** Yes. The scheduled tasks of ChatGPT and the scheduled flows of Zapier or Power Automate run in their servers, with the account of the person, while nobody has the page open.
@@ -226,4 +226,4 @@ It needs the module `queue`, and the jobs on (`JOBS.ENABLED`). All the keys: [Co
 
 ---
 
-**Previous:** [Reports and dashboards](reports.md) · **Next:** [Webhooks](webhooks.md) · **Index:** [Documentation index](../README.md)
+**Previous:** [Reports and dashboards](reports.md) · **Next:** [The chat for the customers of your customer](customer-chat.md) · **Index:** [Documentation index](../README.md)

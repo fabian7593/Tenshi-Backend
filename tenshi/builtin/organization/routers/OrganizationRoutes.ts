@@ -72,7 +72,7 @@ class OrganizationRoutes extends GenericRoutes {
             query: { kind: { type: "string", enum: ["standard", "agency", "client"], description: "Only the companies of this kind" } },
             paged: true, response: { type: "array", items: ORGANIZATION_LIST_ROW },
             responseExample: [{ ...orgExample, members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", seats: null, credit_balance: 120,
-                                owner: { id: orgExample.created_by, name: "Ana Rojas", email: "ana.rojas@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false }],
+                                owner: { id: orgExample.created_by, name: "Example Owner", email: "owner@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false }],
         });
         this.describe("post", `${base}/add`, { summary: "Create an organization (its creator becomes its owner)", response: ORGANIZATION, responseExample: orgExample });
         this.describe("put", `${base}/edit`, {

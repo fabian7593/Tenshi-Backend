@@ -48,7 +48,6 @@ describe('the body of POST and PUT /mcp/servers', () => {
         const problems: Array<[unknown, boolean, string]> = [
             [{ ...full, name: 'Docs' }, false, 'name is required'],
             [{ ...full, url: 5 }, false, 'url is required'],
-            [{ name: 'docs', url: 'https://x' }, false, 'tools is required'],
             [{ name: 'docs' }, true, 'name never changes'],
             [{ url: ' ' }, true, 'url must be the Streamable HTTP endpoint'],
             [{ description: 5 }, true, 'description must be a text'],
@@ -58,8 +57,8 @@ describe('the body of POST and PUT /mcp/servers', () => {
             [{ credentials: '' }, true, 'credentials must be the secret'],
             [{ credentials: 5 }, true, 'credentials must be the secret'],
             [{ credentials: 'x'.repeat(4001) }, true, 'credentials must be the secret'],
-            [{ tools: 'search' }, true, 'tools must be a list of 1 to 100'],
-            [{ tools: Array.from({ length: 101 }, (_, index) => `t${index}`) }, true, 'tools must be a list of 1 to 100'],
+            [{ tools: 'search' }, true, 'tools must be a list of at most 100'],
+            [{ tools: Array.from({ length: 101 }, (_, index) => `t${index}`) }, true, 'tools must be a list of at most 100'],
             [{ tools: [{ name: 'bad name' }] }, true, 'every tool needs a name'],
             [{ tools: [{}] }, true, 'every tool needs a name'],
             [{ tools: ['a', 'a'] }, true, 'the tool "a" is repeated'],
@@ -164,7 +163,7 @@ describe('the status of each error', () => {
     };
 
     it('an McpError with its status and message; anything else a general error', async () => {
-        const cases: Array<[string, number]> = [['invalid', 400], ['conflict', 409], ['not_found', 404], ['not_allowed', 403], ['tool_not_allowed', 403], ['remote_error', 502], ['unreachable', 502], ['not_configured', 503]];
+        const cases: Array<[string, number]> = [['invalid', 400], ['conflict', 409], ['not_found', 404], ['not_allowed', 403], ['tool_not_allowed', 403], ['remote_error', 502], ['unreachable', 502], ['not_configured', 503], ['organization_off', 403]];
         for (const [code, status] of cases) {
             const { res } = answer(new McpError(code as any, `because ${code}`));
             expect([code, res.statusCode]).toEqual([code, status]);
@@ -179,8 +178,9 @@ describe('the status of each error', () => {
     it('the module is off by default and declares its permissions and audited actions', () => {
         expect(mcpModule.enabledByDefault).toBe(false);
         expect(mcpModule.permissions!.map(permission => [permission.key, permission.grantTo])).toEqual([
-            ['mcp.connect', ['admin', 'client']], ['mcp.use_tools', ['admin']], ['mcp.manage', ['admin']],
+            ['mcp.connect', ['admin', 'client']], ['mcp.use_tools', ['admin']], ['mcp.manage', ['admin']], ['mcp.organization', ['admin', 'owner']],
         ]);
+        expect(mcpModule.permissions!.find(permission => permission.key === 'mcp.organization')!.scope).toBe('organization');
         expect(mcpModule.auditedActions).toEqual(expect.arrayContaining(['mcp.tool_called', 'mcp.tool_denied', 'mcp.external_tool_called']));
     });
 });

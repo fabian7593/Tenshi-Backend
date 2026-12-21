@@ -159,6 +159,35 @@ La ruta de lista es `GET /jobs?status=&type=&queue=&from=&to=&page=&size=`; resp
 | `POST /jobs/:id/retry` | `JOB.UPDATE` | Un job `dead` se ejecuta otra vez desde el intento 1. |
 | `POST /jobs/:id/cancel` | `JOB.UPDATE` | Un job `pending` nunca se ejecuta. |
 
+**Mis tareas, en palabras (fase 4).** Un job que una persona pidió (una importación, una exportación, un reporte) puede decir quién lo inició y darse un título. Entonces es una **tarea** de esa persona:
+
+```ts
+await jobQueue.enqueue("tenshi:csv-import", { importId: 344 }, {
+    startedBy: { userId: user.id, organizationId: tenantId },   // null outside a company
+    title: "customers.csv",
+});
+```
+
+`GET /me/jobs?state=&page=&size=` (cualquier persona con sesión, sin permiso extra) lista solo las tareas que esa persona inició, en la empresa de la sesión, las más nuevas primero. Nunca los jobs del sistema (correos, webhooks) y nunca los de otras personas. Cada tarea va en palabras:
+
+```json
+{
+  "id": 81, "kind": "import", "title": "customers.csv", "state": "done", "retrying": false, "reason": null,
+  "result": { "rows": 123, "added": 120, "failed": 3 }, "link": { "kind": "import", "id": 12 },
+  "created_date": "2026-12-20T15:00:00.000Z", "finished_at": "2026-12-20T15:00:09.000Z"
+}
+```
+
+| `state` | Desde la cola |
+|---|---|
+| `waiting` | `pending`, o `failed` e intentando otra vez (`retrying: true`) |
+| `working` | `running` |
+| `done` | `succeeded` |
+| `failed` | `dead`, o `succeeded` cuando el trabajo dice que falló (una importación que no pudo leer su archivo); `reason` está en palabras sobre las que una persona puede actuar, o es `null` cuando la cola solo conoce un error técnico |
+| `canceled` | `canceled` |
+
+La lista de administración `GET /jobs` recibe `state` (las mismas palabras) y `organization_id`, y cada job también dice quién lo inició (`started_by`, un nombre) y en qué empresa (`organization`). Es una ruta de la plataforma: el admin de una empresa recibe 403.
+
 ## 3. Cómo funciona por dentro
 
 ```mermaid
@@ -223,6 +252,10 @@ Cada máquina de un despliegue programa los cron jobs (en cada una, el primer pr
 
 Un candado es una protección, no la regla que hace seguro a un job: el job debe seguir trabajando **por fecha de vencimiento** y reclamar su trabajo con un `UPDATE` (mira 3.1), porque una conexión que muere en medio de una corrida suelta su candado y otra máquina puede empezar el mismo job. La prueba de integración `JobLock` corre el job de suscripciones en dos máquinas (dos conexiones a una base) sobre una renovación vencida: un cobro, un periodo nuevo, un evento `subscription.renewed`.
 
+### 3.3 Tareas en palabras: quién la inició y cómo terminó (fase 4)
+
+`jobs` tiene cuatro columnas más: `user_id`, `organization_id` y `title` (las escribe `enqueue` con `startedBy` y `title`), y `outcome`. Un módulo dice qué son sus jobs con `registerTaskKind(type, { kind, outcome })` (`tenshi/queue/TaskKinds.ts`): el tipo (`import`, `export`, `report`) y, si quiere, una función que lee lo que el trabajo dio de verdad. La cola solo sabe que un handler terminó sin lanzar un error; una importación puede terminar bien y aun así haber fallado por completo. Por eso, cuando el worker completa un job, pregunta su resultado una vez y guarda `failed` en `jobs.outcome`: el filtro `state=failed` la encuentra, y `/me/jobs` muestra su motivo. El resultado de una importación lee la importación solo cuando pertenece a la misma persona y empresa que el job.
+
 ## 4. Por qué se hizo así
 
 **Decisión: la cola es una tabla en la misma base de datos.** Sin infraestructura nueva, los jobs sobreviven a los reinicios, todos los procesos de un clúster los comparten, y un job se puede escribir en la **misma transacción** que los datos a los que pertenece (así nunca encolas un correo para un pedido que se revirtió).
@@ -248,6 +281,7 @@ Un candado es una protección, no la regla que hace seguro a un job: el job debe
 - **Fuga de datos:** el payload que muestra la API de administración enmascara los campos sensibles; los textos de error son cortos y están enmascarados; no pongas contraseñas ni tokens en un payload (solo ids y datos pequeños).
 - **Jobs fantasma:** un job cuyo módulo está apagado no se toma, y espera en vez de fallar con «no handler».
 - **Ejecuciones de cron solapadas y ejecuciones de cron dobles en un clúster.**
+- **Tareas de otras personas y empresas (fase 4):** `/me/jobs` filtra por la persona y la empresa de la sesión, y la lista de administración es solo para la plataforma. `test/e2e/FilesImportsTasksMulti.e2e.test.ts` prueba que una empresa nunca ve las tareas de otra.
 
 ## 6. Estudia las pruebas
 
@@ -257,6 +291,8 @@ Un candado es una protección, no la regla que hace seguro a un job: el job debe
 | `test/integration/JobQueue.test.ts` | `writes a job once per idempotency key, and only when the transaction of the caller commits`; `a claimed job belongs to one worker until its lease ends; then another worker takes it`; `two workers of two processes take 40 jobs at the same time: each job runs exactly once`. |
 | `test/unit/JobScheduler.test.ts` | `never overlaps two runs of the same job, and an error never escapes`; `schedules only in the first process of a cluster unless the job runs everywhere`. |
 | `test/e2e/PlatformAdmin.e2e.test.ts` | Las rutas `/jobs`: 403 para un cliente, 400 para un filtro inválido, 404 para un id desconocido. |
+| `test/unit/ImportsAndTasks.test.ts` | `describe('the tasks in words')`: `turns the statuses of the queue into five states`; `the work speaks once the queue ran it: an import that failed as a whole is failed, with its reason`; `keeps the failed outcome the worker saw, so the filter "failed" finds it`. |
+| `test/e2e/FilesImportsTasksMulti.e2e.test.ts` | `My tasks: the person sees what they started, in words, and nobody else does`; `an import that fails as a whole says why in My tasks`; `the super admin sees every task with who started it and where, and the storage of the platform`. |
 
 ## 7. Para entrevistas
 

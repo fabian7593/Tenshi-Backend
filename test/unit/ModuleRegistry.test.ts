@@ -291,8 +291,8 @@ describe('the modules of the application (src/appModules.ts)', () => {
             if (permission.module !== undefined) expect(permission.module).toMatch(/^[A-Z][A-Z_]*$/);
             else expect(permission.key).toMatch(/^[a-z]+\.[a-z_.]+$/);
         }
-        expect(registry.permissions().map(permission => permission.module)).toEqual(expect.arrayContaining(['PAYMENT', 'USER', 'WEBHOOK', 'JOB']));
-        expect(registry.permissions().map(permission => permission.key)).toEqual(expect.arrayContaining(['role.manage', 'role.assign', 'session.revoke', 'ui.audit']));
+        expect(registry.permissions().map(permission => permission.module)).toEqual(expect.arrayContaining(['PAYMENT', 'USER', 'JOB']));
+        expect(registry.permissions().map(permission => permission.key)).toEqual(expect.arrayContaining(['role.manage', 'role.assign', 'session.revoke', 'ui.audit', 'webhook.manage']));
         // The generic CRUD (entity.*) follows AUDIT.ENABLED: it is not a declared action
         expect(registry.auditedActions()).toEqual(expect.arrayContaining(['payment.refunded', 'user.logged_in', 'config.changed', 'role.permissions_changed', 'session.revoked']));
         expect(registry.auditedActions()).not.toContain('entity.created');

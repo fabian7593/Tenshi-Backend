@@ -36,6 +36,9 @@ the generator and write only the business rule.
      must be audited.
    - Does it spend something each time it runs (AI, an export, a message, a data search)? Ask whether it **charges credits** and how
      many (it needs the module `credits`); if it costs you little, a limit of the plan is simpler (`requireQuota`, "100 exports a month").
+   - Should other tools hear when something happens here (an order paid, a task done)? Then the rule publishes an event
+     (`<module>.<what_happened>`, one dot) and declares it for the webhooks (module `webhooks`; see
+     `docs/en/modules/webhooks.md`, section 3.3). Skip it when nobody needs it.
    - Who can do what? The CRUD of a table is for the administrator (and the owner of an organization when the table is
      of the tenant); say it back and ask if a client role needs some of it.
 2. **Write the spec** as `<name>.spec.json` (JSON Schema: `automation/specs/tenshi-spec.schema.json`; examples:

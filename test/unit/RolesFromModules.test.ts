@@ -22,6 +22,8 @@ const SUPER = config.SERVER.SUPER_ADMIN_ROLE as string;
 const CLIENT_GRANTS_WITH_ROLES_JSON = [
     // F1 adds ai.update: a client continues, closes or cancels its own runs of agents (3.1.7: and renames its chats; ai.delete deletes them)
     'ai.create', 'ai.delete', 'ai.get_all', 'ai.get_by_id', 'ai.update',
+    // Phase 4 adds ai.memory: a client sees, changes and deletes what the AI remembers about it (off until it turns it on)
+    'ai.memory',
     'document.create', 'document.delete', 'document.get_all', 'document.get_by_id',
     // F2c adds mcp.connect: a client connects its MCP client (its tools are the ones its role allows)
     'mcp.connect',

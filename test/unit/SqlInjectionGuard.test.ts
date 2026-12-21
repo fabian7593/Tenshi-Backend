@@ -122,6 +122,12 @@ const REVIEWED: Record<string, Record<string, string>> = {
     'tenshi/builtin/organization/repositories/OrganizationRepositories.ts': {
         "assignments": "column names from the fixed list BRANDING_COLUMNS through quoteIdentifier (never the keys of the request); the values go as parameters",
     },
+    'tenshi/builtin/customer_chat/services/CustomerChatStore.ts': {
+        '`SELECT ${LISTED_COLUMNS}, `': 'phase 4: the fixed columns of the conversation (the constant CONVERSATION_COLUMNS of this file) with the name of the table; the space, the page and its size go as parameters',
+    },
+    'tenshi/builtin/log/services/LogSearchService.ts': {
+        '`l.device_information, l.data, l.user_id, u.email AS person_email, u.first_name AS person_first, u.last_name AS person_last ${LOG_FROM}${WHERE} `': 'phase 4: the second line of the statement, with the constant FROM and the WHERE of fixed text built by the method; the filters, the page and its size go as parameters',
+    },
     'tenshi/ai/usage/UsageRepository.ts': {
         'GROUP_KEY_SQL[group]': '3.2.5: one of the fixed column names of the constant GROUP_KEY_SQL, by the typed group the service checked; the dates and the filters go as parameters',
     },

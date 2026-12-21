@@ -60,8 +60,8 @@ class OrganizationMemberRoutes extends GenericRoutes {
             example: { previous_owner_role: "member" },
             response: ORGANIZATION_MEMBER,
         });
-        const memberExample = { id: 7, organization_id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", first_name: "Ana", last_name: "Rojas",
-                                email: "ana.rojas@example.com", role_code: "member",
+        const memberExample = { id: 7, organization_id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", first_name: "Example", last_name: "Member",
+                                email: "member@example.com", role_code: "member",
                                 status: "active", suspended_reason: null, added_by: null, last_used_at: null, created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-01-15T10:30:00.000Z" };
         this.describe("get", `${base}/get_all`, {
             summary: "The members of the active organization, with their name and email (searched, sorted and paged in the database)",
@@ -91,7 +91,7 @@ class OrganizationMemberRoutes extends GenericRoutes {
                     role_code: { type: "string", description: "A role the caller may give (below its own level; GET /organization_role/get_all)" },
                 },
             },
-            example: { email: "ana@example.com", role_code: "member" },
+            example: { email: "owner@example.com", role_code: "member" },
             response: ORGANIZATION_MEMBER, responseExample: memberExample });
         this.describe("put", `${base}/edit`, {
             summary: "Change the role or the state of a member (its sessions in the organization end)",

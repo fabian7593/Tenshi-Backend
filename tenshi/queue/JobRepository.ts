@@ -2,6 +2,8 @@ import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { Job, JobStatus } from "tenshi/entity/Job";
 import { ListQuery, applyListQuery } from "tenshi/generics/ListQuery";
 import { maskSecretsForLog } from "tenshi/utils/httpUtils";
+import { SelectQueryBuilder } from "typeorm";
+import { STATUSES_OF, TaskState } from "tenshi/queue/TaskKinds";
 
 /*
     The SQL of the durable queue (table jobs). Every write that changes who owns a job has the owner
@@ -38,11 +40,19 @@ export interface NewJob {
     maxAttempts: number;
     runAt: Date;
     idempotencyKey: string | null;
+    /** Who started it and in which company (a task of a person); null for the work of the system */
+    userId?: string | null;
+    organizationId?: string | null;
+    title?: string | null;
 }
 
 /** Filters of the admin listing (GET /jobs). */
 export interface JobFilters {
     status?: string | null;
+    /** A state in words (more than one status: "waiting" is pending or failed; "failed" is dead, or ended well with a failed outcome) */
+    state?: TaskState | null;
+    /** Only the tasks started in this company */
+    organizationId?: string | null;
     type?: string | null;
     queue?: string | null;
     from?: Date | null;
@@ -89,6 +99,9 @@ export class JobRepository extends GenericRepository {
                 locked_until: null,
                 last_error: null,
                 idempotency_key: job.idempotencyKey,
+                user_id: job.userId ?? null,
+                organization_id: job.organizationId ?? null,
+                title: job.title ?? null,
                 created_date: now,
                 updated_date: now,
                 finished_at: null,
@@ -209,6 +222,8 @@ export class JobRepository extends GenericRepository {
         await this.ready();
         const query = this.getRepository().createQueryBuilder("j");
         if (filters.status) query.andWhere("j.status = :status", { status: filters.status });
+        if (filters.state) whereState(query, filters.state);
+        if (filters.organizationId) query.andWhere("j.organization_id = :organizationId", { organizationId: filters.organizationId });
         if (filters.type) query.andWhere("j.type = :type", { type: filters.type });
         if (filters.queue) query.andWhere("j.queue = :queue", { queue: filters.queue });
         if (filters.from) query.andWhere("j.created_date >= :from", { from: filters.from });
@@ -217,6 +232,26 @@ export class JobRepository extends GenericRepository {
         if (filters.list) applyListQuery(query, "j", filters.list);
         const [rows, total] = await query.skip((page - 1) * size).take(size).getManyAndCount();
         return { rows, total };
+    }
+
+    /**
+     * The tasks one person started (My tasks), the newest first: only the ones of [organizationId] (null = the ones
+     * started outside a company). A job of the system (no user) is never here.
+     */
+    async listStartedBy(userId: string, organizationId: string | null, state: TaskState | null, page: number, size: number): Promise<{ rows: Job[]; total: number }> {
+        await this.ready();
+        const query = this.getRepository().createQueryBuilder("j").where("j.user_id = :userId", { userId });
+        if (organizationId === null) query.andWhere("j.organization_id IS NULL");
+        else query.andWhere("j.organization_id = :organizationId", { organizationId });
+        if (state) whereState(query, state);
+        const [rows, total] = await query.orderBy("j.id", "DESC").skip((page - 1) * size).take(size).getManyAndCount();
+        return { rows, total };
+    }
+
+    /** The work of a job that ended well failed as a whole ("failed"): the person reads "failed" and the filter finds it. */
+    async setOutcome(id: number, outcome: "failed" | null): Promise<void> {
+        const manager = await this.getEntityManager();
+        await manager.query("UPDATE jobs SET outcome = ? WHERE id = ?", [outcome, id]);
     }
 
     /**
@@ -236,5 +271,16 @@ export class JobRepository extends GenericRepository {
             deleted += Number(result?.affectedRows ?? 0);
         }
         return deleted;
+    }
+}
+
+/** The statuses (and the outcome) behind a state in words, as the condition of [query] (alias "j"). */
+function whereState(query: SelectQueryBuilder<Job>, state: TaskState): void {
+    if (state === "done") {
+        query.andWhere("j.status = 'succeeded' AND (j.outcome IS NULL OR j.outcome <> 'failed')");
+    } else if (state === "failed") {
+        query.andWhere("(j.status = 'dead' OR (j.status = 'succeeded' AND j.outcome = 'failed'))");
+    } else {
+        query.andWhere("j.status IN (:...stateStatuses)", { stateStatuses: STATUSES_OF[state] });
     }
 }

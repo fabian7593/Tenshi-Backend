@@ -58,7 +58,7 @@ class OrganizationConsoleRoutes extends GenericRoutes {
                 id, name: "Example Inc.", status: "suspended", created_by: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", closed_date: null, closing_at: null,
                 suspended_at: "2026-12-10T08:00:00.000Z", suspended_reason: "Chargeback under review", created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-12-10T08:00:00.000Z",
                 members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", seats: null, credit_balance: 120,
-                owner: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", name: "Ana Rojas", email: "ana.rojas@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false,
+                owner: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", name: "Example Owner", email: "owner@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false,
             },
         });
         this.describe("get", `${base}/console/:id/members`, {
@@ -68,7 +68,7 @@ class OrganizationConsoleRoutes extends GenericRoutes {
                 "company shrank (2.1p). The platform sees every member, the people of an agency inside its workspaces too.",
             path: idQuery, query: { q: { type: "string" }, status: { type: "string", enum: ["active", "suspended", "removed"] } },
             paged: true, response: { type: "array", items: CONSOLE_MEMBER },
-            responseExample: [{ id: 7, user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", first_name: "Ana", last_name: "Rojas", email: "ana.rojas@example.com",
+            responseExample: [{ id: 7, user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", first_name: "Example", last_name: "Member", email: "member@example.com",
                                 role_code: "org_owner", role_name: "Organization owner", status: "active", suspended_reason: null, joined_at: "2026-01-15T10:30:00.000Z" }],
         });
         this.describe("post", `${base}/suspend`, {
@@ -115,7 +115,7 @@ class OrganizationConsoleRoutes extends GenericRoutes {
             description: "For whoever holds organization.update in the active company. Shows the name (never the email) of who entered, the reason, the mode and the times. Paged. It stays readable while TENANCY.SUPPORT_ACCESS is off, as a history.",
             paged: true, response: { type: "array", items: SUPPORT_VISIT },
             responseExample: [{
-                id: "3f1c7a9e-6b2d-4e8a-9c41-5d7e0a2b9f10", organization_id: id, user_name: "Ana Soporte", reason: "Ticket 4821: the invoices do not load", mode: "read",
+                id: "3f1c7a9e-6b2d-4e8a-9c41-5d7e0a2b9f10", organization_id: id, user_name: "Support Agent", reason: "Ticket 4821: the invoices do not load", mode: "read",
                 started_at: "2026-12-10T08:00:00.000Z", ends_at: "2026-12-10T09:00:00.000Z", ended_at: "2026-12-10T08:20:00.000Z",
             }],
         });

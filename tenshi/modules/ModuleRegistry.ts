@@ -4,7 +4,7 @@ import type { TenshiEventMap } from "tenshi/events/TenshiEvents";
 import type { JobQueue } from "tenshi/queue/JobQueue";
 import type { PrivacyRegistry } from "tenshi/privacy/PrivacyRegistry";
 import {
-    ModuleEntity, ModuleEventBus, ModuleJobQueue, ModuleMcpPrompt, ModuleMcpTool, ModulePermission, TenantRowOwner, TenshiModuleDefinition, tenantEntityOf,
+    ModuleEntity, ModuleEventBus, ModuleJobQueue, ModuleMcpPrompt, ModuleMcpTool, ModulePermission, TenancyMove, TenantRowOwner, TenshiModuleDefinition, tenantEntityOf,
 } from "tenshi/modules/defineModule";
 import type { DatasetDefinition } from "tenshi/reports/DatasetDefinition";
 import { tenancyProblems } from "tenshi/tenancy/Tenancy";
@@ -329,6 +329,11 @@ export class ModuleRegistry {
     tenantEntities(): Array<{ entity: ModuleEntity; column: string; ownedBy?: TenantRowOwner; declaredBy: string }> {
         return this.list().flatMap(definition => (definition.tenantEntities ?? [])
             .map(item => ({ ...tenantEntityOf(item), declaredBy: definition.name })));
+    }
+
+    /** What each module rewrites itself when the data moves between single and multi-tenant mode (defineModule tenancyMoved). */
+    tenancyMoves(): Array<{ module: string; run: (move: TenancyMove) => Promise<number> }> {
+        return this.list().flatMap(definition => definition.tenancyMoved ? [{ module: definition.name, run: definition.tenancyMoved }] : []);
     }
 
     /**

@@ -118,7 +118,7 @@ About 25, and **the same user always gets the same version** (the bucket comes f
 
 **Step 4: switch and go back.** `POST /prompts/support.reply/activate` with `{ "version": 2 }` gives `active_version: 2, previous_version: 1` and ends the experiment. `POST /prompts/support.reply/rollback` gives `active_version: 1, previous_version: null`: back in one step.
 
-**Step 5: see the final text without calling a model.** `POST /prompts/support.reply/render` with `{ "variables": { "name": "<Ana> & co", "company": "ACME" } }`:
+**Step 5: see the final text without calling a model.** `POST /prompts/support.reply/render` with `{ "variables": { "name": "<Owner> & co", "company": "THE BAKERY" } }`:
 
 ```json
 {
@@ -128,7 +128,7 @@ About 25, and **the same user always gets the same version** (the bucket comes f
     "version": 1,
     "variant": "active",
     "origin": "database",
-    "text": "You help &lt;Ana&gt; &amp; co of ACME. Be brief.",
+    "text": "You help &lt;Owner&gt; &amp; co of THE BAKERY. Be brief.",
     "model": null,
     "temperature": 0.2,
     "output_schema": null
@@ -137,7 +137,7 @@ About 25, and **the same user always gets the same version** (the bucket comes f
 }
 ```
 
-`{{name}}` was escaped (`&lt;Ana&gt;`), `{{{company}}}` went as it is. A missing variable is a clear 400, never an empty hole:
+`{{name}}` was escaped (`&lt;Owner&gt;`), `{{{company}}}` went as it is. A missing variable is a clear 400, never an empty hole:
 
 ```json
 { "status": { "id": 6, "message": "Validations Error", "http_code": 400 }, "data": null, "info": "The prompt needs a value for: company" }

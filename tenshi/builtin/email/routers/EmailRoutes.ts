@@ -70,7 +70,7 @@ class EmailRoutes extends GenericRoutes {
             summary: "The webhook of the email provider (bounces and complaints)",
             description: "Public (no JWT, no API key): the signature of the provider is the proof, checked over the exact bytes of the body. \"resend\" is signed with Svix (headers svix-id, svix-timestamp, svix-signature; secret EMAIL.RESEND_WEBHOOK_SECRET). A permanent bounce makes the account \"bounced\" and a complaint \"complained\". 200 data { events, updated }; 401 data { reason: \"invalid_signature\" }; 400 data { reason: \"invalid_body\" }; 404 unknown provider; 503 without the secret. Another provider is added with registerEmailWebhookProvider.",
             body: { type: "object", properties: { type: { type: "string" }, data: { type: "object" } } },
-            example: { type: "email.bounced", data: { to: ["ana@example.com"], bounce: { type: "Permanent" } } },
+            example: { type: "email.bounced", data: { to: ["owner@example.com"], bounce: { type: "Permanent" } } },
             response: { type: "object", properties: { events: { type: "integer" }, updated: { type: "integer" } } },
             responseExample: { events: 1, updated: 1 },
             headers: {
@@ -119,7 +119,7 @@ class EmailRoutes extends GenericRoutes {
         this.describe("post", `${this.getRouterName()}/send_email`, {
             summary: "Send an email to the user with that address",
             body: { type: "object", required: ["email", "subject", "body_message"], properties: { email: { type: "string", format: "email" }, subject, body_message: bodyMessage } },
-            example: { email: "ana@example.com", subject: "Welcome", body_message: "Thanks for joining." },
+            example: { email: "owner@example.com", subject: "Welcome", body_message: "Thanks for joining." },
         });
         this.describe("post", `${this.getRouterName()}/send_email_all_users`, {
             summary: "Send an email to every active user that matches the filters of the query (gender, country_code, role, first_name, last_name)",

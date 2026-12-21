@@ -8,18 +8,22 @@ import { jobQueue } from "tenshi/queue/JobQueue";
 import { randomToken } from "tenshi/security/randomTokens";
 import { WebhookEndpointRepository } from "tenshi/webhooks/WebhookEndpointRepository";
 import { WebhookDeliveryRepository } from "tenshi/webhooks/WebhookDeliveryRepository";
+import { WebhookAccessState, webhookStateOf } from "tenshi/webhooks/WebhookAccess";
 import { isModuleActive } from "tenshi/modules/ModuleRegistry";
 
 /*
     From an event of the bus to the webhooks of the endpoints that want it.
 
         eventBus.publish("payment.succeeded", {...})
-          -> for each active endpoint subscribed to it (or to "*"):
+          -> for each active endpoint subscribed to it (or to "*") that may receive it:
                a row in webhook_deliveries + a job "webhook.deliver" (the worker sends it, with retries)
 
-    Which events: WEBHOOKS.EVENTS (re-read when the configuration changes). Whose events: an endpoint
-    of the administrator (SERVER.SUPER_ADMIN_ROLE) gets every event; any other endpoint only the events
-    about its owner (payload.userId), so nobody receives the payments of another user.
+    Which events: WEBHOOKS.EVENTS (re-read when the configuration changes). Whose events (phase 4):
+      - an endpoint of a company (organization_id) gets only the events of that company (payload.organizationId): nothing of one
+        company ever reaches another one. An event without organizationId never reaches a company;
+      - an endpoint of the super admin (SERVER.SUPER_ADMIN_ROLE) without a company gets every event, of every company;
+      - any other endpoint (a SaaS without companies) only the events about its owner (payload.userId).
+    A company (or a person) whose plan does not include the webhooks (WebhookAccess.ts) gets nothing.
 
     What is sent (the "envelope"), the same for every endpoint of one event:
         { "id": "evt_...", "type": "payment.succeeded", "created_at": "2026-...Z", "data": { ...payload without context } }
@@ -44,10 +48,16 @@ export function newEventId(): string {
     return `evt_${randomToken(18)}`;
 }
 
-/** Whether an endpoint receives an event about [payloadUserId]. */
-export function endpointMayReceive(endpoint: WebhookEndpoint, ownerRole: string | null, payloadUserId: unknown): boolean {
+const present = (value: unknown): boolean => value !== undefined && value !== null && String(value) !== "";
+
+/** Whether [endpoint] (created by someone of role [ownerRole]) receives an event that carries [payload]. */
+export function endpointMayReceive(endpoint: Pick<WebhookEndpoint, "user_id" | "organization_id">, ownerRole: string | null,
+                                   payload: { userId?: unknown; organizationId?: unknown } | null | undefined): boolean {
+    if (present(endpoint.organization_id)) {
+        return present(payload?.organizationId) && String(payload!.organizationId) === String(endpoint.organization_id);
+    }
     if (isSuperAdminRole(ownerRole)) return true;
-    return payloadUserId !== undefined && payloadUserId !== null && String(payloadUserId) === String(endpoint.user_id);
+    return present(payload?.userId) && String(payload!.userId) === String(endpoint.user_id);
 }
 
 export class WebhookDispatcher {
@@ -58,24 +68,39 @@ export class WebhookDispatcher {
     async dispatch(event: string, payload: any): Promise<number> {
         const config = ConfigManager.getInstance().getConfig();
         if (!isModuleActive("webhooks") || !config.WEBHOOKS.EVENTS.includes(event)) return 0;
-        const targets = (await this.endpoints.activeForEvent(event))
-            .filter(({ endpoint, ownerRole }) => endpointMayReceive(endpoint, ownerRole, payload?.userId));
+        const candidates = (await this.endpoints.activeForEvent(event))
+            .filter(({ endpoint, ownerRole }) => endpointMayReceive(endpoint, ownerRole, payload));
+        // The plan of each company (or person) once per event
+        const states = new Map<string, WebhookAccessState>();
+        const targets: WebhookEndpoint[] = [];
+        for (const { endpoint, ownerRole } of candidates) {
+            const organizationId = present(endpoint.organization_id) ? String(endpoint.organization_id) : null;
+            if (organizationId === null && isSuperAdminRole(ownerRole)) {
+                targets.push(endpoint);
+                continue;
+            }
+            const key = organizationId !== null ? `org:${organizationId}` : `user:${endpoint.user_id}`;
+            if (!states.has(key)) {
+                states.set(key, await webhookStateOf(organizationId !== null ? { kind: "organization", organizationId } : { kind: "personal", userId: endpoint.user_id }));
+            }
+            if (states.get(key) === "on") targets.push(endpoint);
+        }
         if (targets.length === 0) return 0;
 
         const eventId = newEventId();
         const body = buildEnvelope(eventId, event, payload);
-        for (const { endpoint } of targets) {
+        for (const endpoint of targets) {
             await this.queueDelivery(endpoint.id, event, eventId, body);
         }
         return targets.length;
     }
 
-    /** One delivery of [body] to one endpoint, and its job. */
-    async queueDelivery(endpointId: number, event: string, eventId: string, body: string): Promise<WebhookDelivery> {
+    /** One delivery of [body] to one endpoint, and its job ([maxAttempts]: WEBHOOKS.MAX_ATTEMPTS unless given; a test makes one). */
+    async queueDelivery(endpointId: number, event: string, eventId: string, body: string, maxAttempts?: number): Promise<WebhookDelivery> {
         const config = ConfigManager.getInstance().getConfig();
         const delivery = await this.deliveries.createDelivery({ endpoint_id: endpointId, event, event_id: eventId, payload: body });
         await jobQueue.enqueue(WEBHOOK_DELIVER_JOB, { deliveryId: delivery.id }, {
-            queue: "webhooks", maxAttempts: config.WEBHOOKS.MAX_ATTEMPTS, idempotencyKey: `webhook-delivery:${delivery.id}`,
+            queue: "webhooks", maxAttempts: maxAttempts ?? config.WEBHOOKS.MAX_ATTEMPTS, idempotencyKey: `webhook-delivery:${delivery.id}`,
         });
         return delivery;
     }
