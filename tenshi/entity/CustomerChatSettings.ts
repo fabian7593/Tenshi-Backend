@@ -65,6 +65,10 @@ export class CustomerChatSettings {
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   monthly_limit: number | null;
 
+  /** The websites that opened the line of this chat, and when ([{ origin, date }], a JSON list): the screen of the company says what is missing */
+  @Column({ type: "text", nullable: true, default: null })
+  seen: string | null;
+
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;
 

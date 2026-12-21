@@ -28,7 +28,7 @@ import { callerOfSpace, effectiveLimit, monthStart, ownerOfSpace, planOfSpace } 
 import { tellMessageLeft } from "@TenshiJS/builtin/customer_chat/services/CustomerChatNotices";
 import { CustomerChatError } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatErrors";
 import {
-    isPublicKey, isVisitorToken, newVisitorToken, originAllowed, visitorHashOf,
+    isPublicKey, isVisitorToken, newVisitorToken, originAllowed, sightingOriginOf, visitorHashOf, withSighting,
 } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatOrigins";
 
 /*
@@ -103,6 +103,21 @@ export class CustomerChatVisitorService {
             throw CustomerChatError.forbidden("This chat does not open on this website").with({ reason: "origin_not_allowed" });
         }
         return settings;
+    }
+
+    /**
+     * The line of [key] was opened on [origin] (the web says it, with its API key). It is noted also when the chat does not show there
+     * (a website that is not in the list, a chat that is off): the screen of the company says what is missing. Never an error: the door
+     * tells nothing about the companies.
+     */
+    async noteOpened(key: unknown, origin: string | null): Promise<void> {
+        const website = sightingOriginOf(origin);
+        if (website === null || !isPublicKey(key)) return;
+        await withoutTenant("customer chat: where the line of a public key was opened", async () => {
+            const settings = await customerChatStore().settingsByKey(key);
+            const seen = settings === null ? null : withSighting(settings.seen, website, settings.origins);
+            if (settings !== null && seen !== null) await customerChatStore().keepSightings(settings.space, seen);
+        });
     }
 
     /** One message more of the visitor of [hash] in the window (429 too_many). */

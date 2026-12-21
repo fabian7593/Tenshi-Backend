@@ -14,7 +14,8 @@ import { WebhooksConfig } from "tenshi/config/ConfigManager";
         inside IPv6 like ::ffff:127.0.0.1);
       - the check runs when the endpoint is saved AND again at the moment of each connection: the
         address used to connect is the one that was checked (guardedLookup), so a DNS answer that
-        changes between the check and the call (DNS rebinding) cannot sneak in;
+        changes between the check and the call (DNS rebinding) cannot sneak in. A host written as an
+        address is not looked up: isRefusedLiteral checks it before connecting;
       - redirects are never followed (a public URL could redirect to a private one).
 
     WEBHOOKS.ALLOWED_HOSTS lists host names or IP addresses that are allowed anyway (an internal
@@ -105,6 +106,15 @@ export function parseWebhookUrl(url: unknown, settings: WebhooksConfig, env: Nod
         throw new WebhookUrlError("The webhook URL is longer than 2000 characters");
     }
     return parsed;
+}
+
+/**
+ * Whether [hostname] is written as an address (http://10.0.0.5) that is refused. Node connects to it without asking the lookup, so
+ * guardedLookup never sees it: who connects asks here first.
+ */
+export function isRefusedLiteral(hostname: string, settings: SsrfSettings, env: NodeJS.ProcessEnv = process.env): boolean {
+    const address = String(hostname ?? "").replace(/^\[|\]$/g, "");
+    return net.isIP(address) !== 0 && blocksPrivateNetworks(settings, env) && !isAllowedHost(address, settings) && isBlockedAddress(address);
 }
 
 export type LookupAddress = { address: string; family: number };

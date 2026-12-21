@@ -2,7 +2,8 @@ import {
     CUSTOMER_CHAT_ROUTES_WITHOUT_API_KEY, CUSTOMER_CHAT_ROUTES_WITHOUT_JWT, normalizeCustomerChatConfig,
 } from '@TenshiJS/config/ConfigManager';
 import {
-    HOSTED_ORIGIN, isPublicKey, isVisitorToken, newPublicKey, newVisitorToken, normalizeOrigin, normalizeOrigins, originAllowed, visitorHashOf,
+    HOSTED_ORIGIN, isPublicKey, isVisitorToken, newPublicKey, newVisitorToken, normalizeOrigin, normalizeOrigins, originAllowed, recentSightings, sightingOriginOf,
+    visitorHashOf, withSighting,
 } from '@TenshiJS/builtin/customer_chat/utils/CustomerChatOrigins';
 import { effectiveLimit, monthStart, nextMonthStart } from '@TenshiJS/builtin/customer_chat/services/CustomerChatAccess';
 import { readSettingsInput } from '@TenshiJS/builtin/customer_chat/services/CustomerChatService';
@@ -60,6 +61,25 @@ describe('the chat for the customers: where it may open', () => {
         expect(originAllowed(settings, null)).toBe(false);
         expect(originAllowed(settings, HOSTED_ORIGIN)).toBe(false);
         expect(originAllowed({ ...settings, hosted_page: true }, HOSTED_ORIGIN)).toBe(true);
+    });
+
+    it('remembers where the line was opened: the listed websites, and only the last ones that are not listed', () => {
+        const at = (minutes: number) => new Date(Date.UTC(2026, 11, 1, 12, minutes));
+        const listed = ['https://www.example.com'];
+        const first = withSighting([], listed[0], listed, at(0))!;
+        expect(first).toEqual([{ origin: listed[0], date: at(0).toISOString() }]);
+        // Opened again at once: nothing to write
+        expect(withSighting(first, listed[0], listed, new Date(at(0).getTime() + 30_000))).toBeNull();
+        // Anybody can copy the line: the list of the websites that are not of the company never grows, and never pushes out its own
+        let seen = first;
+        for (let i = 1; i <= 8; i++) seen = withSighting(seen, `https://copy${i}.example.net`, listed, at(i))!;
+        expect(seen.map(one => one.origin)).toEqual(['https://copy8.example.net', 'https://copy7.example.net', 'https://copy6.example.net', listed[0]]);
+        // After 30 days it is forgotten
+        expect(recentSightings(seen, new Date(Date.UTC(2027, 0, 5)))).toEqual([]);
+        // http is remembered as it is, to say that the chat needs https; what is not a website is not remembered
+        expect([sightingOriginOf('http://www.Example.com/x'), sightingOriginOf('https://www.example.com'), sightingOriginOf('http://localhost:3000')])
+            .toEqual(['http://www.example.com', 'https://www.example.com', 'http://localhost:3000']);
+        for (const wrong of ['hosted', 'www.example.com', 'javascript:alert(1)', 'https://intranet', '', null, 7]) expect([wrong, sightingOriginOf(wrong)]).toEqual([wrong, null]);
     });
 
     it('makes keys and tokens that are random, and keeps only the hash of a token', () => {

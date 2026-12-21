@@ -24,13 +24,19 @@ function header(req: Request, name: string): string {
     return String(Array.isArray(value) ? value[0] : value ?? "").trim();
 }
 
+/** The website the web says a visitor is on, or null when the web does not say it (the header alone is worth nothing). */
+export function originFromWeb(req: Request): string | null {
+    const origin = header(req, EMBED_ORIGIN_HEADER);
+    return origin !== "" && sameSecret(header(req, "x-api-key"), config.SERVER.SECRET_API_KEY) ? origin.slice(0, 200) : null;
+}
+
 /**
  * Where a request of a visitor comes from: the website the web says (x-embed-origin, only when the request carries the API key of the
  * web: it calls on behalf of the browser) or the Origin of the browser itself. None: the request is refused.
  */
 export function originOfRequest(req: Request): string | null {
-    const fromWeb = header(req, EMBED_ORIGIN_HEADER);
-    if (fromWeb !== "" && sameSecret(header(req, "x-api-key"), config.SERVER.SECRET_API_KEY)) return fromWeb.slice(0, 200);
+    const fromWeb = originFromWeb(req);
+    if (fromWeb !== null) return fromWeb;
     const origin = header(req, "origin");
     return origin === "" || origin === "null" ? null : origin.slice(0, 200);
 }
@@ -111,6 +117,15 @@ export default class CustomerChatController extends ActionController {
     /** GET /customer-chat/public/:key */
     publicConfig(reqHandler: RequestHandler): Promise<any> {
         return this.open(reqHandler, () => customerChatVisitorService().publicConfig(reqHandler.getRequest().params.key));
+    }
+
+    /** POST /customer-chat/public/:key/opened: the web says where the line was opened (always the same answer) */
+    publicOpened(reqHandler: RequestHandler): Promise<any> {
+        const req = reqHandler.getRequest();
+        return this.open(reqHandler, async () => {
+            await customerChatVisitorService().noteOpened(req.params.key, originFromWeb(req));
+            return { received: true };
+        }, ConstHTTPRequest.INSERT_SUCCESS);
     }
 
     /** GET /customer-chat/public/:key/messages (x-visitor-session) */

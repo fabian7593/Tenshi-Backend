@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag/RagSpace";
-import { newPublicKey } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatOrigins";
+import { ChatSighting, newPublicKey } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatOrigins";
 
 /*
     The rows of the chat for the customers. Every query names the space (the company, or the account in single mode): the space of
@@ -23,6 +23,8 @@ export interface ChatSettingsRow {
     hosted_page: boolean;
     public_key: string;
     monthly_limit: number | null;
+    /** The websites that opened its line, and when */
+    seen: ChatSighting[];
     updated_date: Date;
 }
 
@@ -75,6 +77,8 @@ function listOf<T>(text: unknown, keep: (value: unknown) => value is T): T[] {
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
+const isSighting = (value: unknown): value is ChatSighting =>
+    typeof value === "object" && value !== null && isText((value as ChatSighting).origin) && !Number.isNaN(Date.parse((value as ChatSighting).date));
 const isId = (value: unknown): value is number => Number.isInteger(value) && Number(value) > 0;
 
 function settingsOf(row: any): ChatSettingsRow {
@@ -83,7 +87,7 @@ function settingsOf(row: any): ChatSettingsRow {
         greeting: row.greeting ?? null, color: row.color ?? null, sources: row.sources === "chosen" ? "chosen" : "all",
         source_ids: listOf(row.source_ids, isId), origins: listOf(row.origins, isText), hosted_page: Boolean(Number(row.hosted_page)),
         public_key: String(row.public_key), monthly_limit: row.monthly_limit === null || row.monthly_limit === undefined ? null : Number(row.monthly_limit),
-        updated_date: row.updated_date,
+        seen: listOf(row.seen, isSighting), updated_date: row.updated_date,
     };
 }
 
@@ -94,7 +98,7 @@ function conversationOf(row: any): ConversationRow {
     };
 }
 
-const SETTINGS_COLUMNS = "id, space, tenant_id, enabled, greeting, color, sources, source_ids, origins, hosted_page, public_key, monthly_limit, updated_date";
+const SETTINGS_COLUMNS = "id, space, tenant_id, enabled, greeting, color, sources, source_ids, origins, hosted_page, public_key, monthly_limit, seen, updated_date";
 const CONVERSATION_COLUMNS = "id, space, tenant_id, language, origin, messages, email, email_date, created_date, last_date";
 /** The same columns, of the table named c (the list joins the messages) */
 const LISTED_COLUMNS = CONVERSATION_COLUMNS.split(", ").map(column => `c.${column}`).join(", ");
@@ -134,9 +138,14 @@ export class CustomerChatStore {
         return (await this.settings(space))!;
     }
 
-    /** A new public key for [space]: the line pasted with the old one stops working. */
+    /** Keeps where the line of [space] was opened (its settings did not change: updated_date stays). */
+    async keepSightings(space: string, seen: ChatSighting[]): Promise<void> {
+        await this.query("UPDATE customer_chat_settings SET seen = ? WHERE space = ?", [JSON.stringify(seen), space]);
+    }
+
+    /** A new public key for [space]: the line pasted with the old one stops working (the new one was not seen anywhere yet). */
     async rotateKey(space: string, changedBy: string): Promise<ChatSettingsRow | null> {
-        await this.query("UPDATE customer_chat_settings SET public_key = ?, changed_by = ?, updated_date = CURRENT_TIMESTAMP WHERE space = ?",
+        await this.query("UPDATE customer_chat_settings SET public_key = ?, seen = NULL, changed_by = ?, updated_date = CURRENT_TIMESTAMP WHERE space = ?",
             [newPublicKey(), changedBy, space]);
         return this.settings(space);
     }

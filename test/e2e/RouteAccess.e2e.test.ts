@@ -62,6 +62,7 @@ const PUBLIC_ROUTES: Record<string, string> = {
     'POST /mcp': 'the MCP endpoint checks its own credentials (API key or OAuth token) inside',
     'DELETE /mcp': 'the MCP endpoint checks its own credentials (API key or OAuth token) inside',
     'GET /customer-chat/public/{key}': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
+    'POST /customer-chat/public/{key}/opened': 'the web says on which website the line of a company was opened: noted only with the API key of the web, and always the same answer',
     'GET /customer-chat/public/{key}/messages': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
     'POST /customer-chat/public/{key}/messages': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
     'POST /customer-chat/public/{key}/email': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',

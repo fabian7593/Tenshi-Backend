@@ -276,7 +276,7 @@ Apagado en el proyecto significa que no existe: las rutas responden 404 y la web
 {
   "space": "organization",
   "state": "on",
-  "limits": { "max_endpoints": 10, "used": 1, "pause_after_failures": 20 },
+  "limits": { "max_endpoints": 10, "used": 1, "pause_after_failures": 20, "max_attempts": 6 },
   "groups": [{ "key": "team", "name": "Equipo", "names": { "en": "Team", "es": "Equipo" } }],
   "events": [
     {

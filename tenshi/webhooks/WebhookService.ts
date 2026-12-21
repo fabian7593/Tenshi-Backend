@@ -65,7 +65,7 @@ export interface WebhookEventsAnswer {
     /** Whose destinations the screen shows: "organization", "platform" or "personal" */
     space: WebhookSpace["kind"];
     state: WebhookAccessState;
-    limits: { max_endpoints: number; used: number; pause_after_failures: number };
+    limits: { max_endpoints: number; used: number; pause_after_failures: number; max_attempts: number };
     groups: WebhookCatalogGroup[];
     events: WebhookCatalogEntry[];
 }
@@ -111,7 +111,10 @@ export class WebhookService {
         const { groups, events } = webhookCatalog(this.availableEvents(), language);
         return {
             space: space.kind, state: await webhookStateOf(space),
-            limits: { max_endpoints: this.maxEndpoints(space), used: await this.endpoints.countInSpace(space), pause_after_failures: this.settings().PAUSE_AFTER_FAILURES },
+            limits: {
+                max_endpoints: this.maxEndpoints(space), used: await this.endpoints.countInSpace(space),
+                pause_after_failures: this.settings().PAUSE_AFTER_FAILURES, max_attempts: this.settings().MAX_ATTEMPTS,
+            },
             groups, events,
         };
     }

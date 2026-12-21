@@ -7,7 +7,7 @@ import { AddressInfo } from 'net';
 import { createHmac } from 'crypto';
 import ConfigManager, { WebhooksConfig } from '@TenshiJS/config/ConfigManager';
 import { signWebhook, verifyWebhookSignature, WEBHOOK_SIGNATURE_HEADER } from '@TenshiJS/webhooks/WebhookSignature';
-import { assertDeliverableUrl, blocksPrivateNetworks, guardedLookup, isAllowedHost, isBlockedAddress, parseWebhookUrl, WebhookUrlError } from '@TenshiJS/webhooks/SsrfGuard';
+import { assertDeliverableUrl, blocksPrivateNetworks, guardedLookup, isAllowedHost, isBlockedAddress, isRefusedLiteral, parseWebhookUrl, WebhookUrlError } from '@TenshiJS/webhooks/SsrfGuard';
 import { sendWebhook } from '@TenshiJS/webhooks/WebhookSender';
 import { buildEnvelope, endpointMayReceive, newEventId } from '@TenshiJS/webhooks/WebhookDispatcher';
 import { WebhookEndpoint } from '@TenshiJS/entity/WebhookEndpoint';
@@ -90,6 +90,18 @@ describe('SSRF guard', () => {
         await expect(assertDeliverableUrl('https://missing.example.com/h', blocking, lookup)).rejects.toThrow(/cannot be resolved/);
         // Not blocking (development): nothing is resolved
         await expect(assertDeliverableUrl('http://10.0.0.1/h', settings({ BLOCK_PRIVATE_NETWORKS: false }), lookup)).resolves.toBeTruthy();
+    });
+
+    it('a host written as an address never reaches the lookup: it is refused before connecting', () => {
+        const closed = settings({ BLOCK_PRIVATE_NETWORKS: true });
+        for (const url of ['http://127.0.0.1/h', 'http://10.0.0.5:8080/h', 'http://169.254.169.254/latest', 'http://[::1]/h', 'http://[::ffff:10.0.0.1]/h', 'http://2130706433/h', 'http://0x7f.1/h']) {
+            expect([url, isRefusedLiteral(parseWebhookUrl(url, closed).hostname, closed)]).toEqual([url, true]);
+        }
+        expect(isRefusedLiteral('8.8.8.8', closed)).toBe(false);
+        // A name is for the lookup
+        expect(isRefusedLiteral('localhost', closed)).toBe(false);
+        expect(isRefusedLiteral('10.0.0.5', settings({ BLOCK_PRIVATE_NETWORKS: true, ALLOWED_HOSTS: ['10.0.0.5'] }))).toBe(false);
+        expect(isRefusedLiteral('10.0.0.5', settings({ BLOCK_PRIVATE_NETWORKS: false }))).toBe(false);
     });
 
     it('the lookup of the connection checks again (no DNS rebinding) and answers the shape Node asks for', async () => {

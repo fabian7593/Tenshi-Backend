@@ -99,7 +99,8 @@ class WebhookRoutes extends GenericRoutes {
             properties: {
                 space: { type: "string", enum: ["organization", "platform", "personal"] },
                 state: { type: "string", enum: ["on", "not_in_plan"], description: "not_in_plan: the plan does not include the feature \"webhooks\"" },
-                limits: { type: "object", properties: { max_endpoints: { type: "integer" }, used: { type: "integer" }, pause_after_failures: { type: "integer" } } },
+                limits: { type: "object", properties: { max_endpoints: { type: "integer" }, used: { type: "integer" }, pause_after_failures: { type: "integer" },
+                    max_attempts: { type: "integer", description: "How many times a delivery that does not arrive is tried (WEBHOOKS.MAX_ATTEMPTS)" } } },
                 groups: { type: "array", items: { type: "object", properties: { key: { type: "string" }, name: { type: "string" }, names: { type: "object", additionalProperties: { type: "string" } } } } },
                 events: {
                     type: "array",

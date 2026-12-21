@@ -181,6 +181,25 @@ describeWithDb('e2e REQUIRED: the chat for the customers never crosses companies
         }
     });
 
+    it('the company sees where its line was opened, only when the web says it, and never what another company has', async () => {
+        const opened = (key: string, site: string, headers: Record<string, string>) =>
+            api().post(`/customer-chat/public/${key}/opened`).set({ 'x-embed-origin': site, ...headers }).send({});
+        const web = { 'x-api-key': apiKey };
+        const seenBy = async (who: string) => (await api().get('/customer-chat').set(as(who))).body.data.seen;
+        expect(await seenBy('ana')).toEqual([]);
+        // A browser alone cannot write it: the answer is the same and nothing is noted
+        const alone = await opened(keys.A, SITE_A, {});
+        const unknown = await opened('cc_doesnotexistdoesnotexist00', SITE_A, web);
+        const noted = await opened(keys.A, SITE_A, web);
+        expect([alone, unknown].map(answer => [answer.status, answer.body.data])).toEqual([[noted.status, noted.body.data], [noted.status, noted.body.data]]);
+        expect(await seenBy('ana')).toEqual([{ website: SITE_A, allowed: true, last_date: expect.any(String) }]);
+        await opened(keys.A, 'https://shop.example.net', web);
+        expect(await seenBy('ana')).toEqual(expect.arrayContaining([expect.objectContaining({ website: 'https://shop.example.net', allowed: false })]));
+        expect(await seenBy('bob')).toEqual([]);
+        // The public door never tells it
+        expect(JSON.stringify((await api().get(`/customer-chat/public/${keys.A}`)).body)).not.toContain('shop.example.net');
+    });
+
     it('REQUIRED: a visitor of A gets only the files of A, from the websites of A', async () => {
         sent.length = 0;
         const answered = await ask(keys.A, SITE_A, { session: null, message: 'Which dishes are gluten free?', language: 'en' });

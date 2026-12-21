@@ -275,7 +275,7 @@ Off in the project means it does not exist: the routes answer 404 and the web sh
 {
   "space": "organization",
   "state": "on",
-  "limits": { "max_endpoints": 10, "used": 1, "pause_after_failures": 20 },
+  "limits": { "max_endpoints": 10, "used": 1, "pause_after_failures": 20, "max_attempts": 6 },
   "groups": [{ "key": "team", "name": "Team", "names": { "en": "Team", "es": "Equipo" } }],
   "events": [
     {

@@ -183,6 +183,20 @@ describe('a destination that keeps failing pauses by itself', () => {
         expect(state).toEqual({ failures: 0, failingSince: null, paused: false });
     });
 
+    it('an address of the private network that was saved before is never called', async () => {
+        Object.assign(config.WEBHOOKS, { ENCRYPTION_KEY: KEY, PAUSE_AFTER_FAILURES: 0, BLOCK_PRIVATE_NETWORKS: true, ALLOWED_HOSTS: [] });
+        const endpoint = Object.assign(new WebhookEndpoint(), { id: 11, user_id: 'u1', organization_id: null, url: 'http://169.254.169.254/latest', is_active: true });
+        endpoint.secret_encrypted = new SecretBox(KEY).encrypt(Buffer.from('whsec_x', 'utf8'), endpointSecretContextOf(endpoint));
+        const { endpoints, deliveries } = world(endpoint);
+        const send = jest.fn(async () => ({ ok: true, status: 200, durationMs: 5, body: 'ok', error: null }));
+        const attempts: any[] = [];
+        deliveries.recordAttempt = async (_id: number, attempt: any) => { attempts.push(attempt); };
+        const job = new WebhookDeliveryJob(endpoints, deliveries, send);
+        await expect(job.run({ deliveryId: 1 }, { jobId: 1, type: 'webhook.deliver', queue: 'webhooks', attempt: 1, maxAttempts: 1, isLastAttempt: true })).rejects.toThrow('private or local address');
+        expect(send).not.toHaveBeenCalled();
+        expect(attempts[0].error).toMatch(/^Blocked/);
+    });
+
     it('the secret of a destination of a company is bound to the company, the one of a person to the person', () => {
         expect(endpointSecretContextOf({ user_id: 'u1', organization_id: 'org-a' })).toBe('webhook_endpoint:org:org-a');
         expect(endpointSecretContextOf({ user_id: 'u1', organization_id: null })).toBe('webhook_endpoint:u1');
