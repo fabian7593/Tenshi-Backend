@@ -3,7 +3,7 @@
     "super_admin.description": "始终拥有所有权限。管理角色、权限和其他管理员。",
     "admin.name": "管理员",
     "admin.description": "管理整个应用，级别低于超级管理员。",
-    "admin.organization.description": "管理公司：包括成员、邀请、公司内的角色、账单和设置。",
+    "admin.organization.description": "管理公司：包括成员、邀请、账单和设置。所有者也可以允许其编辑角色。",
     "client.name": "客户",
     "client.description": "注册账户默认使用的角色。",
     "client.organization.name": "成员",

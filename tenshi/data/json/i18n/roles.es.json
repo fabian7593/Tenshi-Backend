@@ -3,7 +3,7 @@
     "super_admin.description": "Todos los permisos, siempre. Administra los roles, los permisos y a los demás administradores.",
     "admin.name": "Administrador",
     "admin.description": "Administra la aplicación, por debajo del super admin.",
-    "admin.organization.description": "Administra una empresa: sus miembros, invitaciones, roles, facturación y configuración.",
+    "admin.organization.description": "Administra una empresa: sus miembros, invitaciones, facturación y configuración. El dueño también puede dejarle editar los roles.",
     "client.name": "Cliente",
     "client.description": "El rol de las cuentas que se registran.",
     "client.organization.name": "Miembro",

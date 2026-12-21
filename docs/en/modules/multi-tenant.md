@@ -383,7 +383,7 @@ Without the billing module the switch alone decides. **Lowering the plan never e
 
 | Route | Who | What |
 |-------|-----|------|
-| `GET /organization/branding` | `organization.update` | What it saved, what applies now (`level`, `applied`), the plan, the features, `on_accent` and the `limits` for the form. |
+| `GET /organization/branding` | `organization.update` | What it saved, what applies now (`level`, `applied`), the plan (`plan`, and `plan_name` to show), the features, `on_accent` and the `limits` for the form. |
 | `PUT /organization/branding` | `organization.update` | `{ display_name?, accent_color?, hide_powered_by?, slug? }`. `null` clears a field. `hide_powered_by` and `slug` need `white_label`: `404 white_label_off` when the switch is `basic`, `402 feature_not_in_plan` when the plan lacks the feature. |
 | `POST /organization/branding/logo` | `organization.update` | `{ upload_id }`: a finished upload of the person (the [uploads](uploads.md) module must be on, `404 uploads_off` otherwise). |
 | `DELETE /organization/branding/logo` | `organization.update` | Removes the logo. |

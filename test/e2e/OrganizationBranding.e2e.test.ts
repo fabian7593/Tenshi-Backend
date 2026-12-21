@@ -205,7 +205,7 @@ describeWithDb('e2e: branding of the company (basic and white label)', () => {
         expect((await api().get('/app/capabilities').set('x-api-key', apiKey)).body.data.saas.org_branding).toBe('basic');
         const read = await api().get('/organization/branding').set(as('ownerA'));
         expect(read.status).toBe(200);
-        expect(read.body.data).toEqual(expect.objectContaining({ mode: 'basic', level: 'basic', applied: true, plan: PLAN_WL, display_name: null, accent_color: null, logo: null, hide_powered_by: false }));
+        expect(read.body.data).toEqual(expect.objectContaining({ mode: 'basic', level: 'basic', applied: true, plan: PLAN_WL, plan_name: `Plan ${PLAN_WL}`, display_name: null, accent_color: null, logo: null, hide_powered_by: false }));
         fits(read.body, '/organization/branding', 'get');
 
         const changed = await putBranding('ownerA', { display_name: '  Café Ñandú  ', accent_color: '#0369A1' });

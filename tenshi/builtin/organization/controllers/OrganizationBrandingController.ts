@@ -3,12 +3,13 @@ import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { Organization } from "@TenshiJS/entity/Organization";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
-import { OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
+import { BrandingView, OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { OrganizationDomainService, ownDomains } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { parseBrandingChange, parseCustomDomain, parseLogoUpload, slugOfQuery } from "@TenshiJS/builtin/organization/validations/OrganizationBrandingValidations";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
+import { planNameOf } from "@TenshiJS/billing/Plans";
 
 /*
     The routes of the branding of the active company and of its custom domain (see OrganizationBrandingRoutes.ts and PublicDomainRoutes.ts).
@@ -24,14 +25,20 @@ export default class OrganizationBrandingController extends ActionController {
     /** GET /organization/branding */
     async get(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) =>
-            httpExec.successAction(await this.branding.read(activeOrganizationOf(jwt, "Organization")), ConstMessagesJson.ORGANIZATION_BRANDING));
+            httpExec.successAction(await this.named(reqHandler, this.branding.read(activeOrganizationOf(jwt, "Organization"))), ConstMessagesJson.ORGANIZATION_BRANDING));
+    }
+
+    /** The [view] with the name of its plan in the language of the person (plan_name): a screen never shows the code of a plan. */
+    private async named(reqHandler: RequestHandler, view: Promise<BrandingView>): Promise<BrandingView & { plan_name: string | null }> {
+        const read = await view;
+        return { ...read, plan_name: await planNameOf(read.plan, this.textLanguage(reqHandler)) };
     }
 
     /** PUT /organization/branding { display_name?, accent_color?, hide_powered_by?, slug? } */
     async update(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const change = parseBrandingChange(reqHandler.getRequest().body);
-            const view = await this.branding.update(activeOrganizationOf(jwt, "Organization"), change, eventContextOf(reqHandler.getResponse()));
+            const view = await this.named(reqHandler, this.branding.update(activeOrganizationOf(jwt, "Organization"), change, eventContextOf(reqHandler.getResponse())));
             return httpExec.successAction(view, ConstMessagesJson.ORGANIZATION_BRANDING_UPDATED);
         });
     }
@@ -40,7 +47,7 @@ export default class OrganizationBrandingController extends ActionController {
     async setLogo(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             const uploadId = parseLogoUpload(reqHandler.getRequest().body);
-            const view = await this.branding.setLogo(activeOrganizationOf(jwt, "Organization"), viewer.userId, uploadId, eventContextOf(reqHandler.getResponse()));
+            const view = await this.named(reqHandler, this.branding.setLogo(activeOrganizationOf(jwt, "Organization"), viewer.userId, uploadId, eventContextOf(reqHandler.getResponse())));
             return httpExec.successAction(view, ConstMessagesJson.ORGANIZATION_BRANDING_UPDATED);
         });
     }
@@ -48,7 +55,7 @@ export default class OrganizationBrandingController extends ActionController {
     /** DELETE /organization/branding/logo */
     async removeLogo(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) =>
-            httpExec.successAction(await this.branding.removeLogo(activeOrganizationOf(jwt, "Organization"), eventContextOf(reqHandler.getResponse())),
+            httpExec.successAction(await this.named(reqHandler, this.branding.removeLogo(activeOrganizationOf(jwt, "Organization"), eventContextOf(reqHandler.getResponse()))),
                 ConstMessagesJson.ORGANIZATION_BRANDING_UPDATED));
     }
 

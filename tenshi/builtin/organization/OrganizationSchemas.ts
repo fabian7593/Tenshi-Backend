@@ -408,12 +408,13 @@ export const DOMAIN_VERIFICATION = namedSchema("OrganizationDomainVerification",
 /** GET and PUT /organization/branding, and the logo routes: what the company saved, what applies now and the limits. */
 export const ORGANIZATION_BRANDING = namedSchema("OrganizationBranding", {
     type: "object",
-    required: ["mode", "level", "applied", "plan", "features", "name", "display_name", "accent_color", "hide_powered_by", "slug", "logo", "on_accent", "custom_domain", "limits", "logo_uploads_available"],
+    required: ["mode", "level", "applied", "plan", "plan_name", "features", "name", "display_name", "accent_color", "hide_powered_by", "slug", "logo", "on_accent", "custom_domain", "limits", "logo_uploads_available"],
     properties: {
         mode: { type: "string", enum: ["basic", "white_label"], description: "TENANCY.ORG_BRANDING (the routes answer 404 branding_off when it is off)" },
         level: { type: "string", enum: ["none", "basic", "white_label"], description: "What applies to this company now: the switch and its plan together. none: the plan does not include the feature (what it saved is kept, not applied)" },
         applied: { type: "boolean", description: "level is not none" },
         plan: maybeText("The plan of the company (null without the module billing)"),
+        plan_name: maybeText("The name of that plan in the language of the person: show this, never the code (null without the module billing)"),
         features: BRANDING_FEATURES,
         name: text("The name of the company"),
         display_name: maybeText("The name it shows when it differs from its name"),

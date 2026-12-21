@@ -26,6 +26,11 @@ describe('the texts of a role', () => {
         expect(factoryRoleText('admin', 'es', 'multi').description).toMatch(/empresa/);
     });
 
+    it('the admin of a company is not promised the roles: organization.role_manage is the owner\'s until the owner gives it', () => {
+        expect(factoryRoleText('admin', 'en', 'multi').description).toMatch(/^Manages a company: its members, invitations, billing and settings\. The owner may also/);
+        expect(factoryRoleText('admin', 'es', 'multi').description).toMatch(/^Administra una empresa: sus miembros, invitaciones, facturación y configuración\. El dueño/);
+    });
+
     it('the role of the accounts that register is a member of a company, or a client where there are no companies', () => {
         const names = (mode: 'single' | 'multi') => SUPPORTED_LANGUAGES.map(language => factoryRoleText('client', language, mode).name);
         expect(names('single')).toEqual(['Client', 'Cliente', 'Cliente', '客户', 'クライアント']);

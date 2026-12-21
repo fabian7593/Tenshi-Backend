@@ -384,7 +384,7 @@ Sin el módulo de facturación decide solo el interruptor. **Bajar de plan nunca
 
 | Ruta | Quién | Qué hace |
 |------|-------|----------|
-| `GET /organization/branding` | `organization.update` | Lo que guardó, lo que se aplica ahora (`level`, `applied`), el plan, las características, `on_accent` y los `limits` para el formulario. |
+| `GET /organization/branding` | `organization.update` | Lo que guardó, lo que se aplica ahora (`level`, `applied`), el plan (`plan`, y `plan_name` para mostrar), las características, `on_accent` y los `limits` para el formulario. |
 | `PUT /organization/branding` | `organization.update` | `{ display_name?, accent_color?, hide_powered_by?, slug? }`. `null` borra un campo. `hide_powered_by` y `slug` necesitan `white_label`: `404 white_label_off` si el interruptor está en `basic`, `402 feature_not_in_plan` si el plan no tiene la característica. |
 | `POST /organization/branding/logo` | `organization.update` | `{ upload_id }`: una subida terminada de la persona (el módulo de [subidas](uploads.md) debe estar encendido, si no `404 uploads_off`). |
 | `DELETE /organization/branding/logo` | `organization.update` | Quita el logo. |
