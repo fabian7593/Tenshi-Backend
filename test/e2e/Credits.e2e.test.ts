@@ -172,6 +172,13 @@ describeWithDb('e2e: AI credits (packs, rates, 402, adjustments, purchases once,
         expect((await api().delete(`/ai_credit_rate/delete?id=${rate.id}`).set(as('admin'))).status).toBe(200);
         // Added again: the same row comes back with the new numbers
         expect((await post('/ai_credit_rate/add', 'admin', { ...rateBody, input_per_million: 7 })).body.data).toEqual(expect.objectContaining({ id: rate.id, input_per_million: 7 }));
+        // The editor chooses from lists: the provider of a rate is offered, "*" never is (the screen says it in words)
+        const options = await api().get('/ai_credit_rate/options').set(as('admin'));
+        expect(options.status).toBe(200);
+        const providers = options.body.data.providers.map((item: any) => item.provider);
+        expect(providers).toEqual(expect.arrayContaining([`p-${run}`, 'openai', 'anthropic', 'ollama']));
+        expect(providers).not.toContain('*');
+        expect((await api().get('/ai_credit_rate/options').set(as('buyer'))).status).toBe(403);
         const rates = (await api().get('/ai_credit_rate/get_all').set(as('admin'))).body.data;
         const fallback = rates.find((item: any) => item.provider === '*' && item.model === '*');
         expect((await api().delete(`/ai_credit_rate/delete?id=${fallback.id}`).set(as('admin'))).status).toBe(409);

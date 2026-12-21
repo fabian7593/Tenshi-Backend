@@ -11,6 +11,7 @@ import { paymentServices } from "@TenshiJS/payments";
 import { paymentEventToResponse, paymentToResponse, proofToResponse, refundToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRules";
 import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
+import { planNameOf } from "@TenshiJS/billing/Plans";
 
 /*
     The routes of the payments (see PaymentRoutes.ts):
@@ -119,7 +120,7 @@ export default class PaymentController extends ActionController {
     //   The admin (module PAYMENT)
     //*************************************** */
 
-    /** GET /payments?user_id=&status=&provider=&flow=&from=&to=&page=&size= */
+    /** GET /payments?user_id=&payer=&status=&provider=&flow=&from=&to=&page=&size= (payer: a part of the name or email of who paid, or of the company) */
     async list(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) => {
             const query = reqHandler.getRequest().query;
@@ -131,11 +132,15 @@ export default class PaymentController extends ActionController {
             }
             const { page, size } = pageOf(reqHandler.getRequest());
             const { rows, total } = await this.services.payments.payments.list({
-                userId: textQuery(query.user_id, 100), status, provider: textQuery(query.provider, 30), flow: textQuery(query.flow, 20), from, to,
+                userId: textQuery(query.user_id, 100), payer: textQuery(query.payer, 100), status, provider: textQuery(query.provider, 30), flow: textQuery(query.flow, 20), from, to,
                 list: listQueryOf(reqHandler.getRequest(), PAYMENT_LIST),
             }, page, size);
             const payers = await this.services.payments.payments.payersOf(rows);
-            return httpExec.successAction(rows.map(row => ({ ...paymentToResponse(row), ...payers.get(Number(row.id)) })), ConstHTTPRequest.GET_ALL_SUCCESS,
+            const language = this.textLanguage(reqHandler);
+            const names = new Map(await Promise.all([...new Set(rows.map(row => row.plan_code).filter((code): code is string => !!code))]
+                .map(async code => [code, await planNameOf(code, language)] as const)));
+            return httpExec.successAction(rows.map(row => ({ ...paymentToResponse(row), plan_name: row.plan_code ? (names.get(row.plan_code) ?? null) : null,
+                                                             ...payers.get(Number(row.id)) })), ConstHTTPRequest.GET_ALL_SUCCESS,
                 paginationOf(total, page, size));
         });
     }
@@ -146,6 +151,7 @@ export default class PaymentController extends ActionController {
             const payment = await this.services.payments.get(viewer, id);
             return httpExec.successAction({
                 ...paymentToResponse(payment),
+                plan_name: await planNameOf(payment.plan_code, this.textLanguage(reqHandler)),
                 ...(await this.services.payments.payments.payersOf([payment])).get(Number(payment.id)),
                 refunds: (await this.services.payments.refundsOf(id)).map(refundToResponse),
                 proofs: (await this.services.manual.proofsOf(viewer, id)).map(proofToResponse),

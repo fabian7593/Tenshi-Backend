@@ -28,7 +28,7 @@ const PAYMENT_EXAMPLE = {
 /** What the platform sees of it: who paid (2.1w) */
 const ADMIN_PAYMENT_EXAMPLE = {
     ...PAYMENT_EXAMPLE, organization: { id: "0b7c1f7e-6a57-4d0e-8a53-3f4e0f0b9a11", name: "Example Bakery Inc." },
-    payer: { id: PAYMENT_EXAMPLE.user_id, name: "Sam Lee", email: "sam@example.com" },
+    payer: { id: PAYMENT_EXAMPLE.user_id, name: "Sam Lee", email: "sam@example.com" }, plan_name: "Pro",
 };
 
 const RECEIPT_SUMMARY_EXAMPLE = {
@@ -87,7 +87,7 @@ const proofUpload = (req: Request, res: Response, next: NextFunction) =>
  *     PATCH  /me/payment_methods/:id { role }  principal, backup or null
  *     DELETE /me/payment_methods/:id           removes it (the provider forgets the card)
  *   The administrator (module PAYMENT):
- *     GET  /payments?user_id=&status=&provider=&flow=&from=&to=     (GET_ALL)
+ *     GET  /payments?user_id=&payer=&status=&provider=&flow=&from=&to=     (GET_ALL)
  *     GET  /payments/:id                       with refunds, receipts and webhooks          (GET_BY_ID)
  *     GET  /payments/:id/proofs/:proofId/file                                               (GET_BY_ID)
  *     GET  /payments/:id/receipt, /payments/:id/receipt/pdf   the receipt of a payment          (GET_BY_ID)
@@ -233,7 +233,8 @@ class PaymentRoutes extends GenericRoutes {
         this.describePaymentMethods();
 
         this.router.get(base, (req: Request, res: Response) => controller().list(this.handler(req, res, "listPayments", true)));
-        this.describe("get", base, { summary: "Every payment (the admin)", paged: true, list: PAYMENT_LIST, response: ADMIN_PAYMENTS, responseExample: [ADMIN_PAYMENT_EXAMPLE] });
+        this.describe("get", base, { summary: "Every payment (the admin)", paged: true,
+            description: "?payer= finds the payments by a part of the name or the email of who paid, or of the name of the company; ?user_id= those of one account.", list: PAYMENT_LIST, response: ADMIN_PAYMENTS, responseExample: [ADMIN_PAYMENT_EXAMPLE] });
         this.describe("get", "/me/payments", { summary: "My payments", paged: true, list: PAYMENT_LIST, response: PAYMENTS, responseExample: [PAYMENT_EXAMPLE] });
         this.describe("get", "/me/payments/:id", {
             summary: "One of my payments, with its next_action while it is not finished and the proofs of a manual payment",

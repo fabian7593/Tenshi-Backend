@@ -262,6 +262,27 @@ const RATE_FIELDS = {
     cached_input_per_million: { type: ["integer", "null"], minimum: 0, description: "Credits per million cached input tokens; null = cached input costs as input" },
 };
 
+/** GET /ai_credit_rate/options (admin): the providers and models to choose from. */
+export const AI_CREDIT_RATE_OPTIONS = namedSchema("AiCreditRateOptions", {
+    type: "object", required: ["providers"],
+    properties: {
+        providers: {
+            type: "array",
+            items: {
+                type: "object", required: ["provider", "configured", "models"],
+                properties: {
+                    provider: { type: "string", description: "The code of the provider, as a rate stores it" },
+                    configured: { type: "boolean", description: "An AI profile of this app uses it" },
+                    models: {
+                        type: "array",
+                        items: { type: "object", required: ["model", "configured"], properties: { model: { type: "string" }, configured: { type: "boolean" } } },
+                    },
+                },
+            },
+        },
+    },
+});
+
 /** POST /ai_credit_rate/add (admin). */
 export const AI_CREDIT_RATE_CREATE_BODY = {
     type: "object", required: ["provider", "model", "input_per_million", "output_per_million"], properties: RATE_FIELDS,

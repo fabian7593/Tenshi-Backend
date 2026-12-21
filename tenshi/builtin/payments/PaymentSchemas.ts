@@ -29,6 +29,7 @@ const PAYER_FIELDS = {
     payer: { type: ["object", "null"], required: ["id", "name", "email"],
              properties: { id: text("The same as user_id"), name: text("First and last name of the account (empty when it has none)"), email: text() },
              description: "2.1w: the account that paid (null: the account does not exist any more)" },
+    plan_name: { type: ["string", "null"], description: "The name of the plan in the language of the request (null: the payment is not for a plan)" },
 };
 
 /** GET /payments: a payment of anybody, with who paid it. */

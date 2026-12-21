@@ -111,13 +111,18 @@ export async function currentSubscriptionToResponse(subscription: Subscription, 
                                                wallet: paymentMethod.wallet ?? null, expired: paymentMethod.expired === true } : null };
 }
 
-/** A row of the admin list of subscriptions: the subscription with its company, its owner and the name of its plan. */
-export async function subscriptionRowsToResponse(rows: Subscription[], contexts: Map<number, SubscriptionContext>): Promise<Record<string, unknown>[]> {
+/** The name of [plan] in [language] (its translation, else its name); null without a plan. */
+const planNameIn = (plan: Parameters<typeof textIn>[0] | undefined, language: Language | null): string | null =>
+    plan === undefined ? null : textIn(plan, language).name;
+
+/** A row of the admin list of subscriptions: the subscription with its company, its owner and the name of its plan (in [language]). */
+export async function subscriptionRowsToResponse(rows: Subscription[], contexts: Map<number, SubscriptionContext>,
+                                                 language: Language | null = null): Promise<Record<string, unknown>[]> {
     const catalog = await planCatalog();
     return rows.map(row => {
         const context = contexts.get(row.id);
         return { ...subscriptionToResponse(row), organization_id: context?.organization_id ?? null, organization_name: context?.organization_name ?? null,
-                 owner: context?.owner ?? { id: row.user_id, first_name: null, last_name: null, email: null }, plan_name: catalog.byCode.get(row.plan_code)?.name ?? null };
+                 owner: context?.owner ?? { id: row.user_id, first_name: null, last_name: null, email: null }, plan_name: planNameIn(catalog.byCode.get(row.plan_code), language) };
     });
 }
 

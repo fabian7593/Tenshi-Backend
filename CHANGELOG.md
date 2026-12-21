@@ -16,6 +16,11 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - `GET /plans`, `GET /me/subscription` and `GET /me/usage` carry those names (`feature_names`, `name` in each limit and credit).
   - `PUT /plan/edit` with `limits` as the list `GET /plan/get` answers now says which shape it wants.
 
+- **The platform chooses instead of typing codes.** ([Credits](docs/en/modules/credits.md), [Payments](docs/en/modules/payments.md))
+  - New `GET /ai_credit_rate/options`: the providers Tenshi knows and the models the AI profiles use or a rate names, for the editor of the rates.
+  - `GET /payments?payer=` finds the payments by the name or the email of who paid, or by the name of the company; `GET /payments` and `GET /payments/:id` carry `plan_name`.
+  - `GET /subscriptions` and `GET /subscriptions/metrics` name the plans in the language of the request (they were always in the original language).
+
 - **The credits of the clients of an agency, of the free plan, and the notice that few are left.** ([Credits](docs/en/modules/credits.md#the-clients-of-an-agency))
   - New `TENANCY.SUB_ACCOUNT_CREDITS` (`shared` by default, or `own`): the AI a client uses is paid with the wallet of the agency that pays its plan. New `GET /me/credits/clients` (what each client used this month), `used_by` in the history, `paid_by_agency` in `GET /me/credits` and in the `402`; the packs, the automatic payment and the caps answer `409 credits_paid_by_agency` in the space of that client. Migration `1797600000000-CreditAgencyClients`.
   - The credits of the free plan are given each month, counted from the day the company (or the person) was created: once, without piling up, and not in a month a paid plan already gave credits. Before, the plan announced them and nobody received them.
