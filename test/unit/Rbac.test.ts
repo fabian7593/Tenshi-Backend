@@ -12,7 +12,8 @@ import {
 } from '@TenshiJS/rbac/PermissionCatalog';
 import { PermissionService, getPermissionService, systemKeyOfCode, systemRoleLevel } from '@TenshiJS/rbac/PermissionService';
 import {
-    RoleActor, RoleRuleError, actorOf, assertCanAssignRole, assertCanGrant, assertCanManageLevel, assertKeepsAnActiveSuperAdmin, canManageLevel,
+    RoleActor, RoleRuleError, actorOf, assertCanAssignRole, assertCanGrant, assertCanManageLevel, assertKeepsAnActiveSuperAdmin, assertOpensThePlatform,
+    canGiveOnPlatform, canManageLevel,
 } from '@TenshiJS/rbac/RoleGuard';
 import { desiredRoles } from '@TenshiJS/rbac/RbacSeeder';
 import { requirePermission, permissionScopeOf } from '@TenshiJS/middlewares/RequirePermission';
@@ -33,6 +34,7 @@ import { isSessionActive, loginReportToResponse, sessionToResponse } from '@Tens
 import { loginReportFilters } from '@TenshiJS/builtin/auth/validations/SessionValidations';
 import { deviceOf } from '@TenshiJS/builtin/auth/services/UserSessionService';
 import { FakeRepository, PlainAdapter } from '../support/FakeRepository';
+import { setTenancyModeForTests } from '@TenshiJS/tenancy/Tenancy';
 import { fakeRequest, fakeResponse, withLocals, signAccessToken } from '../support/http';
 import { CUSTOM_LEVEL, restoreRoles, useRoles } from '../support/fakeRoles';
 
@@ -304,6 +306,73 @@ describe('requirePermission and the scope "own"', () => {
         await new GenericController(SampleItem, new FakeRepository(rows())).getAll(noOwner.reqHandler);
         expect(noOwner.res.statusCode).toBe(403);
         expect(noOwner.res.body.info).toMatch(/only for your own rows/);
+    });
+
+    it('multi-tenant: a role of a company with a permission of the whole platform only reaches its own rows (never the ones of another company)', async () => {
+        const service = getPermissionService();
+        const key = 'sample_item.get_all';
+        const permissions = new Map([[key, 'all'], ['org.rows', 'all']]);
+        const role = (code: string, systemKey: string | null) => [code, { code, level: 50, systemKey, permissions }];
+        jest.spyOn(service as any, 'current').mockResolvedValue({
+            roles: new Map([role('admin', 'admin'), role('org_owner', 'owner'), role('CUSTOMER', 'client'), role('operations', null)] as any),
+            catalog: [{ key, scope: 'platform' }, { key: 'org.rows', scope: 'organization' }],
+        });
+        jest.spyOn(service as any, 'companyRoles').mockResolvedValue(new Map([role('support', null)] as any));
+        const namesFor = async (roleCode: string, org: string | null) => {
+            const list = handler({ owner: true });
+            Object.assign(list.res.locals.jwtData, { role: roleCode, org });
+            await new GenericController(SampleItem, new FakeRepository(rows())).getAll(list.reqHandler);
+            return list.res.body.data.map((row: any) => row.name);
+        };
+        setTenancyModeForTests('multi');
+        try {
+            for (const code of ['org_owner', 'admin', 'CUSTOMER', 'support']) expect({ code, names: await namesFor(code, 'company-1') }).toEqual({ code, names: ['mine'] });
+            // The role of a company given on the platform reaches no more; a role of the platform and the super admin do
+            expect(await namesFor('admin', null)).toEqual(['mine']);
+            expect((await namesFor('operations', null)).length).toBe(rows().length);
+            expect((await namesFor(SUPER, null)).length).toBe(rows().length);
+            // The rows of an organization permission are already the ones of the company
+            expect(await service.isPlatformPermissionOfCompanyRole('org_owner', 'org.rows', 'company-1')).toBe(false);
+        } finally {
+            setTenancyModeForTests(null);
+        }
+        expect(await service.isPlatformPermissionOfCompanyRole('admin', key, null)).toBe(false);
+    });
+
+    it('who manages or gives roles can read them, without writing it in the role; nothing else comes along', async () => {
+        const service = getPermissionService();
+        const role = (code: string, keys: string[]) => [code, { code, level: 50, systemKey: null, permissions: new Map(keys.map(key => [key, 'all'])) }];
+        jest.spyOn(service as any, 'current').mockResolvedValue({ roles: new Map([role('giver', ['role.assign']), role('manager', ['role.manage']), role('reader', ['user.get_all'])] as any), catalog: [] });
+        for (const code of ['giver', 'manager']) {
+            expect(await service.check(code, 'role.get_all')).toEqual({ allowed: true, scope: 'all' });
+            expect((await service.permissionsOf(code)).map(permission => permission.key)).toContain('role.get_all');
+        }
+        expect((await service.check('giver', 'role.manage')).allowed).toBe(false);
+        expect((await service.check('reader', 'role.get_all')).allowed).toBe(false);
+    });
+
+    it('multi-tenant: the roles of the people of a company (admin, owner) are not given on the platform, and a screen knows which ones it may offer', async () => {
+        const info = (code: string, level: number, systemKey: string | null, keys: string[] = []) =>
+            ({ code, level, systemKey, permissions: new Map(keys.map(key => [key, 'all'])) }) as any;
+        const boss = actor(80);
+        const held = new Map([['user.get_all', 'all']]) as any;
+        setTenancyModeForTests('multi');
+        try {
+            for (const code of ['admin', 'owner']) {
+                expect(() => assertOpensThePlatform(info(code, 60, code))).toThrow(expect.objectContaining({ code: 'company_role' }));
+                expect(canGiveOnPlatform(actor(100, true), info(code, 60, code), held)).toBe(false);
+            }
+            expect(() => assertOpensThePlatform(info('CUSTOMER', 10, 'client'))).not.toThrow();
+            expect(canGiveOnPlatform(boss, info('reader', 40, null, ['user.get_all']), held)).toBe(true);
+            // A level that is not below, or a permission it does not hold
+            expect(canGiveOnPlatform(boss, info('peer', 80, null), held)).toBe(false);
+            expect(canGiveOnPlatform(boss, info('payer', 40, null, ['payment.update']), held)).toBe(false);
+        } finally {
+            setTenancyModeForTests(null);
+        }
+        // One company: the admin is the administrator of the app
+        expect(() => assertOpensThePlatform(info('admin', 80, 'admin'))).not.toThrow();
+        expect(ROLE_RULES.codes.company_role).toBeDefined();
     });
 
     it('an action route with requirePermission: 403 without it, viewer.scope says "own" or "all"', async () => {

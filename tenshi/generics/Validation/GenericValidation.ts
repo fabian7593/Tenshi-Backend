@@ -113,7 +113,8 @@ export default  class GenericValidation{
         const key = requiredPermission ?? legacyPermissionKey(reqHandler.getModule(), action);
         // Roles per company: the role is the company's version of it (the organization of the token)
         const organization = reqHandler.getResponse().locals.jwtData?.org;
-        const decision = await getPermissionService().check(role, key, typeof organization === "string" ? organization : null);
+        const organizationId = typeof organization === "string" && organization !== "" ? organization : null;
+        const decision = await getPermissionService().check(role, key, organizationId);
 
         // The user is known but the role has no permission for this: 403 (before 2.0 it was 401,
         // which clients read as "log in again")
@@ -124,7 +125,10 @@ export default  class GenericValidation{
         if (supportDenies(reqHandler.getResponse().locals.jwtData, key)) {
             return answerSupportNotAllowed(httpAction);
         }
-        if (decision.scope === "own") {
+        // Multi-tenant: these rows belong to people of every company, so the role of a company (its owner too) only reaches its own ones
+        const onlyOwnRows = decision.scope === "all" && ownerFieldOf(reqHandler) !== null
+            && await getPermissionService().isPlatformPermissionOfCompanyRole(role, key, organizationId);
+        if (decision.scope === "own" || onlyOwnRows) {
             if (ownerFieldOf(reqHandler) === null) {
                 return httpAction.forbiddenError(ConstMessagesJson.PERMISSION_SCOPE_UNSUPPORTED);
             }

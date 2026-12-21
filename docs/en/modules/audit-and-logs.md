@@ -81,7 +81,10 @@ curl "http://localhost:3000/audit?action=entity.updated&entity=UnitDynamicCentra
 |---|---|
 | `action` | The event name, always `module.action` style: `entity.updated`, `user.logged_in`, `payment.refunded`. |
 | `actor_id`, `actor_role` | Who did it: the user id and the role code of the token. `null` for the system (a job). |
+| `actor` | Who did it, in words: `{ "id", "name", "email" }`. `null` for the system, or when the account no longer exists. |
 | `entity`, `entity_id` | What it was done to. |
+| `about` | The person or the thing it was done to, in words, when it has a name: `{ "kind", "name", "email" }` (`kind` is `person`, `company`, `role`, `plan` or `other`). |
+| `company`, `role` | The name of the company and the name of the role the row talks about, or `null`. |
 | `is_security` | `true` for the events that cannot be switched off (see below). |
 | `changes` | What changed, as `{ "from", "to" }` per field. Sensitive fields are `"***"`. |
 | `ip_address` | The IP of the request. |
@@ -196,7 +199,21 @@ The security list includes logins (right and wrong), logouts, revoked sessions, 
 
 | Route | Permission | Notes |
 |---|---|---|
-| `GET /audit` | `audit.get_all` (administrator only) | Filters: `user_id`, `actor_id`, `action`, `entity`, `entity_id`, `request_id`, `security=true\|false`, `from`, `to` (ISO 8601; an invalid date is a 400), `page`, `size`. Newest first. |
+| `GET /audit` | `audit.get_all` (administrator only) | Filters: `user_id`, `actor_id`, `action`, `entity`, `entity_id`, `request_id`, `security=true\|false`, `person` (part of a name or an email: what they did and what was done to their account), `topic` (`access`, `accounts`, `roles`, `companies`, `money`, `ai`, `platform`, `data`; another one is a 400), `from`, `to` (a day like `2026-12-20`, which as `to` counts whole, or ISO 8601; an invalid date is a 400), `page`, `size`. Newest first. |
+
+**Example.** Somebody writes to support: "yesterday I could still see the users, today I cannot". Ask for what happened to that person with the roles, without knowing the name of any event:
+
+```bash
+curl "http://localhost:3000/audit?person=ana@example.com&topic=roles&from=2026-12-19&to=2026-12-20" \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}"
+```
+
+The row says who changed it (`actor.name`), whose role it was (`about.name`) and which role they have now (`role`).
+
+**The other routes of this module**
+
+| Route | Permission | Notes |
+|---|---|---|
 | `POST /log/add` | role module `LOG` | Required: `method`, `class`, `message`. |
 | `GET /log/get_by_filters` | role module `LOG` | Filters: `environment`, `user_id`, `type`, `page`, `size`. |
 | `GET /logs` | `log.get_all` (platform: never the admin of a company) | For the Logs screen of the super admin. Filters: `from`, `to` (a day like `2026-12-20` is the whole day, or ISO 8601), `level` (`error`, `warning`, `info`), `q` (a text in the message, method, class or action), `person` (an email or part of it, or a user id), `page`, `size`. Newest first, with `pagination`. Each row: the level, the message, the person it was about (name and email) and its technical details apart. A bad date or level is a 400 with `reason`. |

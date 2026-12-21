@@ -1,4 +1,6 @@
 import { UserSession } from "@TenshiJS/entity/UserSession";
+import { deviceWords } from "@TenshiJS/utils/deviceWords";
+import { plainIp } from "@TenshiJS/utils/httpUtils";
 import { LoginReportRow } from "@TenshiJS/builtin/auth/repositories/UserSessionRepository";
 
 /** Whether the session can still be used: not ended and its refresh token not expired. */
@@ -15,9 +17,9 @@ export function sessionToResponse(session: UserSession, currentSessionId: string
         organization_id: session.organization_id ?? null,
         provider: session.provider,
         two_factor: Boolean(Number(session.two_factor)),
-        ip_address: session.ip_address,
+        ip_address: session.ip_address === null ? null : plainIp(session.ip_address),
         user_agent: session.user_agent,
-        device: session.device,
+        device: session.device ?? deviceWords(session.user_agent),
         started_at: session.started_at,
         last_activity_at: session.last_activity_at,
         expires_at: session.expires_at,

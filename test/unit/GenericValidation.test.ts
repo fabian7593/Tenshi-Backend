@@ -12,6 +12,7 @@ import { ConstRegex } from '@TenshiJS/consts/Const';
 import { blockToken, clearTokenCacheForTests, closeSessionsSignedBefore } from '@TenshiJS/utils/nodeCacheUtils';
 import { signAccessToken } from '../support/http';
 import { restoreRoles, useRoles } from '../support/fakeRoles';
+import { requiredOnEdit } from '@TenshiJS/helpers/RequiredFields';
 
 const config = ConfigManager.getInstance().getConfig();
 
@@ -226,6 +227,22 @@ describe('GenericValidation', () => {
              const isValid = await genericValidation.validateRequiredFields(requestHandler, validation);
              expect(isValid).toBe(false);
 
+         });
+
+         it('a required field that is empty or only spaces is missing: a name of spaces is no name', () => {
+            for (const blank of ['', '   ']) {
+                const requestHandler = new RequestHandlerBuilder(res, req).setRequiredFiles([blank], ['first_name']).build();
+                expect(genericValidation.validateRequiredFields(requestHandler, validation)).toBe(false);
+            }
+         });
+
+         it('requiredOnEdit: what is not sent keeps its value, and what is sent empty is refused', () => {
+            const list = (request: any) => [request.body.first_name, request.body.level];
+            const missing = (body: any) => requiredOnEdit(list, { body } as any).filter(value => value.trim() === '').length;
+            expect(missing({})).toBe(0);
+            expect(missing({ first_name: 'Ana', level: 0 })).toBe(0);
+            expect(missing({ first_name: ' ' })).toBe(1);
+            expect(missing({ first_name: null, level: 1 })).toBe(1);
          });
 
          it('Should validate required fields of bulk items', () => {

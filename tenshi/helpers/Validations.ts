@@ -49,8 +49,8 @@ export default class Validations{
         if (listRequiredFields != null) {
             // Iterate over each required field
             listRequiredFields.forEach((requiredField, index) => {
-                // If any of the required fields are undefined, set haveAllRequiredFields to false
-                if (requiredField == undefined) {
+                // A required field that is missing, or empty (a name of only spaces is no name)
+                if (requiredField == undefined || (typeof requiredField === "string" && requiredField.trim() === "")) {
                     haveAllRequiredFields = false;
                     missing.push(fieldNames?.[index] || "body");
                 }

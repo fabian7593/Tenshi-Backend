@@ -372,6 +372,34 @@ describeWithDb('e2e: isolation between companies and agency workspaces (one tabl
         await expectIntact('yOwner', 'Y');
     });
 
+    it('the rows of a PERSON (documents, notifications) are only theirs: no owner, admin or own role of a company reads, changes or deletes the ones of somebody else', async () => {
+        await go('xOwner', orgs.X);
+        await go('yOwner', orgs.Y);
+        const note = await sql('INSERT INTO user_notifications (subject, email_message, another_message, notification_message, notification, user_receive) VALUES (?, ?, ?, ?, ?, ?)',
+            [MARKER, MARKER, '', MARKER, 'WELCOME', ids.xOwner]);
+        const document = await sql('INSERT INTO documents (code, title, file_name, extension, id_for_table, user_id) VALUES (?, ?, ?, ?, 1, ?)',
+            [`doc-${run}`, MARKER, `doc-${run}.txt`, 'txt', ids.xOwner]);
+        // The owner of company Y, and a person of the own company X: nothing of xOwner, in a list or by id
+        for (const who of ['yOwner', 'xMember']) {
+            for (const list of ['/usernotification/get_all?size=100', '/document/get_all?size=100', '/usernotification/mine']) {
+                const res = await api().get(list).set(as(who));
+                expect({ who, list, status: res.status, leaked: JSON.stringify(res.body).includes(MARKER) }).toEqual({ who, list, status: 200, leaked: false });
+            }
+            for (const [method, route] of [['get', `/usernotification/get?id=${note.insertId}`], ['put', `/usernotification/is_read?id=${note.insertId}`],
+                ['delete', `/usernotification/delete?id=${note.insertId}`], ['get', `/document/get?id=${document.insertId}`], ['get', `/document/file?id=${document.insertId}`],
+                ['delete', `/document/delete?id=${document.insertId}`]] as Array<['get' | 'put' | 'delete', string]>) {
+                const res = await api()[method](route).set(as(who)).send({});
+                expect({ who, route, refused: [403, 404].includes(res.status) }).toEqual({ who, route, refused: true });
+            }
+        }
+        const [still] = await sql('SELECT is_read, is_deleted FROM user_notifications WHERE id = ?', [note.insertId]);
+        expect([Number(still.is_read), Number(still.is_deleted)]).toEqual([0, 0]);
+        // Who received it does
+        expect((await api().get(`/usernotification/get?id=${note.insertId}`).set(as('xOwner'))).status).toBe(200);
+        expect((await api().get('/usernotification/mine').set(as('xOwner'))).body.data.some((item: any) => item.subject === MARKER)).toBe(true);
+        await sql('DELETE FROM documents WHERE id = ?', [document.insertId]);
+    });
+
     it('a person of the agency WITHOUT a rule for the workspace does not enter it and reaches nothing of it', async () => {
         const refused = await enter('xMember', orgs.W);
         expect(refused.status).toBe(403);

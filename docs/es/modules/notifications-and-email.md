@@ -216,7 +216,7 @@ El catálogo (`tenshi/services/EmailServices/EmailCatalog.ts`) lista los correos
 |---|---|---|
 | Cuenta | `registerEmail`, `registerExistingEmail`, `recoverUserByEmail` | registro, un registro con un email que ya existe, reenvío de la confirmación |
 | Cuenta | `welcomeEmail` | la cuenta se confirma (`EMAIL.WELCOME_EMAIL`, apagado por defecto) |
-| Cuenta | `accountCreatedByAdminEmail` | un admin crea un usuario (`POST /user/add`): un enlace para elegir su propia contraseña |
+| Cuenta | `accountCreatedByAdminEmail` | un admin crea un usuario (`POST /user/add`, donde la contraseña es opcional): un enlace para elegir su propia contraseña, que dura lo mismo que el del registro (`JWT.REGISTER_TOKEN.EXPIRE`) y además confirma el correo |
 | Contraseña | `forgotPasswordEmail`, `passwordChangedEmail` | olvidé mi contraseña; la contraseña cambió: la cambió la persona, con el enlace de «olvidé mi contraseña» o un admin (3.1.27) |
 | Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | los tres pasos de `POST /me/email`; el último también cuando un admin cambia el correo, a la dirección que tenía la cuenta (3.1.27) |
 | Seguridad | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA activado y desactivado |
@@ -292,7 +292,7 @@ El código ya existía en inglés, así que esto agrega su versión en japonés.
 - **Código fijo:** una edición con otro `code` responde `400` `code_immutable`; el cuerpo de editar del contrato no trae `code`.
 - **Notificaciones del sistema:** `is_system = 1` es solo lectura. `WELCOME` conserva al menos una versión: borrar la última responde `400` `system_notification`. Un aviso que Tenshi manda solo nunca se borra ni se agrega: su texto se edita y se restaura ([tu propio texto](#los-avisos-del-sistema-con-tu-propio-texto-21r2)).
 - **Lo que una pantalla mira de cada versión (2.1r.2):** `customized` (`null`: una plantilla; `false`: el texto de Tenshi; `true`: el tuyo), `editable` y `variables`.
-- **La campana:** `GET /usernotification/mine` (solo las de quien llama, las más nuevas primero, paginada, con `notification_message`, `action_url`, `action_text`, `type` e `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` y `PUT /usernotification/read_all`. El id de otro usuario da `404`.
+- **La campana:** `GET /usernotification/mine` (solo las de quien llama, las más nuevas primero, paginada, con `notification_message`, `action_url`, `action_text`, `type` e `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` y `PUT /usernotification/read_all`. Solo piden una sesión, sin permiso: todos tienen campana, con cualquier rol. El id de otro usuario da `404`.
 - **Enviarme una de prueba:** `POST /notification/send_test { code, language? }` (permiso `NOTIFICATION` editar, límite `NOTIFICATIONS.TEST_RATE_LIMIT`) la envía a quien llama y responde `{ code, language, channels }`.
 - **Listas para las pantallas:** `GET /app/capabilities` trae `notifications { types, email_templates, languages }`.
 

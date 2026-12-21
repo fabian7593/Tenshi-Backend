@@ -50,9 +50,12 @@ export default class RbacController extends ActionController {
     /** GET /roles: the global roles of a level lower than the caller's (the super admin sees all) */
     async listRoles(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
-            const visible = await this.roles.visibleRoles(await actorOf(jwt));
+            const actor = await actorOf(jwt);
+            const visible = await this.roles.visibleRoles(actor);
+            const givable = await this.roles.givableCodes(actor, visible);
             const language = this.textLanguage(reqHandler);
-            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), visible.map(role => roleToResponse(role, language)), ROLE_LIST);
+            const { rows, pagination } = memoryListOf(reqHandler.getRequest(),
+                visible.map(role => ({ ...roleToResponse(role, language), can_assign: givable.has(role.code) })), ROLE_LIST);
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
         });
     }

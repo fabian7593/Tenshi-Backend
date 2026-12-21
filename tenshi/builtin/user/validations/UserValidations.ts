@@ -32,6 +32,15 @@ export const requiredBodyList = (req: Request): string[] => {
     ];
 }
       
+/** The account an administrator creates (POST /user/add): the password is optional, the person chooses one with the link of the email. */
+export const requiredBodyAddList = (req: Request): string[] => {
+    return [
+        req.body.first_name,
+        req.body.last_name,
+        req.body.email
+    ];
+}
+
 export const regexValidationRecoverUserAndPassList = (req: Request): [string, string][] => {
     return [
         [ConstRegex.EMAIL_REGEX, req.body.email as string]

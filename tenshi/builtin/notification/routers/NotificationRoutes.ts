@@ -1,4 +1,4 @@
-import { requiredNamesOf } from "@TenshiJS/helpers/RequiredFields";
+import { requiredNamesOf, requiredOnEdit } from "@TenshiJS/helpers/RequiredFields";
 /*
     The routes of the notification module: the CRUD of notification templates, also by code.
 */
@@ -104,6 +104,7 @@ class NotificationRoutes extends GenericRoutes {
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new NotificationDTO(req))
                                     .setMethod("updateNotification")
+                                    .setRequiredFiles(requiredOnEdit(requiredBodyListNotifications, req), requiredNamesOf(requiredBodyListNotifications))
                                     .isValidateRole("NOTIFICATION")
                                     .isLogicalDelete()
                                     .build();

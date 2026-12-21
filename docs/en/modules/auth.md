@@ -139,9 +139,9 @@ curl http://localhost:3000/me/sessions \
 |-------|---------|
 | `method` / `provider` | How the session started: `password`, `oauth` (with `provider`), or `switch` (a change of organization). |
 | `two_factor` | `true` when the login used the second step ([2FA guide](two-factor.md)). |
-| `device`, `user_agent`, `ip_address` | Where it came from (`device` comes from the header `device-info`). |
+| `device`, `user_agent`, `ip_address` | Where it came from (`device` comes from the header `device-info`; without it, it is read from the browser in words, like `Chrome · Windows`). |
 | `expires_at` | When the refresh token of this session dies. |
-| `ended_at`, `end_reason` | Filled when the session was closed (`logout`, `revoked`, `organization_switched`...). |
+| `ended_at`, `end_reason` | Filled when the session was closed (`logout`, `revoked`, `organization_switched`...). When an administrator suspends or closes the account (`PUT /user/edit`) every session ends at once, with `account_suspended` or `account_closed`; when they set another password, with `password_changed`. |
 | `current` | `true` for the session of the token that is asking. |
 
 ```bash

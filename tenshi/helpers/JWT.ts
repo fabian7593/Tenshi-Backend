@@ -94,6 +94,17 @@ class JWTService {
     }
 
     /**
+     * The token of the email that tells a person an administrator created an account for them. It opens the same page as "forgot password"
+     * (same secret, one use), but nobody asked for it at that moment: it lasts what the confirmation of a new account does
+     * (JWT.REGISTER_TOKEN.EXPIRE), never the few minutes of a reset.
+     */
+    public generateFirstPasswordToken(email: string): string {
+        const config = ConfigManager.getInstance().getConfig();
+        return this.generateTokenWithConfig({ email }, config.JWT.FORGOT_PASS_TOKEN.SECRET_KEY,
+                                            config.JWT.REGISTER_TOKEN.EXPIRE ?? DEFAULT_REGISTER_TOKEN_EXPIRE);
+    }
+
+    /**
      * Token of the activation / recover-user links. It expires (JWT.REGISTER_TOKEN.EXPIRE,
      * 1 day when the configuration has none): before, the link was valid forever.
      */

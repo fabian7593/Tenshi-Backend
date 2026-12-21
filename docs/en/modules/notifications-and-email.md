@@ -215,7 +215,7 @@ The catalog (`tenshi/services/EmailServices/EmailCatalog.ts`) lists the emails. 
 |---|---|---|
 | Account | `registerEmail`, `registerExistingEmail`, `recoverUserByEmail` | register, a register with an email that exists, resend of the confirmation |
 | Account | `welcomeEmail` | the account is confirmed (`EMAIL.WELCOME_EMAIL`, off by default) |
-| Account | `accountCreatedByAdminEmail` | an admin creates a user (`POST /user/add`): a link to choose its own password |
+| Account | `accountCreatedByAdminEmail` | an admin creates a user (`POST /user/add`, where the password is optional): a link to choose its own password, which lasts as long as the one of the register (`JWT.REGISTER_TOKEN.EXPIRE`) and also confirms the email |
 | Password | `forgotPasswordEmail`, `passwordChangedEmail` | forgot password; the password changed: by the person, with the link of "forgot password" or by an admin (3.1.27) |
 | Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | the three steps of `POST /me/email`; the last one also when an admin changes the email, to the address the account had (3.1.27) |
 | Security | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA on and off |
@@ -291,7 +291,7 @@ The code already existed in English, so this adds its Japanese version. When you
 - **Fixed code:** an edit with another `code` answers `400` `code_immutable`; the edit body of the contract has no `code`.
 - **System notifications:** `is_system = 1` is read only. `WELCOME` keeps at least one version: deleting the last one answers `400` `system_notification`. A notice that Tenshi sends by itself is never deleted nor added: its text is edited and restored ([your own text](#the-system-notices-with-your-own-text-21r2)).
 - **What a screen asks of each version (2.1r.2):** `customized` (`null`: a template; `false`: the text of Tenshi; `true`: yours), `editable` and `variables`.
-- **The bell:** `GET /usernotification/mine` (only the caller's, newest first, paginated, with `notification_message`, `action_url`, `action_text`, `type` and `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` and `PUT /usernotification/read_all`. Another user's id is a `404`.
+- **The bell:** `GET /usernotification/mine` (only the caller's, newest first, paginated, with `notification_message`, `action_url`, `action_text`, `type` and `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` and `PUT /usernotification/read_all`. They ask only for a session, with no permission: everybody has a bell, whatever their role. Another user's id is a `404`.
 - **Send me a test:** `POST /notification/send_test { code, language? }` (permission `NOTIFICATION` update, limit `NOTIFICATIONS.TEST_RATE_LIMIT`) sends it to the caller and answers `{ code, language, channels }`.
 - **Lists for the screens:** `GET /app/capabilities` has `notifications { types, email_templates, languages }`.
 

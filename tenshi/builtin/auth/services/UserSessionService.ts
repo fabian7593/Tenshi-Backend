@@ -5,6 +5,7 @@ import { SessionEndReason, SessionMethod, UserSession } from "@TenshiJS/entity/U
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import DeviceInfo from "@TenshiJS/objects/DeviceInfo";
 import { clientIpAddress } from "@TenshiJS/utils/trustedClientIp";
+import { deviceWords } from "@TenshiJS/utils/deviceWords";
 import { convertToSeconds, markSessionsEnded, tokenHash } from "@TenshiJS/utils/nodeCacheUtils";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { SecretBox } from "@TenshiJS/security/SecretBox";
@@ -55,7 +56,8 @@ export class UserSessionService {
         const now = new Date();
         const id = randomUUID();
         const userAgent = cut(req.headers?.["user-agent"], 500);
-        const device = deviceOf(reqHandler.getResponse().locals?.deviceInfo);
+        // What the client says about itself, else the browser and the system read from the user agent
+        const device = deviceOf(reqHandler.getResponse().locals?.deviceInfo) ?? deviceWords(userAgent);
         // Read before the new session is written, or every device would look known
         const newDevice = config.EMAIL.NEW_DEVICE_ALERT === true && await this.isNewDevice(String(user.id), userAgent);
         await this.sessions.add({

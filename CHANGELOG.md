@@ -238,6 +238,19 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - Migrations `ReportDashboards` (the table `report_dashboards`) and `AiMessageCards` (the column `ai_messages.cards`); they delete nothing.
 - **The instructions of the chat (3.1.17).** `GET` and `PUT /ai/instructions`: those of the space (a company, an agency or a client workspace; permission `ai.instructions`, audited as `ai_instructions.updated`) and those of each person, empty by default and sent with every question after the prompt of the chat, each in its own block that the text cannot close. An agency may share its own with its client workspaces. Capped by `AI.INSTRUCTIONS.SPACE_MAX_CHARS` and `PERSON_MAX_CHARS`, and the view says about how many tokens they add to each message. New piece `instructions` of `AI.FEATURES` (and of `AI.PLAN_FEATURES`). Table `ai_instructions` (migration `AiInstructions`); the export has your own, erasing the account deletes them. The list of the sources (`GET /rag/documents`) also says `uploaded_by_name`, the name of who added each one. `POST /extractions` and `POST /imports` take the id tus gave the upload as `upload_id` too, not only its row id ([uploads](docs/en/modules/uploads.md)). ([AI and agents](docs/en/modules/ai-and-agents.md))
 
+### Fixed
+
+- **Accounts and roles.** ([Roles and permissions](docs/en/modules/roles-and-permissions.md))
+  - **Security:** a member of a company could read the documents of every person of the platform: the role of a company with a `platform` permission and the scope `all` now reaches only the rows of that person.
+  - **Security:** suspending or closing an account, or setting another password for it, ends its open sessions at once (before, they went on until the token expired).
+  - In multi-tenant, `admin` and the owner role are refused on the platform (`403 company_role`): they opened nothing there and left the person without any screen.
+  - `role.manage`, `role.assign` and `user.create` include reading the roles; `GET /roles` answers `can_assign`; `GET /user/get_all` and `GET /user/get` answer `role_name` and `can_manage`.
+  - The bell (`/usernotification/mine`, `unread_count`, `mark_read`, `read_all`) asks only for a session: a person with a custom role got 403.
+  - `POST /user/add` works without a password: the person chooses it with the link of the email, which now lasts one day (it lasted 15 minutes) and confirms the address.
+  - A required field sent empty or with only spaces is refused (`400 required`), also when editing (`requiredOnEdit` for the routes that edit).
+  - `GET /audit` answers who, on whom, which role and which company by name (`actor`, `about`, `role`, `company`) and filters by `person` and `topic`; a day in `to` counts whole. ([Audit and logs](docs/en/modules/audit-and-logs.md))
+  - A session without the header `device-info` says its device in words (`Chrome · Windows`), and an IPv4 written inside an IPv6 is shown plain.
+
 ## [2.1.0] - 2026-11-30
 
 Tenshi 2.1 adds what a web front end needs from the backend. It is a minor version: a 2.0 client keeps working with the default settings. How to move from 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md), section 16.

@@ -195,7 +195,7 @@ export default  class GenericService extends GenericValidation implements IGener
      * This function is used to update an existing entity in the database.
      * It performs the following steps:
      * 1. Validates the role of the user.
-     * 2. Validates the regex of the entity.
+     * 2. Validates the required fields, when the route gives them (setRequiredFiles with requiredOnEdit), and the regex of the entity.
      * 3. Validates the dynamic (owner) role access and adds the owner scope to the filters,
      *    so the repository can only update rows of the user.
      * 4. Executes (and waits for) the function provided as a parameter.
@@ -219,6 +219,8 @@ export default  class GenericService extends GenericValidation implements IGener
                 return;
             }
 
+            // Validate the required fields, when the route of the edit gives them (requiredOnEdit: what is not sent keeps its value)
+            if (!this.validateRequiredFields(reqHandler, validation)) { return; }
             // Validate the regex of the entity
             if (!this.validateRegex(reqHandler, validation)) { return; }
             if (!(await this.validatePasswordPolicy(reqHandler))) { return; }

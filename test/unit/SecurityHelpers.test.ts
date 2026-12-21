@@ -10,6 +10,8 @@ import { OAuthProviderFactory } from '@TenshiJS/oauth/OAuthProviderFactory';
 import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { getFileStorage, refreshFileStorageFromConfig, setFileStorage } from '@TenshiJS/services/FileStorage/FileStorageFactory';
 import { auditFilters } from '@TenshiJS/builtin/audit/validations/AuditFilters';
+import { deviceWords } from '@TenshiJS/utils/deviceWords';
+import { plainIp } from '@TenshiJS/utils/httpUtils';
 import AuditLogDTO from '@TenshiJS/builtin/audit/dtos/AuditLogDTO';
 import UserNotificationDTO from '@TenshiJS/builtin/notification/dtos/UserNotificationDTO';
 import NotificationDTO from '@TenshiJS/builtin/notification/dtos/NotificationDTO';
@@ -141,6 +143,35 @@ describe('sample module helpers', () => {
         expect((auditFilters(fakeRequest({ query: { to: '2026-01-01' } } as any)) as any).where.created_date).toBeDefined();
         expect(auditFilters(fakeRequest({ query: { to: 'tomorrow' } } as any))).toBeNull();
         expect(auditFilters(fakeRequest({ query: {} } as any))).toEqual({ where: {}, order: { created_date: 'DESC', id: 'DESC' } });
+    });
+
+    it('GET /audit: a day without an hour is the whole day, a topic groups actions and a person is looked for by name or email', () => {
+        const of = (query: Record<string, string>) => (auditFilters(fakeRequest({ query } as any)) as any);
+        const until = of({ to: '2026-02-01' }).where.created_date.value as Date;
+        expect(until.getTime() - new Date('2026-02-01T00:00:00.000Z').getTime()).toBe(24 * 3600 * 1000 - 1);
+        const exact = of({ to: '2026-02-01T10:00:00.000Z' }).where.created_date.value as Date;
+        expect(exact.toISOString()).toBe('2026-02-01T10:00:00.000Z');
+        const starts = Object.values(of({ topic: 'access' }).where.action.objectLiteralParameters);
+        expect(starts).toContain('user.logged\\_in%'); // "_" is any character in a LIKE, so it goes escaped
+        expect(starts.some(start => String(start).startsWith('role.'))).toBe(false);
+        expect(auditFilters(fakeRequest({ query: { topic: 'nope' } } as any))).toBeNull();
+        // Whoever did it OR whoever it was done to: two alternatives, each one with the rest of the filters
+        const person = of({ person: 'ana', topic: 'roles', security: 'true' }).where;
+        expect(Array.isArray(person)).toBe(true);
+        expect(person).toHaveLength(2);
+        expect(person.every((one: any) => one.is_security !== undefined && one.action !== undefined)).toBe(true);
+    });
+
+    it('the device of a session is told in words, and an IPv4 written inside an IPv6 is shown plain', () => {
+        const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+        const safari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+        expect(deviceWords(chrome)).toBe('Chrome · Windows');
+        expect(deviceWords(chrome.replace('Safari/537.36', 'Safari/537.36 Edg/143.0.0.0'))).toBe('Edge · Windows');
+        expect(deviceWords(safari)).toBe('Safari · iPhone');
+        expect(deviceWords('node')).toBeNull();
+        expect(deviceWords(null)).toBeNull();
+        expect(plainIp('::ffff:203.0.113.9')).toBe('203.0.113.9');
+        expect(plainIp('2001:db8::1')).toBe('2001:db8::1');
     });
 
     it('AuditLogDTO parses the changes and survives a text that is not JSON', () => {

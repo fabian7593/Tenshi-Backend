@@ -235,6 +235,8 @@ export class ConstMessagesJson {
     public static readonly TENANT_REQUIRED: string = "TENANT_REQUIRED";
     public static readonly ORGANIZATIONS_SINGLE_MODE: string = "ORGANIZATIONS_SINGLE_MODE";
     public static readonly ROLE_NOT_ORG_ASSIGNABLE: string = "ROLE_NOT_ORG_ASSIGNABLE";
+    // A role of the people of a company given to an account of the platform (multi-tenant)
+    public static readonly ROLE_ONLY_INSIDE_A_COMPANY: string = "ROLE_ONLY_INSIDE_A_COMPANY";
     public static readonly ORG_ASSIGNABLE_SUPER_ADMIN_ONLY: string = "ORG_ASSIGNABLE_SUPER_ADMIN_ONLY";
     public static readonly ROLES_KEEP_CLIENT_PERMISSIONS: string = "ROLES_KEEP_CLIENT_PERMISSIONS";
     public static readonly ORGANIZATION_CREATED: string = "ORGANIZATION_CREATED";

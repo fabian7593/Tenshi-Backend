@@ -140,9 +140,9 @@ curl http://localhost:3000/me/sessions \
 |-------|---------|
 | `method` / `provider` | Cómo empezó la sesión: `password`, `oauth` (con `provider`), o `switch` (un cambio de organización). |
 | `two_factor` | `true` cuando el inicio de sesión usó el segundo paso ([guía de 2FA](two-factor.md)). |
-| `device`, `user_agent`, `ip_address` | De dónde vino (`device` viene del encabezado `device-info`). |
+| `device`, `user_agent`, `ip_address` | De dónde vino (`device` viene del encabezado `device-info`; sin él, se lee del navegador en palabras, como `Chrome · Windows`). |
 | `expires_at` | Cuándo muere el token de refresco de esta sesión. |
-| `ended_at`, `end_reason` | Se llenan cuando la sesión se cerró (`logout`, `revoked`, `organization_switched`...). |
+| `ended_at`, `end_reason` | Se llenan cuando la sesión se cerró (`logout`, `revoked`, `organization_switched`...). Cuando un administrador suspende o cierra la cuenta (`PUT /user/edit`), todas las sesiones terminan al momento, con `account_suspended` o `account_closed`; cuando le pone otra contraseña, con `password_changed`. |
 | `current` | `true` para la sesión del token que está preguntando. |
 
 ```bash

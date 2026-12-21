@@ -13,3 +13,12 @@ export function requiredNamesOf(list: (req: Request) => unknown[]): string[] {
     const probe = { body: names, query: names, params: names, headers: names } as unknown as Request;
     return list(probe).map(value => (typeof value === "string" ? value : ""));
 }
+
+/**
+ * The same required fields for a route that EDITS: a field that is not sent keeps its value, and one sent empty is refused like when
+ * creating (`required`), so a name or a subject never ends up blank. Pass it to setRequiredFiles with requiredNamesOf(list).
+ */
+export function requiredOnEdit(list: (req: Request) => unknown[], req: Request): string[] {
+    const isEmpty = (value: unknown) => value === null || (typeof value === "string" && value.trim() === "");
+    return list(req).map(value => (isEmpty(value) ? "" : "kept"));
+}
