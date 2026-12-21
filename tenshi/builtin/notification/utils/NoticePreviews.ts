@@ -3,7 +3,7 @@ import { modelBlockedNotice } from "@TenshiJS/builtin/notification/subscribers/A
 import { providerRefusedNotice } from "@TenshiJS/builtin/notification/subscribers/AiProviderNotices";
 import { autoPayFailedNotice } from "@TenshiJS/builtin/notification/subscribers/AutoPayNotices";
 import { capReachedNotice } from "@TenshiJS/builtin/notification/subscribers/CreditCapNotices";
-import { creditsExhaustedNotice, creditsExpiringNotice } from "@TenshiJS/builtin/notification/subscribers/CreditNotices";
+import { creditsExhaustedNotice, creditsExpiringNotice, creditsLowNotice } from "@TenshiJS/builtin/notification/subscribers/CreditNotices";
 import { accessNotice, ownerBeforeNotice, ownerNowNotice } from "@TenshiJS/builtin/notification/subscribers/OrganizationAccessNotices";
 import { conversationSharedNotice } from "@TenshiJS/builtin/notification/subscribers/ConversationSharedNotices";
 import { paymentAttentionNotice } from "@TenshiJS/builtin/notification/subscribers/PaymentAttentionNotices";
@@ -88,6 +88,7 @@ export function noticePreviews(links: NoticeLinks = EXAMPLE_LINKS): NoticePrevie
         { id: "notice-payment-refund-failed", notice: paymentAttentionNotice({ paymentId: 1, reference: "PAY-123", provider: "stripe", reason: "refund_failed" }, links.reviewPayment) },
         { id: "notice-credits-exhausted", notice: creditsExhaustedNotice("Acme Studio", { available: 3, needed: 12, autoPay: "none", autoPayLimit: null }, links.credits) },
         { id: "notice-credits-exhausted-top-up-full", notice: creditsExhaustedNotice("Acme Studio", { available: 3, needed: 12, autoPay: "top_up_full", autoPayLimit: 3 }, links.credits) },
+        { id: "notice-credits-low", notice: creditsLowNotice("Acme Studio", { available: 380, total: 2000, usedPercent: 81 }, links.credits) },
         { id: "notice-credits-expiring", notice: creditsExpiringNotice(1200, IN_A_MONTH, TIME_ZONE, links.credits) },
         { id: "notice-credits-cap-reached", notice: capReachedNotice({ cap: "person", source: "role", limit: 500, used: 498, resetsAt: "2026-02-01T00:00:00.000Z" }) },
         { id: "notice-credits-auto-pay-failed", notice: autoPayFailedNotice({ mode: "top_up", owed: 0, reason: "card_declined", paymentId: 1 }) },

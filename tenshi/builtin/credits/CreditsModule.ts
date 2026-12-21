@@ -18,6 +18,8 @@ import { registerAutoPayNotices } from "@TenshiJS/builtin/notification/subscribe
 import { registerCreditCapNotices } from "@TenshiJS/builtin/notification/subscribers/CreditCapNotices";
 import { registerCreditNotices } from "@TenshiJS/builtin/notification/subscribers/CreditNotices";
 import { creditCaps } from "@TenshiJS/credits/CreditCaps";
+import { FreePlanCredits } from "@TenshiJS/credits/FreePlanCredits";
+import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { CreditCap } from "@TenshiJS/entity/CreditCap";
 import { DatabaseCreditMeter } from "@TenshiJS/credits/DatabaseCreditMeter";
 import { registerCreditPurchases } from "@TenshiJS/credits/CreditPurchases";
@@ -70,6 +72,16 @@ export const creditsModule = defineModule({
         } else {
             bus.on("billing.period_started", grantPeriod, { name: "credits:period-grant" });
         }
+        // The month of the free plan at once (the job looks every 5 minutes): a new company, or a person who signs in for the first time
+        const firstFreeMonth = async (ownerId: string): Promise<void> => {
+            await new FreePlanCredits(creditService()).grantNow(ownerId);
+        };
+        bus.on("organization.created", async (event) => {
+            if (isMultiTenant()) await firstFreeMonth(event.organizationId);
+        }, { name: "credits:free-plan-new-company" });
+        bus.on("user.logged_in", async (event) => {
+            if (!isMultiTenant()) await firstFreeMonth(event.userId);
+        }, { mode: "async", name: "credits:free-plan-sign-in" });
         // 3.1.3: what a plan kept for the next period is lost when the plan goes down, is canceled now or expires
         const ownerOf = (event: { organizationId?: string | null; userId: string }) =>
             event.organizationId ? organizationOwner(event.organizationId) : userOwner(event.userId);

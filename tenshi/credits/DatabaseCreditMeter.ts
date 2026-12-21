@@ -4,7 +4,7 @@ import type { AIToolContext } from "tenshi/ai/tools/ToolLoop";
 import { AICallEstimate, AICreditBalance, AICreditHold, IAICreditMeter } from "tenshi/ai/usage/CreditMeter";
 import { isModuleActive } from "tenshi/modules/ModuleRegistry";
 import { CreditService } from "tenshi/credits/CreditService";
-import { creditOwnerOf } from "tenshi/credits/CreditOwner";
+import { agencyNameOf, clientRefusal, creditPayerOf, noCreditsOfAgency } from "tenshi/credits/CreditPayer";
 import { CreditError } from "tenshi/credits/CreditErrors";
 import { creditsOf } from "tenshi/credits/CreditMath";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
@@ -57,12 +57,15 @@ export class DatabaseCreditMeter implements IAICreditMeter {
         }
         // 3.2.3: the platform does not buy from itself
         if (context.platform === true) return null;
-        const owner = creditOwnerOf(context.userId ?? null);
-        if (owner === null) return null;
-        const access = await this.tiers.accessOf(owner.id);
+        const payer = await creditPayerOf(context.userId ?? null);
+        if (payer === null) return null;
+        const { owner, usedBy } = payer;
+        // The plan is the one of the workspace the call is of (its agency's, when it pays), and the credits the ones of the payer
+        const access = await this.tiers.accessOf(usedBy ?? owner.id);
         const refusal = modelRefusal(ConfigManager.getInstance().getConfig().AI, access, estimate.provider, estimate.model);
         if (refusal === "packs_only") {
             // 3.1.14: a free plan pays a model that costs money only with the credits it bought
+            if (access.agency) throw new AICreditsError(noCreditsOfAgency(access.agency).message, null, access.agency);
             throw new AICreditsError("A free plan uses this AI model only with the credits bought in a pack, and none are left: buy a pack " +
                 "(GET /me/credits/packs) or use a model that costs nothing. Nothing was sent to the model.");
         }
@@ -77,16 +80,17 @@ export class DatabaseCreditMeter implements IAICreditMeter {
             // 3.1.3: an overage that could not be charged pauses the AI the same way (402); 3.1.5: a monthly cap too, saying which
             if (!(error instanceof CreditError)) return error;
             if (error.code === "cap_reached") return new AICreditsError(error.message, error.cap);
-            return error.code === "insufficient_credits" || error.code === "payment_failed" ? new AICreditsError(error.message) : error;
+            return error.code === "insufficient_credits" || error.code === "payment_failed" ? new AICreditsError(error.message, null, error.agency) : error;
         };
         if (amount === 0 || context.free === true) {
             // Nothing is held (it costs nothing, or the platform pays it: 3.1.25), so only a cap of 0 ("no AI") refuses it.
             // A check of the rules never stops because the company has no credits: what stops is the question itself
-            await this.caps.assertSomeCredits(owner, context.userId ?? null).catch((error: unknown) => { throw asAICredits(error); });
+            await this.caps.assertSomeCredits(owner, context.userId ?? null, new Date(), usedBy)
+                .catch(async (error: unknown) => { throw asAICredits(usedBy === null ? error : await clientRefusal(error, owner.id)); });
             return null;
         }
         const lotSource = paidWithBoughtCredits(access, estimate.provider, estimate.model) ? BOUGHT_LOTS : null;
-        const reservation = await this.credits.reserve(owner, amount, context.purpose, context.runId ?? null, context.userId ?? null, lotSource)
+        const reservation = await this.credits.reserve(owner, amount, context.purpose, context.runId ?? null, context.userId ?? null, lotSource, usedBy)
             .catch((error: unknown) => { throw asAICredits(error); });
         return {
             settle: async (outcome) => {
@@ -108,13 +112,16 @@ export class DatabaseCreditMeter implements IAICreditMeter {
         };
     }
 
-    /** The credits of the owner of the calls of [context] (null while the module credits is off, or for the system). */
+    /**
+     * The credits of the owner of the calls of [context] (null while the module credits is off, or for the system). For a client workspace they
+     * are the ones of its agency: [agency] says its name, and the numbers are never answered to the client.
+     */
     async balanceOf(context: Pick<AIToolContext, "userId">): Promise<AICreditBalance | null> {
         if (!isModuleActive("credits")) return null;
-        const owner = creditOwnerOf(context.userId ?? null);
-        if (owner === null) return null;
-        const { balance, reserved, available } = await this.credits.balanceOf(owner);
-        return { balance, reserved, available };
+        const payer = await creditPayerOf(context.userId ?? null);
+        if (payer === null) return null;
+        const { balance, reserved, available } = await this.credits.balanceOf(payer.owner);
+        return { balance, reserved, available, agency: payer.usedBy === null ? null : await agencyNameOf(payer.owner.id) };
     }
 
     /** Frees the holds a run still has (its calls that never ended). */

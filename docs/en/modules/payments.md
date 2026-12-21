@@ -491,18 +491,18 @@ The fake provider (`PAYMENTS.PROVIDERS.FAKE.ENABLED`, development and tests only
 
 | Flow | Page (`CHECKOUT_URL` empty = `COMPANY.BACKEND_HOST` + `/payments/fake/checkout`) | Buttons |
 |------|------|---------|
-| `redirect` | `GET /payments/fake/checkout?payment=<id>&reference=<ref>` (the `next_action.url`) | Pay and save the card, Pay once, Decline, Cancel |
+| `redirect` | `GET /payments/fake/checkout?payment=<id>&reference=<ref>` (the `next_action.url`) | Pay and save the card; Pay once, without saving the card; Decline the card; Cancel and go back |
 | `embedded` | `GET /payments/fake/checkout/embedded?payment=<id>` (the `iframe_url`) | the same four |
-| direct with 3-D Secure (`fake_tok_3ds`) | `GET /payments/fake/checkout/3ds?payment=<id>` (the `next_action.url`) | Approve, Fail |
+| direct with 3-D Secure (`fake_tok_3ds`) | `GET /payments/fake/checkout/3ds?payment=<id>` (the `next_action.url`) | Approve, Reject |
 | `manual` | no page: an admin approves the receipt | |
 
 What each button leaves:
 
 - **Pay and save the card:** the webhook `payment.succeeded` with `payment_method_ref`, `card_brand` and `card_last4`. The payment is paid and the subscription starts **with a saved card** (visa 4242): the renewals charge it by themselves.
 - **Pay once:** the same webhook without a method. The subscription starts **without a saved method** and is paid by hand each period: `GET /me/subscription` says `has_saved_payment_method: false` and `renews_automatically: false`, and the web offers "Pay the next period" (`POST /me/subscription/renew`), which opens this same page again.
-- **Decline** (and **Fail** on the 3-D Secure screen): `payment.failed`, with `card_declined` (`authentication_failed`). No subscription starts.
+- **Decline the card** (and **Reject** on the 3-D Secure screen): `payment.failed`, with `card_declined` (`authentication_failed`). No subscription starts.
 - **Approve** (3-D Secure): like "Pay and save the card".
-- **Cancel:** sends nothing (a real checkout tells nothing either) and goes to `PAYMENTS.CANCEL_URL`; the payment stays `pending` until it expires.
+- **Cancel and go back:** sends nothing (a real checkout tells nothing either) and goes to `PAYMENTS.CANCEL_URL`; the payment stays `pending` until it expires.
 
 How it works: a button is a `POST /payments/fake/checkout/<id>/<result>` (`pay_save`, `pay_once`, `decline`, `cancel`, `approve`, `fail`). The server builds the event, **signs it with `PAYMENTS.PROVIDERS.FAKE.WEBHOOK_SECRET`** and hands it to the same code as `POST /payments/webhooks/fake` (signature, event stored once, queue, subscription): there is no shortcut, so what you see is what a real webhook does. The event id is one per payment, so a second click is a duplicate and a payment that is no longer waiting is shown as closed (the button answers `409`). After `redirect` and 3-D Secure the browser goes to `PAYMENTS.RETURN_URL?payment=<reference>` (`303`); the `embedded` page shows "Payment sent" and tells the page that framed it with `postMessage({ type: "tenshi:fake-payment", payment, status })`, **only to the origin of `COMPANY.FRONT_END_HOST`**, never to `*`. With a `return_host` that counts, the three go to the domain of the company instead; the page checks that domain again when the button is pressed, so one that stopped working in the meantime goes back to the main domain.
 

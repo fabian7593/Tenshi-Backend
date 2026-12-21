@@ -6,7 +6,7 @@ import { outsideTransaction } from "tenshi/persistance/TransactionScope";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { creditCapData, insufficientCreditsData } from "tenshi/errors/RefusalReasons";
 import { creditService } from "tenshi/credits/CreditService";
-import { creditOwnerOf } from "tenshi/credits/CreditOwner";
+import { creditPayerOf } from "tenshi/credits/CreditPayer";
 import { CreditError } from "tenshi/credits/CreditErrors";
 import { priceOfAction } from "tenshi/credits/CreditActions";
 
@@ -61,10 +61,10 @@ async function holdAction(userId: string, code: string): Promise<ActionHold | nu
     const price = await priceOfAction(code);
     if (price === null) throw new Error(`spendCredits("${code.slice(0, 100)}"): the action was never declared (declareCreditAction)`);
     if (!price.active || price.credits <= 0) return null;
-    const owner = creditOwnerOf(userId);
-    if (owner === null) throw new CreditError("insufficient_credits", "There is no wallet to charge this action to").withAvailable(0);
+    const payer = await creditPayerOf(userId);
+    if (payer === null) throw new CreditError("insufficient_credits", "There is no wallet to charge this action to").withAvailable(0);
     // Its own transaction: the hold is visible to the other requests at once, and the work of the route can never roll it back
-    const reservation = await outsideTransaction(() => creditService().reserve(owner, price.credits, `action:${code}`, null, userId));
+    const reservation = await outsideTransaction(() => creditService().reserve(payer.owner, price.credits, `action:${code}`, null, userId, null, payer.usedBy));
     let done = false;
     return {
         credits: price.credits, reservationId: reservation.id,
@@ -146,6 +146,11 @@ export async function answerInsufficientCredits(httpExec: HttpAction, code: stri
     if (refused.cap !== null) {
         return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, refused.message,
             { ...creditCapData(refused.cap), action: code, credits: price?.credits ?? null });
+    }
+    // The client of an agency asks its agency: the message says who, and nothing says what the agency has
+    if (refused.agency !== null) {
+        return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, refused.message,
+            insufficientCreditsData({ action: code, credits: price?.credits ?? null, paid_by_agency: refused.agency }));
     }
     return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, httpExec.messageOf(ConstMessagesJson.CREDITS_INSUFFICIENT),
         insufficientCreditsData({ action: code, credits: price?.credits ?? null, available: refused.available }));

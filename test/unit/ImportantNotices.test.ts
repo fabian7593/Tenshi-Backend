@@ -108,7 +108,7 @@ describe('the notices that were missing (3.1.27)', () => {
         const bus = { on: ((_event: string, _handler: unknown, options: { mode: string; name: string }) => { names.push(`${options.name} ${options.mode}`); }) as any };
         for (const register of [registerPaymentAttentionNotices, registerAiProviderNotices, registerOrganizationAccessNotices, registerCreditNotices]) register(bus);
         expect(names.every(name => name.endsWith(' async'))).toBe(true);
-        expect(new Set(names).size).toBe(9);
+        expect(new Set(names).size).toBe(10);
         const codes = new Set(noticePreviews().map(preview => preview.notice.code));
         const added = [...Object.values(BILLING_NOTICES), ...Object.values(PAYMENT_ATTENTION_NOTICES), ...Object.values(AI_PROVIDER_NOTICES), ...Object.values(ORGANIZATION_ACCESS_NOTICES),
                        ...Object.values(CREDIT_NOTICES), 'CREDITS_CAP_REACHED', 'CREDITS_AUTO_PAY_FAILED', 'AI_MODEL_BLOCKED'];

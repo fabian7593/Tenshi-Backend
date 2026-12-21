@@ -1,6 +1,6 @@
 import { ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { RuleTable, dataOf, textOf } from "@TenshiJS/errors/answerRuleError";
-import { creditCapData, insufficientCreditsData } from "@TenshiJS/errors/RefusalReasons";
+import { REASON_CREDITS_PAID_BY_AGENCY, creditCapData, insufficientCreditsData } from "@TenshiJS/errors/RefusalReasons";
 import { ROLE_RULES } from "@TenshiJS/builtin/role/utils/RoleErrorRules";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
 import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRules";
@@ -8,7 +8,8 @@ import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRule
 /*
     The statuses of the errors of the routes of the credits:
 
-        insufficient_credits       402, data { reason: "insufficient_credits" }
+        insufficient_credits       402, data { reason: "insufficient_credits" } (paid_by_agency: the name of the agency a client has to ask)
+        paid_by_agency             409, data { reason: "credits_paid_by_agency", agency }: nothing is bought or chosen in the workspace of a client
         not_found                  404
         invalid                    400
         in_use, below_zero         409
@@ -27,7 +28,10 @@ export const CREDIT_RULES: RuleTable[] = [
         errorClass: CreditError,
         codes: {
             // Data { reason: "insufficient_credits" }: the screen offers to buy credits, whatever the text says
-            insufficient_credits: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec), dataOf(error, insufficientCreditsData())),
+            insufficient_credits: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec),
+                dataOf(error, insufficientCreditsData(error.agency === null ? null : { paid_by_agency: error.agency }))),
+            paid_by_agency: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, textOf(error, httpExec),
+                dataOf(error, { reason: REASON_CREDITS_PAID_BY_AGENCY, agency: error.agency })),
             not_found: ConstStatusJson.NOT_FOUND,
             invalid: ConstStatusJson.VALIDATIONS,
             in_use: ConstStatusJson.CONFLICT,

@@ -1,4 +1,4 @@
-import { EntityManager } from "typeorm";
+import { EntityManager, In, Not } from "typeorm";
 import { ListQuery, withListQuery } from "tenshi/generics/ListQuery";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { CreditLedgerEntry, CreditLot, CreditReservation, CreditWallet } from "tenshi/entity/CreditRecords";
@@ -106,6 +106,34 @@ export class CreditRepository extends GenericRepository {
         return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
     }
 
+    /** Takes the notice "most of the credits are used" of the wallet [id] (true for exactly one caller, until there are enough again). */
+    async claimLow(id: number, now: Date): Promise<boolean> {
+        const manager = await this.getEntityManager();
+        const result: any = await manager.query("UPDATE credit_wallets SET low_notified_at = ? WHERE id = ? AND low_notified_at IS NULL", [now, id]);
+        return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
+    }
+
+    /** There are enough credits again: the next time they are low it is told again. */
+    async clearLow(id: number): Promise<void> {
+        await (await this.getEntityManager()).query("UPDATE credit_wallets SET low_notified_at = NULL WHERE id = ?", [id]);
+    }
+
+    /** The wallet [id] (no lock: for reading), or null. */
+    async walletById(id: number): Promise<CreditWallet | null> {
+        return (await this.getEntityManager()).findOne(CreditWallet, { where: { id } });
+    }
+
+    /** The month of the free plan of the wallet [id] is looked at until [until]. */
+    async setFreeUntil(manager: EntityManager, id: number, until: Date): Promise<void> {
+        await manager.query("UPDATE credit_wallets SET free_until = ? WHERE id = ?", [until, id]);
+    }
+
+    /** Whether a plan gave credits to the wallet [id] that came, or still counted, after [since]. */
+    async hadPlanCredits(manager: EntityManager, id: number, since: Date): Promise<boolean> {
+        const rows = await manager.query("SELECT id FROM credit_lots WHERE wallet_id = ? AND source = 'grant' AND (created_date >= ? OR expires_at > ?) LIMIT 1", [id, since, since]);
+        return rows.length > 0;
+    }
+
     /** Credits came in: the next time they run out it is told again. */
     async clearExhausted(manager: EntityManager, id: number): Promise<void> {
         await manager.query("UPDATE credit_wallets SET exhausted_notified_at = NULL WHERE id = ?", [id]);
@@ -126,11 +154,37 @@ export class CreditRepository extends GenericRepository {
     }
 
     /** A page of the rows of a wallet, newest first. */
-    async entriesOf(walletId: number, page: number, size: number, list: ListQuery | null = null): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
+    async entriesOf(walletId: number, page: number, size: number, list: ListQuery | null = null, holds: boolean = true): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
         const manager = await this.getEntityManager();
-        const options = { where: { wallet_id: walletId }, order: { id: "DESC" as const }, skip: (page - 1) * size, take: size };
+        // Without the holds: what was only kept apart while the AI worked (a filter by type still finds them)
+        const where = holds ? { wallet_id: walletId } : { wallet_id: walletId, type: Not(In(["reserve", "release"])) };
+        const options = { where, order: { id: "DESC" as const }, skip: (page - 1) * size, take: size };
         const [rows, total] = await manager.findAndCount(CreditLedgerEntry, list === null ? options : withListQuery(options, list));
         return { rows, total };
+    }
+
+    /** What the client workspace [clientId] used of the credits of its agency (rows "consume"), a page, newest first. */
+    async entriesUsedBy(clientId: string, page: number, size: number): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
+        const manager = await this.getEntityManager();
+        const [rows, total] = await manager.findAndCount(CreditLedgerEntry,
+            { where: { used_by_organization_id: clientId, type: "consume" }, order: { id: "DESC" }, skip: (page - 1) * size, take: size });
+        return { rows, total };
+    }
+
+    /** The credits the client workspace [clientId] used of its agency since [since]. */
+    async usedByClient(clientId: string, since: Date): Promise<number> {
+        const manager = await this.getEntityManager();
+        const [row] = await manager.query("SELECT COALESCE(-SUM(amount), 0) AS used FROM credit_ledger WHERE used_by_organization_id = ? AND type = 'consume' AND created_date >= ?",
+            [clientId, since]);
+        return Number(row?.used ?? 0);
+    }
+
+    /** Client workspace -> the credits of the wallet [walletId] it used since [since]; null = the owner of the wallet. */
+    async usedByEach(walletId: number, since: Date): Promise<Map<string | null, number>> {
+        const manager = await this.getEntityManager();
+        const rows: Array<{ client: string | null; used: unknown }> = await manager.query("SELECT used_by_organization_id AS client, COALESCE(-SUM(amount), 0) AS used " +
+            "FROM credit_ledger WHERE wallet_id = ? AND type = 'consume' AND created_date >= ? GROUP BY used_by_organization_id", [walletId, since]);
+        return new Map(rows.map(row => [row.client === null ? null : String(row.client), Number(row.used)]));
     }
 
     //*************************************** */
@@ -293,7 +347,7 @@ export class CreditRepository extends GenericRepository {
     //*************************************** */
 
     async insertReservation(manager: EntityManager, row: Pick<CreditReservation, "wallet_id" | "tenant_id" | "amount" | "purpose" | "run_id" | "expires_at">
-                            & { user_id?: string | null; lot_source?: string | null }): Promise<CreditReservation> {
+                            & { user_id?: string | null; lot_source?: string | null; used_by_organization_id?: string | null }): Promise<CreditReservation> {
         const result = await manager.insert(CreditReservation, { ...row, status: "active" });
         return manager.findOneByOrFail(CreditReservation, { id: Number(result.identifiers[0].id) });
     }

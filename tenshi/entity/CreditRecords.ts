@@ -52,6 +52,14 @@ export class CreditWallet {
   @Column({ type: "datetime", nullable: true, default: null })
   exhausted_notified_at: Date | null;
 
+  /** When who pays was told that most of the credits are used (CREDITS.LOW_NOTICE_PERCENT); null again when there are enough */
+  @Column({ type: "datetime", nullable: true, default: null })
+  low_notified_at: Date | null;
+
+  /** The month of the free plan that was already looked at ends here (tenshi/credits/FreePlanCredits.ts); null: never */
+  @Column({ type: "datetime", nullable: true, default: null })
+  free_until: Date | null;
+
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
@@ -70,6 +78,7 @@ export class CreditWallet {
 @Index("IDX_credit_ledger_idempotency", ["idempotency_key"], { unique: true })
 @Index("IDX_credit_ledger_wallet", ["wallet_id", "id"])
 @Index("IDX_credit_ledger_tenant", ["tenant_id"])
+@Index("IDX_credit_ledger_used_by", ["used_by_organization_id"])
 export class CreditLedgerEntry {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;
@@ -79,6 +88,10 @@ export class CreditLedgerEntry {
 
   @Column({ type: "varchar", length: 36, nullable: true, default: null })
   tenant_id: string | null;
+
+  /** The client workspace that used credits of the wallet of its agency (TENANCY.SUB_ACCOUNT_CREDITS); null = the owner of the wallet */
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  used_by_organization_id: string | null;
 
   /** grant, purchase, consume, refund, expire, reserve, release or adjust */
   @Column({ type: "varchar", length: 20 })
@@ -155,6 +168,10 @@ export class CreditReservation {
   /** 3.1.5: the person who made the call (the monthly caps of each person); null for the system */
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   user_id: string | null;
+
+  /** The client workspace the call is of, when its agency pays it (the wallet is the one of the agency); null = the owner of the wallet */
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  used_by_organization_id: string | null;
 
   /** After this moment the job releases it (a call that never ended: the process stopped) */
   @Column({ type: "datetime" })

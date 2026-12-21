@@ -2,7 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import CreditController from "@TenshiJS/builtin/credits/controllers/CreditController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { CREDIT_LEDGER_LIST } from "@TenshiJS/generics/CoreListSpecs";
-import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_AUTO_PAY, CREDIT_AUTO_PAY_RETRY, CREDIT_CAPS, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACK_QUOTE, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
+import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_AUTO_PAY, CREDIT_AUTO_PAY_RETRY, CREDIT_CAPS, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACK_QUOTE, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET, CREDITS_BY_CLIENT } from "@TenshiJS/builtin/credits/CreditSchemas";
 import { RETURN_HOST } from "@TenshiJS/builtin/billing/BillingSchemas";
 import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
 
@@ -26,7 +26,7 @@ export const PRODUCT_DESCRIPTION_ACTION = declareCreditAction({
     },
 });
 
-const BALANCE_EXAMPLE = { owner: { type: "user", id: "42" }, balance: 1000, reserved: 0, available: 1000, total: 1000, expiring_soon: [] };
+const BALANCE_EXAMPLE = { owner: { type: "user", id: "42" }, balance: 1000, reserved: 0, available: 1000, total: 1000, low: false, expiring_soon: [], paid_by_agency: null };
 const PACK_EXAMPLE = { id: 1, name: "Small", credits: 1000, price: 700, currency: "USD", is_active: true, sort_order: 0, created_date: "2026-01-01T00:00:00.000Z", updated_date: "2026-01-01T00:00:00.000Z" };
 
 /**
@@ -34,7 +34,9 @@ const PACK_EXAMPLE = { id: 1, name: "Small", credits: 1000, price: 700, currency
  *
  *   GET  /me/credits                          { owner, balance, reserved, available, total, expiring_soon: [{ credits, expires_at }] }
  *   GET  /me/credits/history?page=&size=      the ledger, newest first
- *   GET  /me/credits/packs                    the packs on sale
+ *                                             (in the workspace of a client whose agency pays: only what the client used, with no number of the agency)
+ *   GET  /me/credits/clients                  how much of the credits of this agency each client used this month (organization.billing)
+ *   GET  /me/credits/packs                    the packs on sale (none for that client; everything it cannot choose answers 409 credits_paid_by_agency)
  *   GET  /me/credits/prices                   2.1p.2: what each active action costs [{ code, name, description, credits }]
  *   POST /examples/credits/product-description   2.1p.2: a SAMPLE of spendCredits("product_description") (5 credits by default;
  *                                             it calls no model): replace it with your own routes; 402 { reason: "insufficient_credits", action, credits, available } without enough
@@ -77,7 +79,19 @@ class CreditRoutes extends GenericRoutes {
         this.router.get("/me/credits", (req: Request, res: Response) => controller().myCredits(this.handler(req, res, "getMyCredits")));
         this.router.get("/me/credits/history", (req: Request, res: Response) => controller().myHistory(this.handler(req, res, "getMyCreditHistory")));
         this.describe("get", "/me/credits", { summary: "My AI credits: balance, reserved, available and what expires soon", response: CREDIT_BALANCE, responseExample: BALANCE_EXAMPLE });
-        this.describe("get", "/me/credits/history", { summary: "My AI credit ledger, the newest first", list: CREDIT_LEDGER_LIST, response: CREDIT_HISTORY });
+        this.describe("get", "/me/credits/history", { summary: "My AI credit ledger, the newest first", list: CREDIT_LEDGER_LIST, response: CREDIT_HISTORY,
+            query: { holds: { type: "string", enum: ["true", "false"], default: "true",
+                              description: "false: without the rows reserve and release (what was only kept apart while the AI worked). A filter by type still finds them" } },
+            description: "An agency reads which client used the credits (used_by), and filters by one: ?used_by_organization_id=. A client whose agency pays reads only what it used itself: " +
+                "the rows consume, with balance_after, reserved_after and available_after null." });
+        this.router.get("/me/credits/clients", (req: Request, res: Response) => controller().byClient(this.handler(req, res, "getMyCreditsByClient")));
+        this.describe("get", "/me/credits/clients", {
+            summary: "How much of the credits of my agency each client used this month",
+            description: "The clients an agency pays for use its credits (TENANCY.SUB_ACCOUNT_CREDITS \"shared\"). Multi-tenant: organization.billing. A company without clients gets an empty list; " +
+                "the workspace of a client answers 409 with data.reason credits_paid_by_agency.",
+            response: CREDITS_BY_CLIENT,
+            responseExample: { month: "2026-12", shared: true, total: 1240, own: 300, clients: [{ id: "6f1c2a52-8e3d-4b7a-9c1e-2d5f8a9b0c11", name: "Café Norte", used: 940 }] },
+        });
         this.router.get("/me/credits/packs", (req: Request, res: Response) => controller().packsOnSale(this.handler(req, res, "getCreditPacksOnSale")));
         this.router.get("/me/credits/prices", (req: Request, res: Response) => controller().actionPrices(this.handler(req, res, "getCreditActionPricesOnSale")));
         this.describe("get", "/me/credits/prices", {
@@ -113,6 +127,7 @@ class CreditRoutes extends GenericRoutes {
             wallet: { limit: 2000, used: 1240 },
             roles: [{ code: "sales", name: "Sales", level: 30, monthly_credits: 300 }, { code: "client", name: "Client", level: 10, monthly_credits: 0 }],
             people: [{ user_id: "6f1c2a52-8e3d-4b7a-9c1e-2d5f8a9b0c11", name: "Lucía Mora", email: "lucia@example.com", role_code: "sales", monthly_credits: 800, used: 410 }],
+            paid_by_agency: null,
         };
         this.describe("get", "/me/credits/caps", {
             summary: "My monthly cap of AI credits; who manages the billing also sees the caps of the account, its roles and its people",

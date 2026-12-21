@@ -20,12 +20,31 @@ const BALANCE_FIELDS = {
     reserved: integer("Credits held by AI calls that did not finish"),
     available: integer("balance - reserved: what can be spent now"),
     total: { ...integer(), description: "3.1.27: what the available ones are part of: the credits of the period (used or not) and of the packs not used up yet" },
+    low: { type: "boolean", description: "Most of them are used (CREDITS.LOW_NOTICE_PERCENT, 80 %): the same rule as the notice credits.low" },
     expiring_soon: { type: "array", items: { type: "object", required: ["credits", "expires_at"], properties: { credits: integer(), expires_at: date() } } },
 };
 
 /** GET /me/credits: the balance of the wallet. */
 export const CREDIT_BALANCE = namedSchema("CreditBalance", {
-    type: "object", required: ["owner", "balance", "reserved", "available", "total", "expiring_soon"], properties: BALANCE_FIELDS,
+    type: "object", required: ["owner", "balance", "reserved", "available", "total", "low", "expiring_soon", "paid_by_agency"], properties: {
+        ...BALANCE_FIELDS,
+        balance: { type: ["integer", "null"] }, reserved: { type: ["integer", "null"] }, available: { type: ["integer", "null"] }, total: { type: ["integer", "null"] },
+        paid_by_agency: {
+            anyOf: [{ type: "object", required: ["name", "has_credits", "used_this_month"], properties: {
+                name: text("The agency that pays"), has_credits: { type: "boolean", description: "false: none are left, ask the agency" },
+                used_this_month: integer("What this workspace used this month (UTC)") } }, { type: "null" }],
+            description: "Only in the workspace of a client whose agency pays the credits (TENANCY.SUB_ACCOUNT_CREDITS \"shared\"): the numbers of the wallet are null, " +
+                "because they are of the agency. null for everybody else",
+        },
+    },
+});
+
+/** GET /me/credits/clients: how much of the credits of an agency each client used this month. */
+export const CREDITS_BY_CLIENT = namedSchema("CreditsByClient", {
+    type: "object", required: ["month", "shared", "total", "own", "clients"], properties: {
+        month: text("The calendar month (UTC): 2026-12"), shared: { type: "boolean", description: "false: every client has its own credits, or there are no agencies" }, total: integer("Everything used this month"), own: integer("What the agency used itself"),
+        clients: { type: "array", items: { type: "object", required: ["id", "name", "used"], properties: { id: text("The client workspace"), name: text(), used: integer() } } },
+    },
 });
 
 /** 2.1x. The payment of a purchase row (amount in minor units, as GET /me/payments). */
@@ -42,12 +61,15 @@ const PURCHASE_PAYMENT = namedSchema("CreditPurchasePayment", {
 
 /** One row of the ledger (never edited or deleted). */
 export const CREDIT_ENTRY = namedSchema("CreditLedgerEntry", {
-    type: "object", required: ["id", "type", "amount", "balance_after", "reserved_after", "available_after", "reason", "reference", "action", "created_date", "payment"],
+    type: "object", required: ["id", "type", "amount", "balance_after", "reserved_after", "available_after", "reason", "reference", "action", "used_by", "created_date", "payment"],
     properties: {
         id: integer(), type: text("grant, purchase, reserve, release, consume, expire, refund or adjust"), amount: integer(),
-        balance_after: integer(), reserved_after: integer(), available_after: integer(),
+        balance_after: { type: ["integer", "null"], description: "null in the workspace of a client whose agency pays" },
+        reserved_after: { type: ["integer", "null"] }, available_after: { type: ["integer", "null"] },
         reason: maybeText("Why. The charge of an action says its name: in /me/credits/history in the language of Accept-Language, when the action has a version in it"), reference: maybeText(),
         action: maybeText("The action of spendCredits that held (reserve) or spent (consume) the credits, such as product_description; null for the rest (AI calls, plans, packs)"),
+        used_by: { anyOf: [{ type: "object", required: ["id", "name"], properties: { id: text(), name: text() } }, { type: "null" }],
+                   description: "The client workspace that used credits of its agency; null: the owner of the wallet" },
         created_date: date(),
         payment: { anyOf: [PURCHASE_PAYMENT, { type: "null" }], description: "2.1x: the payment of a purchase row (a pack bought); null for every other row" },
     },
@@ -63,7 +85,11 @@ export const CREDIT_HISTORY = namedSchema("CreditHistory", HISTORY);
 
 /** GET /credits/wallets/:ownerType/:ownerId (admin): the balance and a page of the ledger. */
 export const CREDIT_WALLET = namedSchema("CreditWallet", {
-    type: "object", required: ["owner", "balance", "reserved", "available", "total", "expiring_soon", "history"], properties: { ...BALANCE_FIELDS, history: HISTORY },
+    type: "object", required: ["owner", "balance", "reserved", "available", "total", "low", "expiring_soon", "paid_by", "history"], properties: {
+        ...BALANCE_FIELDS, history: HISTORY,
+        paid_by: { anyOf: [{ type: "object", required: ["id", "name"], properties: { id: text(), name: text() } }, { type: "null" }],
+                   description: "The agency whose credits this client workspace uses: give them to the agency (an adjustment that adds is refused here, 409)" },
+    },
 });
 
 const PACK_ANSWER = {
@@ -139,8 +165,9 @@ export const CREDIT_AUTO_PAY_RETRY = namedSchema("CreditAutoPayRetry", {
 /** 3.1.5: GET and PUT /me/credits/caps: the monthly caps of the credits. */
 const CAP_LIMIT = { type: ["integer", "null"], minimum: 0, description: "The credits a month (0 = none at all); null = no cap" };
 export const CREDIT_CAPS = namedSchema("CreditCaps", {
-    type: "object", required: ["enabled", "month", "resets_at", "mine", "wallet", "roles", "people"],
+    type: "object", required: ["enabled", "month", "resets_at", "mine", "wallet", "roles", "people", "paid_by_agency"],
     properties: {
+        paid_by_agency: maybeText("The name of the agency that pays the credits of this client workspace: there is nothing to cap here (mine is the cap of a person of its team); else null"),
         enabled: { type: "boolean", description: "CREDITS.CAPS.ENABLED: false = no cap is checked nor can be set" },
         month: { type: "string", description: "The month of the caps (UTC), e.g. 2026-12" },
         resets_at: { type: "string", format: "date-time", description: "When the caps start again (the first day of the next month, UTC)" },

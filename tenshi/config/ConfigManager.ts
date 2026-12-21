@@ -703,6 +703,8 @@ export interface CreditsConfig {
      * little is told in the last third of its life, never the day it is bought.
      */
     EXPIRY_NOTICE_DAYS: number;
+    /** The percent of the credits used that tells who pays that few are left (once, until there are enough again); 80 by default, 0 = no notice */
+    LOW_NOTICE_PERCENT: number;
     /**
      * 3.1.3: the US dollars of AI a free trial may cost (0 by default): a trial gets the credits of its plan only
      * while every model costs nothing, or as many as this budget pays in the most expensive model
@@ -1498,6 +1500,11 @@ export interface TenancyConfig {
      * itself like any company. Changing it only applies to what comes next: nothing that already happened is rewritten.
      */
     SUB_ACCOUNT_BILLING: "parent" | "each";
+    /**
+     * Whose AI credits a client workspace its agency pays for (SUB_ACCOUNT_BILLING "parent") uses: "shared" (default) = the ones of the agency, which
+     * sees how much each client used; "own" = each workspace has its own wallet and buys its own packs. A live key: it applies to every workspace.
+     */
+    SUB_ACCOUNT_CREDITS: "shared" | "own";
     /**
      * The most client workspaces one agency may have when the billing module is OFF (default 25; 0 = no limit). With billing on, the plan limit
      * client_workspaces decides, in both billing modes. Only read with SUB_ACCOUNTS.
@@ -2807,6 +2814,8 @@ export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): Tenanc
         // quietly choosing who pays for a typo
         SUB_ACCOUNT_BILLING: (typeof tenancy.SUB_ACCOUNT_BILLING === "string" && tenancy.SUB_ACCOUNT_BILLING.trim() !== ""
             ? tenancy.SUB_ACCOUNT_BILLING.trim().toLowerCase() : "parent") as TenancyConfig["SUB_ACCOUNT_BILLING"],
+        SUB_ACCOUNT_CREDITS: (typeof tenancy.SUB_ACCOUNT_CREDITS === "string" && tenancy.SUB_ACCOUNT_CREDITS.trim() !== ""
+            ? tenancy.SUB_ACCOUNT_CREDITS.trim().toLowerCase() : "shared") as TenancyConfig["SUB_ACCOUNT_CREDITS"],
         MAX_CLIENT_WORKSPACES: Math.min(10_000, Math.floor(nonNegativeNumber(tenancy.MAX_CLIENT_WORKSPACES, 25))),
         // Like SUB_ACCOUNT_BILLING, an unknown value stays as written (lower case) and the start refuses it (tenancyProblems)
         AGENCY_OWNER_ACCESS: (typeof tenancy.AGENCY_OWNER_ACCESS === "string" && tenancy.AGENCY_OWNER_ACCESS.trim() !== ""
@@ -3220,6 +3229,7 @@ export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
         EXPIRING_SOON_DAYS: nonNegativeNumber(credits.EXPIRING_SOON_DAYS, 7),
         PACK_EXPIRY_MONTHS: Math.min(120, Math.floor(nonNegativeNumber(credits.PACK_EXPIRY_MONTHS, 12))),
         EXPIRY_NOTICE_DAYS: Math.floor(nonNegativeNumber(credits.EXPIRY_NOTICE_DAYS, 30)),
+        LOW_NOTICE_PERCENT: Math.min(99, Math.floor(nonNegativeNumber(credits.LOW_NOTICE_PERCENT, 80))),
         TRIAL_AI_BUDGET_USD: nonNegativeNumber(credits.TRIAL_AI_BUDGET_USD, 0),
         AUTO_TOP_UP: {
             ENABLED: flag(objectOrEmpty(credits.AUTO_TOP_UP).ENABLED, true),

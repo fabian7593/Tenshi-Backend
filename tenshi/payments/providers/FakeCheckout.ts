@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from "crypto";
-import { formatAmount } from "tenshi/payments/Money";
 import { PaymentStatus } from "tenshi/payments/PaymentTypes";
+import type { Language } from "tenshi/i18n/Languages";
+import { formatMoney, formatNumber } from "tenshi/i18n/Formats";
+import { textsFor } from "tenshi/i18n/Texts";
 
 /*
     The checkout of the fake payment provider (test mode). A real provider has a hosted page where the customer pays (Stripe test
@@ -14,6 +16,8 @@ import { PaymentStatus } from "tenshi/payments/PaymentTypes";
         GET  /payments/fake/checkout/embedded?payment=<id>          the same, for an iframe
         GET  /payments/fake/checkout/3ds?payment=<id>               the screen of the bank (3-D Secure)
         POST /payments/fake/checkout/<id>/<result>                  a button: the signed webhook goes through the normal webhook path
+
+    The pages speak the language of the person who pays (tenshi/data/json/i18n/checkout.<language>.json), and say first that they are a test.
 */
 
 /** The method the checkout saves: the one the direct flow saves with the token fake_tok_success (FAKE_TOKENS.SUCCESS; not imported to avoid a cycle). */
@@ -35,10 +39,7 @@ export const CHECKOUT_RESULTS: Readonly<Record<CheckoutView, ReadonlyArray<Check
     "3ds": ["approve", "fail"],
 });
 
-/** The text of each button. */
-const LABELS: Readonly<Record<CheckoutResult, string>> = Object.freeze({
-    pay_save: "Pay and save the card", pay_once: "Pay once", decline: "Decline", cancel: "Cancel", approve: "Approve", fail: "Fail",
-});
+const say = textsFor("checkout");
 
 /** The status a payment must have for its page to offer a button: waiting for the customer (3-D Secure: waiting for the bank). */
 export function payableStatus(view: CheckoutView): PaymentStatus {
@@ -113,45 +114,67 @@ const STYLE = "body{font-family:system-ui,sans-serif;background:#f4f5f7;color:#1
     ".actions{display:grid;gap:.6rem}button{font:inherit;padding:.65rem 1rem;border-radius:.35rem;border:1px solid #1b4fa8;background:#1b4fa8;color:#fff;cursor:pointer}" +
     "button.secondary{background:#fff;color:#1b4fa8}button:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}";
 
-/** What a page shows about the payment (no personal data: plan, amount, reference). */
+/** What a page shows about the payment (no personal data: what is paid, amount, reference), in the language of who pays. */
 export interface CheckoutPageData extends CheckoutPayment {
+    language: Language;
     /** The name of the plan, when the payment is for one */
     planName: string | null;
+    /** The credits of the pack, when the payment is for one */
+    credits: number | null;
 }
 
-function shell(title: string, body: string, nonce: string | null = null, script: string | null = null): string {
+/** The messages a page without a payment (or with one that cannot go on) shows: "<name>.title" and "<name>.body" of the texts. */
+export type CheckoutMessage = "notFound" | "off" | "expired" | "invalid" | "refused";
+
+function shell(language: Language, title: string, body: string, nonce: string | null = null, script: string | null = null): string {
     const tag = script !== null ? `<script${nonce ? ` nonce="${escapeHtml(nonce)}"` : ""}>${script}</script>` : "";
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+    return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
         `<title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>` +
-        `<p class="notice" role="note">Test provider: no real money moves.</p>${body}</main>${tag}</body></html>`;
+        `<p class="notice" role="note">${escapeHtml(say(language, "notice"))}</p>${body}</main>${tag}</body></html>`;
+}
+
+/** What is paid: the plan or the pack of credits. null when the payment is for neither (it shows only its amount). */
+function itemOf(data: CheckoutPageData): string | null {
+    if (data.planName) return say(data.language, "plan", { plan: data.planName });
+    return data.credits !== null ? say(data.language, "pack", { credits: formatNumber(data.credits, data.language) }) : null;
 }
 
 function summary(data: CheckoutPageData): string {
-    return `<dl>${data.planName ? `<dt>Plan</dt><dd>${escapeHtml(data.planName)}</dd>` : ""}` +
-        `<dt>Amount</dt><dd>${escapeHtml(formatAmount(data.amount, data.currency))}</dd><dt>Reference</dt><dd>${escapeHtml(data.reference)}</dd></dl>`;
+    const rows: Array<[string, string | null]> = [
+        ["item", itemOf(data)], ["total", formatMoney(data.amount, data.currency, data.language)], ["reference", data.reference],
+    ];
+    return `<dl>${rows.filter(([, value]) => value !== null)
+        .map(([label, value]) => `<dt>${escapeHtml(say(data.language, label))}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>`;
 }
 
 /** The page with its buttons (the form posts to the route of each result with the token of the payment). */
 export function checkoutPage(view: CheckoutView, data: CheckoutPageData, token: string): string {
-    const heading = view === "3ds" ? "Bank authentication (3-D Secure)" : "Test checkout";
+    const heading = say(data.language, view === "3ds" ? "bankTitle" : "title");
     const id = encodeURIComponent(data.providerPaymentId);
     const buttons = CHECKOUT_RESULTS[view].map((result, index) =>
-        `<button type="submit" formaction="${FAKE_CHECKOUT_PATH}/${id}/${result}"${index > 0 && result !== "approve" ? ' class="secondary"' : ""}>${LABELS[result]}</button>`).join("");
-    const explanation = view === "3ds" ? "<p>Your bank asks you to confirm this payment.</p>" : "";
-    return shell(heading, `<h1>${heading}</h1>${summary(data)}${explanation}` +
+        `<button type="submit" formaction="${FAKE_CHECKOUT_PATH}/${id}/${result}"${index > 0 ? ' class="secondary"' : ""}>${escapeHtml(say(data.language, `button.${result}`))}</button>`).join("");
+    return shell(data.language, heading, `<h1>${escapeHtml(heading)}</h1>${summary(data)}<p>${escapeHtml(say(data.language, view === "3ds" ? "bankBody" : "choose"))}</p>` +
         `<form method="post" action="${FAKE_CHECKOUT_PATH}/${id}/${CHECKOUT_RESULTS[view][0]}"><input type="hidden" name="token" value="${escapeHtml(token)}">` +
         `<input type="hidden" name="view" value="${view}"><div class="actions">${buttons}</div></form>`);
 }
 
 /** The page of a payment that is no longer waiting: there is nothing to pay twice. */
 export function closedPage(data: CheckoutPageData, status: string): string {
-    return shell("Payment closed", `<h1>This payment is already closed</h1>${summary(data)}` +
-        `<p>Its status is <strong>${escapeHtml(status)}</strong>, so it cannot be paid again.</p>`);
+    const title = say(data.language, "closed.title");
+    return shell(data.language, title, `<h1>${escapeHtml(title)}</h1>${summary(data)}` +
+        `<p>${escapeHtml(say(data.language, "closed.body", { status: say(data.language, `status.${status}`) }))}</p>`);
 }
 
-/** The page when nothing can be shown (a payment that does not exist is a 404 and has no data). */
-export function messagePage(title: string, text: string): string {
-    return shell(title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>`);
+/** The page when the payment cannot be shown or cannot go on (one that does not exist is a 404 and has no data). */
+export function messagePage(language: Language, message: CheckoutMessage): string {
+    const title = say(language, `${message}.title`);
+    return shell(language, title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(say(language, `${message}.body`))}</p>`);
+}
+
+/** The page after a button of the redirect flow: where there is no address to go back to, or while the browser goes there ([redirecting]). */
+export function donePage(language: Language, result: CheckoutResult, redirecting: boolean): string {
+    const title = say(language, result === "cancel" ? "sent.canceled" : "sent.title");
+    return shell(language, title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(say(language, redirecting ? "redirecting" : "back"))}</p>`);
 }
 
 /**
@@ -162,6 +185,6 @@ export function sentPage(data: CheckoutPageData, result: CheckoutResult, parentO
     const status = outcomeOf(result);
     const message = JSON.stringify({ type: "tenshi:fake-payment", payment: data.providerPaymentId, status }).replace(/</g, "\\u003c");
     const script = parentOrigin === null ? null : `window.parent.postMessage(${message}, ${JSON.stringify(parentOrigin)});`;
-    const text = result === "cancel" ? "Payment canceled." : "Payment sent.";
-    return shell("Payment sent", `<h1>${text}</h1>${summary(data)}`, nonce, script);
+    const title = say(data.language, result === "cancel" ? "sent.canceled" : "sent.title");
+    return shell(data.language, title, `<h1>${escapeHtml(title)}</h1>${summary(data)}`, nonce, script);
 }

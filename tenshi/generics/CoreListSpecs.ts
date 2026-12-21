@@ -63,7 +63,7 @@ export const PAYMENT_LIST = defineListSpec({
 export const CREDIT_LEDGER_LIST = defineListSpec({
     sort: ["id", "type", "amount", "created_date"],
     search: ["reason", "reference"],
-    filters: { type: "eq", created_date: "date" },
+    filters: { type: "eq", used_by_organization_id: "eq", created_date: "date" },
 });
 
 export const AUDIT_LIST = defineListSpec({

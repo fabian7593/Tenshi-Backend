@@ -570,27 +570,35 @@ describe('FakeCheckout: the address, the token of the buttons and the events', (
         expect(payableStatus('checkout')).toBe('pending');
         expect(payableStatus('embedded')).toBe('pending');
         expect(payableStatus('3ds')).toBe('requires_action');
-        const data = { ...payment, planName: 'Pro <b>' };
+        const data = { ...payment, planName: 'Pro <b>', credits: null, language: 'en' as const };
         const open = checkoutPage('checkout', data, 'tok');
-        expect(open).toContain('Test provider: no real money moves.');
-        expect(open).toContain('7.00 USD');
+        expect(open).toContain('This is a test page: no money moves');
+        expect(open).toContain('$7.00');
         expect(open).toContain('PAY-1');
         expect(open).toContain('Pro &lt;b&gt;');
         expect((open.match(/<button /g) ?? []).length).toBe(CHECKOUT_RESULTS.checkout.length);
-        for (const label of ['Pay and save the card', 'Pay once', 'Decline', 'Cancel']) expect(open).toContain(`>${label}</button>`);
+        for (const label of ['Pay and save the card', 'Pay once, without saving the card', 'Decline the card', 'Cancel and go back']) expect(open).toContain(`>${label}</button>`);
         expect(checkoutPage('3ds', data, 'tok')).toContain('>Approve</button>');
         const closed = closedPage(data, 'succeeded');
         expect(closed).not.toContain('<button');
         expect(closed).not.toContain('<form');
-        expect(closed).toContain('succeeded');
+        expect(closed).toContain('Its status: paid.');
+        // The person who pays reads it in their language, a pack says its credits, and never a word in English
+        const pack = checkoutPage('checkout', { ...payment, planName: null, credits: 1000, language: 'es' }, 'tok');
+        expect(pack).toContain('<html lang="es">');
+        expect(pack).toContain('no se mueve dinero ni se cobra ninguna tarjeta');
+        expect(pack).toContain('>Pagar y guardar la tarjeta</button>');
+        expect(pack).toContain('créditos</dd>');
+        for (const language of ['es', 'pt-BR', 'ja', 'zh-CN'] as const)
+            expect(closedPage({ ...data, language }, 'succeeded')).not.toContain('already');
     });
 
     it('the message to the page that opened the iframe goes only to its origin, never to *', () => {
-        const page = sentPage({ ...payment, planName: null }, 'pay_once', 'http://localhost:4200', 'n0nce');
+        const page = sentPage({ ...payment, planName: null, credits: null, language: 'en' }, 'pay_once', 'http://localhost:4200', 'n0nce');
         expect(page).toContain('nonce="n0nce"');
         expect(page).toContain('"tenshi:fake-payment"');
         expect(page).toContain('"http://localhost:4200"');
         expect(page).not.toContain('"*"');
-        expect(sentPage({ ...payment, planName: null }, 'pay_once', null, 'n0nce')).not.toContain('<script');
+        expect(sentPage({ ...payment, planName: null, credits: null, language: 'en' }, 'pay_once', null, 'n0nce')).not.toContain('<script');
     });
 });

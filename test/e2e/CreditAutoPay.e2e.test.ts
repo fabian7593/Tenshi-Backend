@@ -38,7 +38,7 @@ describeWithDb('e2e: the automatic payments of the AI credits (top-up and overag
         const plan = await world.api().post('/plan/add').set(world.as('root')).send({ code: planCode, name: 'Overage', credits: { ai: 100 }, credits_overage: { ai: 1000 } });
         expect({ status: plan.status, message: plan.body.message }).toEqual(expect.objectContaining({ status: 200 }));
         world.planIds.push(plan.body.data.id);
-        expect(plan.body.data.credits).toEqual([{ type: 'ai', credits: 100, rollover_max: 0, overage_max: 1000 }]);
+        expect(plan.body.data.credits).toEqual([{ type: 'ai', name: 'AI credits', credits: 100, rollover_max: 0, overage_max: 1000 }]);
         priceId = (await world.api().post('/plan_price/add').set(world.as('root')).send({ plan_id: plan.body.data.id, type: 'recurring', currency: 'USD', interval: 'month', amount: 900 })).body.data.id;
     });
 

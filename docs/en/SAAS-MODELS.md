@@ -217,6 +217,7 @@ When that person wants help, they move up to the team plan: the data is already 
 |---|---|---|
 | `SUB_ACCOUNTS` | `false` | `true` turns the model on |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `"parent"`: the agency pays for all. `"each"`: each client pays for itself. It is fixed when a workspace is created, so a change only reaches the next ones |
+| `SUB_ACCOUNT_CREDITS` | `"shared"` | Who pays the AI of a client the agency pays for. `"shared"`: the credits of the agency, which sees what each client used. `"own"`: each client buys its own |
 | `AGENCY_OWNER_ACCESS` | `"all"` | `"none"`: not even the owner of the agency enters until someone writes the rule |
 | `MAX_CLIENT_WORKSPACES` | `25` | Only read when the module `billing` is off. With billing, the plan limit `client_workspaces` decides |
 | `ORG_BRANDING` | `"off"` | `"white_label"`: the clients see the brand of the agency |

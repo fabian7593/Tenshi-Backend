@@ -286,7 +286,7 @@ describeWithDb('AI credits in MariaDB (wallet, insert-only ledger, reservations,
         await expect(credits.reserve(who, 6, 'agent:step', 'run-9')).rejects.toThrow('paused');
         setReservationCheck(null);
         // The hook also gets the wallet (the pause reads what its period consumed)
-        expect(seen[0]).toEqual({ owner: who, walletId: expect.any(Number), balance: 10, reserved: 0, available: 10, amount: 2, purpose: 'agent:step', runId: 'run-9', userId: null });
+        expect(seen[0]).toEqual({ owner: who, walletId: expect.any(Number), balance: 10, reserved: 0, available: 10, amount: 2, purpose: 'agent:step', runId: 'run-9', userId: null, usedBy: null });
         expect((await walletOf(who)).wallet.reserved).toBe(2);
     });
 

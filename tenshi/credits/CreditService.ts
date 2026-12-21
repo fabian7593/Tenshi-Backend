@@ -15,6 +15,8 @@ import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { getPlan, getPrice } from "tenshi/billing/Plans";
 import { CreditRepository, ExpiringLot, LongPeriod } from "tenshi/credits/CreditRepository";
 import { CreditOwner, organizationOwner, ownerOfPeriod, userOwner } from "tenshi/credits/CreditOwner";
+import { clientRefusal } from "tenshi/credits/CreditPayer";
+import { FreePlanCredits } from "tenshi/credits/FreePlanCredits";
 import { CreditError } from "tenshi/credits/CreditErrors";
 import { chargeScope, holdInScope } from "tenshi/credits/CreditScope";
 import { addMonths, carryOf, monthSlot, refundShare, startedSlots, takePlan, trialCredits } from "tenshi/credits/CreditMath";
@@ -36,6 +38,9 @@ import { isModuleActive } from "tenshi/modules/ModuleRegistry";
                    after CREDITS.PACK_EXPIRY_MONTHS; what a plan keeps (rollover_max) passes to the next
                    period instead (3.1.3)
         adjust     an admin adds or takes credits (with a reason; always audited)
+
+    The clients of an agency use the wallet of the agency (CreditPayer.ts): the row says which client used them. The plan everybody starts
+    with gives its credits each month without a subscription (FreePlanCredits.ts).
 
     The available credits are balance - reserved = the sum of the amounts of the ledger. The credits
     are used in order: first the ones that expire first (the period), the ones that never expire
@@ -62,6 +67,12 @@ export interface CreditBalance {
     expiringSoon: Array<{ credits: number; expiresAt: Date }>;
 }
 
+/** Whether most of the credits are used (CREDITS.LOW_NOTICE_PERCENT, 0 = never says so): the notice and the screen use the same rule. */
+export function isLow(balance: Pick<CreditBalance, "available" | "total">): boolean {
+    const percent = ConfigManager.getInstance().getConfig().CREDITS.LOW_NOTICE_PERCENT;
+    return percent > 0 && balance.total > 0 && (balance.total - balance.available) * 100 >= percent * balance.total;
+}
+
 /** A movement that adds credits (it creates a lot). */
 export interface CreditGrant {
     type: "grant" | "purchase" | "adjust" | "overage";
@@ -82,6 +93,8 @@ interface Movement {
     reference: string | null;
     key: string;
     createdBy: string | null;
+    /** The client workspace that used them (null: the owner of the wallet) */
+    usedBy?: string | null;
 }
 
 /** The state a reservation check sees. */
@@ -98,6 +111,8 @@ export interface ReservationState {
     runId: string | null;
     /** 3.1.5: the person who made the call (null: the system), for the monthly caps of each person */
     userId: string | null;
+    /** The client workspace the call is of, when its agency pays (null: the owner of the wallet) */
+    usedBy?: string | null;
 }
 
 /** Runs before every reservation (: the pause at N % of the credits). Throw to stop the call. */
@@ -159,10 +174,10 @@ export class CreditService {
         };
     }
 
-    /** A page of the ledger of [owner], newest first. */
-    async history(owner: CreditOwner, page: number, size: number, list: ListQuery | null = null): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
+    /** A page of the ledger of [owner], newest first; without [holds], the reserve and release rows are left out. */
+    async history(owner: CreditOwner, page: number, size: number, list: ListQuery | null = null, holds: boolean = true): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
         const wallet = await this.repository.findWallet(owner);
-        return wallet === null ? { rows: [], total: 0 } : this.repository.entriesOf(wallet.id, page, size, list);
+        return wallet === null ? { rows: [], total: 0 } : this.repository.entriesOf(wallet.id, page, size, list, holds);
     }
 
     //*************************************** */
@@ -174,11 +189,16 @@ export class CreditService {
         await this.repository.ensureWallet(owner);
         return withTransaction(async (manager) => {
             const wallet = await this.repository.lockWallet(manager, owner);
-            if (await this.repository.entryByKey(manager, grant.key) !== null) return false;
-            await this.addCredits(manager, wallet, grant);
-            await this.repository.saveNumbers(manager, wallet);
-            return true;
+            return this.grantLocked(manager, wallet, grant);
         });
+    }
+
+    /** The same inside the transaction [manager] that locked [wallet]. */
+    async grantLocked(manager: EntityManager, wallet: CreditWallet, grant: CreditGrant): Promise<boolean> {
+        if (await this.repository.entryByKey(manager, grant.key) !== null) return false;
+        await this.addCredits(manager, wallet, grant);
+        await this.repository.saveNumbers(manager, wallet);
+        return true;
     }
 
     /**
@@ -252,10 +272,20 @@ export class CreditService {
      * Holds [amount] credits for a call of [userId] (CreditError "insufficient_credits" when they are not available, "cap_reached"
      * when a monthly cap of the owner would be passed: the check of the reservations decides it with the wallet locked).
      * 3.1.14: [lotSource] = only the lots of that source pay it ("purchase": a free plan that uses a model that costs money
-     * with the credits it bought); nothing is lent for it.
+     * with the credits it bought); nothing is lent for it. [usedBy] = the client workspace the call is of, when [owner] is the agency
+     * that pays for it (CreditPayer.ts): a refusal of the wallet says to ask the agency, with none of its numbers.
      */
     async reserve(owner: CreditOwner, amount: number, purpose: string, runId: string | null, userId: string | null = null,
-                  lotSource: string | null = null): Promise<CreditReservation> {
+                  lotSource: string | null = null, usedBy: string | null = null): Promise<CreditReservation> {
+        try {
+            return await this.hold(owner, amount, purpose, runId, userId, lotSource, usedBy);
+        } catch (error) {
+            throw usedBy === null ? error : await clientRefusal(error, owner.id);
+        }
+    }
+
+    private async hold(owner: CreditOwner, amount: number, purpose: string, runId: string | null, userId: string | null,
+                       lotSource: string | null, usedBy: string | null): Promise<CreditReservation> {
         // 3.1.26: the cap of the running work, when it has one
         holdInScope(amount);
         await this.repository.ensureWallet(owner);
@@ -279,7 +309,7 @@ export class CreditService {
                 available += lent;
             }
             if (reservationCheck !== null) {
-                await reservationCheck({ owner, walletId: wallet.id, balance: wallet.balance, reserved: wallet.reserved, available, amount, purpose, runId, userId });
+                await reservationCheck({ owner, walletId: wallet.id, balance: wallet.balance, reserved: wallet.reserved, available, amount, purpose, runId, userId, usedBy });
             }
             if (amount > available) {
                 this.tellExhausted(owner, wallet.id, available, amount);
@@ -290,9 +320,10 @@ export class CreditService {
             const reservation = await this.repository.insertReservation(manager, {
                 wallet_id: wallet.id, tenant_id: wallet.tenant_id, amount, purpose: purpose.slice(0, 100), run_id: runId,
                 user_id: userId === null ? null : userId.slice(0, 100), expires_at: new Date(Date.now() + minutes * 60_000), lot_source: lotSource,
+                used_by_organization_id: usedBy,
             });
             wallet.reserved += amount;
-            await this.write(manager, wallet, "reserve", -amount, { reason: purpose, reference: `reservation:${reservation.id}`, key: `reserve:${reservation.id}`, createdBy: null });
+            await this.write(manager, wallet, "reserve", -amount, { reason: purpose, reference: `reservation:${reservation.id}`, key: `reserve:${reservation.id}`, createdBy: null, usedBy });
             await this.repository.saveNumbers(manager, wallet);
             return reservation;
         });
@@ -317,6 +348,36 @@ export class CreditService {
     }
 
     /**
+     * Most of the credits of [walletId] are used (CREDITS.LOW_NOTICE_PERCENT of the ones that count now: the period and the packs with
+     * something left): credits.low, once until there are enough again. Not while an automatic purchase is on its way, and not when none are
+     * left (credits.exhausted says it). In the background: a call never waits for it nor fails because of it.
+     */
+    private tellLow(walletId: number): void {
+        const percent = ConfigManager.getInstance().getConfig().CREDITS.LOW_NOTICE_PERCENT;
+        const tell = async (): Promise<void> => {
+            const wallet = await this.repository.walletById(walletId);
+            if (wallet === null) return;
+            const available = wallet.balance - wallet.reserved;
+            const total = Math.max(wallet.balance, await this.repository.validCredits(walletId, new Date()));
+            if (total <= 0) return;
+            if (!isLow({ available, total })) {
+                if (wallet.low_notified_at !== null) await this.repository.clearLow(walletId);
+                return;
+            }
+            if (available <= 0 || wallet.low_notified_at !== null) return;
+            if (autoPay !== null && (await autoPay.onEmpty(walletId)).state === "pays") return;
+            if (!(await this.repository.claimLow(walletId, new Date()))) return;
+            await eventBus.publish("credits.low", {
+                walletId, ownerType: wallet.owner_type, ownerId: wallet.owner_id, organizationId: wallet.owner_type === "organization" ? wallet.owner_id : null,
+                available, total, usedPercent: Math.floor(((total - available) * 100) / total), context: systemContext(),
+            });
+        };
+        if (percent <= 0) return;
+        void outsideTransaction(() => withoutTenant("the notice of low credits", tell)).catch((error: unknown) => insertLogBackend("tellLow", "CreditService",
+            `credits.low could not be published: ${error instanceof Error ? error.message : String(error)}`, null, "ERROR", null, null).catch(() => undefined));
+    }
+
+    /**
      * The call of [reservationId] ended and used [credits]: they are charged and the hold is freed.
      * Never more than what is available (the balance never goes below 0). Answers what was charged;
      * the same reservation settled again charges nothing more.
@@ -338,7 +399,8 @@ export class CreditService {
             }
             if (charged > 0) {
                 await this.takeFromLots(manager, wallet, charged, source);
-                await this.write(manager, wallet, "consume", -charged, { reason, reference, key: `consume:${reservation.id}`, createdBy: null });
+                await this.write(manager, wallet, "consume", -charged, { reason, reference, key: `consume:${reservation.id}`, createdBy: null,
+                                                                              usedBy: reservation.used_by_organization_id });
             }
             await this.repository.closeReservation(manager, reservation.id, "settled", charged);
             await this.repository.saveNumbers(manager, wallet);
@@ -346,6 +408,7 @@ export class CreditService {
         });
         // 3.1.3: a wallet that went low buys its pack by itself (the top-up)
         if (charged > 0 && autoPay !== null) autoPay.used(walletId);
+        if (charged > 0) this.tellLow(walletId);
         chargeScope(charged);
         return charged;
     }
@@ -465,6 +528,8 @@ export class CreditService {
             }
             // 3.1.3: the next month of an annual plan
             await this.grantDueMonths(now);
+            // The month of the owners on the plan everybody starts with
+            await new FreePlanCredits(this).grantDue(now);
             await this.tellExpiring(now);
             return { released, expired };
         });
@@ -573,7 +638,8 @@ export class CreditService {
     private async freeHold(manager: EntityManager, wallet: CreditWallet, reservation: CreditReservation, reason: string): Promise<void> {
         if (reservation.status !== "active") return;
         wallet.reserved -= reservation.amount;
-        await this.write(manager, wallet, "release", reservation.amount, { reason, reference: `reservation:${reservation.id}`, key: `release:${reservation.id}`, createdBy: null });
+        await this.write(manager, wallet, "release", reservation.amount, { reason, reference: `reservation:${reservation.id}`, key: `release:${reservation.id}`, createdBy: null,
+                                                                             usedBy: reservation.used_by_organization_id });
     }
 
     /** The reservation and its wallet, locked: the wallet first (the same order as reserve(), no deadlock between them). */
@@ -589,6 +655,7 @@ export class CreditService {
         return this.repository.insertEntry(manager, {
             wallet_id: wallet.id, tenant_id: wallet.tenant_id, type, amount, balance_after: wallet.balance, reserved_after: wallet.reserved,
             reason: movement.reason.slice(0, 250), reference: movement.reference, idempotency_key: movement.key, created_by: movement.createdBy,
+            used_by_organization_id: movement.usedBy ?? null,
         });
     }
 }

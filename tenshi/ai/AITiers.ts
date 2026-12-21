@@ -11,6 +11,7 @@ import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { currentOrganizationId } from "tenshi/tenancy/TenantContext";
 import { creditService } from "tenshi/credits/CreditService";
 import { organizationOwner, userOwner } from "tenshi/credits/CreditOwner";
+import { agencyNameOf, noCreditsOfAgency, payerOf } from "tenshi/credits/CreditPayer";
 import { relativeCost } from "tenshi/credits/CreditMath";
 import type { CatalogPlan } from "tenshi/billing/PlanCatalog";
 
@@ -60,6 +61,8 @@ export interface TierAccess {
     features: string[] | null;
     /** 3.1.14: a free plan with AI.FREE_PLAN_PAID_MODELS "packs": the credits it bought that are free (they pay the models that cost money) */
     boughtCredits: number;
+    /** The agency that pays the credits of this client workspace: who has to buy them (null: the owner itself) */
+    agency?: string | null;
 }
 
 /** Without plans every model is open. */
@@ -141,8 +144,10 @@ export class AITierService {
         const { code } = await ownerPlanOf(ownerId);
         const access = accessOfPlan(await getPlan(code));
         if (!access.freeOnly || this.ai.FREE_PLAN_PAID_MODELS !== "packs" || !isModuleActive("credits")) return access;
-        const owner = isMultiTenant() ? organizationOwner(ownerId) : userOwner(ownerId);
-        return { ...access, boughtCredits: await creditService().repository.freeCreditsOf(owner, BOUGHT_LOTS) };
+        // A client workspace uses the ones its agency bought
+        const payer = await payerOf(isMultiTenant() ? organizationOwner(ownerId) : userOwner(ownerId));
+        return { ...access, boughtCredits: await creditService().repository.freeCreditsOf(payer.owner, BOUGHT_LOTS),
+                 agency: payer.usedBy === null ? null : await agencyNameOf(payer.owner.id) };
     }
 
     /** What the plan of the owner of the calls of [userId] may use: its organization in multi-tenant mode, else the person. */
@@ -205,6 +210,7 @@ export class AITierService {
         }
         if (unfit && !paused) throw new AIError("model_not_fit", `No model of the ${tier} AI passed the exam of the chat: the platform has to examine another one (GET /ai/exams).`);
         if (paused) throw new AIError("model_blocked", `Every model of the ${tier} AI is paused to keep the margin: the platform has to check their prices.`);
+        if (needsPack && access.agency) throw new AICreditsError(noCreditsOfAgency(access.agency).message, null, access.agency);
         if (needsPack) throw new AICreditsError(`On a free plan the ${tier} AI is paid with the credits bought in a pack, and none are left: buy a pack (GET /me/credits/packs).`);
         throw new AIError("model_not_in_plan", `The ${tier} AI has no model that costs nothing, and a free plan only uses those: change the plan to use it.`);
     }

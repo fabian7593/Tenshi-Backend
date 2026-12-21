@@ -173,11 +173,11 @@ describe('the monthly caps: the check of the reservations', () => {
         expect(refused).toBeInstanceOf(AICreditsError);
         expect(refused.code).toBe('insufficient_credits');
         expect(refused.cap).toEqual(cap);
-        expect(reserve).toHaveBeenCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'ana', null);
+        expect(reserve).toHaveBeenCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'ana', null, null);
 
         rateFor.mockResolvedValue({ inputPerMillion: 0, outputPerMillion: 0 });
         await expect(meter.reserve(estimate, { userId: 'ana', purpose: 'chat' } as any)).resolves.toBeNull();
-        expect(assertSomeCredits).toHaveBeenCalledWith(expect.objectContaining({ id: 'ana' }), 'ana');
+        expect(assertSomeCredits).toHaveBeenCalledWith(expect.objectContaining({ id: 'ana' }), 'ana', expect.any(Date), null);
         jest.restoreAllMocks();
     });
 });

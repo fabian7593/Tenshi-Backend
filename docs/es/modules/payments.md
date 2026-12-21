@@ -492,20 +492,20 @@ El proveedor falso (`PAYMENTS.PROVIDERS.FAKE.ENABLED`, solo desarrollo y pruebas
 
 | Flujo | Página (`CHECKOUT_URL` vacío = `COMPANY.BACKEND_HOST` + `/payments/fake/checkout`) | Botones |
 |-------|------|---------|
-| `redirect` | `GET /payments/fake/checkout?payment=<id>&reference=<ref>` (la `next_action.url`) | Pagar y guardar la tarjeta, Pagar una vez, Rechazar, Cancelar |
+| `redirect` | `GET /payments/fake/checkout?payment=<id>&reference=<ref>` (la `next_action.url`) | Pagar y guardar la tarjeta; Pagar una vez, sin guardar la tarjeta; Rechazar la tarjeta; Cancelar y volver |
 | `embedded` | `GET /payments/fake/checkout/embedded?payment=<id>` (la `iframe_url`) | los mismos cuatro |
-| directo con 3-D Secure (`fake_tok_3ds`) | `GET /payments/fake/checkout/3ds?payment=<id>` (la `next_action.url`) | Aprobar, Fallar |
+| directo con 3-D Secure (`fake_tok_3ds`) | `GET /payments/fake/checkout/3ds?payment=<id>` (la `next_action.url`) | Aprobar, Rechazar |
 | `manual` | sin página: un admin aprueba el comprobante | |
 
-(Los botones salen en inglés en la página: «Pay and save the card», «Pay once», «Decline», «Cancel», «Approve», «Fail».)
+La página sale en el idioma de quien paga (el de su cuenta, no el del navegador) y dice arriba que es una prueba y que no se mueve dinero.
 
 Qué deja cada botón:
 
-- **Pay and save the card:** el webhook `payment.succeeded` con `payment_method_ref`, `card_brand` y `card_last4`. El pago queda pagado y la suscripción empieza **con tarjeta guardada** (visa 4242): las renovaciones las cobra solo.
-- **Pay once:** el mismo webhook sin método. La suscripción empieza **sin método guardado** y se paga a mano cada periodo: `GET /me/subscription` dice `has_saved_payment_method: false` y `renews_automatically: false`, y la web ofrece «Pagar el próximo periodo» (`POST /me/subscription/renew`), que vuelve a abrir esta misma página.
-- **Decline** (y **Fail** en la pantalla de 3-D Secure): `payment.failed`, con `card_declined` (`authentication_failed`). No empieza ninguna suscripción.
-- **Approve** (3-D Secure): como «Pay and save the card».
-- **Cancel:** no envía nada (un checkout real tampoco avisa) y va a `PAYMENTS.CANCEL_URL`; el pago sigue `pending` hasta que vence.
+- **Pagar y guardar la tarjeta:** el webhook `payment.succeeded` con `payment_method_ref`, `card_brand` y `card_last4`. El pago queda pagado y la suscripción empieza **con tarjeta guardada** (visa 4242): las renovaciones las cobra solo.
+- **Pagar una vez:** el mismo webhook sin método. La suscripción empieza **sin método guardado** y se paga a mano cada periodo: `GET /me/subscription` dice `has_saved_payment_method: false` y `renews_automatically: false`, y la web ofrece «Pagar el próximo periodo» (`POST /me/subscription/renew`), que vuelve a abrir esta misma página.
+- **Rechazar la tarjeta** (y **Rechazar** en la pantalla de 3-D Secure): `payment.failed`, con `card_declined` (`authentication_failed`). No empieza ninguna suscripción.
+- **Aprobar** (3-D Secure): como «Pagar y guardar la tarjeta».
+- **Cancelar y volver:** no envía nada (un checkout real tampoco avisa) y va a `PAYMENTS.CANCEL_URL`; el pago sigue `pending` hasta que vence.
 
 Cómo funciona: un botón es un `POST /payments/fake/checkout/<id>/<result>` (`pay_save`, `pay_once`, `decline`, `cancel`, `approve`, `fail`). El servidor arma el evento, **lo firma con `PAYMENTS.PROVIDERS.FAKE.WEBHOOK_SECRET`** y lo entrega al mismo código que `POST /payments/webhooks/fake` (firma, evento guardado una vez, cola, suscripción): no hay atajo, así que lo que ves es lo que hace un webhook real. El id del evento es uno por pago, así que un segundo clic es un duplicado y un pago que ya no espera se muestra como cerrado (el botón responde `409`). Tras `redirect` y 3-D Secure el navegador va a `PAYMENTS.RETURN_URL?payment=<referencia>` (`303`); la página `embedded` muestra «Payment sent» y avisa a la página que la enmarcó con `postMessage({ type: "tenshi:fake-payment", payment, status })`, **solo al origen de `COMPANY.FRONT_END_HOST`**, nunca a `*`. Con un `return_host` que vale, las tres van al dominio de la empresa; la página vuelve a comprobar ese dominio al tocar el botón, así que uno que dejó de funcionar mientras tanto vuelve al dominio principal.
 

@@ -48,6 +48,8 @@ export interface AICreditBalance {
     balance: number;
     reserved: number;
     available: number;
+    /** The agency that pays the credits of this client workspace: the numbers are the ones of the agency and never reach the client (null: its own) */
+    agency?: string | null;
 }
 
 export interface IAICreditMeter {

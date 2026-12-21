@@ -16,6 +16,13 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - `GET /plans`, `GET /me/subscription` and `GET /me/usage` carry those names (`feature_names`, `name` in each limit and credit).
   - `PUT /plan/edit` with `limits` as the list `GET /plan/get` answers now says which shape it wants.
 
+- **The credits of the clients of an agency, of the free plan, and the notice that few are left.** ([Credits](docs/en/modules/credits.md#the-clients-of-an-agency))
+  - New `TENANCY.SUB_ACCOUNT_CREDITS` (`shared` by default, or `own`): the AI a client uses is paid with the wallet of the agency that pays its plan. New `GET /me/credits/clients` (what each client used this month), `used_by` in the history, `paid_by_agency` in `GET /me/credits` and in the `402`; the packs, the automatic payment and the caps answer `409 credits_paid_by_agency` in the space of that client. Migration `1797600000000-CreditAgencyClients`.
+  - The credits of the free plan are given each month, counted from the day the company (or the person) was created: once, without piling up, and not in a month a paid plan already gave credits. Before, the plan announced them and nobody received them.
+  - New notice `CREDITS_LOW` and event `credits.low` at `CREDITS.LOW_NOTICE_PERCENT` (80) of the credits; `GET /me/credits` answers `low`. `GET /me/credits/history?holds=false` leaves out what was held and came back.
+
+- **The payment page of the test provider speaks the language of the person** (five languages, the one of the account), says first that it is a test and that no money moves, and shows what is paid.
+
 - **The chat for the customer of your customer (step 10).** ([Customer chat](docs/en/modules/customer-chat.md))
   - New module `customer_chat`, off by default: a chat for the visitors of the website of each company. It answers only from the files the company chooses and its rules, paid with its credits; it never uses tools, reports or the memory. When the AI cannot answer, the visitor may leave an email: a notice to the company and the event `customer_chat.message_left` (without the email).
   - Company endpoints `GET/PUT /customer-chat`, `POST /customer-chat/key`, `GET /customer-chat/conversations`, `GET/DELETE /customer-chat/conversations/:id`; permission `ai.customer_chat`. Public endpoints `/customer-chat/public/:key` (`/messages`, `/email`), with no JWT and no API key: a public key the company rotates, its allowed websites and limits per visitor, per address and per month.
