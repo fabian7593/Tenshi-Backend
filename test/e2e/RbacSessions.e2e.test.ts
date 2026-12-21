@@ -309,7 +309,7 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         expect(Boolean(stored.has_password)).toBe(false);
         const link = jsonwebtoken.decode(stored.forgot_password_token as string) as any;
         expect(link.exp - link.iat).toBeGreaterThan(3600);
-        expect((await api().post(`/auth/reset_password/${stored.forgot_password_token}`).set('x-api-key', apiKey).send({ password: PASSWORD })).status).toBe(200);
+        expect((await api().post(`/reset_password/${stored.forgot_password_token}`).set('x-api-key', apiKey).send({ password: PASSWORD })).status).toBe(200);
         const after = await users.findOneByOrFail({ email });
         expect(Boolean(after.has_password)).toBe(true);
         expect(after.verified_at).not.toBeNull();

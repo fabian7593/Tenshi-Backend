@@ -373,17 +373,19 @@ describeWithDb('e2e: isolation between companies and agency workspaces (one tabl
     });
 
     it('the rows of a PERSON (documents, notifications) are only theirs: no owner, admin or own role of a company reads, changes or deletes the ones of somebody else', async () => {
+        // A mark of its own: the files of each company (the table of resources) already carry MARKER
+        const PERSONAL = `personal-row-${run}`;
         await go('xOwner', orgs.X);
         await go('yOwner', orgs.Y);
         const note = await sql('INSERT INTO user_notifications (subject, email_message, another_message, notification_message, notification, user_receive) VALUES (?, ?, ?, ?, ?, ?)',
-            [MARKER, MARKER, '', MARKER, 'WELCOME', ids.xOwner]);
+            [PERSONAL, PERSONAL, '', PERSONAL, 'WELCOME', ids.xOwner]);
         const document = await sql('INSERT INTO documents (code, title, file_name, extension, id_for_table, user_id) VALUES (?, ?, ?, ?, 1, ?)',
-            [`doc-${run}`, MARKER, `doc-${run}.txt`, 'txt', ids.xOwner]);
+            [`doc-${run}`, PERSONAL, `doc-${run}.txt`, 'txt', ids.xOwner]);
         // The owner of company Y, and a person of the own company X: nothing of xOwner, in a list or by id
         for (const who of ['yOwner', 'xMember']) {
             for (const list of ['/usernotification/get_all?size=100', '/document/get_all?size=100', '/usernotification/mine']) {
                 const res = await api().get(list).set(as(who));
-                expect({ who, list, status: res.status, leaked: JSON.stringify(res.body).includes(MARKER) }).toEqual({ who, list, status: 200, leaked: false });
+                expect({ who, list, status: res.status, leaked: JSON.stringify(res.body).includes(PERSONAL) }).toEqual({ who, list, status: 200, leaked: false });
             }
             for (const [method, route] of [['get', `/usernotification/get?id=${note.insertId}`], ['put', `/usernotification/is_read?id=${note.insertId}`],
                 ['delete', `/usernotification/delete?id=${note.insertId}`], ['get', `/document/get?id=${document.insertId}`], ['get', `/document/file?id=${document.insertId}`],
@@ -396,7 +398,7 @@ describeWithDb('e2e: isolation between companies and agency workspaces (one tabl
         expect([Number(still.is_read), Number(still.is_deleted)]).toEqual([0, 0]);
         // Who received it does
         expect((await api().get(`/usernotification/get?id=${note.insertId}`).set(as('xOwner'))).status).toBe(200);
-        expect((await api().get('/usernotification/mine').set(as('xOwner'))).body.data.some((item: any) => item.subject === MARKER)).toBe(true);
+        expect((await api().get('/usernotification/mine').set(as('xOwner'))).body.data.some((item: any) => item.subject === PERSONAL)).toBe(true);
         await sql('DELETE FROM documents WHERE id = ?', [document.insertId]);
     });
 
