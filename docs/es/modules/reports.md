@@ -157,6 +157,7 @@ Con eso, los pedidos están en el catálogo, en la caja «en palabras» y en el 
 - `permission` es el que ya revisan las rutas de tu módulo. `own` deja que quien no lo tiene lea **sus propias** filas.
 - `sensitive`: una persona lo puede agregar a mano a una lista; **a ningún modelo se le dice que existe**.
 - `identity`: dos personas con el mismo nombre se cuentan aparte.
+- `choices`: una columna que guarda un código que la gente conoce por un nombre es `choice`, nunca `text`: los reportes escriben el nombre y una condición se elige de una lista. Puede ser una función de la persona. `tenshi/reports/ReportChoices.ts` trae los planes, los países y los idiomas: `choices: planChoices`.
 - `label` y `description` los leen la persona y el modelo. Sus textos en cada idioma van en `reports.<idioma>.json` (`datasets.<nombre>.label`, `.fields.<campo>`...).
 
 La declaración se revisa cuando arranca la aplicación: un campo sin su columna, un monto sin su moneda o unos datos sin permiso detienen el arranque, con el motivo.

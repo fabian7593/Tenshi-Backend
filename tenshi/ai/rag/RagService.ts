@@ -454,7 +454,9 @@ export class RagService {
                        sharedOnly: boolean): Promise<RagHit[]> {
         const byKeywords = await this.chunks.keyword(scopeKey, wanted.terms, wanted.candidates, sharedOnly);
         if (wanted.embedder === null || wanted.vector === null) return byKeywords;
-        const nearest = await this.vectors.nearest(RAG_CHUNK_SOURCE, scopeKey, wanted.embedder.modelKey, wanted.vector, wanted.candidates);
+        // What the agency does not share is taken out after the search: more candidates, or its own files leave no place for the shared ones
+        const nearest = await this.vectors.nearest(RAG_CHUNK_SOURCE, scopeKey, wanted.embedder.modelKey, wanted.vector,
+            sharedOnly ? MAX_CANDIDATES : wanted.candidates);
         const found = await this.chunks.inScope(scopeKey, nearest.map(neighbour => Number(neighbour.sourceId)), sharedOnly);
         const byVectors = nearest
             .filter(neighbour => found.has(Number(neighbour.sourceId)))

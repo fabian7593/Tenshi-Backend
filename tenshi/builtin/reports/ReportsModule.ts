@@ -44,10 +44,10 @@ export const reportsModule = defineModule({
     },
     privacy: [reportPrivacyHandler],
     permissions: [
-        { key: REPORT_USE_PERMISSION, grantTo: ["admin", "client"], description: "Use the reports: ask the data one may read, see the dashboards and make one's own" },
+        { key: REPORT_USE_PERMISSION, grantTo: ["admin", "client"], description: "Ask the data they may already see, run the reports and make their own" },
         {
             key: REPORT_MANAGE_PERMISSION, scope: "organization", grantTo: ["admin", "owner"],
-            description: "Write the dashboards of the company, the ones its people see (POST, PUT and DELETE /reports/dashboards)",
+            description: "Make, change and delete the reports the people of the company see (POST, PUT and DELETE /reports/dashboards)",
         },
     ],
     auditedActions: ["report_dashboard.created", "report_dashboard.updated", "report_dashboard.deleted"],

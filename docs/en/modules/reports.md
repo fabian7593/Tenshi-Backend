@@ -156,6 +156,7 @@ With that, the orders are in the catalog, in the box "in words" and in the chat.
 - `permission` is the one the routes of your module already check. `own` lets who does not have it read **their own** rows.
 - `sensitive`: a person may add it to a list by hand; **no model is ever told that it exists**.
 - `identity`: two people with the same name are counted apart.
+- `choices`: a column that keeps a code people know by a name is a `choice`, never a `text`: the reports write the name and a condition is picked from a list. It may be a function of the person. `tenshi/reports/ReportChoices.ts` has the plans, the countries and the languages: `choices: planChoices`.
 - `label` and `description` are read by the person and by the model. Their texts in each language go in `reports.<lang>.json` (`datasets.<name>.label`, `.fields.<field>`...).
 
 The declaration is checked when the application starts: a field without its column, an amount without its currency or a dataset without a permission stops the start, with the reason.

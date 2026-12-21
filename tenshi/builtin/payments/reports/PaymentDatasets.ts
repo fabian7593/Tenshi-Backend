@@ -1,4 +1,5 @@
 import type { DatasetDefinition, DatasetField } from "@TenshiJS/reports/DatasetDefinition";
+import { planChoices } from "@TenshiJS/reports/ReportChoices";
 import { User } from "@TenshiJS/entity/User";
 import { Organization } from "@TenshiJS/entity/Organization";
 import { Payment } from "@TenshiJS/entity/Payment";
@@ -26,7 +27,7 @@ const COMMON: DatasetField[] = [
         name: "purpose", label: "For", type: "choice", column: "purpose",
         choices: [{ value: "subscription", label: "A plan" }, { value: "renewal", label: "A renewal" }, { value: "one_time", label: "A single payment" }],
     },
-    { name: "plan", label: "Plan", type: "text", column: "plan_code" },
+    { name: "plan", label: "Plan", type: "choice", column: "plan_code", choices: planChoices },
     { name: "person", label: "Paid by", type: "text", of: "user", columns: ["first_name", "last_name"], identity: true },
     { name: "reference", label: "Reference", type: "text", column: "reference" },
     { name: "created", label: "Date", type: "date", column: "created_date" },

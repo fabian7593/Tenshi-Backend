@@ -285,10 +285,11 @@ export class ConversationStore {
         return (await this.messages.findByOptions(false, false, { where: { id, conversation_id: conversationId } })) ?? null;
     }
 
-    /** Every message of a conversation the person sees (3.1.15: not the replaced answers), oldest first (at most [limit]). */
+    /** Every message of a conversation the person sees (3.1.15: not the replaced answers), oldest first (at most the [limit] newest: a long one opens at its end). */
     async messagesOf(conversationId: string, limit: number = 200): Promise<AiMessage[]> {
-        return this.messages.findByOptions(false, true,
-            { where: { conversation_id: conversationId, kind: Not("replaced") }, order: { id: "ASC" }, take: limit });
+        const newest: AiMessage[] = await this.messages.findByOptions(false, true,
+            { where: { conversation_id: conversationId, kind: Not("replaced") }, order: { id: "DESC" }, take: limit });
+        return newest.reverse();
     }
 
     /**

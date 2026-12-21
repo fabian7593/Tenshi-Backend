@@ -241,5 +241,7 @@ describeWithDb('AI persistence on MariaDB: usage accounting, run traces and chat
         const all = await store.messagesOf(conversation.id);
         expect(all.slice(-3).map(m => `${m.kind}:${m.run_id}`)).toEqual(['run_pause:r-1', 'run_decision:r-1', 'run_partial:r-1']);
         expect(all[0]).toEqual(expect.objectContaining({ kind: 'message', run_id: null }));
+        // A conversation longer than the limit shows its end (what was just said), not its beginning
+        expect((await store.messagesOf(conversation.id, 2)).map(m => m.kind)).toEqual(['run_decision', 'run_partial']);
     });
 });
