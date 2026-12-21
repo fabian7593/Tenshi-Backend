@@ -85,6 +85,8 @@ export const docsDemoModule = defineModule({
 });
 ```
 
+Si el módulo abre algo que solo tienen algunos planes, lo limita por plan o gasta sus propios créditos, lo dice con `planFeatures`, `planLimits` y `creditTypes`: el editor de planes los lista por su nombre ([Facturación, 3.16](../modules/billing.md#316-lo-que-puede-incluir-un-plan-por-su-nombre)).
+
 Enciende y apaga módulos desde la CLI. Son mensajes reales, de `automation/ModuleCatalog.ts`:
 
 ```bash

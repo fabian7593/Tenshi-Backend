@@ -4,6 +4,8 @@ import { metricPeriod } from "tenshi/billing/Periods";
 import { CatalogPlan, CatalogPrice, CatalogSnapshot, getPlanCatalog } from "tenshi/billing/PlanCatalog";
 import { SEATS_METRIC, seatPricingAvailable } from "tenshi/billing/SeatPricing";
 import type { Language } from "tenshi/i18n/Languages";
+import { defaultLanguage } from "tenshi/i18n/ActiveLanguages";
+import { creditTypeText, featureText, limitText } from "tenshi/billing/PlanOptions";
 import { textIn } from "tenshi/i18n/Translations";
 
 /*
@@ -99,6 +101,7 @@ export function priceToResponse(price: CatalogPrice): Record<string, unknown> {
  * before 2.0) the fields of its first price at the top (price, per_seat, currency, interval, trial_days; 0 for a free plan without prices).
  */
 export function planToResponse(plan: CatalogPlan, language: Language | null): Record<string, unknown> {
+    const names = language ?? defaultLanguage();
     const prices = activePrices(plan);
     const main = purchasePrice(plan) ?? prices[0] ?? null;
     const currency = main?.currency ?? ConfigManager.getInstance().getConfig().PAYMENTS.DEFAULT_CURRENCY;
@@ -114,9 +117,14 @@ export function planToResponse(plan: CatalogPlan, language: Language | null): Re
         trial_days: main?.trialDays ?? 0,
         prices: prices.map(priceToResponse),
         features: [...plan.features],
-        limits: Object.entries(plan.limits).map(([metric, limit]) => ({ metric, limit, period: metricPeriod(metric) })),
+        // Their names for people (GET /plan/options): the price page of an application shows its own features with the words it declared
+        feature_names: Object.fromEntries(plan.features.flatMap(code => {
+            const name = featureText(code, names)?.name;
+            return name ? [[code, name]] : [];
+        })),
+        limits: Object.entries(plan.limits).map(([metric, limit]) => ({ metric, limit, period: metricPeriod(metric), name: limitText(metric, names)?.name ?? null })),
         // 3.1.3: rollover_max, the most unused credits that pass to the next period (0 = they expire); overage_max, the most used and paid later
-        credits: Object.entries(plan.credits).map(([type, credits]) => ({ type, credits, rollover_max: plan.creditsRollover?.[type] ?? 0,
+        credits: Object.entries(plan.credits).map(([type, credits]) => ({ type, credits, name: creditTypeText(type, names)?.name ?? null, rollover_max: plan.creditsRollover?.[type] ?? 0,
                                                                         overage_max: plan.creditsOverage?.[type] ?? 0 })),
         is_default: plan.isDefault,
     };

@@ -36,6 +36,9 @@ the generator and write only the business rule.
      must be audited.
    - Does it spend something each time it runs (AI, an export, a message, a data search)? Ask whether it **charges credits** and how
      many (it needs the module `credits`); if it costs you little, a limit of the plan is simpler (`requireQuota`, "100 exports a month").
+   - Is it only for some plans, or does each plan allow a different amount? Then the module declares it (`planFeatures`, `planLimits`,
+     `creditTypes` of `defineModule`, with its name in every language of the app), so the super admin turns it on in a plan from a list
+     and nobody types a code (`docs/en/modules/billing.md`, section 3.16).
    - Should other tools hear when something happens here (an order paid, a task done)? Then the rule publishes an event
      (`<module>.<what_happened>`, one dot) and declares it for the webhooks (module `webhooks`; see
      `docs/en/modules/webhooks.md`, section 3.3). Skip it when nobody needs it.

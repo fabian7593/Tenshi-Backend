@@ -7,6 +7,8 @@ import { AiRun } from "@TenshiJS/ai/entities/AiRun";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { AI_CACHE_OPTIONS } from "@TenshiJS/ai/AICache";
 import { defineCacheNamespace } from "@TenshiJS/cache/CacheFactory";
+import { ADVANCED_FEATURE } from "@TenshiJS/ai/AITiers";
+import { AI_PLAN_PIECES, isAIPieceByPlan, isAIPieceOn, planFeatureOf } from "@TenshiJS/ai/AIFeatures";
 import { registerAgentRun } from "@TenshiJS/ai/agents/AgentRuns";
 import { AGENT_RUN_JOB, handleAgentRunJob } from "@TenshiJS/ai/agents/AgentRunExecutor";
 import { superviseAgentRuns } from "@TenshiJS/ai/agents/RunWatchdog";
@@ -89,6 +91,11 @@ export const aiModule = defineModule({
         { name: "tenshi:ai-exams", cron: "* * * * *", handler: async () => { await examineNewModels(); } },
     ],
     privacy: [aiPrivacyHandler, aiMemoryPrivacyHandler],
+    // The advanced level, and each piece the configuration sells by plan (AI.PLAN_FEATURES)
+    planFeatures: [
+        { code: ADVANCED_FEATURE, group: "ai" },
+        ...AI_PLAN_PIECES.map(piece => ({ code: planFeatureOf(piece), group: "ai", available: () => isAIPieceOn(piece) && isAIPieceByPlan(piece) })),
+    ],
     // 3.1.25: what it opens to the reports (module reports)
     datasets: AI_DATASETS,
     permissions: [

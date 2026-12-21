@@ -1,6 +1,7 @@
 import { CustomerChatSettings } from "@TenshiJS/entity/CustomerChatSettings";
 import { CustomerChatConversation } from "@TenshiJS/entity/CustomerChatConversation";
 import { CustomerChatMessage } from "@TenshiJS/entity/CustomerChatMessage";
+import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { defineModule } from "@TenshiJS/modules/defineModule";
 import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
 import CustomerChatRoutes from "@TenshiJS/builtin/customer_chat/routers/CustomerChatRoutes";
@@ -8,7 +9,7 @@ import { customerChatPrivacyHandler } from "@TenshiJS/builtin/customer_chat/priv
 import { declareCustomerChatNotices } from "@TenshiJS/builtin/customer_chat/services/CustomerChatNotices";
 import { purgeCustomerChat } from "@TenshiJS/builtin/customer_chat/services/CustomerChatPurge";
 import { moveCustomerChatSpaces } from "@TenshiJS/builtin/customer_chat/services/CustomerChatTenancy";
-import { CUSTOMER_CHAT_MANAGE_PERMISSION } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatPermissions";
+import { CUSTOMER_CHAT_FEATURE, CUSTOMER_CHAT_MANAGE_PERMISSION, CUSTOMER_CHAT_METRIC } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatPermissions";
 
 /**
  * Module customer_chat (spec 130, 5.10): the chat for the customers of your customer. A company of the SaaS puts a chat on its website
@@ -37,6 +38,8 @@ export const customerChatModule = defineModule({
         { name: "tenshi:purge-customer-chat", cron: "40 4 * * *", handler: async () => { await purgeCustomerChat(); } },
     ],
     privacy: [customerChatPrivacyHandler],
+    planFeatures: [{ code: CUSTOMER_CHAT_FEATURE, group: "connections", available: () => ConfigManager.getInstance().getConfig().CUSTOMER_CHAT.BY_PLAN }],
+    planLimits: [{ metric: CUSTOMER_CHAT_METRIC, group: "connections" }],
     permissions: [
         {
             key: CUSTOMER_CHAT_MANAGE_PERMISSION, scope: "organization", grantTo: ["admin", "owner"],

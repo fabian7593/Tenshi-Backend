@@ -18,9 +18,9 @@ import { Language, SUPPORTED_LANGUAGES, isSupportedLanguage } from "tenshi/i18n/
 
 /**
  * The areas of texts: the notices of the system, the receipts, the page of unsubscribe, the permissions and the roles Tenshi ships,
- * and (3.1.21) what the AI answers by itself (a refusal, the message for out of bounds).
+ * (3.1.21) what the AI answers by itself (a refusal, the message for out of bounds), and what a plan can include (plans).
  */
-export const TEXT_AREAS = ["notices", "receipts", "unsubscribe", "permissions", "roles", "ai", "reports", "webhooks"] as const;
+export const TEXT_AREAS = ["notices", "receipts", "unsubscribe", "permissions", "roles", "ai", "reports", "webhooks", "plans"] as const;
 export type TextArea = typeof TEXT_AREAS[number];
 
 /** The values of the variables of a text. */

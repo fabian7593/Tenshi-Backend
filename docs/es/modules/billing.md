@@ -1032,6 +1032,51 @@ Migración `MoneyRules`: las tablas `period_payments`, `payment_credits` y `prov
 | `test/unit/PaidPeriods.test.ts` | lo que se pagó por un periodo y lo que queda de eso |
 | `test/unit/PaymentEffect.test.ts` | lo que hace un pago cuando llega: empieza, renueva o reemplaza la suscripción, o es saldo |
 
+### 3.16 Lo que puede incluir un plan, por su nombre
+
+Nadie tiene que saberse un código de memoria para hacer un plan. **Cada módulo declara lo que le pide a un plan**, con su nombre y una línea en cada idioma, y el editor de planes de la plataforma muestra la lista: las funciones como interruptores por grupo, los límites como números que dicen qué significa el campo vacío, y los tipos de créditos.
+
+| De dónde sale | Qué es |
+|---|---|
+| `planFeatures`, `planLimits`, `creditTypes` de `defineModule` | Lo que declaran los módulos encendidos. Los de Tenshi escriben sus textos en `tenshi/data/json/i18n/plans.<idioma>.json`. |
+| `FEATURE_FLAGS` de la configuración | Un plan también puede incluir un interruptor: aparece en «De tu app» con su `DESCRIPTION`. |
+| Los planes que existen | Un código que un plan ya tiene y nadie declara **no se pierde nunca**: sale con `declared: false`, aparte. |
+
+`GET /plan/options` (permiso `plan.get_all`, textos según `Accept-Language`) lo responde:
+
+```json
+{
+  "groups": [{ "key": "company", "name": "La empresa y su marca" }],
+  "features": [{ "code": "branding", "name": "Su logo y sus colores", "description": "…", "group": "company", "declared": true, "available": true }],
+  "limits": [{ "metric": "uploads.max_file_mb", "period": "lifetime", "name": "Archivo más grande, en MB", "when_empty": "default", "default_value": 25, "max": null, "…": "…" }],
+  "credit_types": [{ "type": "ai", "name": "Créditos de IA", "…": "…" }]
+}
+```
+
+`available: false` significa que la configuración del proyecto no lo usa ahora (los dominios propios están apagados, los webhooks son para todos los planes…), así que no cambia nada en un plan: el editor lo ofrece solo en un plan que ya lo tiene. `when_empty` dice qué significa un plan **sin** ese límite: `unlimited` (sin límite), `none` (no está incluido) o `default` (el valor de la configuración).
+
+**Tu aplicación declara los suyos** en su módulo, y lo demás viene solo: el editor lo lista, y la página de precios, la de uso y los avisos usan su nombre en el idioma de quien lee.
+
+```ts
+export const matchesModule = defineModule({
+    name: "matches", version: "1.0.0", description: "…",
+    planFeatures: [{
+        code: "priority_matching",                       // lo que pregunta requireFeature("priority_matching")
+        texts: { en: { name: "Priority matching", description: "First in the line." }, es: { name: "Prioridad en las partidas" } },
+    }],
+    planLimits: [{
+        metric: "matches_per_week",                      // lo que cuenta requireQuota("matches_per_week"); el final dice el periodo
+        texts: { en: { name: "Matches" } },
+        // whenEmpty: "unlimited" (el valor por defecto), "none" o "default" con defaultValue: () => number
+    }],
+    creditTypes: [{ type: "sms", texts: { en: { name: "Text messages" } } }],
+});
+```
+
+El inglés es obligatorio y es lo que lee un idioma sin su texto. `group` lo pone en otro grupo (`company`, `connections`, `files`, `ai`, `app`, o uno tuyo) y `available: () => boolean` dice cuándo cuenta. Una declaración mal hecha detiene el arranque y dice el nombre del módulo. `GET /plans`, `GET /me/subscription` y `GET /me/usage` traen los mismos nombres (`feature_names`, y `name` en cada límite y crédito).
+
+> **¿Cuál elijo?** Una **función** cuando un plan la tiene o no la tiene (reportes, tu propio dominio). Un **límite** cuando todos los planes lo tienen y los grandes tienen más (personas, exportaciones). Un **tipo de créditos** cuando cada uso te cuesta plata y quieres vender más (IA, SMS).
+
 ## 4. Por qué se hizo así
 
 - **El catálogo es dato, no configuración.** Un cambio de precio en un archivo JSON necesita un despliegue y no se puede auditar ni lo puede hacer un admin. En tablas queda auditado y en vivo. Costo: una caché con una marca de invalidación, y reglas como "un precio usado nunca se edita", porque los clientes antiguos deben conservar lo que compraron.

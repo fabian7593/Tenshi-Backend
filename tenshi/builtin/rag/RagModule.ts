@@ -5,6 +5,7 @@ import { RagDocument } from "@TenshiJS/entity/RagDocument";
 import { RagChunk } from "@TenshiJS/entity/RagChunk";
 import { RagDocumentVersion } from "@TenshiJS/entity/RagDocumentVersion";
 import { RAG_DOWNLOAD_PERMISSION, RAG_MANAGE_PERMISSION } from "@TenshiJS/builtin/rag/utils/RagPermissions";
+import { RAG_DOCUMENTS_METRIC, RAG_STORAGE_MB_METRIC } from "@TenshiJS/ai/rag/RagLimits";
 import { registerRagIngestJob } from "@TenshiJS/ai/rag/RagService";
 import { ragChunkSource } from "@TenshiJS/ai/rag/RagRepository";
 import { registerEmbeddingSource } from "@TenshiJS/embeddings/EmbeddingSources";
@@ -40,6 +41,7 @@ export const ragModule = defineModule({
     // Every process of a cluster takes the jobs of the ingestion
     queueHandlers: (queue) => registerRagIngestJob(queue),
     privacy: [ragPrivacyHandler],
+    planLimits: [{ metric: RAG_DOCUMENTS_METRIC, group: "ai" }, { metric: RAG_STORAGE_MB_METRIC, group: "ai" }],
     permissions: [
         { module: "RAG", actions: ["CREATE", "GET_ALL", "GET_BY_ID", "DELETE"], description: "Ingest documents, search them and ask questions", grantTo: ["admin", "client"] },
         {

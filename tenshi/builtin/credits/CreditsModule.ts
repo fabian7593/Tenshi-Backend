@@ -8,7 +8,9 @@ import { AiCreditRate } from "@TenshiJS/entity/AiCreditRate";
 import { BillingPeriodEventPayload } from "@TenshiJS/events/TenshiEvents";
 import { useCreditMeter } from "@TenshiJS/ai/usage/CreditMeter";
 import { creditService, setReservationCheck } from "@TenshiJS/credits/CreditService";
-import { runBudgetCheck } from "@TenshiJS/credits/CreditBudget";
+import { PAUSE_AT_PERCENT_METRIC, runBudgetCheck } from "@TenshiJS/credits/CreditBudget";
+import { isAIPieceOn } from "@TenshiJS/ai/AIFeatures";
+import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { organizationOwner, userOwner } from "@TenshiJS/credits/CreditOwner";
 import { autoPayService, registerAutoPay } from "@TenshiJS/credits/AutoPay";
 import { CreditAutoPay } from "@TenshiJS/entity/CreditAutoPay";
@@ -109,6 +111,10 @@ export const creditsModule = defineModule({
         await seedCreditActions(dataSource);
     },
     privacy: [creditPrivacyHandler],
+    creditTypes: [{ type: "ai", group: "ai" }],
+    // Where a run of agents pauses to ask before it goes on (CreditBudget.ts)
+    planLimits: [{ metric: PAUSE_AT_PERCENT_METRIC, group: "ai", max: 100, whenEmpty: "default", available: () => isModuleActive("ai") && isAIPieceOn("agents"),
+                   defaultValue: () => ConfigManager.getInstance().getConfig().AI.CREDITS.PAUSE_AT_PERCENT }],
     permissions: [
         { module: CREDIT_PACK_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the packs of AI credits", scoped: false, scope: "platform" },
         { module: AI_CREDIT_RATE_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the AI credit rates of the models", scoped: false, scope: "platform" },

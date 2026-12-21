@@ -25,6 +25,10 @@ import { organizationDomainService } from "@TenshiJS/builtin/organization/servic
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { PLAN_FIT_EVENTS, reconcilePlanFit } from "@TenshiJS/builtin/organization/services/PlanFitEnforcement";
 import { SubscriptionEventPayload } from "@TenshiJS/events/TenshiEvents";
+import { brandingMode, customDomainsOn } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
+import { CLIENT_WORKSPACES_METRIC } from "@TenshiJS/builtin/organization/services/AgencyService";
+import { SEATS_METRIC, seatPricingAvailable } from "@TenshiJS/billing/SeatPricing";
+import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { ORGANIZATION_DATASETS } from "@TenshiJS/builtin/organization/reports/OrganizationDatasets";
 
 /**
@@ -73,6 +77,15 @@ export const organizationsModule = defineModule({
     // The names and descriptions people read are in tenshi/data/json/i18n/permissions.<language>.json, by the key of the permission
     // 3.1.25: what it opens to the reports (module reports)
     datasets: ORGANIZATION_DATASETS,
+    planFeatures: [
+        { code: "branding", group: "company", available: () => brandingMode() !== "off" },
+        { code: "white_label", group: "company", available: () => brandingMode() === "white_label" },
+        { code: "custom_domain", group: "company", available: customDomainsOn },
+    ],
+    planLimits: [
+        { metric: SEATS_METRIC, group: "company", available: seatPricingAvailable },
+        { metric: CLIENT_WORKSPACES_METRIC, group: "company", whenEmpty: "none", available: () => ConfigManager.getInstance().getConfig().TENANCY.SUB_ACCOUNTS },
+    ],
     permissions: [
         { key: ORGANIZATION_PERMISSIONS.LIST, description: "See every organization of the platform", scope: "platform" },
         // Any account can create an organization (it becomes its owner): take it from the client role to stop it

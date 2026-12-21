@@ -63,8 +63,9 @@ const PLAN_FIELDS = {
     interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
     trial_days: integer(),
     features: { type: "array", items: text(), description: "The feature flags of the plan" },
-    limits: { type: "array", items: { type: "object", required: ["metric", "limit", "period"], properties: { metric: text(), limit: integer(), period: QUOTA_PERIOD } } },
-    credits: { type: "array", items: { type: "object", required: ["type", "credits", "rollover_max", "overage_max"], properties: { type: text(), credits: integer(),
+    feature_names: { type: "object", additionalProperties: text(), description: "code -> its name for people, in the language of the request (only the features a module declares: GET /plan/options)" },
+    limits: { type: "array", items: { type: "object", required: ["metric", "limit", "period"], properties: { metric: text(), limit: integer(), period: QUOTA_PERIOD, name: maybeText("Its name for people, in the language of the request (null: no module declares it)") } } },
+    credits: { type: "array", items: { type: "object", required: ["type", "credits", "rollover_max", "overage_max"], properties: { type: text(), credits: integer(), name: maybeText("Its name for people, in the language of the request (null: no module declares it)"),
         rollover_max: integer("3.1.3: the most unused credits that pass to the next period while the plan stays (0 = they expire at its end)"),
         overage_max: integer("3.1.3: the most credits a customer may use and pay later (the overage; 0 = none)") } },
         description: "Credits the plan gives at the start of each period (every month in a period longer than a month)" },
@@ -86,6 +87,32 @@ export const PLAN_ADMIN = namedSchema("PlanAdmin", {
         is_public: { type: "boolean" }, status: { type: "string", enum: ["active", "archived"] }, sort_order: integer(),
         active_subscribers: integer("Only in the lists: current subscriptions that are active"),
         trial_subscribers: integer("Only in the lists: current subscriptions in a free trial"),
+    },
+});
+
+/** What every entry of GET /plan/options says. */
+const OPTION_FIELDS = {
+    name: text(IN_LANGUAGE),
+    description: maybeText(IN_LANGUAGE),
+    group: text("The heading it goes under (groups)"),
+    declared: { type: "boolean", description: "false: no module declares it, a plan (or FEATURE_FLAGS) has it: the application knows what it is" },
+    available: { type: "boolean", description: "false: the configuration of the project does not use it now, so it changes nothing in a plan" },
+};
+const OPTION_REQUIRED = ["name", "description", "group", "declared", "available"];
+
+/** GET /plan/options: what a plan can include, by name. */
+export const PLAN_OPTIONS = namedSchema("PlanOptions", {
+    type: "object", required: ["groups", "features", "limits", "credit_types"],
+    properties: {
+        groups: { type: "array", description: "The headings that have something, in their order", items: { type: "object", required: ["key", "name"], properties: { key: text(), name: text(IN_LANGUAGE) } } },
+        features: { type: "array", items: { type: "object", required: ["code", ...OPTION_REQUIRED], properties: { code: text("What features of a plan keeps"), ...OPTION_FIELDS } } },
+        limits: { type: "array", items: { type: "object", required: ["metric", "period", ...OPTION_REQUIRED, "when_empty", "default_value", "max"], properties: {
+            metric: text("What limits of a plan keeps"), period: QUOTA_PERIOD, ...OPTION_FIELDS,
+            when_empty: { type: "string", enum: ["unlimited", "none", "default"], description: "What a plan without this limit means: no limit, nothing is allowed, or default_value" },
+            default_value: { type: ["number", "null"], description: "With when_empty default: the value of the configuration" },
+            max: { type: ["integer", "null"], description: "The largest value that makes sense (a percent: 100)" },
+        } } },
+        credit_types: { type: "array", items: { type: "object", required: ["type", ...OPTION_REQUIRED], properties: { type: text("What credits of a plan keeps"), ...OPTION_FIELDS } } },
     },
 });
 
@@ -640,7 +667,7 @@ export const USAGE = namedSchema("Usage", {
             items: {
                 type: "object", required: ["metric", "period", "limit", "used", "remaining", "resets_at"],
                 properties: {
-                    metric: text(), period: QUOTA_PERIOD,
+                    metric: text(), name: maybeText("Its name for people, in the language of the request (null: no module declares it)"), period: QUOTA_PERIOD,
                     limit: { type: ["integer", "null"], description: "null: unlimited" }, used: integer(), remaining: { type: ["integer", "null"] }, resets_at: maybeDate(),
                 },
             },

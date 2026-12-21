@@ -55,6 +55,8 @@ export const billingModule = defineModule({
     privacy: [billingPrivacyHandler],
     // 3.1.25: what it opens to the reports (module reports)
     datasets: SUBSCRIPTION_DATASETS,
+    // The sample quota of the sample plans (POST /examples/quota/export): each application declares its own in its modules
+    planLimits: [{ metric: "exports_per_month" }],
     permissions: [
         // Gifting or extending a plan is a power of the platform, never of a company (multi-tenant: the admin of a company does not get it)
         { module: "SUBSCRIPTION", actions: ["CREATE", "UPDATE", "GET_ALL"], description: "Manage the subscriptions of the platform", scope: "platform" },

@@ -11,6 +11,11 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
 
 ### Added
 
+- **What a plan can include, by name.** ([Billing](docs/en/modules/billing.md#316-what-a-plan-can-include-by-name))
+  - `defineModule` takes `planFeatures`, `planLimits` and `creditTypes` (code, group, name and line in each language, when it counts); every module of Tenshi declares its own. New `GET /plan/options` answers the list in the language of the request, with the flags of `FEATURE_FLAGS` and the codes only a saved plan has (`declared: false`), so nobody types a code to make a plan.
+  - `GET /plans`, `GET /me/subscription` and `GET /me/usage` carry those names (`feature_names`, `name` in each limit and credit).
+  - `PUT /plan/edit` with `limits` as the list `GET /plan/get` answers now says which shape it wants.
+
 - **The chat for the customer of your customer (step 10).** ([Customer chat](docs/en/modules/customer-chat.md))
   - New module `customer_chat`, off by default: a chat for the visitors of the website of each company. It answers only from the files the company chooses and its rules, paid with its credits; it never uses tools, reports or the memory. When the AI cannot answer, the visitor may leave an email: a notice to the company and the event `customer_chat.message_left` (without the email).
   - Company endpoints `GET/PUT /customer-chat`, `POST /customer-chat/key`, `GET /customer-chat/conversations`, `GET/DELETE /customer-chat/conversations/:id`; permission `ai.customer_chat`. Public endpoints `/customer-chat/public/:key` (`/messages`, `/email`), with no JWT and no API key: a public key the company rotates, its allowed websites and limits per visitor, per address and per month.

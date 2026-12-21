@@ -7,6 +7,7 @@ import { Subscription } from "@TenshiJS/entity/Subscription";
 import { User } from "@TenshiJS/entity/User";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { dateQuery, idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { limitText } from "@TenshiJS/billing/PlanOptions";
 import { defaultPlanCode, getPlan, getPrice, isPriceOnSale, isPurchasable, listPublicPlans, planCatalog, planToResponse, purchasePrice } from "@TenshiJS/billing/Plans";
 import { seatUseOf } from "@TenshiJS/billing/OwnerPlan";
 import { isSeatQuantity } from "@TenshiJS/billing/SeatPricing";
@@ -722,13 +723,14 @@ export default class BillingController extends ActionController {
         });
     }
 
-    /** GET /me/usage -> { plan, seats, metrics: [{ metric, period, limit, used, remaining, resets_at }] } */
+    /** GET /me/usage -> { plan, seats, metrics: [{ metric, name, period, limit, used, remaining, resets_at }] } */
     async usage(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
             const { plan, metrics } = await this.services.quotas.usageOf(viewer.userId);
+            const language = this.textLanguage(reqHandler);
             const seats = await seatUseOf(billingOwnerOf(viewer.userId).tenantId, await this.services.subscriptions.planOf(viewer.userId));
             return httpExec.successAction({ plan, seats, metrics: metrics.map(metric => ({
-                metric: metric.metric, period: metric.period, limit: metric.limit, used: metric.used, remaining: metric.remaining,
+                metric: metric.metric, name: limitText(metric.metric, language)?.name ?? null, period: metric.period, limit: metric.limit, used: metric.used, remaining: metric.remaining,
                 resets_at: metric.resetsAt ? metric.resetsAt.toISOString() : null,
             })) }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
