@@ -166,6 +166,8 @@ describeWithDb('e2e REQUIRED: the chat for the customers never crosses companies
         // The team of B without ai.customer_chat
         expect((await api().get('/customer-chat').set(as('bea'))).status).toBe(403);
         expect((await api().put('/customer-chat').set(as('bea')).send({ enabled: false })).status).toBe(403);
+        // A body that is not valid does not answer first: who may not change it never learns what the fields are
+        expect((await api().put('/customer-chat').set(as('bea')).send({ enabled: 'x', nope: 1 })).status).toBe(403);
         // An invalid website
         const wrong = await api().put('/customer-chat').set(as('ana')).send({ enabled: true, origins: ['http://a.example.com'] });
         expect([wrong.status, wrong.body.data.errors[0].field]).toEqual([400, 'origins']);

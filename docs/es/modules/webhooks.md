@@ -72,10 +72,14 @@ Una dirección privada se rechaza cuando la guardas (protección contra SSRF):
 ```json
 {
   "status": { "id": 6, "message": "Validations Error", "http_code": 400 },
-  "data": null,
+  "data": { "reason": "invalid_url", "problem": "private" },
   "info": "The webhook URL points to a private or local address (10.0.0.5): use a public address, or add the host to WEBHOOKS.ALLOWED_HOSTS if you trust it"
 }
 ```
+
+`problem` dice qué está mal, para que una pantalla lo diga en palabras junto a la dirección: `invalid` (no es una dirección),
+`scheme` (no es http ni https), `https_only` (http en producción), `credentials` (lleva usuario o contraseña), `too_long`, `not_found`
+(el sitio no existe) o `private`.
 
 **2. Enviar un evento de prueba** (un «ping»). Pasa por la cola como un evento real.
 

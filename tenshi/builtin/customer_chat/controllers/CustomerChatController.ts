@@ -60,7 +60,7 @@ export default class CustomerChatController extends ActionController {
     /** PUT /customer-chat */
     putSettings(reqHandler: RequestHandler): Promise<any> {
         return this.answer(reqHandler, async viewer => {
-            const { view, changed } = await customerChatService().update(viewer, readSettingsInput(reqHandler.getRequest().body));
+            const { view, changed } = await customerChatService().update(viewer, () => readSettingsInput(reqHandler.getRequest().body));
             if (changed.length > 0) await this.audit(reqHandler, "customer_chat.updated", { changed, enabled: view.settings.enabled });
             return view;
         }, ConstHTTPRequest.UPDATE_SUCCESS);

@@ -71,6 +71,11 @@ describe('SSRF guard', () => {
         expect(() => parseWebhookUrl('https://user:pass@example.com/x', base)).toThrow(/user or a password/);
         expect(() => parseWebhookUrl(`https://example.com/${'a'.repeat(2001)}`, base)).toThrow(/2000/);
         expect(() => parseWebhookUrl('http://example.com/x', base, { NODE_ENV: 'production' } as any)).toThrow(/https/);
+        // What is wrong, for the screen to say it in words
+        const problemOf = (url: string, env?: any) => { try { parseWebhookUrl(url, base, env); return null; } catch (error) { return (error as WebhookUrlError).problem; } };
+        expect(['not a url', 'ftp://example.com/x', 'https://user:pass@example.com/x', `https://example.com/${'a'.repeat(2001)}`].map(url => problemOf(url)))
+            .toEqual(['invalid', 'scheme', 'credentials', 'too_long']);
+        expect(problemOf('http://example.com/x', { NODE_ENV: 'production' })).toBe('https_only');
         expect(parseWebhookUrl('http://internal.local/x', settings({ ALLOWED_HOSTS: ['internal.local'] }), { NODE_ENV: 'production' } as any)).toBeTruthy();
     });
 
@@ -88,6 +93,8 @@ describe('SSRF guard', () => {
         await expect(assertDeliverableUrl('https://allowed-ip.example.com/h', blocking, lookup)).resolves.toBeTruthy();
         await expect(assertDeliverableUrl('https://empty.example.com/h', blocking, lookup)).rejects.toThrow(/private or local/);
         await expect(assertDeliverableUrl('https://missing.example.com/h', blocking, lookup)).rejects.toThrow(/cannot be resolved/);
+        await expect(assertDeliverableUrl('https://missing.example.com/h', blocking, lookup)).rejects.toHaveProperty('problem', 'not_found');
+        await expect(assertDeliverableUrl('https://mixed.example.com/h', blocking, lookup)).rejects.toHaveProperty('problem', 'private');
         // Not blocking (development): nothing is resolved
         await expect(assertDeliverableUrl('http://10.0.0.1/h', settings({ BLOCK_PRIVATE_NETWORKS: false }), lookup)).resolves.toBeTruthy();
     });

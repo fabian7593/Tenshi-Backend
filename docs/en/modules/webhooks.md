@@ -71,10 +71,14 @@ A private address is refused when you save it (SSRF protection):
 ```json
 {
   "status": { "id": 6, "message": "Validations Error", "http_code": 400 },
-  "data": null,
+  "data": { "reason": "invalid_url", "problem": "private" },
   "info": "The webhook URL points to a private or local address (10.0.0.5): use a public address, or add the host to WEBHOOKS.ALLOWED_HOSTS if you trust it"
 }
 ```
+
+`problem` says what is wrong, so a screen says it in words next to the address: `invalid` (not an address), `scheme` (not http or
+https), `https_only` (http in production), `credentials` (a user or a password in it), `too_long`, `not_found` (the host does not
+exist) or `private`.
 
 **2. Send a test event** (a "ping"). It goes through the queue like a real event.
 

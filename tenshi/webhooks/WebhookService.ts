@@ -13,7 +13,7 @@ import { WebhookDispatcher, WEBHOOK_PING_EVENT, buildEnvelope, newEventId } from
 import { endpointSecretContextOf } from "tenshi/webhooks/WebhookDeliveryJob";
 import { WebhookAccessState, webhookStateOf } from "tenshi/webhooks/WebhookAccess";
 import { WebhookCatalogEntry, WebhookCatalogGroup, isWebhookEventAvailable, webhookCatalog, webhookEventDefinition } from "tenshi/webhooks/WebhookCatalog";
-import { assertDeliverableUrl, DnsLookup, WebhookUrlError } from "tenshi/webhooks/SsrfGuard";
+import { assertDeliverableUrl, DnsLookup, WebhookUrlError, WebhookUrlProblem } from "tenshi/webhooks/SsrfGuard";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 
 /*
@@ -50,7 +50,10 @@ export interface WebhookViewer {
 export type WebhookErrorCode = "not_found" | "invalid_url" | "invalid_events" | "invalid_request" | "limit_reached" | "not_configured"
     | "not_in_plan" | "paused" | "forbidden";
 
-export class WebhookError extends RuleError<WebhookErrorCode> {}
+export class WebhookError extends RuleError<WebhookErrorCode> {
+    /** invalid_url: what is wrong with the address (data.problem), so the screen says it in words */
+    public problem?: WebhookUrlProblem;
+}
 
 /** What a client may change. */
 export interface EndpointInput {
@@ -254,7 +257,7 @@ export class WebhookService {
         try {
             return (await assertDeliverableUrl(url, this.settings(), this.lookup)).toString();
         } catch (error) {
-            if (error instanceof WebhookUrlError) throw new WebhookError("invalid_url", error.message);
+            if (error instanceof WebhookUrlError) throw Object.assign(new WebhookError("invalid_url", error.message), { problem: error.problem });
             throw error;
         }
     }

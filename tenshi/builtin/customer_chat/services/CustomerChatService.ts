@@ -121,9 +121,13 @@ export class CustomerChatService {
         };
     }
 
-    /** PUT /customer-chat: the whole settings again. Turning it on needs a plan that includes it (402 not_in_plan). */
-    async update(viewer: RequestViewer, input: ChatSettingsInput) {
+    /**
+     * PUT /customer-chat: the whole settings again. Turning it on needs a plan that includes it (402 not_in_plan). [read] gives the input once
+     * the person may change it: who may not gets 403 for any body, never a 400 that tells what the fields are.
+     */
+    async update(viewer: RequestViewer, read: () => ChatSettingsInput) {
         const space = await this.spaceOf(viewer);
+        const input = read();
         const plan = await planOfSpace(space);
         if (input.enabled && !plan.included) {
             throw new CustomerChatError(ConstStatusJson.PAYMENT_REQUIRED, "The plan of the company does not include the chat for the customers").with({ reason: "not_in_plan" });

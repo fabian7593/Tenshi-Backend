@@ -25,9 +25,15 @@ import { WebhooksConfig } from "tenshi/config/ConfigManager";
 /** What the checks of an address read (the webhooks and, F2c, the external MCP servers share them). */
 export type SsrfSettings = Pick<WebhooksConfig, "BLOCK_PRIVATE_NETWORKS" | "ALLOWED_HOSTS">;
 
+/**
+ * What is wrong with a URL, for the screen to say it in words: not an address, not http(s), http in production, a user or a password in
+ * it, too long, a host that does not exist, or a private or local address.
+ */
+export type WebhookUrlProblem = "invalid" | "scheme" | "https_only" | "credentials" | "too_long" | "not_found" | "private";
+
 /** Why a URL cannot receive webhooks. */
 export class WebhookUrlError extends Error {
-    constructor(message: string) {
+    constructor(message: string, public readonly problem: WebhookUrlProblem = "invalid") {
         super(message);
         this.name = "WebhookUrlError";
     }
@@ -94,16 +100,16 @@ export function parseWebhookUrl(url: unknown, settings: WebhooksConfig, env: Nod
         throw new WebhookUrlError("The webhook URL is not a valid absolute URL (https://example.com/hooks)");
     }
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        throw new WebhookUrlError("The webhook URL must use http or https");
+        throw new WebhookUrlError("The webhook URL must use http or https", "scheme");
     }
     if (env.NODE_ENV === "production" && parsed.protocol !== "https:" && !isAllowedHost(parsed.hostname, settings)) {
-        throw new WebhookUrlError("In production the webhook URL must use https");
+        throw new WebhookUrlError("In production the webhook URL must use https", "https_only");
     }
     if (parsed.username !== "" || parsed.password !== "") {
-        throw new WebhookUrlError("The webhook URL must not carry a user or a password: the signature proves who sends it");
+        throw new WebhookUrlError("The webhook URL must not carry a user or a password: the signature proves who sends it", "credentials");
     }
     if (String(url).length > 2000) {
-        throw new WebhookUrlError("The webhook URL is longer than 2000 characters");
+        throw new WebhookUrlError("The webhook URL is longer than 2000 characters", "too_long");
     }
     return parsed;
 }
@@ -142,11 +148,11 @@ export async function assertDeliverableUrl(url: unknown, settings: WebhooksConfi
     try {
         refused = await refusedAddresses(parsed.hostname, settings, lookup, env);
     } catch {
-        throw new WebhookUrlError(`The host of the webhook URL (${parsed.hostname}) cannot be resolved`);
+        throw new WebhookUrlError(`The host of the webhook URL (${parsed.hostname}) cannot be resolved`, "not_found");
     }
     if (refused.length > 0) {
         throw new WebhookUrlError(`The webhook URL points to a private or local address (${parsed.hostname}): ` +
-            "use a public address, or add the host to WEBHOOKS.ALLOWED_HOSTS if you trust it");
+            "use a public address, or add the host to WEBHOOKS.ALLOWED_HOSTS if you trust it", "private");
     }
     return parsed;
 }

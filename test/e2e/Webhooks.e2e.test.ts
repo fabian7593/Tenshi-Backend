@@ -134,6 +134,9 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
         const privateUrl = await create('analyst', { url: 'http://10.0.0.5/hooks', events: ['payment.succeeded'] });
         expect(privateUrl.status).toBe(400);
         expect(privateUrl.body.info).toMatch(/private or local address/);
+        // The screen says why in words: a private address is not a mistyped one
+        expect(privateUrl.body.data).toEqual(expect.objectContaining({ reason: 'invalid_url', problem: 'private' }));
+        expect((await create('analyst', { url: 'https://user:pw@example.com/h', events: ['payment.succeeded'] })).body.data?.problem).toBe('credentials');
         expect((await create('analyst', { url: 'ftp://example.com', events: ['payment.succeeded'] })).status).toBe(400);
         expect((await create('analyst', { url: `${base}/ok`, events: ['user.password_changed'] })).body.info).toMatch(/Unknown events/);
         expect((await create('analyst', { url: `${base}/ok`, events: [] })).status).toBe(400);
