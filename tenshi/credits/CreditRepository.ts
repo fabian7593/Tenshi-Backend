@@ -156,8 +156,10 @@ export class CreditRepository extends GenericRepository {
     /** A page of the rows of a wallet, newest first. */
     async entriesOf(walletId: number, page: number, size: number, list: ListQuery | null = null, holds: boolean = true): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
         const manager = await this.getEntityManager();
-        // Without the holds: what was only kept apart while the AI worked (a filter by type still finds them)
-        const where = holds ? { wallet_id: walletId } : { wallet_id: walletId, type: Not(In(["reserve", "release"])) };
+        // Without the holds: what was only kept apart while the AI worked. A filter by type still finds them: leaving them out is a view,
+        // not a limit of what the owner may read, and a filter of the list only narrows the where of the route (listWhere)
+        const byType = list !== null && list.conditions.some(condition => condition.column === "type");
+        const where = holds || byType ? { wallet_id: walletId } : { wallet_id: walletId, type: Not(In(["reserve", "release"])) };
         const options = { where, order: { id: "DESC" as const }, skip: (page - 1) * size, take: size };
         const [rows, total] = await manager.findAndCount(CreditLedgerEntry, list === null ? options : withListQuery(options, list));
         return { rows, total };
