@@ -252,10 +252,10 @@ describe('3.1.14: a free plan pays a model that costs money only with the credit
         expect(reserve).not.toHaveBeenCalled();
 
         await meter({ ...free, boughtCredits: 500 }).reserve(estimate, { purpose: 'chat', userId: 'user-1' });
-        expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'user-1', 'purchase');
+        expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'user-1', 'purchase', null);
         await meter({ ...free, boughtCredits: 500 }).reserve({ ...estimate, provider: 'ollama', model: 'qwen2.5:7b-instruct' }, { purpose: 'chat', userId: 'user-1' });
-        expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'user-1', null);
+        expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'user-1', null, null);
         await meter(accessOfPlan(plan('starter', [price(900)]))).reserve(estimate, { purpose: 'chat', userId: 'user-1' });
-        expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'user-1', null);
+        expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'user-1', null, null);
     });
 });

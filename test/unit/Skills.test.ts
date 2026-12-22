@@ -21,7 +21,8 @@ const SETUP_SKILLS = ['tenshi-saas-shape', 'tenshi-billing-setup', 'tenshi-payme
 const ADVISOR_SKILL = 'tenshi-advisor';
 const EXPECTED = [ADVISOR_SKILL, 'tenshi-feature', 'tenshi-init', 'tenshi-module', 'tenshi-upgrade', 'tenshi-verify', ...SETUP_SKILLS].sort();
 const packageJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const read = (file: string) => fs.readFileSync(file, 'utf8');
+// The same text whatever the line endings of the checkout (a Windows clone has CRLF): the limits count characters of the text
+const read = (file: string) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
 /** The frontmatter of a markdown file: the text between the two --- lines, as key: value lines. */
 function frontmatter(text: string): Record<string, string> {

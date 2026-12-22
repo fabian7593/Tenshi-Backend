@@ -107,6 +107,16 @@ const SAFE = /^(?:[A-Z][A-Z0-9_]*|quoteIdentifier\([^)]*\)|vectorColumnDefinitio
 
 /** Reviewed: code, never data from a request or the database. */
 const REVIEWED: Record<string, Record<string, string>> = {
+    'tenshi/builtin/organization/services/AgencyService.ts': {
+        'from': 'the people of a client who may become its owner: fixed text of the method (tables, joins, fixed statuses); the client, the agency, the page and its size go as parameters',
+    },
+    'tenshi/credits/FreePlanCredits.ts': {
+        'from': 'the free credits of the month: one of two fixed texts of the method (companies or people, by the tenancy mode of the configuration); the date and the owner go as parameters',
+        'covered': 'the free credits of the month: a fixed text of the method that leaves out the clients an agency pays for (on only when agencies are on); nothing of a request',
+        'ownerId === null ? "" : "AND o.id = ? "': 'the free credits of the month: a fixed condition with a placeholder; the owner goes as a parameter',
+        '`SELECT o.id, o.created_date FROM ${from}AND (w.free_until IS NULL OR w.free_until <= ?) `': 'the free credits of the month: the first line of the statement with the fixed FROM above',
+        '`AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.current_owner = o.id) ${covered}${ownerId === null ? "" : "AND o.id = ? "}ORDER BY o.id LIMIT ?`': 'the free credits of the month: the second line, with the fixed fragments above; the owner and the size of the batch go as parameters',
+    },
     'tenshi/builtin/organization/utils/CompanyItems.ts': {
         'columns': '3.1.24: the fixed list of columns of the service that asks (a constant of its file)',
         'table': '3.1.24: one of two names of the code ("ai_tasks" or "report_dashboards", by its type); the space and the person go as parameters',
