@@ -1,6 +1,7 @@
 import ConfigManager from "tenshi/config/ConfigManager";
 import type { Language } from "tenshi/i18n/Languages";
 import { hasText, translate } from "tenshi/i18n/Texts";
+import { projectText } from "tenshi/i18n/ProjectTexts";
 import type { TenshiModuleDefinition } from "tenshi/modules/defineModule";
 import { moduleRegistry } from "tenshi/modules/ModuleRegistry";
 import { metricPeriod } from "tenshi/billing/Periods";
@@ -137,7 +138,9 @@ export function planOptionsOf(language: Language, plans: ReadonlyArray<Pick<Cata
     }
     // The flags of the configuration: a plan may include one of them (isFeatureEnabled), and its DESCRIPTION is what the project wrote
     for (const [name, flag] of Object.entries(ConfigManager.getInstance().getConfig().FEATURE_FLAGS ?? {})) {
-        if (!features.has(name)) features.set(name, { code: name, ...unknown(name, flag.DESCRIPTION || null) });
+        if (features.has(name)) continue;
+        const own = unknown(name, projectText(flag.DESCRIPTION, language, "") || null);
+        features.set(name, { code: name, ...own, name: projectText(flag.NAME, language, "") || own.name });
     }
     for (const plan of plans) {
         for (const code of plan.features) if (!features.has(code)) features.set(code, { code, ...unknown(code) });
