@@ -37,6 +37,16 @@ const ANALYST = 'd4218228-306b-4aba-a282-6702242c2107';
 const STORAGE = path.join(ROOT, '.tmp-test', `storage-review-${run}`);
 const emailOf = (who: string) => `${run}-${who}@example.com`;
 const MISSING_UUID = '00000000-0000-4000-8000-000000000000';
+// Every module, so every request of the Postman collection lands on a route. Before any hook: useAnalystRole() opens the database first,
+// and a module that is off then is not loaded (no tables, no routes) on a database where no suite installed it yet
+config.MODULES.vector = true; config.MODULES.semantic = true; config.MODULES.oauth = true;
+// The routes of the AI credits too (off by default)
+config.MODULES.credits = true;
+// And the admin of the embeddings (off by default; the tests use the fake provider)
+config.MODULES.embeddings = true;
+// And the routes of MCP and of the chat for customers (off by default)
+config.MODULES.mcp = true;
+config.MODULES.customer_chat = true;
 
 describeWithDb('e2e: review of every module route (right role, role without permission, 400, 404)', () => {
     useAnalystRole();
@@ -51,14 +61,6 @@ describeWithDb('e2e: review of every module route (right role, role without perm
         config.FILE_STORAGE.PROVIDER = 'local';
         config.FILE_STORAGE.LOCAL.PATH = STORAGE;
         setFileStorage(null);
-        // Every module, so every request of the Postman collection lands on a route
-        config.MODULES.vector = true; config.MODULES.semantic = true; config.MODULES.oauth = true;
-        // The routes of the AI credits too (off by default)
-        config.MODULES.credits = true;
-        // And the admin of the embeddings (off by default; the tests use the fake provider)
-        config.MODULES.embeddings = true;
-        // And the routes of MCP (off by default)
-        config.MODULES.mcp = true;
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async (options: any) => { sentEmails.push(options); return true; });
         app = await createApp();
 
