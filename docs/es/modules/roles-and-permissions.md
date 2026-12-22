@@ -242,6 +242,25 @@ Un permiso de `defineModule` puede llevar `texts: { en: { name, description }, e
 - **Un rol que creaste** siempre sale como lo escribiste. También uno importado de un `roles.json` de 1.x («Customer»): esas son tus palabras, no las de Tenshi.
 - Los códigos (`admin`, `owner`...) nunca cambian con el idioma: tu código compara códigos, nunca nombres.
 
+#### Miembro o Cliente: un rol, dos nombres
+
+El rol que recibe toda persona nueva (código `client`, nivel 10) tiene el mismo código, los mismos permisos y el mismo nivel en todas partes. Solo cambia la palabra en pantalla, según la forma del SaaS:
+
+| Tu SaaS | Ejemplo | Quién lo tiene | En pantalla | Por qué |
+|---|---|---|---|---|
+| Con empresas (`multi`, B2B) | Un sistema de pedidos para panaderías | Una persona del equipo de una panadería que atiende pedidos y no administra nada | **Miembro** | Trabaja dentro de una empresa. El cliente del SaaS es la empresa, y paga su dueño. |
+| Sin empresas (`single`, B2C) | Una app de recetas | Quien se registra y usa la app | **Cliente** | Usa el SaaS y lo paga por su cuenta. No hay equipo. |
+
+**¿Por qué no «Cliente» dentro de una empresa?** Porque ahí «cliente» ya significa otra cosa:
+
+- en una agencia, un **cliente** es una empresa a la que la agencia atiende (una cafetería que cuida una agencia de marketing);
+- en el chat para tus clientes, un **cliente** es el cliente de tu cliente: alguien que escribe en el sitio de la panadería y no tiene cuenta.
+
+Si una persona del equipo de la agencia leyera «Cliente» junto a su nombre, nadie sabría si es del equipo o una empresa atendida. Por eso, dentro de una empresa, el rol es **Miembro**.
+
+**Lo que nunca cambia:** el código (`client`), sus permisos y su nivel; el código compara códigos, nunca nombres. El super admin, o una empresa con roles propios, puede renombrarlo («Cajero», «Vendedor»): desde ahí se lee como lo escribieron.
+
+
 ### 3.2 Roles por empresa (2.1j)
 
 En modo `multi` con `TENANCY.ORG_CUSTOM_ROLES` encendido, cada empresa puede cambiar **su propia copia** de los roles y crear roles propios. Apagado (el valor por defecto), los miembros trabajan con las plantillas y **no se borra nada**: al encenderlo otra vez vuelven los roles de la empresa.

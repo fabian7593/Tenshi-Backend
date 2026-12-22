@@ -241,6 +241,25 @@ A permission of `defineModule` can carry `texts: { en: { name, description }, es
 - **A role you made** always comes as you wrote it. So does a role imported from a `roles.json` of 1.x ("Customer"): those are your words, not the ones of Tenshi.
 - The codes (`admin`, `owner`...) never change with the language: your code compares codes, never names.
 
+#### Member or Client: one role, two names
+
+The role every new person gets (code `client`, level 10) has the same code, permissions and level everywhere. Only the word on screen changes, with the shape of the SaaS:
+
+| Your SaaS | Example | Who holds it | On screen | Why |
+|---|---|---|---|---|
+| With companies (`multi`, B2B) | An ordering system for bakeries | A person of a bakery's team who takes orders and manages nothing | **Member** | They work inside a company. The customer of the SaaS is the company, and its owner pays. |
+| Without companies (`single`, B2C) | A recipes app | Whoever signs up and uses the app | **Client** | They use the SaaS and pay for it themselves. There is no team. |
+
+**Why not "Client" inside a company?** Because there "client" already means something else:
+
+- in an agency, a **client** is a company the agency serves (a café that a marketing agency looks after);
+- in the chat for your customers, a **client** is your customer's customer: someone who writes on the bakery's site and has no account.
+
+If a person of the agency's team read "Client" next to their name, nobody could tell a person of the team from a company the agency serves. That is why, inside a company, the role is **Member**.
+
+**What never changes:** the code (`client`), its permissions and its level; code compares codes, never names. The super admin, or a company with its own roles, can rename it ("Cashier", "Seller"): from then on it reads as they wrote it.
+
+
 ### 3.2 Roles per company (2.1j)
 
 In `multi` mode with `TENANCY.ORG_CUSTOM_ROLES` on, each company can change **its own copy** of the roles and make roles of its own. Off (the default), the members work with the templates and **nothing is deleted**: turning it on again brings the company's roles back.
