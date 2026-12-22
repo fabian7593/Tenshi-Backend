@@ -9,6 +9,7 @@ import { hashPassword } from '@TenshiJS/utils/encryptionUtils';
 import { User } from '@TenshiJS/entity/User';
 import { Log } from '@TenshiJS/entity/Log';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
+import { Document } from '@TenshiJS/entity/Document';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
@@ -48,6 +49,7 @@ describeWithDb('e2e: the convention of the lists', () => {
 
     afterAll(async () => {
         const ds = await Database.getInstance();
+        await ds.getRepository(Document).delete({ code: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
         await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
@@ -84,6 +86,28 @@ describeWithDb('e2e: the convention of the lists', () => {
         expect(day.body.pagination.total).toBe(3);
         // The wildcards of the client are not wildcards
         expect((await api().get('/User/get_all').query({ q: '%' }).set(as())).body.pagination.total).toBe(0);
+    });
+
+    it('a filter only narrows what the person may see: asking for the rows of somebody else finds nothing', async () => {
+        const ds = await Database.getInstance();
+        const people = await ds.getRepository(User).findBy({ email: Like(`${run}-%`) });
+        const idOf = (name: string) => String(people.find(user => user.email === emailOf(name))!.id);
+        for (const name of ['ana', 'carla']) {
+            await ds.getRepository(Document).save(Object.assign(new Document(), {
+                title: `${name}${run}`, code: `${run}-${name}`, file_name: `${run}-${name}.pdf`, extension: 'pdf', type: 'DOC', id_for_table: 0, user_id: idOf(name),
+            }));
+        }
+        const login = await api().post('/auth/login').set('x-api-key', apiKey).send({ email: emailOf('ana'), password: PASSWORD });
+        const ana = { authorization: `Bearer ${login.body.data.access_token}`, 'x-api-key': apiKey };
+        const titles = async (query: Record<string, string>) => {
+            const answer = await api().get('/Document/get_all').query(query).set(ana);
+            expect(answer.status).toBe(200);
+            return [answer.body.data.length, answer.body.pagination.total, JSON.stringify(answer.body).includes(`carla${run}`)];
+        };
+        expect(await titles({})).toEqual([1, 1, false]);
+        expect(await titles({ user_id: idOf('ana') })).toEqual([1, 1, false]);
+        expect(await titles({ user_id: idOf('carla') })).toEqual([0, 0, false]);
+        expect(await titles({ user_id: idOf('carla'), q: run })).toEqual([0, 0, false]);
     });
 
     it('what the list does not allow is ignored (the same rows as without it) and named in a Warning header', async () => {

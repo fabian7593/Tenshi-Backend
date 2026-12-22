@@ -276,6 +276,7 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
 ### Security
 
 - **The payments of a company are read in its space.** `GET /me/payments` and `/me/payments/:id` in multi-tenant mode reach only the payments of the active company: whoever has `organization.billing` reads all of them (as its receipts), anybody else only their own. Before, a person read the payments they made for every company from any of them, and an admin with `organization.billing` did not see the ones the owner made. ([Payments](docs/en/modules/payments.md))
+- **A filter of a list only narrows what the route allows.** `GET /document/get_all?user_id=<somebody else>` answered the documents of that person: the filter of the client took the place of the condition of the owner over the same column. Both conditions hold now, in every list with `setListQuery()`. ([Lists](docs/en/modules/openapi-and-generator.md))
 
 ## [2.1.0] - 2026-11-30
 
