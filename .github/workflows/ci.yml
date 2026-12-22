@@ -109,8 +109,8 @@ jobs:
 
       - name: End-to-end tests and journeys (MariaDB 11.8)
         run: npm run test:e2e
-        # About 2 minutes; a suite that leaves a handle open must fail fast, not hold the runner
-        timeout-minutes: 20
+        # 12 to 19 minutes on a runner of GitHub; a suite that leaves a handle open must fail, not hold the runner
+        timeout-minutes: 35
 
   # ---------------------------------------------------------------------------------------------
   # DCO: every commit of a pull request is signed off (git commit -s). It only runs git: no service, no account

@@ -72,7 +72,7 @@
         "test": "jest --runInBand",
         "test:unit": "jest --selectProjects unit",
         "test:integration": "jest --selectProjects integration --runInBand",
-        "test:e2e": "jest --selectProjects e2e --runInBand",
+        "test:e2e": "jest --selectProjects e2e --maxWorkers=1 --workerIdleMemoryLimit=1024MB",
         "test:sandbox": "ts-node --transpile-only -r tsconfig-paths/register automation/Sandbox.ts",
         "test:modules": "ts-node --transpile-only -r tsconfig-paths/register automation/TestModules.ts",
         "test:coverage": "jest --runInBand --coverage",

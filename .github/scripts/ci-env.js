@@ -50,6 +50,8 @@ const values = {
     TENSHI__EMAIL__PROVIDER: "log",
     TENSHI__AI__PROVIDER: "ollama",
     TENSHI__AI__PROFILES: "{}",
+    // With no profiles, every tier uses the default model (the check refuses a tier that names a missing profile)
+    TENSHI__AI__TIERS: '{"standard":["default"],"advanced":["default"]}',
     TENSHI__EMBEDDINGS__PROVIDER: "local",
     TENSHI__PAYMENTS__PROVIDERS__FAKE__ENABLED: "false",
     TENSHI__SERVER__RATE_LIMIT__ENABLED: "false",
