@@ -11,9 +11,11 @@ import { importToResponse, uploadToResponse } from "@TenshiJS/builtin/uploads/dt
 
      - export: the uploads (name, size, state), the imports with their reports and the extractions
        (without their text); the files of the finished uploads are documents, exported by the module document;
-     - erase: the rows are deleted in the transaction; after the commit the files go too, the finished ones
-       (whatever they became: a document, a source of the AI, an import) and the pieces of the ones never
-       finished. A file already gone (its document erased it) is not an error.
+     - erase: the rows are deleted in the transaction; after the commit the files go too: the pieces of the
+       ones never finished, and the finished ones of the person (single mode, or sent outside of any company).
+       A finished file sent inside a company is of the company (a source of its AI, its logo, an import): it
+       stays, like in the big SaaS when somebody leaves a workspace. A file already gone (its document erased
+       it) is not an error.
 */
 
 /** tus answers a file that is not there with a 404 (ERRORS.FILE_NOT_FOUND). */
@@ -35,7 +37,8 @@ export const uploadPrivacyHandler: PrivacyHandler = {
     },
 
     async erase({ userId, manager, afterCommit }) {
-        const files = await manager.getRepository(Upload).find({ where: { user_id: userId } });
+        const sent = await manager.getRepository(Upload).find({ where: { user_id: userId } });
+        const files = sent.filter(upload => upload.tenant_id === null || upload.status !== "complete");
         await manager.getRepository(Upload).delete({ user_id: userId });
         await manager.getRepository(DataImport).delete({ user_id: userId });
         await manager.getRepository(TextExtraction).delete({ user_id: userId });

@@ -515,6 +515,17 @@ describeWithDb('e2e D: large files (local folder)', () => {
         await ds.transaction(manager => uploadPrivacyHandler.erase!({ userId: ids.bob, manager, anonymousId: 'x', afterCommit: task => { again.push(task); } }));
         await expect(Promise.all(again.map(task => task()))).resolves.toBeDefined();
         failing.mockRestore();
+
+        // A finished file sent inside a company is of the company (a source of its AI, its logo): it stays
+        const companyId = await uploadWhole('bob', Buffer.from('company file'), { filename: 'catalog.txt' });
+        const company = await rowOf(companyId);
+        await ds.getRepository(Upload).update({ id: company.id }, { tenant_id: 'company-of-bob' });
+        const kept = path.resolve(__dirname, '../..', STORAGE_DIR, company.storage_key);
+        const third: Array<() => Promise<void>> = [];
+        await ds.transaction(manager => uploadPrivacyHandler.erase!({ userId: ids.bob, manager, anonymousId: 'x', afterCommit: task => { third.push(task); } }));
+        for (const task of third) await task();
+        expect(await ds.getRepository(Upload).countBy({ user_id: ids.bob })).toBe(0);
+        expect(fs.existsSync(kept)).toBe(true);
     });
 
     it('runs the cleanup of the module as a scheduled job', async () => {
