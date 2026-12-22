@@ -141,10 +141,15 @@ export default class OrganizationController extends ActionController {
         });
     }
 
-    /** GET /me/organizations: where the user is an active member ("current" marks the one of the token) */
+    /**
+     * GET /me/organizations: where the user is an active member ("current" marks the one of the token). ?on_hold=true adds the companies
+     * that suspended the user, so a screen can say why they cannot enter.
+     */
     async myOrganizations(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) =>
-            httpExec.successAction(await this.companyRows(jwt, viewer.userId, await this.organizations.mine(viewer.userId), this.textLanguage(reqHandler)), ConstMessagesJson.MY_ORGANIZATIONS));
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            const memberships = await this.organizations.mine(viewer.userId, reqHandler.getRequest().query?.on_hold === "true");
+            return httpExec.successAction(await this.companyRows(jwt, viewer.userId, memberships, this.textLanguage(reqHandler)), ConstMessagesJson.MY_ORGANIZATIONS);
+        });
     }
 
     /**

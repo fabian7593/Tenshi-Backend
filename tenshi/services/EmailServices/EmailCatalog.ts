@@ -63,7 +63,7 @@ export const EMAIL_DEFINITIONS: EmailDefinition[] = [
     { id: "accountDeletedEmail", group: "privacy", category: "transactional", sample: NAME },
     { id: "dataExportReadyEmail", group: "privacy", category: "transactional", link: "login", sample: { ...NAME, minutes: "60" } },
     // Organizations
-    { id: "organizationInvitationEmail", group: "organization", category: "transactional", link: "accept_invitation", sample: { ...NAME, token: "sample-token", organization: "Acme Studio", inviter: "Sam Lee", role: "member" } },
+    { id: "organizationInvitationEmail", group: "organization", category: "transactional", link: "accept_invitation", sample: { ...NAME, token: "sample-token", organization: "Acme Studio", place: "Tenshi", inviter: "Sam Lee", role: "Member" } },
     // Billing: the receipt of a payment (the PDF goes attached; sent when PAYMENTS.RECEIPTS.EMAIL is true)
     { id: "paymentReceiptEmail", group: "billing", category: "transactional", box: "number", sample: { ...NAME, number: "R-2026-000123", total: "USD 7.00", date: "2026-01-15", description: "Pro plan (monthly)" } },
     // News: the generic one a project reuses

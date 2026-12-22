@@ -677,6 +677,19 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         const context = await api().get('/me/context').set(as('stranger'));
         expect(context.body.data.branding).toEqual({ display_name: 'Agencia Brand', logo_url: secondUrl, accent_color: '#0369a1', hide_powered_by: true });
 
+        // The invitation names the company the person will enter, and the agency as the place: the sender keeps the name of the brand
+        const sent: any[] = [];
+        const mail = jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async (options: any) => { sent.push(options); return true; });
+        const invited = await api().post('/organization_invitation/add').set(as('stranger')).send({ email: `${run}-guest@example.com`, send_email: true });
+        expect(invited.status).toBe(200);
+        expect(sent[0].fromName).toBe('Agencia Brand');
+        expect(sent[0].subject).toContain(`Carpintería Sur ${run}`);
+        expect(sent[0].subject).not.toContain('Agencia Brand');
+        expect(sent[0].message).toContain(`Carpintería Sur ${run}`);
+        expect(sent[0].message).toContain('Agencia Brand');
+        mail.mockImplementation(async () => true);
+        await sql('DELETE FROM organization_invitations WHERE organization_id = ? AND email = ?', [orgs.W2, `${run}-guest@example.com`]);
+
         // The workspace has a logo of its own: it wins, and the agency logo still serves
         const clientLogo = await uploadWhole(as('stranger'), png(96, 96, 4), 'client.png');
         const ownSet = await api().post('/organization/branding/logo').set(as('stranger')).send({ upload_id: clientLogo });
@@ -906,6 +919,16 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         await inviteAndAccept('agOwner', 'cAdmin');
         await go('agOwner', orgs.A);
 
+        // The list the screen offers has exactly the people the transfer takes: members of the client, nobody of the agency
+        const people = `/organization/clients/${orgs.W4}/possible_owners`;
+        const offered = await api().get(people).set(as('agOwner'));
+        expect(offered.status).toBe(200);
+        expect(offered.body.data.map((person: any) => person.user_id).sort()).toEqual([ids.cOwner, ids.cAdmin].sort());
+        fits(offered.body, '/organization/clients/{id}/possible_owners', 'get');
+        // Only who may hand it over sees it, and never the people of the client of another agency
+        expect((await api().get(people).set(as('agAdmin'))).status).toBe(403);
+        expect((await api().get(people).set(as('bOwner'))).status).toBe(404);
+
         // An account that is not a member and an email without an account get the very same answer
         const stranger = await send({ email: emailOf('cPerson') });
         const unknown = await send({ email: `${run}-nobody-at-all@example.com` });
@@ -1002,5 +1025,44 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         await relogin('agAdmin');
         expect((await enter('agAdmin', orgs.W3)).status).toBe(403);
         expect((await api().delete(`/organization/agency_rules?agency_role=${ADMIN}`).set(as('agOwner'))).status).toBe(404);
+    });
+
+    it('a person who leaves the agency loses the clients they were assigned to: coming back does not open them again', async () => {
+        shape(true, 'parent');
+        const assignments = `/organization/clients/${orgs.W3}/assignments`;
+        const assigned = await api().post(assignments).set(as('agOwner')).send({ user_id: ids.agMember });
+        expect(assigned.body.data.map((person: any) => person.user_id)).toContain(ids.agMember);
+        await relogin('agMember');
+        expect((await enter('agMember', orgs.W3)).status).toBe(200);
+
+        const [row] = await sql('SELECT id FROM organization_members WHERE organization_id = ? AND user_id = ?', [orgs.A, ids.agMember]);
+        expect((await api().delete(`/organization_member/delete?id=${row.id}`).set(as('agOwner'))).status).toBe(200);
+        expect((await api().get(assignments).set(as('agOwner'))).body.data.map((person: any) => person.user_id)).not.toContain(ids.agMember);
+
+        await relogin('agMember');
+        await inviteAndAccept('agOwner', 'agMember');
+        expect((await enter('agMember', orgs.W3)).status).toBe(403);
+    });
+
+    it('a role of the agency that is deleted takes its rule with it', async () => {
+        shape(true, 'parent');
+        const before = config.TENANCY.ORG_CUSTOM_ROLES;
+        config.TENANCY.ORG_CUSTOM_ROLES = true;
+        const code = `${run}-desk`;
+        try {
+            const make = () => api().post('/organization_role/add').set(as('agOwner')).send({ code, name: 'Desk', level: 20 });
+            const rules = async () => (await api().get('/organization/agency_rules').set(as('agOwner'))).body.data.map((rule: any) => rule.agency_role);
+            expect((await make()).status).toBe(200);
+            expect((await putRule('agOwner', { agency_role: code, client_role: MEMBER, scope: 'all' })).status).toBe(200);
+            expect(await rules()).toContain(code);
+            expect((await api().delete(`/organization_role/delete?code=${code}`).set(as('agOwner'))).status).toBe(200);
+            expect(await rules()).not.toContain(code);
+            // A new role with the same code starts without access to the clients
+            expect((await make()).status).toBe(200);
+            expect(await rules()).not.toContain(code);
+        } finally {
+            config.TENANCY.ORG_CUSTOM_ROLES = before;
+            await sql('DELETE FROM roles WHERE organization_id = ? AND code = ?', [orgs.A, code]);
+        }
     });
 });

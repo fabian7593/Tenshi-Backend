@@ -205,7 +205,7 @@ describeWithDb('e2e: branding of the company (basic and white label)', () => {
         expect((await api().get('/app/capabilities').set('x-api-key', apiKey)).body.data.saas.org_branding).toBe('basic');
         const read = await api().get('/organization/branding').set(as('ownerA'));
         expect(read.status).toBe(200);
-        expect(read.body.data).toEqual(expect.objectContaining({ mode: 'basic', level: 'basic', applied: true, plan: PLAN_WL, display_name: null, accent_color: null, logo: null, hide_powered_by: false }));
+        expect(read.body.data).toEqual(expect.objectContaining({ mode: 'basic', level: 'basic', applied: true, plan: PLAN_WL, plan_name: `Plan ${PLAN_WL}`, display_name: null, accent_color: null, logo: null, hide_powered_by: false }));
         fits(read.body, '/organization/branding', 'get');
 
         const changed = await putBranding('ownerA', { display_name: '  Café Ñandú  ', accent_color: '#0369A1' });
@@ -505,5 +505,12 @@ describeWithDb('e2e: branding of the company (basic and white label)', () => {
         // ?id= of another company is ignored: the one of the token is read
         const read = await api().get(`/organization/branding?id=${orgs.A}`).set(as('ownerB'));
         expect(read.body.data.name).toContain(` B ${run}`);
+        // An id of another company in the body is ignored too: the change lands on the company of the token, never on the other one
+        const before = (await api().get('/organization/branding').set(as('ownerA'))).body.data.display_name;
+        const foreign = await api().put(`/organization/branding?id=${orgs.A}`).set(as('ownerB')).send({ id: orgs.A, organization_id: orgs.A, display_name: `Foreign ${run}` });
+        expect(foreign.status).toBe(200);
+        expect(foreign.body.data.name).toContain(` B ${run}`);
+        expect((await api().get('/organization/branding').set(as('ownerA'))).body.data.display_name).toBe(before);
+        await api().put('/organization/branding').set(as('ownerB')).send({ display_name: null });
     });
 });

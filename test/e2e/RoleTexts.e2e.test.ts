@@ -102,10 +102,10 @@ describeWithDb('e2e: the texts of the roles', () => {
     });
 
     it('a role of Tenshi comes in the language of the request, in the list, in the detail and in the old list', async () => {
-        expect(textOf(await read(`/roles/${TEAM}`, 'root', 'pt-BR'))).toEqual({ name: 'Cliente', description: 'A função das contas que se cadastram.' });
+        expect(textOf(await read(`/roles/${TEAM}`, 'root', 'pt-BR'))).toEqual({ name: 'Membro', description: 'Usa o aplicativo dentro de uma empresa, sem gerenciá-la. Também é a função de toda conta que se cadastra.' });
         const byLanguage = async (language: string) => (await read('/roles?size=100', 'root', language)).find((role: any) => role.code === TEAM).name;
-        expect([await byLanguage('ja'), await byLanguage('zh-CN'), await byLanguage('en')]).toEqual(['クライアント', '客户', 'Client']);
-        expect((await read('/role/get_all?size=100', 'root', 'ja')).find((role: any) => role.code === TEAM).name).toBe('クライアント');
+        expect([await byLanguage('ja'), await byLanguage('zh-CN'), await byLanguage('en')]).toEqual(['メンバー', '成员', 'Member']);
+        expect((await read('/role/get_all?size=100', 'root', 'ja')).find((role: any) => role.code === TEAM).name).toBe('メンバー');
     });
 
     it('the person reads the name of their own role in their language: the session, the permissions, their companies and the console', async () => {
@@ -114,7 +114,7 @@ describeWithDb('e2e: the texts of the roles', () => {
         const [company] = await read('/me/organizations', 'owner', 'pt-BR');
         expect(company.role_name).toBe('Proprietário da empresa');
         expect((await read(`/organization/console/${company.organization_id}/members`, 'root', 'zh-CN'))[0].role_name).toBe('公司所有者');
-        expect(textOf(await read(`/organization_role/get?code=${OWNER}`, 'owner', 'en')).name).toBe('Organization owner');
+        expect(textOf(await read(`/organization_role/get?code=${OWNER}`, 'owner', 'en')).name).toBe('Company owner');
     });
 
     it('the copy of a company keeps the texts of Tenshi until the company writes one, and reset brings them back', async () => {
@@ -122,24 +122,24 @@ describeWithDb('e2e: the texts of the roles', () => {
         const teamIn = async (language: string) => (await read('/organization_role/get_all', 'owner', language)).find((role: any) => role.code === TEAM);
 
         // The form sends back the name it showed: only the permissions change
-        const copy = await edit('es', { name: 'Cliente', permissions: ['organization.member_read'] });
-        expect(copy.body.data).toEqual(expect.objectContaining({ kind: 'customized', name: 'Cliente', permission_count: 1 }));
-        expect((await teamIn('ja')).name).toBe('クライアント');
+        const copy = await edit('es', { name: 'Miembro', permissions: ['organization.member_read'] });
+        expect(copy.body.data).toEqual(expect.objectContaining({ kind: 'customized', name: 'Miembro', permission_count: 1 }));
+        expect((await teamIn('ja')).name).toBe('メンバー');
 
         expect((await edit('es', { name: 'Alumno' })).body.data.name).toBe('Alumno');
         for (const language of ['ja', 'en', 'es']) {
-            expect(textOf(await teamIn(language))).toEqual({ name: 'Alumno', description: 'El rol de las cuentas que se registran.' });
+            expect(textOf(await teamIn(language))).toEqual({ name: 'Alumno', description: 'Usa la aplicación dentro de una empresa, sin administrarla. También es el rol de toda cuenta que se registra.' });
         }
         const reset = await api().post(`/organization_role/reset?code=${TEAM}`).set(as('owner', 'pt-BR'));
-        expect(reset.body.data).toEqual(expect.objectContaining({ kind: 'template', name: 'Cliente' }));
-        expect((await teamIn('zh-CN')).name).toBe('客户');
+        expect(reset.body.data).toEqual(expect.objectContaining({ kind: 'template', name: 'Membro' }));
+        expect((await teamIn('zh-CN')).name).toBe('成员');
     });
 
     it('a role the platform renames comes as it was written in every language, for every company', async () => {
         const put = (body: object) => api().put(`/roles/${TEAM}`).set(as('root', 'en')).send(body);
         // The same text (or the one of another language) is not a change, whatever else the form sends
-        expect((await put({ name: 'クライアント', level: 11 })).body.data).toEqual(expect.objectContaining({ name: 'Client', level: 11 }));
-        expect((await read(`/roles/${TEAM}`, 'root', 'es')).name).toBe('Cliente');
+        expect((await put({ name: 'メンバー', level: 11 })).body.data).toEqual(expect.objectContaining({ name: 'Member', level: 11 }));
+        expect((await read(`/roles/${TEAM}`, 'root', 'es')).name).toBe('Miembro');
 
         expect((await put({ name: 'Student', description: 'Who takes a course' })).status).toBe(200);
         for (const language of ['pt-BR', 'ja']) {

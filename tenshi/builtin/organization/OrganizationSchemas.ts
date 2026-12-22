@@ -81,7 +81,7 @@ export const CONSOLE_MEMBER = namedSchema("ConsoleMember", {
 /** A row of GET /me/organizations. */
 export const MY_ORGANIZATION = namedSchema("MyOrganization", {
     type: "object",
-    required: ["organization_id", "name", "role_code", "role_name", "last_used_at", "current", "status", "suspended_reason", "kind", "agency", "paused"],
+    required: ["organization_id", "name", "role_code", "role_name", "last_used_at", "current", "status", "suspended_reason", "kind", "agency", "paused", "on_hold"],
     properties: {
         organization_id: text(),
         status: { type: "string", enum: ["active", "suspended"], description: "suspended: the platform stopped the company; it is listed so the person knows why they cannot enter, but switching into it answers 403 organization_suspended" },
@@ -98,6 +98,7 @@ export const MY_ORGANIZATION = namedSchema("MyOrganization", {
         agency: { type: ["object", "null"], required: ["id", "name"], properties: { id: text(), name: text() },
                   description: "The agency of a client workspace (only with kind client); null otherwise" },
         paused: { type: "boolean", description: "2.1p: a paused client workspace: it is listed, but switching into it answers 409 workspace_paused" },
+        on_hold: { type: "boolean", description: "The company suspended this person: listed only with ?on_hold=true (always false without it), and switching into it answers 403 not_member" },
     },
 });
 
@@ -166,6 +167,21 @@ export const INVITATION_ACCEPTED = namedSchema("OrganizationInvitationAccepted",
     properties: { organization_id: text(), role_code: text() },
 });
 
+/** POST /public/invitation: what a link says before joining. */
+export const INVITATION_PREVIEW = namedSchema("OrganizationInvitationPreview", {
+    type: "object",
+    required: ["id", "organization_name", "agency_name", "role_name", "email_hint", "status", "expires_at"],
+    properties: {
+        id: { type: "integer", description: "The same id as in GET /me/invitations" },
+        organization_name: text("The company the person joins"),
+        agency_name: maybeText("The agency that manages it, when it is a client workspace"),
+        role_name: maybeText(ROLE_IN_LANGUAGE),
+        email_hint: text("The invited email with its name hidden (n***@example.com)"),
+        status: { type: "string", enum: ["pending", "accepted", "expired", "canceled"] },
+        expires_at: date(),
+    },
+});
+
 /** One invitation waiting for the account (GET /me/invitations): the names a person needs to decide, never the token. */
 export const MY_INVITATION = namedSchema("MyInvitation", {
     type: "object",
@@ -228,7 +244,7 @@ export const CLOSE_UNDO = namedSchema("OrganizationCloseUndo", {
 /** A role of the active organization (GET /organization_role/get_all, get and every change answer it). */
 export const COMPANY_ROLE = namedSchema("OrganizationRole", {
     type: "object",
-    required: ["code", "name", "description", "level", "kind", "based_on", "assignable", "editable", "in_effect", "permission_count", "members_count"],
+    required: ["code", "name", "description", "level", "kind", "based_on", "based_on_name", "assignable", "editable", "in_effect", "permission_count", "members_count"],
     properties: {
         code: text(),
         name: text(ROLE_IN_LANGUAGE),
@@ -236,6 +252,7 @@ export const COMPANY_ROLE = namedSchema("OrganizationRole", {
         level: { type: "integer" },
         kind: { type: "string", enum: ["template", "customized", "own"], description: "template: the platform's; customized: the company's copy of a template; own: made by the company" },
         based_on: maybeText("The template a copy comes from"),
+        based_on_name: maybeText("The name of that template, in the language of the request; null for a role that is not a copy"),
         assignable: { type: "boolean", description: "The company can give it to members and in invitations" },
         editable: { type: "boolean", description: "The caller may edit it (switch on, and the role is below the caller's level)" },
         in_effect: { type: "boolean", description: "false: the switch TENANCY.ORG_CUSTOM_ROLES is off and the members work with the template" },
@@ -391,12 +408,13 @@ export const DOMAIN_VERIFICATION = namedSchema("OrganizationDomainVerification",
 /** GET and PUT /organization/branding, and the logo routes: what the company saved, what applies now and the limits. */
 export const ORGANIZATION_BRANDING = namedSchema("OrganizationBranding", {
     type: "object",
-    required: ["mode", "level", "applied", "plan", "features", "name", "display_name", "accent_color", "hide_powered_by", "slug", "logo", "on_accent", "custom_domain", "limits", "logo_uploads_available"],
+    required: ["mode", "level", "applied", "plan", "plan_name", "features", "name", "display_name", "accent_color", "hide_powered_by", "slug", "logo", "on_accent", "custom_domain", "limits", "logo_uploads_available"],
     properties: {
         mode: { type: "string", enum: ["basic", "white_label"], description: "TENANCY.ORG_BRANDING (the routes answer 404 branding_off when it is off)" },
         level: { type: "string", enum: ["none", "basic", "white_label"], description: "What applies to this company now: the switch and its plan together. none: the plan does not include the feature (what it saved is kept, not applied)" },
         applied: { type: "boolean", description: "level is not none" },
         plan: maybeText("The plan of the company (null without the module billing)"),
+        plan_name: maybeText("The name of that plan in the language of the person: show this, never the code (null without the module billing)"),
         features: BRANDING_FEATURES,
         name: text("The name of the company"),
         display_name: maybeText("The name it shows when it differs from its name"),

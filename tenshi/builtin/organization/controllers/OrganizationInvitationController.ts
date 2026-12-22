@@ -15,7 +15,7 @@ import { InvitationDelivery, InvitationService } from "@TenshiJS/builtin/organiz
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
 import {
-    invitationIdParam, parseInvitation, parseInvitationResend, parseInvitationToken, rowIdOf,
+    OrganizationRuleError, invitationIdParam, parseInvitation, parseInvitationResend, parseInvitationToken, rowIdOf,
 } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /** The language of the person who asks (Accept-Language), for the email of an invitation; null when the request names none. */
@@ -91,6 +91,19 @@ export default class OrganizationInvitationController extends ActionController {
             const names = await this.rows.namesOf([invitation.invited_by]);
             return httpExec.successAction((await hideAgencyAuthors(currentOrganizationId(), [adapter.entityToResponse(invitation, adapter.nameOf(names, invitation))]))[0], ConstMessagesJson.ORGANIZATION_INVITATION_REVOKED);
         });
+    }
+
+    /** POST /public/invitation { token }: no JWT; what the invitation of that link says (404 when it opens nothing) */
+    async preview(reqHandler: RequestHandler): Promise<any> {
+        const httpExec = this.httpExec(reqHandler);
+        try {
+            const token = parseInvitationToken((reqHandler.getAdapter() as OrganizationInvitationDTO).entityFromPutBody());
+            const invitation = await this.invitations.preview(token, this.textLanguage(reqHandler));
+            if (invitation === null) throw new OrganizationRuleError("not_found", "The invitation does not exist");
+            return httpExec.successAction(invitation, ConstMessagesJson.INVITATION_PREVIEW);
+        } catch (error) {
+            return this.answerError(reqHandler, error);
+        }
     }
 
     /** POST /organization_invitation/accept { token }: the logged-in user joins (its email must be the invited one) */

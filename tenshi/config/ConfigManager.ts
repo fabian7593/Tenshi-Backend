@@ -2566,6 +2566,8 @@ export const SECURITY_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(
     // 2.1q: the brand of a company by its custom domain, and whether that domain may get an HTTPS certificate (the API key still applies)
     "/public/branding/by-domain",
     "/public/tls/allowed",
+    // What an invitation says before signing in: the token of its link is the proof (the API key still applies)
+    "/public/invitation",
     // The link of the email of a change of email (POST /me/email): the token of the link is the proof
     "/me/email/confirm/:token",
     // The links of the emails of news (unsubscribe in one click, RFC 8058; the signed token is the proof) and the

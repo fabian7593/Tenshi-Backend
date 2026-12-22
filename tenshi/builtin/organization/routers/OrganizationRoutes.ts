@@ -72,7 +72,7 @@ class OrganizationRoutes extends GenericRoutes {
             query: { kind: { type: "string", enum: ["standard", "agency", "client"], description: "Only the companies of this kind" } },
             paged: true, response: { type: "array", items: ORGANIZATION_LIST_ROW },
             responseExample: [{ ...orgExample, members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", seats: null, credit_balance: 120,
-                                owner: { id: orgExample.created_by, name: "Example Owner", email: "owner@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false }],
+                                owner: { id: orgExample.created_by, name: "Example Owner", email: "owner@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false, on_hold: false }],
         });
         this.describe("post", `${base}/add`, { summary: "Create an organization (its creator becomes its owner)", response: ORGANIZATION, responseExample: orgExample });
         this.describe("put", `${base}/edit`, {
@@ -85,10 +85,12 @@ class OrganizationRoutes extends GenericRoutes {
             summary: "The organizations where the user is an active member",
             description: "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only. " +
                 "kind (agency, client or standard) and agency say what kind of company it is for this person; when any is agency the web also calls GET /me/client_workspaces. " +
-                "paused: a paused client workspace (switching into it answers 409 workspace_paused).",
+                "paused: a paused client workspace (switching into it answers 409 workspace_paused). With on_hold=true the companies that suspended this person come at the end, " +
+                "with on_hold: true: for a screen that says why they cannot enter, never a way in.",
+            query: { on_hold: { type: "boolean", description: "true: also the companies that suspended this person" } },
             response: { type: "array", items: MY_ORGANIZATION },
             responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "owner", role_name: "Owner", last_used_at: "2026-12-01T09:00:00.000Z", current: true,
-                                status: "active", suspended_reason: null, kind: "agency", agency: null, paused: false }],
+                                status: "active", suspended_reason: null, kind: "agency", agency: null, paused: false, on_hold: false }],
         });
         this.describe("get", `/me/organizations/by-domain`, {
             summary: "The organizations of the user that open at a host (a custom domain)",
@@ -99,7 +101,7 @@ class OrganizationRoutes extends GenericRoutes {
             query: { host: { type: "string", description: "The host of the request (app.acme.com)" } }, queryRequired: ["host"],
             response: { type: "array", items: MY_ORGANIZATION },
             responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "member", role_name: "Member", last_used_at: "2026-12-01T09:00:00.000Z", current: true,
-                                status: "active", suspended_reason: null, kind: "standard", agency: null, paused: false }],
+                                status: "active", suspended_reason: null, kind: "standard", agency: null, paused: false, on_hold: false }],
         });
         this.describe("delete", `${base}/delete`, {
             summary: "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",

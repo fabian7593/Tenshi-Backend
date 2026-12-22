@@ -1,3 +1,4 @@
+import { EntityManager } from "typeorm";
 import { config } from "@TenshiJS/index";
 import { ConstMessagesJson, ConstTemplate } from "@TenshiJS/consts/Const";
 import { Organization } from "@TenshiJS/entity/Organization";
@@ -13,6 +14,7 @@ import { companyLink, emailLink } from "@TenshiJS/services/EmailServices/EmailLi
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { displayName, sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
 import { roleNameIn } from "@TenshiJS/rbac/RoleTexts";
+import { resolveBrand } from "@TenshiJS/services/EmailServices/Layout/EmailBrand";
 import { Language } from "@TenshiJS/i18n/Languages";
 import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { OrganizationInvitationRepository, OrganizationMemberRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
@@ -21,6 +23,7 @@ import { MemberService } from "@TenshiJS/builtin/organization/services/MemberSer
 import { OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { OrganizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { isAgencyTeamOf } from "@TenshiJS/tenancy/AgencyAccess";
+import { InvitationState, invitationState } from "@TenshiJS/builtin/organization/utils/InvitationState";
 import { assertSeatFree } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
@@ -48,6 +51,21 @@ const notFound = () => organizationRule("not_found", ConstMessagesJson.INVITATIO
 
 /** An email as the invitations keep it: trimmed and in lower case. */
 const normalizedEmail = (email: unknown): string => String(email ?? "").trim().toLowerCase();
+
+/** "ana@example.com" as "a***@example.com": enough for its owner to know which account to use, and no more for anybody else. */
+export const emailHint = (email: string): string => `${email.slice(0, 1)}***${email.slice(email.lastIndexOf("@"))}`;
+
+/** What the link of an invitation says before joining (POST /public/invitation). */
+export interface InvitationPreview {
+    id: number;
+    organization_name: string;
+    /** The agency that manages it, when the company is a client workspace. */
+    agency_name: string | null;
+    role_name: string | null;
+    email_hint: string;
+    status: InvitationState;
+    expires_at: Date;
+}
 
 /** One invitation of GET /me/invitations: what a person needs to decide, never the token. */
 export interface MyInvitation {
@@ -92,6 +110,17 @@ export class InvitationService {
         return member !== null && member.status !== "removed";
     }
 
+    /**
+     * One invitation at a time for each email: a second one would hold another seat and leave two links that work (send the first one again
+     * instead). Call it inside the transaction that makes the invitation: it locks the row of the company, so a double click makes one.
+     */
+    private async assertNotInvited(manager: EntityManager, organizationId: string, email: string): Promise<void> {
+        await manager.query("SELECT id FROM organizations WHERE id = ? FOR UPDATE", [organizationId]);
+        if (await this.invitations.hasPending(organizationId, email)) {
+            throw organizationRule("already_invited", ConstMessagesJson.INVITED_ALREADY_INVITED);
+        }
+    }
+
     /** POST /organization_invitation/add: the invitation, its token (shown only now), its link and the email. */
     async invite(actor: RoleActor, organizationId: string, input: { email: string; roleCode: string | null; sendEmail: boolean },
                  context: EventContext, language: string | null): Promise<InvitationDelivery> {
@@ -107,7 +136,9 @@ export class InvitationService {
         const { token, expiresAt } = this.newToken();
         const invitation: OrganizationInvitation = await withTransaction(() => runWithTenant(organizationId, async () => {
             // The plan limit of members (active + pending invitations): checked with the row of the company locked
-            await assertSeatFree(await this.members.getEntityManager(), organizationId, 1);
+            const manager = await this.members.getEntityManager();
+            await this.assertNotInvited(manager, organizationId, input.email);
+            await assertSeatFree(manager, organizationId, 1);
             const saved = await this.invitations.add({
                 email: input.email, role_code: roleCode, token_hash: sha256Hex(token), status: "pending",
                 expires_at: expiresAt, last_sent_at: new Date(), invited_by: actor.userId,
@@ -145,7 +176,9 @@ export class InvitationService {
             }
             // An expired invitation sent again holds a seat again; one still pending already has it
             if (new Date(current.expires_at).getTime() <= Date.now() || current.status !== "pending") {
-                await assertSeatFree(await this.members.getEntityManager(), organizationId, 1);
+                const manager = await this.members.getEntityManager();
+                await this.assertNotInvited(manager, organizationId, current.email);
+                await assertSeatFree(manager, organizationId, 1);
             }
             const count = Number(current.resend_count) + 1;
             await this.invitations.update(current.id, {
@@ -169,12 +202,20 @@ export class InvitationService {
             this.users.findById(inviterId, true),
             this.users.findByOptions(true, false, { where: { email: invitation.email } }),
         ]);
-        // 2.1l.1: with branding the email says the name the company shows; with white label it also comes in that name (the address is the same)
-        const [shownName, senderName] = await Promise.all([this.branding.nameShownOf(organization), this.branding.senderNameOf(organization.id)]);
+        // 2.1l.1: with branding the email says the name the company shows; with white label it also comes in that name (the address is the same).
+        // The client of an agency reads the name of the company it will enter, and the agency as the place where it is
+        const [names, senderName, role] = await Promise.all([
+            this.branding.invitationNamesOf(organization), this.branding.senderNameOf(organization.id),
+            getPermissionService().roleOf(invitation.role_code, organization.id),
+        ]);
+        const emailLanguage = pickLanguage(invited?.language, language);
         const emailSent = await sendAccountEmail(
-            { email: invitation.email, language: pickLanguage(invited?.language, language), first_name: invited?.first_name, last_name: invited?.last_name },
+            { email: invitation.email, language: emailLanguage, first_name: invited?.first_name, last_name: invited?.last_name },
             ConstTemplate.ORGANIZATION_INVITATION_EMAIL,
-            { token, url: acceptUrl, organization: shownName, inviter: inviter ? (displayName(inviter) || inviter.email) : "", role: invitation.role_code },
+            {
+                token, url: acceptUrl, organization: names.company, place: names.agency ?? resolveBrand().name,
+                inviter: inviter ? (displayName(inviter) || inviter.email) : "", role: roleNameIn(role, emailLanguage) ?? "",
+            },
             senderName);
         return { acceptUrl, emailSent };
     }
@@ -233,6 +274,28 @@ export class InvitationService {
             }
             return this.join(invitation, user.id, user.email, context);
         });
+    }
+
+    /**
+     * POST /public/invitation: what the invitation of [token] says, so the person knows which company they join, with which account, and
+     * whether the link still works, before signing in. The token is the proof (the email says the same); null when it opens nothing: a link
+     * replaced by a newer one, or a company that is closed.
+     */
+    async preview(token: string, language: Language): Promise<InvitationPreview | null> {
+        const invitation = await this.invitations.findByTokenHash(sha256Hex(token));
+        if (invitation === null) return null;
+        const organization = await this.organizations.liveOrganization(invitation.organization_id).catch(error => {
+            if (error instanceof OrganizationRuleError) return null; // A closed company
+            throw error;
+        });
+        if (organization === null) return null;
+        const [names, role] = await Promise.all([
+            this.branding.invitationNamesOf(organization), getPermissionService().roleOf(invitation.role_code, organization.id),
+        ]);
+        return {
+            id: Number(invitation.id), organization_name: names.company, agency_name: names.agency, role_name: roleNameIn(role, language) ?? null,
+            email_hint: emailHint(invitation.email), status: invitationState(invitation), expires_at: new Date(invitation.expires_at),
+        };
     }
 
     /** POST /organization_invitation/accept: [userId] (whose email is [email]) joins with the token [token]. */

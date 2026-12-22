@@ -3,9 +3,11 @@
     "super_admin.description": "常にすべての権限を持ちます。ロール、権限、ほかの管理者を管理します。",
     "admin.name": "管理者",
     "admin.description": "スーパー管理者の下でアプリケーションを管理します。",
-    "admin.organization.description": "会社のメンバー、招待、ロール、請求、設定を管理します。",
+    "admin.organization.description": "会社のメンバー、招待、請求、設定を管理します。オーナーはロールの編集も許可できます。",
     "client.name": "クライアント",
     "client.description": "登録したアカウントに割り当てられるロールです。",
+    "client.organization.name": "メンバー",
+    "client.organization.description": "会社の中でアプリを使います。会社の管理はしません。登録したすべてのアカウントのロールでもあります。",
     "owner.name": "会社のオーナー",
-    "owner.description": "会社のオーナーです。クライアントの権限に加えて、メンバー、招待、設定を管理します。"
+    "owner.description": "会社のオーナーです。メンバーの権限に加えて、メンバー、招待、設定を管理します。"
 }

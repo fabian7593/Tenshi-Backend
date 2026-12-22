@@ -3,9 +3,11 @@
     "super_admin.description": "Todos los permisos, siempre. Administra los roles, los permisos y a los demás administradores.",
     "admin.name": "Administrador",
     "admin.description": "Administra la aplicación, por debajo del super admin.",
-    "admin.organization.description": "Administra una empresa: sus miembros, invitaciones, roles, facturación y configuración.",
+    "admin.organization.description": "Administra una empresa: sus miembros, invitaciones, facturación y configuración. El dueño también puede dejarle editar los roles.",
     "client.name": "Cliente",
     "client.description": "El rol de las cuentas que se registran.",
+    "client.organization.name": "Miembro",
+    "client.organization.description": "Usa la aplicación dentro de una empresa, sin administrarla. También es el rol de toda cuenta que se registra.",
     "owner.name": "Dueño de la empresa",
-    "owner.description": "Es el dueño de una empresa: puede lo mismo que un cliente y además administra sus miembros, invitaciones y configuración."
+    "owner.description": "Es el dueño de una empresa: puede lo mismo que un miembro y además administra sus miembros, invitaciones y configuración."
 }

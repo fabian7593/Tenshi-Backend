@@ -26,12 +26,17 @@ export interface RoleText {
 /** A role as its texts need it. */
 type RoleWithTexts = Pick<RoleInfo, "name" | "description" | "textsKey">;
 
-/** The texts Tenshi ships for the role [key] in [language]. The admin manages the application (single) or a company (multi-tenant). */
+/**
+ * The texts that read differently where there are companies: the admin manages a company (not the application), and the role of the accounts
+ * that register is a member of it (in a SaaS of accounts alone, a client).
+ */
+const IN_COMPANIES: Partial<Record<SystemRoleKey, ReadonlyArray<keyof RoleText>>> = { admin: ["description"], client: ["name", "description"] };
+
+/** The texts Tenshi ships for the role [key] in [language], as they read in a SaaS of accounts alone (single) or with companies (multi). */
 export function factoryRoleText(key: SystemRoleKey, language: Language, mode: "single" | "multi" = tenancyMode()): RoleText {
-    return {
-        name: say(language, `${key}.name`),
-        description: say(language, key === "admin" && mode === "multi" ? "admin.organization.description" : `${key}.description`),
-    };
+    const text = (field: keyof RoleText) =>
+        say(language, mode === "multi" && IN_COMPANIES[key]?.includes(field) ? `${key}.organization.${field}` : `${key}.${field}`);
+    return { name: text("name"), description: text("description") };
 }
 
 /** The name and the description of [role] for a person who reads [language]. */

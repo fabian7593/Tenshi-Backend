@@ -3,9 +3,11 @@
     "super_admin.description": "Todas as permissões, sempre. Gerencia as funções, as permissões e os outros administradores.",
     "admin.name": "Administrador",
     "admin.description": "Gerencia o aplicativo, abaixo do superadministrador.",
-    "admin.organization.description": "Gerencia uma empresa: seus membros, convites, funções, cobrança e configurações.",
+    "admin.organization.description": "Gerencia uma empresa: seus membros, convites, cobrança e configurações. O proprietário também pode permitir que edite as funções.",
     "client.name": "Cliente",
     "client.description": "A função das contas que se cadastram.",
+    "client.organization.name": "Membro",
+    "client.organization.description": "Usa o aplicativo dentro de uma empresa, sem gerenciá-la. Também é a função de toda conta que se cadastra.",
     "owner.name": "Proprietário da empresa",
-    "owner.description": "É o proprietário de uma empresa: pode tudo o que um cliente pode e também gerencia os membros, os convites e as configurações."
+    "owner.description": "É o proprietário de uma empresa: pode tudo o que um membro pode e também gerencia os membros, os convites e as configurações."
 }

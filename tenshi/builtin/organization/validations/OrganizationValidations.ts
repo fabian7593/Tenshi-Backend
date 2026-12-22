@@ -18,6 +18,7 @@ export type OrganizationRuleCode =
     | "not_found"             // 404: also a row of another organization (never says that it exists)
     | "not_member"            // 403: no active membership in that organization
     | "already_member"        // 409
+    | "already_invited"       // 409: that email has an invitation of the company that can still be accepted
     | "organization_closed"   // 409
     | "organization_suspended" // 403: the company is suspended by the platform (switching into it)
     | "invitation_organization_suspended" // 409 (data.reason organization_suspended): the invitation is for a company that is suspended

@@ -371,11 +371,27 @@ export class OrganizationInvitationRepository extends GenericRepository {
         return Number(rows[0]?.total ?? 0);
     }
 
+    /** Whether [organizationId] has an invitation for [email] that can still be accepted. */
+    async hasPending(organizationId: string, email: string): Promise<boolean> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT id FROM organization_invitations WHERE organization_id = ? AND email = ? AND status = 'pending' AND expires_at > ? AND is_deleted = 0 LIMIT 1",
+            [organizationId, email, new Date()]);
+        return rows.length > 0;
+    }
+
     /** The invitation [id] of ANY organization, locked until the commit; or null. */
     async lockById(id: number): Promise<OrganizationInvitation | null> {
         const manager = await this.getEntityManager();
         const rows = await manager.query(
             "SELECT * FROM organization_invitations WHERE id = ? AND is_deleted = 0 LIMIT 1 FOR UPDATE", [id]);
+        return rows.length > 0 ? Object.assign(new OrganizationInvitation(), rows[0]) : null;
+    }
+
+    /** The invitation of the token hash [tokenHash] in ANY organization, only to read it; or null. */
+    async findByTokenHash(tokenHash: string): Promise<OrganizationInvitation | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT * FROM organization_invitations WHERE token_hash = ? AND is_deleted = 0 LIMIT 1", [tokenHash]);
         return rows.length > 0 ? Object.assign(new OrganizationInvitation(), rows[0]) : null;
     }
 

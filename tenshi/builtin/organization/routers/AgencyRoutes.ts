@@ -2,7 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import AgencyController from "@TenshiJS/builtin/organization/controllers/AgencyController";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import {
-    AGENCY_ACCESS, AGENCY_LEFT, AGENCY_RULE, CLIENT_ASSIGNMENT, CLIENT_OVERVIEW, CLIENT_WORKSPACE, ENTERABLE_CLIENT,
+    AGENCY_ACCESS, AGENCY_LEFT, AGENCY_RULE, CLIENT_ASSIGNMENT, CLIENT_OVERVIEW, CLIENT_WORKSPACE, ENTERABLE_CLIENT, POSSIBLE_OWNER,
 } from "@TenshiJS/builtin/organization/AgencySchemas";
 
 /**
@@ -19,6 +19,7 @@ import {
  *   GET    /organization/clients/:id/assignments      the people assigned to a workspace                             (organization.client_read)
  *   POST   /organization/clients/:id/assignments      { user_id }                                                    (organization.client_manage)
  *   DELETE /organization/clients/:id/assignments?user_id=                                                            (organization.client_manage)
+ *   GET    /organization/clients/:id/possible_owners  the people of the client it can be handed over to              (organization.client_transfer)
  *   POST   /organization/clients/:id/transfer         { email | user_id, confirm }: hand it over to a member of it     (organization.client_transfer)
  *   POST   /organization/clients/:id/pause            (2.1p) nobody enters it, it does not count against the plan      (organization.client_manage)
  *   POST   /organization/clients/:id/resume           (2.1p) active again, when the plan has room (402 otherwise)      (organization.client_manage)
@@ -53,6 +54,7 @@ class AgencyRoutes extends GenericRoutes {
         this.router.get(`${base}/clients/:id/assignments`, (req: Request, res: Response) => controller().listAssignments(this.handler(req, res, "listClientAssignments", CLIENT_READ)));
         this.router.post(`${base}/clients/:id/assignments`, (req: Request, res: Response) => controller().assign(this.handler(req, res, "assignClientWorkspace", CLIENT_MANAGE)));
         this.router.delete(`${base}/clients/:id/assignments`, (req: Request, res: Response) => controller().unassign(this.handler(req, res, "unassignClientWorkspace", CLIENT_MANAGE)));
+        this.router.get(`${base}/clients/:id/possible_owners`, (req: Request, res: Response) => controller().possibleOwners(this.handler(req, res, "listClientPossibleOwners", CLIENT_TRANSFER)));
         this.router.post(`${base}/clients/:id/transfer`, (req: Request, res: Response) => controller().transfer(this.handler(req, res, "transferClientWorkspace", CLIENT_TRANSFER)));
         this.router.post(`${base}/clients/:id/pause`, (req: Request, res: Response) => controller().pause(this.handler(req, res, "pauseClientWorkspace", CLIENT_MANAGE)));
         this.router.post(`${base}/clients/:id/resume`, (req: Request, res: Response) => controller().resume(this.handler(req, res, "resumeClientWorkspace", CLIENT_MANAGE)));
@@ -139,6 +141,14 @@ class AgencyRoutes extends GenericRoutes {
             description: off + "Needs organization.client_manage. The person keeps the access that a rule with scope all gives them. Answers the people still assigned.",
             path: { id: pathId }, query: { user_id: { type: "string", format: "uuid" } }, queryRequired: ["user_id"],
             paged: true, response: { type: "array", items: CLIENT_ASSIGNMENT }, responseExample: [],
+        });
+        this.describe("get", `${base}/clients/:id/possible_owners`, {
+            summary: "The people a client workspace can be handed over to",
+            description: off + "Needs organization.client_transfer (the owner of the agency). The active members of the workspace with an active account who are not people of the agency, by name: " +
+                "send one of them as user_id to POST /organization/clients/{id}/transfer. An empty list means that nobody of the client accepted an invitation yet. " +
+                "409 client_already_transferred after the hand-over: its people are not the agency's to see any more.",
+            path: { id: pathId }, paged: true, response: { type: "array", items: POSSIBLE_OWNER },
+            responseExample: [{ user_id: userId, first_name: "Berta", last_name: "Baker", email: "baker@example.com" }],
         });
         this.describe("post", `${base}/clients/:id/transfer`, {
             summary: "Hand a client workspace over to its client: a person of the client becomes its owner",

@@ -55,7 +55,7 @@ class OrganizationRoleRoutes extends GenericRoutes {
         const base = this.getRouterName();
         const controller = () => this.getController() as OrganizationRoleController;
         const { MEMBER_READ, ROLE_MANAGE } = ORGANIZATION_PERMISSIONS;
-        const example = { code: "support", name: "Support", description: null, level: 30, kind: "own", based_on: null, assignable: true, editable: true,
+        const example = { code: "support", name: "Support", description: null, level: 30, kind: "own", based_on: null, based_on_name: null, assignable: true, editable: true,
                           in_effect: true, permission_count: 2, members_count: 0 };
 
         this.router.get(`${base}/get_all`, (req: Request, res: Response) =>

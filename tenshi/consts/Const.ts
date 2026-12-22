@@ -249,6 +249,7 @@ export class ConstMessagesJson {
     public static readonly AGENCY_RULE_SAVED: string = "AGENCY_RULE_SAVED";
     public static readonly AGENCY_RULE_REMOVED: string = "AGENCY_RULE_REMOVED";
     public static readonly AGENCY_ASSIGNMENTS: string = "AGENCY_ASSIGNMENTS";
+    public static readonly AGENCY_POSSIBLE_OWNERS: string = "AGENCY_POSSIBLE_OWNERS";
     public static readonly AGENCY_ASSIGNMENT_ADDED: string = "AGENCY_ASSIGNMENT_ADDED";
     public static readonly AGENCY_ASSIGNMENT_REMOVED: string = "AGENCY_ASSIGNMENT_REMOVED";
     public static readonly AGENCY_CLIENT_TRANSFERRED: string = "AGENCY_CLIENT_TRANSFERRED";
@@ -286,6 +287,7 @@ export class ConstMessagesJson {
     public static readonly ORGANIZATION_INVITATION_REVOKED: string = "ORGANIZATION_INVITATION_REVOKED";
     public static readonly ORGANIZATION_INVITATION_ACCEPTED: string = "ORGANIZATION_INVITATION_ACCEPTED";
     public static readonly ORGANIZATION_INVITATION_RESENT: string = "ORGANIZATION_INVITATION_RESENT";
+    public static readonly INVITATION_PREVIEW: string = "INVITATION_PREVIEW";
     public static readonly INVITATION_NOT_FOUND: string = "INVITATION_NOT_FOUND";
     public static readonly INVITATION_USED: string = "INVITATION_USED";
     public static readonly INVITATION_REVOKED: string = "INVITATION_REVOKED";
@@ -294,6 +296,7 @@ export class ConstMessagesJson {
     public static readonly INVITATION_NOT_PENDING: string = "INVITATION_NOT_PENDING";
     public static readonly INVITATION_RESEND_LIMIT: string = "INVITATION_RESEND_LIMIT";
     public static readonly INVITED_ALREADY_MEMBER: string = "INVITED_ALREADY_MEMBER";
+    public static readonly INVITED_ALREADY_INVITED: string = "INVITED_ALREADY_INVITED";
     public static readonly YOU_ALREADY_MEMBER: string = "YOU_ALREADY_MEMBER";
     public static readonly ORGANIZATION_IS_CLOSED: string = "ORGANIZATION_IS_CLOSED";
     public static readonly ORGANIZATION_IS_SUSPENDED: string = "ORGANIZATION_IS_SUSPENDED";

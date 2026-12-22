@@ -543,7 +543,7 @@ describe('the answers and the bodies of the routes of the organizations', () => 
         expect(invitations.entitiesToResponse(null)).toEqual([]);
         expect(new OrganizationInvitationDTO(fakeRequest({ body: undefined as any })).entityFromPostBody()).toEqual({ email: undefined, role_code: undefined, send_email: undefined });
         const listed = OrganizationService.toResponse({ id: ORG, roleCode: 'r', name: 'n', lastUsedAt: null, status: 'active', suspendedReason: null,
-                                                       agencyLink: { parent_id: 'the-agency', transferred_at: null } }, null, 'Reader');
+                                                       agencyLink: { parent_id: 'the-agency', transferred_at: null }, onHold: false }, null, 'Reader');
         expect(listed.current).toBe(false);
         // The agency of a workspace is for the rules of the server: the answer never carries it
         expect(JSON.stringify(listed)).not.toContain('the-agency');

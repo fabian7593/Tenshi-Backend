@@ -239,6 +239,9 @@ export class MemberService {
             const manager = await this.members.getEntityManager();
             await assertKeepsAnActiveOwner(manager, organizationId, member.user_id, { active: false });
             await this.members.update(member.id, { status: "removed" }, false);
+            // An agency: the clients the person was assigned to go too, so coming back one day does not open them again by itself
+            await manager.query("UPDATE organization_client_assignments SET is_deleted = 1, updated_date = ? WHERE agency_id = ? AND user_id = ? AND is_deleted = 0",
+                [new Date(), organizationId, member.user_id]);
             const sessions = [
                 ...await this.sessions.endInOrganization(organizationId, member.user_id, "organization_removed", actor.userId),
                 ...await endAgencyTeamSessions(this.sessions, organizationId, member.user_id, "organization_removed", actor.userId),
