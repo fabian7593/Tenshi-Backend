@@ -28,7 +28,7 @@ import { callerOfSpace, effectiveLimit, monthStart, ownerOfSpace, planOfSpace } 
 import { tellMessageLeft } from "@TenshiJS/builtin/customer_chat/services/CustomerChatNotices";
 import { CustomerChatError } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatErrors";
 import {
-    isPublicKey, isVisitorToken, newVisitorToken, originAllowed, visitorHashOf,
+    isPublicKey, isVisitorToken, newVisitorToken, originAllowed, sightingOriginOf, visitorHashOf, withSighting,
 } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatOrigins";
 
 /*
@@ -73,6 +73,14 @@ interface Answered {
 }
 
 /** What the visitor reads: [n] of the sources is for the company (its files are not shown to a visitor). */
+/**
+ * Whether the model said that the sources do not answer (the prompt asks for the word UNKNOWN). A model that apologizes around it, or
+ * cites a source while saying so, still means it: the visitor is offered to leave an email, never a polite "we do not know" as a fact.
+ */
+export function saysUnknown(text: string): boolean {
+    return /\bUNKNOWN\b/.test(text);
+}
+
 export function forVisitor(text: string): string {
     return text.replace(/\s?\[\d{1,3}\]/g, "").replace(/[ \t]+\n/g, "\n").trim();
 }
@@ -103,6 +111,21 @@ export class CustomerChatVisitorService {
             throw CustomerChatError.forbidden("This chat does not open on this website").with({ reason: "origin_not_allowed" });
         }
         return settings;
+    }
+
+    /**
+     * The line of [key] was opened on [origin] (the web says it, with its API key). It is noted also when the chat does not show there
+     * (a website that is not in the list, a chat that is off): the screen of the company says what is missing. Never an error: the door
+     * tells nothing about the companies.
+     */
+    async noteOpened(key: unknown, origin: string | null): Promise<void> {
+        const website = sightingOriginOf(origin);
+        if (website === null || !isPublicKey(key)) return;
+        await withoutTenant("customer chat: where the line of a public key was opened", async () => {
+            const settings = await customerChatStore().settingsByKey(key);
+            const seen = settings === null ? null : withSighting(settings.seen, website, settings.origins);
+            if (settings !== null && seen !== null) await customerChatStore().keepSightings(settings.space, seen);
+        });
     }
 
     /** One message more of the visitor of [hash] in the window (429 too_many). */
@@ -237,10 +260,16 @@ export class CustomerChatVisitorService {
                 return { kind: "out_of_bounds", text: await rules.messageOf(companyRules, language), credits };
             }
             // An answer that cites none of the sources is not given as a fact (OWASP LLM09): the visitor may leave an email
-            if (text === "" || extractCitations(text, hits.length).length === 0) return { kind: "unknown", text: "", credits };
+            if (text === "" || saysUnknown(text) || extractCitations(text, hits.length).length === 0) return { kind: "unknown", text: "", credits };
             return { kind: "answer", text: forVisitor(text), credits };
         } catch (error) {
             if (!(error instanceof AIError)) throw error;
+            if (error.code === "guardrail") {
+                // A guardrail refused it (an attempt to change the instructions, in this message or an earlier one): not a failure of the
+                // chat, so the visitor reads the message of the rules, like any question out of bounds, and is not told to try again later
+                const text = await rules.effective().then(own => rules.messageOf(own, language)).catch(() => "");
+                if (text !== "") return { kind: "out_of_bounds", text, credits };
+            }
             // No plan, no credits, a model paused, a provider down: the visitor reads a polite message, the log says why
             await insertLogBackend("customer_chat", "CustomerChatVisitorService", `The chat for the customers could not answer (${error.code}): ${error.message}`.slice(0, 500),
                 503, "WARN", null, null).catch(() => undefined);

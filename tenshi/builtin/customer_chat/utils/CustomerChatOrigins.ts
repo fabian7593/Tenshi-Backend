@@ -56,6 +56,42 @@ export function originAllowed(settings: { origins: string[]; hosted_page: boolea
     return normalized !== null && settings.origins.includes(normalized);
 }
 
+/** A website that opened the line of the chat, and when it did it last (customer_chat_settings.seen). */
+export interface ChatSighting {
+    origin: string;
+    date: string;
+}
+
+/** The websites that are not in the list of the company and still opened its line: only the last ones are kept (anybody can copy the line). */
+const MAX_REFUSED_SIGHTINGS = 3;
+/** After these days without being opened, a website is forgotten. */
+const SIGHTING_DAYS = 30;
+/** The same website is written once a minute at most: a visit is not worth a write. */
+const SIGHTING_AGAIN_MS = 60_000;
+
+/** The website of [value] as it is remembered: like normalizeOrigin, but http too (the screen says that the chat needs https). */
+export function sightingOriginOf(value: unknown): string | null {
+    if (typeof value !== "string" || !/^https?:\/\//i.test(value.trim())) return null;
+    const plain = /^http:/i.test(value.trim());
+    const secure = normalizeOrigin(value.trim().replace(/^http:/i, "https:"));
+    return secure !== null && plain ? secure.replace(/^https:/, "http:") : secure;
+}
+
+/** The sightings of [seen] that still count, the last first. */
+export function recentSightings(seen: ChatSighting[], now: Date = new Date()): ChatSighting[] {
+    const oldest = now.getTime() - SIGHTING_DAYS * 24 * 60 * 60 * 1000;
+    return seen.filter(one => Date.parse(one.date) >= oldest).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+}
+
+/** [seen] with [origin] opened [now], or null when there is nothing new to write. [origins]: the list of the company. */
+export function withSighting(seen: ChatSighting[], origin: string, origins: string[], now: Date = new Date()): ChatSighting[] | null {
+    const known = seen.find(one => one.origin === origin);
+    if (known !== undefined && now.getTime() - Date.parse(known.date) < SIGHTING_AGAIN_MS) return null;
+    const next = recentSightings([{ origin, date: now.toISOString() }, ...seen.filter(one => one.origin !== origin)], now);
+    const refused = next.filter(one => !origins.includes(one.origin)).slice(0, MAX_REFUSED_SIGHTINGS);
+    return next.filter(one => origins.includes(one.origin) || refused.includes(one));
+}
+
 /** A new public key of a company: random, written in the line pasted on its website ("cc_" and 32 characters). */
 export function newPublicKey(): string {
     return `cc_${randomBytes(24).toString("base64url")}`;

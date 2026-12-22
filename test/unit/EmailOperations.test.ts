@@ -98,8 +98,19 @@ describe('feature flags described for people', () => {
         expect(byName.beta_reports).toMatchObject({ reach: 'off' });
         expect(byName.everybody).toMatchObject({ reach: 'everyone' });
         expect(byName.branding).toMatchObject({ reach: 'some', percentage: 0, plans: [{ code: 'pro', name: 'Pro' }] });
+        expect(byName.new_dashboard.label).toBeNull();
         // A feature of a plan that FEATURE_FLAGS does not name: only that plan
         expect(byName.exports).toMatchObject({ reach: 'plans_only', plans: [{ code: 'pro', name: 'Pro' }] });
+    });
+
+    it('says the name and the description in the language of the person, when the project gave them', () => {
+        const own = normalizeFeatureFlags({
+            a: { ENABLED: true, NAME: { en: 'New board', es: 'Tablero nuevo' }, DESCRIPTION: { es: 'Más rápido', fr: 7 } },
+            b: { ENABLED: true, NAME: 'Only one', DESCRIPTION: 12 },
+        });
+        const say = (language: string) => describeFeatureFlags(own, [], code => code, language).map(flag => [flag.label, flag.description]);
+        expect(say('es')).toEqual([['Tablero nuevo', 'Más rápido'], ['Only one', '']]);
+        expect(say('ja')).toEqual([['New board', 'Más rápido'], ['Only one', '']]);
     });
 
     it('names the roles and counts the people, never their ids', () => {

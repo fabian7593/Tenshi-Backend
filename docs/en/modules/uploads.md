@@ -262,7 +262,9 @@ registerCsvImporter({
 ```
 
 - `GET /imports/importers/customers` gives it in the language of `Accept-Language`: its `label`, and each column with `field`, `header`, `aliases`, `label`, `hint` and `required`. An unknown name is a 404.
-- `POST /imports/preview` with `{ "importer", "upload_id", "columns" }` **saves nothing**. `columns` says which header of the file fills each field (`{ "email": "Mail" }`, and `""` leaves an optional field out); empty, each field takes the column with its header or one of its aliases. It reads at most `UPLOADS.IMPORT_PREVIEW_ROWS` rows (`complete: false` when the file has more) and answers:
+- **The files people really have.** What stands between the columns (a comma, a semicolon, a tab or `|`) is found in the first line of each file, and a file that is not UTF-8 is read with the letters of Windows: the CSV of Excel in Spanish or Portuguese (semicolons, accents of Windows) works as it is. An importer that must take only one says `delimiter: ";"`; `GET /imports/importers/:name` answers it (`null`: any).
+- What is wrong with a row comes in the language of the person (`Name is required`, `Falta Nombre`), and never with the message of the database: a repeated row says that there is already one like it.
+- `POST /imports/preview` with `{ "importer", "upload_id", "columns" }` **saves nothing**. `columns` says which header of the file fills each field (`{ "email": "Mail" }`, and `""` leaves an optional field out); empty, each field takes the column with its header, one of its aliases, or the name (`label`) it has on the screen, in any language. It reads at most `UPLOADS.IMPORT_PREVIEW_ROWS` rows (`complete: false` when the file has more) and answers:
 
 ```json
 {

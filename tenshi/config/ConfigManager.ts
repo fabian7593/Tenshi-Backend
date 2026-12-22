@@ -2,6 +2,7 @@
     The configuration of Tenshi: the types of tenshi-config.json, its defaults, the TENSHI_* overrides,
     the validation of unsafe values and the singleton every module reads it from.
 */
+import { ProjectText, readProjectText } from "tenshi/i18n/ProjectTexts";
 import { allowedIntervalMinutes } from "tenshi/jobs/JobInterval";
 import fs from 'fs';
 import path from 'path';
@@ -573,7 +574,10 @@ export interface FeatureFlagConfig {
     USERS: string[];
     /** 0-100: share of the other users that get it (the same user always gets the same answer); null = everybody */
     PERCENTAGE: number | null;
-    DESCRIPTION?: string;
+    /** How the screen of the super admin calls it: a text, or one per language ({ "en": ..., "es": ... }); without it, its name read as words */
+    NAME?: ProjectText;
+    /** What it is for, in one line: a text, or one per language */
+    DESCRIPTION?: ProjectText;
 }
 
 /** The values the user preferences accept (see tenshi/preferences). */
@@ -3047,7 +3051,8 @@ export function normalizeFeatureFlags(raw: unknown): Record<string, FeatureFlagC
             ROLES: textList(item.ROLES, []),
             USERS: textList(item.USERS, []),
             PERCENTAGE: percentage === null || !Number.isFinite(percentage) ? null : Math.min(100, Math.max(0, percentage)),
-            DESCRIPTION: String(item.DESCRIPTION ?? ""),
+            NAME: readProjectText(item.NAME),
+            DESCRIPTION: readProjectText(item.DESCRIPTION),
         };
     }
     return flags;

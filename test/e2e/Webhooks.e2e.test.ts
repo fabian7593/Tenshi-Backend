@@ -134,6 +134,9 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
         const privateUrl = await create('analyst', { url: 'http://10.0.0.5/hooks', events: ['payment.succeeded'] });
         expect(privateUrl.status).toBe(400);
         expect(privateUrl.body.info).toMatch(/private or local address/);
+        // The screen says why in words: a private address is not a mistyped one
+        expect(privateUrl.body.data).toEqual(expect.objectContaining({ reason: 'invalid_url', problem: 'private' }));
+        expect((await create('analyst', { url: 'https://user:pw@example.com/h', events: ['payment.succeeded'] })).body.data?.problem).toBe('credentials');
         expect((await create('analyst', { url: 'ftp://example.com', events: ['payment.succeeded'] })).status).toBe(400);
         expect((await create('analyst', { url: `${base}/ok`, events: ['user.password_changed'] })).body.info).toMatch(/Unknown events/);
         expect((await create('analyst', { url: `${base}/ok`, events: [] })).status).toBe(400);
@@ -193,6 +196,10 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
         expect(JSON.parse(arrived.body)).toEqual(expect.objectContaining({ type: 'webhook.ping', id: expect.stringMatching(/^evt_/), data: expect.objectContaining({ endpointId: endpoints.analyst }) }));
         const log = await api().get(`/webhooks/endpoints/${endpoints.analyst}/deliveries`).set(as('analyst'));
         expect(log.body.data[0]).toEqual(expect.objectContaining({ status: 'succeeded', response_code: 200, attempts: 1, response_body: 'ok' }));
+        // The list says that the last thing sent arrived; the endpoint nobody tested says that nothing was sent
+        const listed = await api().get('/webhooks/endpoints').set(as('analyst'));
+        expect(listed.body.data.find((row: any) => row.id === endpoints.analyst).last_delivery).toEqual({ arrived: true, is_test: true, date: expect.any(String) });
+        expect((await api().get('/webhooks/endpoints').set(as('admin'))).body.data.find((row: any) => row.id === endpoints.admin).last_delivery).toBeNull();
     });
 
     it('an event goes to the endpoints that want it: the owner of the payment and the admin, never another user', async () => {
@@ -220,6 +227,7 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
 
     it('a receiver that fails is retried until the last attempt; the delivery fails and can be sent again', async () => {
         const failing = await create('analyst2', { url: `${base}/fail`, events: ['payment.succeeded'] });
+        expect(failing.body.data.last_delivery).toBeNull();
         // A test is tried once, so the screen can say at once whether it arrived
         const ping = await api().post(`/webhooks/endpoints/${failing.body.data.id}/ping`).set(as('analyst2'));
         await deliverAll();
@@ -227,6 +235,9 @@ describeWithDb('e2e: outgoing webhooks (signed deliveries through the queue, own
         const tested = await api().get(`/webhooks/deliveries/${ping.body.data.id}`).set(as('analyst2'));
         expect(tested.body.data).toEqual(expect.objectContaining({ status: 'failed', attempts: 1, response_code: 500, reason: 'answered_error' }));
         expect((await api().get(`/webhooks/deliveries/${ping.body.data.id}`).set(as('analyst'))).status).toBe(404);
+        // A failed test does not count as a failure, but the endpoint never reads as one that works
+        expect((await api().get(`/webhooks/endpoints/${failing.body.data.id}`).set(as('analyst2'))).body.data)
+            .toEqual(expect.objectContaining({ state: 'working', consecutive_failures: 0, last_delivery: { arrived: false, is_test: true, date: expect.any(String) } }));
         // A real event is retried until the last attempt
         await eventBus.publish('payment.succeeded', { paymentId: 2, reference: 'PAY-FAIL', userId: ids.analyst2, amount: 700, currency: 'USD', provider: 'fake',
                                                       flow: 'direct', purpose: 'subscription', planCode: 'pro', context: systemContext() });

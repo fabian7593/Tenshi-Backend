@@ -8,7 +8,7 @@ import { SecretBox } from "tenshi/security/SecretBox";
 import { WebhookEndpointRepository } from "tenshi/webhooks/WebhookEndpointRepository";
 import { WebhookDeliveryRepository } from "tenshi/webhooks/WebhookDeliveryRepository";
 import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from "tenshi/webhooks/WebhookSignature";
-import { guardedLookup, parseWebhookUrl } from "tenshi/webhooks/SsrfGuard";
+import { guardedLookup, isRefusedLiteral, parseWebhookUrl, WebhookUrlError } from "tenshi/webhooks/SsrfGuard";
 import { sendWebhook, WebhookSendRequest, WebhookSendResult } from "tenshi/webhooks/WebhookSender";
 
 /*
@@ -60,7 +60,9 @@ export class WebhookDeliveryJob {
         let secret: string;
         try {
             secret = new SecretBox(settings.ENCRYPTION_KEY).decrypt(endpoint.secret_encrypted, endpointSecretContextOf(endpoint)).toString("utf8");
-            parseWebhookUrl(endpoint.url, settings);
+            const { hostname } = parseWebhookUrl(endpoint.url, settings);
+            // Saved when private addresses were allowed (another environment, ALLOWED_HOSTS): it is not called now
+            if (isRefusedLiteral(hostname, settings)) throw new WebhookUrlError(`Blocked: ${hostname} is a private or local address (SSRF protection)`);
         } catch (error: any) {
             // A changed WEBHOOKS.ENCRYPTION_KEY, or a URL that is not allowed any more: retrying cannot help
             await this.deliveries.recordAttempt(delivery.id, { status: "failed", responseCode: null, durationMs: null, responseBody: null,
@@ -95,10 +97,10 @@ export class WebhookDeliveryJob {
             await this.endpoints.markWorking(endpoint.id);
             return;
         }
-        if (!test) {
-            if (finalFailure) await this.countFailure(endpoint);
-            else await this.endpoints.markFailing(endpoint.id, new Date());
-        }
+        // The person who sent a test reads there why it did not arrive: nothing failed in the platform, nothing to run again
+        if (test) return;
+        if (finalFailure) await this.countFailure(endpoint);
+        else await this.endpoints.markFailing(endpoint.id, new Date());
         const message = `The webhook delivery ${delivery.id} to endpoint ${endpoint.id} failed: ${result.error}`;
         throw blocked ? new PermanentJobError(message) : new Error(message);
     }

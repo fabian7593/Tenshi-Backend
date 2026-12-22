@@ -9,6 +9,7 @@ import { resolveStorageRoot } from "tenshi/services/FileStorage/LocalDiskStorage
 import { getPermissionService } from "tenshi/rbac/PermissionService";
 import { chunkSizeBytes, maxFileBytesOf, uploadsProblems } from "tenshi/uploads/UploadSettings";
 import { UploadError, UploadMetadata, uploadIdOf, uploadService } from "tenshi/uploads/UploadService";
+import { TenantRequiredError } from "tenshi/tenancy/TenantContext";
 
 /*
     The tus server inside Tenshi: resumable uploads at /uploads/files, with the official
@@ -117,6 +118,8 @@ async function guarded<T>(work: () => Promise<T>): Promise<T> {
     try {
         return await work();
     } catch (error) {
+        // Somebody outside of every company has no uploads there: a refusal, never a fault of the server
+        if (error instanceof TenantRequiredError) throw refusal(new UploadError("INVALID_REQUEST", "The files belong to a company: choose one first (POST /me/organization)", 403));
         throw error instanceof UploadError ? refusal(error) : error;
     }
 }
@@ -253,6 +256,12 @@ export async function handleTusRequest(req: Request, res: Response): Promise<voi
     } catch (error) {
         const refused = error instanceof UploadError ? error : new UploadError("INVALID_REQUEST", "Resumable uploads are not available", 503);
         res.status(refused.statusCode).type("text/plain").send(`${refused.message}\n`);
+        return;
+    }
+
+    // The parsers of the API already read a JSON or a form: tus only takes raw bytes, so its body is not there to be read
+    if (req.method === "PATCH" && req.readableEnded && Number(req.headers["content-length"] ?? 0) > 0) {
+        res.status(415).type("text/plain").send("The parts of a file are sent as application/offset+octet-stream\n");
         return;
     }
 

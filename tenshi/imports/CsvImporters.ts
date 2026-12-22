@@ -1,4 +1,5 @@
 import { EntityManager, EntityTarget } from "typeorm";
+import { ProjectText, projectText } from "tenshi/i18n/ProjectTexts";
 
 /*
     The CSV importers of the application. Tenshi reads the file and reports; the application says what
@@ -39,7 +40,7 @@ export interface CsvColumn {
 }
 
 /** A text a person reads: one for every language, or one per language ("en", "es", "pt-BR"...; English when one is missing). */
-export type ImporterText = string | Partial<Record<string, string>>;
+export type ImporterText = ProjectText;
 
 export interface CsvImporter<Row = Record<string, unknown>> {
     /** The name a client sends in POST /imports ("customers") */
@@ -47,7 +48,7 @@ export interface CsvImporter<Row = Record<string, unknown>> {
     /** What it fills, as a person reads it ("Customers"), one text or one per language; default the name */
     label?: ImporterText;
     columns: CsvColumn[];
-    /** One character; "," by default */
+    /** One character, when every file must use it. Left out, each file says it: a comma, a semicolon (Excel in Spanish), a tab */
     delimiter?: string;
     /** More checks of a row, for example with the DTO of the application: the messages of what is wrong (none = fine) */
     validate?: (row: Row) => string[] | void | Promise<string[] | void>;
@@ -94,19 +95,15 @@ export function csvImporterNames(): string[] {
     return [...importers.keys()].sort();
 }
 
-/** [text] in [language] (English, then the first one, when it has none for it); [fallback] when there is no text. */
-export function importerText(text: ImporterText | undefined, language: string, fallback: string): string {
-    if (typeof text === "string") return text;
-    if (text === undefined || text === null) return fallback;
-    return text[language] ?? text[language.split("-")[0]] ?? text.en ?? Object.values(text).find(value => typeof value === "string") ?? fallback;
-}
+/** A text of the importer in [language] (projectText: its family, English or any other when it has none for it). */
+export const importerText = projectText;
 
 /** An importer as the screens read it: what it fills and its columns (the field, the header, its name and whether it is required). */
 export function describeImporter(importer: CsvImporter<any>, language: string): Record<string, unknown> {
     return {
         name: importer.name,
         label: importerText(importer.label, language, importer.name),
-        delimiter: importer.delimiter ?? ",",
+        delimiter: importer.delimiter ?? null,
         columns: importer.columns.map(column => ({
             field: column.field,
             header: column.header,

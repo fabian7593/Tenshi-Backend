@@ -11,6 +11,9 @@ export interface DeliveryAttempt {
     delivered: boolean;
 }
 
+/** How the newest delivery of an endpoint went (the ones still waiting for their turn, or canceled, say nothing). */
+export type LastDelivery = Pick<WebhookDelivery, "endpoint_id" | "event" | "status" | "created_date">;
+
 /** The SQL of webhook_deliveries. */
 export class WebhookDeliveryRepository extends GenericRepository {
 
@@ -61,6 +64,17 @@ export class WebhookDeliveryRepository extends GenericRepository {
         const manager = await this.getEntityManager();
         const result = await manager.query("DELETE FROM webhook_deliveries WHERE created_date < ? LIMIT 5000", [before]);
         return Number(result?.affectedRows ?? 0);
+    }
+
+    /** The newest delivery of each of these endpoints that already was tried (a test included). */
+    async lastOf(endpointIds: number[]): Promise<LastDelivery[]> {
+        if (endpointIds.length === 0) return [];
+        const manager = await this.getEntityManager();
+        // One row per endpoint through the index (endpoint_id, created_date): never a scan of a busy one
+        return manager.query(
+            "SELECT d.endpoint_id, d.event, d.status, d.created_date FROM webhook_endpoints e JOIN webhook_deliveries d ON d.id = (" +
+            "SELECT x.id FROM webhook_deliveries x WHERE x.endpoint_id = e.id AND x.status IN ('succeeded', 'failed', 'retrying') " +
+            "ORDER BY x.created_date DESC, x.id DESC LIMIT 1) WHERE e.id IN (?)", [endpointIds]);
     }
 
     /** Deletes the deliveries of some endpoints (a deleted endpoint or account). */

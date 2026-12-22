@@ -11,7 +11,7 @@ import {
 } from "@TenshiJS/builtin/customer_chat/services/CustomerChatStore";
 import { planOfSpace, spaceOfRequest, usageOfSpace } from "@TenshiJS/builtin/customer_chat/services/CustomerChatAccess";
 import { CustomerChatError } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatErrors";
-import { HOSTED_ORIGIN, normalizeOrigins } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatOrigins";
+import { HOSTED_ORIGIN, normalizeOrigins, recentSightings } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatOrigins";
 import { CUSTOMER_CHAT_MANAGE_PERMISSION } from "@TenshiJS/builtin/customer_chat/utils/CustomerChatPermissions";
 
 /*
@@ -115,13 +115,19 @@ export class CustomerChatService {
             settings: settingsView(row),
             usage: await usageOfSpace(space, plan, row?.monthly_limit ?? null),
             files: await this.filesOf(space),
+            // Where its line was opened: on a website of the list (it works there) or on another one (it does not show there)
+            seen: recentSightings(row?.seen ?? []).map(one => ({ website: one.origin, allowed: row!.origins.includes(one.origin), last_date: one.date })),
             limits: { max_message_chars: config.CUSTOMER_CHAT.MAX_MESSAGE_CHARS, max_origins: config.CUSTOMER_CHAT.MAX_ORIGINS, keep_days: config.CUSTOMER_CHAT.KEEP_DAYS },
         };
     }
 
-    /** PUT /customer-chat: the whole settings again. Turning it on needs a plan that includes it (402 not_in_plan). */
-    async update(viewer: RequestViewer, input: ChatSettingsInput) {
+    /**
+     * PUT /customer-chat: the whole settings again. Turning it on needs a plan that includes it (402 not_in_plan). [read] gives the input once
+     * the person may change it: who may not gets 403 for any body, never a 400 that tells what the fields are.
+     */
+    async update(viewer: RequestViewer, read: () => ChatSettingsInput) {
         const space = await this.spaceOf(viewer);
+        const input = read();
         const plan = await planOfSpace(space);
         if (input.enabled && !plan.included) {
             throw new CustomerChatError(ConstStatusJson.PAYMENT_REQUIRED, "The plan of the company does not include the chat for the customers").with({ reason: "not_in_plan" });

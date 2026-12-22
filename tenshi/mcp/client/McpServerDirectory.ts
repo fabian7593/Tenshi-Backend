@@ -9,7 +9,7 @@ import { currentOrganizationId } from "tenshi/tenancy/TenantContext";
 import type { AITool, AIToolContext } from "tenshi/ai/tools/ToolLoop";
 import { cutText } from "tenshi/mcp/McpProtocol";
 import { McpError } from "tenshi/mcp/McpErrors";
-import { guardedLookup, refusedAddresses, SsrfSettings } from "tenshi/webhooks/SsrfGuard";
+import { guardedLookup, isRefusedLiteral, refusedAddresses, SsrfSettings } from "tenshi/webhooks/SsrfGuard";
 import { McpRemoteClient, McpSend, RemoteToolResult } from "tenshi/mcp/client/McpRemoteClient";
 import { checkRemoteTool, remoteResultText, ToolDefinition } from "tenshi/mcp/client/McpRemoteTools";
 
@@ -171,7 +171,12 @@ export async function findAllowedServer(name: string, manager: EntityManager | n
 /** A client for [server] (a row of the allowlist), with its credentials, its limits and the SSRF lookup. */
 export function remoteClientFor(server: McpServer, send?: McpSend): McpRemoteClient {
     const client = ConfigManager.getInstance().getConfig().MCP.CLIENT;
-    const lookup: net.LookupFunction = guardedLookup(mcpSsrfSettings());
+    const settings = mcpSsrfSettings();
+    const { hostname } = new URL(server.url);
+    if (isRefusedLiteral(hostname, settings)) {
+        throw new McpError("invalid", `The url points to a private or local address (${hostname}): it is not called`);
+    }
+    const lookup: net.LookupFunction = guardedLookup(settings);
     return new McpRemoteClient({
         url: server.url, headers: authHeadersOf(server), lookup,
         timeoutMs: Math.min(Number(server.timeout_ms) || client.TIMEOUT_MS, client.TIMEOUT_MS),

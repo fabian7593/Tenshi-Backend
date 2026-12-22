@@ -14,6 +14,8 @@ import { checkRemoteTool, remoteResultText, sanitizeRemoteSchema } from '@Tenshi
 import {
     allowedToolsOf, authHeadersOf, checkServerUrl, credentialContext, definitionsOf, encryptCredentials, mcpSsrfSettings,
 } from '@TenshiJS/mcp/client/McpServerDirectory';
+import { remoteClientFor } from '@TenshiJS/mcp/client/McpServerDirectory';
+import { McpServer } from '@TenshiJS/entity/McpServer';
 import { FakeMcpServer } from '../support/FakeMcpServer';
 
 const config = ConfigManager.getInstance().getConfig();
@@ -95,6 +97,18 @@ describe('the protocol of a session with an external server', () => {
             } finally {
                 await fake.stop();
             }
+        }
+    });
+
+    it('a server saved with a private address, written as an address, is never called', () => {
+        const client = ConfigManager.getInstance().getConfig().MCP.CLIENT;
+        const before = { block: client.BLOCK_PRIVATE_NETWORKS, hosts: client.ALLOWED_HOSTS };
+        Object.assign(client, { BLOCK_PRIVATE_NETWORKS: true, ALLOWED_HOSTS: [] });
+        try {
+            const server = Object.assign(new McpServer(), { name: 'inside', url: 'http://169.254.169.254/mcp', timeout_ms: 1000 });
+            expect(() => remoteClientFor(server)).toThrow('private or local address');
+        } finally {
+            Object.assign(client, { BLOCK_PRIVATE_NETWORKS: before.block, ALLOWED_HOSTS: before.hosts });
         }
     });
 

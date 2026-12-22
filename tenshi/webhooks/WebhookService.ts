@@ -8,12 +8,12 @@ import { SecretBox } from "tenshi/security/SecretBox";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { TenantRequiredError, currentOrganizationId } from "tenshi/tenancy/TenantContext";
 import { WebhookEndpointRepository, WebhookSpace } from "tenshi/webhooks/WebhookEndpointRepository";
-import { WebhookDeliveryRepository } from "tenshi/webhooks/WebhookDeliveryRepository";
+import { LastDelivery, WebhookDeliveryRepository } from "tenshi/webhooks/WebhookDeliveryRepository";
 import { WebhookDispatcher, WEBHOOK_PING_EVENT, buildEnvelope, newEventId } from "tenshi/webhooks/WebhookDispatcher";
 import { endpointSecretContextOf } from "tenshi/webhooks/WebhookDeliveryJob";
 import { WebhookAccessState, webhookStateOf } from "tenshi/webhooks/WebhookAccess";
 import { WebhookCatalogEntry, WebhookCatalogGroup, isWebhookEventAvailable, webhookCatalog, webhookEventDefinition } from "tenshi/webhooks/WebhookCatalog";
-import { assertDeliverableUrl, DnsLookup, WebhookUrlError } from "tenshi/webhooks/SsrfGuard";
+import { assertDeliverableUrl, DnsLookup, WebhookUrlError, WebhookUrlProblem } from "tenshi/webhooks/SsrfGuard";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 
 /*
@@ -50,7 +50,10 @@ export interface WebhookViewer {
 export type WebhookErrorCode = "not_found" | "invalid_url" | "invalid_events" | "invalid_request" | "limit_reached" | "not_configured"
     | "not_in_plan" | "paused" | "forbidden";
 
-export class WebhookError extends RuleError<WebhookErrorCode> {}
+export class WebhookError extends RuleError<WebhookErrorCode> {
+    /** invalid_url: what is wrong with the address (data.problem), so the screen says it in words */
+    public problem?: WebhookUrlProblem;
+}
 
 /** What a client may change. */
 export interface EndpointInput {
@@ -65,7 +68,7 @@ export interface WebhookEventsAnswer {
     /** Whose destinations the screen shows: "organization", "platform" or "personal" */
     space: WebhookSpace["kind"];
     state: WebhookAccessState;
-    limits: { max_endpoints: number; used: number; pause_after_failures: number };
+    limits: { max_endpoints: number; used: number; pause_after_failures: number; max_attempts: number };
     groups: WebhookCatalogGroup[];
     events: WebhookCatalogEntry[];
 }
@@ -111,7 +114,10 @@ export class WebhookService {
         const { groups, events } = webhookCatalog(this.availableEvents(), language);
         return {
             space: space.kind, state: await webhookStateOf(space),
-            limits: { max_endpoints: this.maxEndpoints(space), used: await this.endpoints.countInSpace(space), pause_after_failures: this.settings().PAUSE_AFTER_FAILURES },
+            limits: {
+                max_endpoints: this.maxEndpoints(space), used: await this.endpoints.countInSpace(space),
+                pause_after_failures: this.settings().PAUSE_AFTER_FAILURES, max_attempts: this.settings().MAX_ATTEMPTS,
+            },
             groups, events,
         };
     }
@@ -207,6 +213,12 @@ export class WebhookService {
         return this.dispatcher.queueDelivery(endpoint.id, WEBHOOK_PING_EVENT, eventId, body, 1);
     }
 
+    /** How the newest delivery of each endpoint went: a destination that nobody tested never reads as one that works. */
+    async lastDeliveries(endpoints: ReadonlyArray<Pick<WebhookEndpoint, "id">>): Promise<Map<number, LastDelivery>> {
+        const rows = await this.deliveries.lastOf(endpoints.map(endpoint => endpoint.id));
+        return new Map(rows.map(row => [Number(row.endpoint_id), row]));
+    }
+
     async listDeliveries(viewer: WebhookViewer, endpointId: number, page: number, size: number) {
         const endpoint = await this.get(viewer, endpointId);
         return this.deliveries.listForEndpoint(endpoint.id, page, size);
@@ -245,7 +257,7 @@ export class WebhookService {
         try {
             return (await assertDeliverableUrl(url, this.settings(), this.lookup)).toString();
         } catch (error) {
-            if (error instanceof WebhookUrlError) throw new WebhookError("invalid_url", error.message);
+            if (error instanceof WebhookUrlError) throw Object.assign(new WebhookError("invalid_url", error.message), { problem: error.problem });
             throw error;
         }
     }

@@ -7,7 +7,7 @@ import { AddressInfo } from 'net';
 import { createHmac } from 'crypto';
 import ConfigManager, { WebhooksConfig } from '@TenshiJS/config/ConfigManager';
 import { signWebhook, verifyWebhookSignature, WEBHOOK_SIGNATURE_HEADER } from '@TenshiJS/webhooks/WebhookSignature';
-import { assertDeliverableUrl, blocksPrivateNetworks, guardedLookup, isAllowedHost, isBlockedAddress, parseWebhookUrl, WebhookUrlError } from '@TenshiJS/webhooks/SsrfGuard';
+import { assertDeliverableUrl, blocksPrivateNetworks, guardedLookup, isAllowedHost, isBlockedAddress, isRefusedLiteral, parseWebhookUrl, WebhookUrlError } from '@TenshiJS/webhooks/SsrfGuard';
 import { sendWebhook } from '@TenshiJS/webhooks/WebhookSender';
 import { buildEnvelope, endpointMayReceive, newEventId } from '@TenshiJS/webhooks/WebhookDispatcher';
 import { WebhookEndpoint } from '@TenshiJS/entity/WebhookEndpoint';
@@ -71,6 +71,11 @@ describe('SSRF guard', () => {
         expect(() => parseWebhookUrl('https://user:pass@example.com/x', base)).toThrow(/user or a password/);
         expect(() => parseWebhookUrl(`https://example.com/${'a'.repeat(2001)}`, base)).toThrow(/2000/);
         expect(() => parseWebhookUrl('http://example.com/x', base, { NODE_ENV: 'production' } as any)).toThrow(/https/);
+        // What is wrong, for the screen to say it in words
+        const problemOf = (url: string, env?: any) => { try { parseWebhookUrl(url, base, env); return null; } catch (error) { return (error as WebhookUrlError).problem; } };
+        expect(['not a url', 'ftp://example.com/x', 'https://user:pass@example.com/x', `https://example.com/${'a'.repeat(2001)}`].map(url => problemOf(url)))
+            .toEqual(['invalid', 'scheme', 'credentials', 'too_long']);
+        expect(problemOf('http://example.com/x', { NODE_ENV: 'production' })).toBe('https_only');
         expect(parseWebhookUrl('http://internal.local/x', settings({ ALLOWED_HOSTS: ['internal.local'] }), { NODE_ENV: 'production' } as any)).toBeTruthy();
     });
 
@@ -88,8 +93,22 @@ describe('SSRF guard', () => {
         await expect(assertDeliverableUrl('https://allowed-ip.example.com/h', blocking, lookup)).resolves.toBeTruthy();
         await expect(assertDeliverableUrl('https://empty.example.com/h', blocking, lookup)).rejects.toThrow(/private or local/);
         await expect(assertDeliverableUrl('https://missing.example.com/h', blocking, lookup)).rejects.toThrow(/cannot be resolved/);
+        await expect(assertDeliverableUrl('https://missing.example.com/h', blocking, lookup)).rejects.toHaveProperty('problem', 'not_found');
+        await expect(assertDeliverableUrl('https://mixed.example.com/h', blocking, lookup)).rejects.toHaveProperty('problem', 'private');
         // Not blocking (development): nothing is resolved
         await expect(assertDeliverableUrl('http://10.0.0.1/h', settings({ BLOCK_PRIVATE_NETWORKS: false }), lookup)).resolves.toBeTruthy();
+    });
+
+    it('a host written as an address never reaches the lookup: it is refused before connecting', () => {
+        const closed = settings({ BLOCK_PRIVATE_NETWORKS: true });
+        for (const url of ['http://127.0.0.1/h', 'http://10.0.0.5:8080/h', 'http://169.254.169.254/latest', 'http://[::1]/h', 'http://[::ffff:10.0.0.1]/h', 'http://2130706433/h', 'http://0x7f.1/h']) {
+            expect([url, isRefusedLiteral(parseWebhookUrl(url, closed).hostname, closed)]).toEqual([url, true]);
+        }
+        expect(isRefusedLiteral('8.8.8.8', closed)).toBe(false);
+        // A name is for the lookup
+        expect(isRefusedLiteral('localhost', closed)).toBe(false);
+        expect(isRefusedLiteral('10.0.0.5', settings({ BLOCK_PRIVATE_NETWORKS: true, ALLOWED_HOSTS: ['10.0.0.5'] }))).toBe(false);
+        expect(isRefusedLiteral('10.0.0.5', settings({ BLOCK_PRIVATE_NETWORKS: false }))).toBe(false);
     });
 
     it('the lookup of the connection checks again (no DNS rebinding) and answers the shape Node asks for', async () => {

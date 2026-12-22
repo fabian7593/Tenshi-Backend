@@ -287,6 +287,44 @@ describe('CsvParser', () => {
         expect(result[result.length - 1].bytesRead).toBe(bytes.length);
         expect(result[0].bytesRead).toBeLessThanOrEqual(bytes.length);
     });
+
+    /** The records of [bytes] fed in pieces of [size] bytes, and what separated the columns */
+    async function readIn(bytes: Buffer, size: number, options?: { delimiter?: string }) {
+        const pieces: Buffer[] = [];
+        for (let at = 0; at < bytes.length; at += size) pieces.push(bytes.subarray(at, at + size));
+        const fields: string[][] = [];
+        let used = '';
+        for await (const { record, delimiter } of readCsvRecords(Readable.from(pieces), options)) {
+            fields.push(record.fields);
+            used = delimiter;
+        }
+        return { fields, used };
+    }
+
+    it('reads the CSV of Excel in Spanish: semicolons and the letters of Windows, however the file is cut', async () => {
+        const rows = [['nombre', 'correo', 'nota'], ['Ñandú, S.A.', 'jose@example.com', 'canción'], ['Tomás', 't@example.com', 'a;b']];
+        const text = 'nombre;correo;nota\r\nÑandú, S.A.;jose@example.com;canción\r\nTomás;t@example.com;"a;b"\r\n';
+        for (const size of [1, 2, 7, 1000]) {
+            expect(await readIn(Buffer.from(text, 'latin1'), size)).toEqual({ fields: rows, used: ';' });
+            expect(await readIn(Buffer.from(text, 'utf8'), size)).toEqual({ fields: rows, used: ';' });
+            expect(await readIn(Buffer.from('\uFEFF' + text, 'utf8'), size)).toEqual({ fields: rows, used: ';' });
+            // "Unicode text" of Excel: tabs, two bytes for each letter
+            expect(await readIn(Buffer.from('\uFEFF' + text.replace(/;/g, '\t').replace('"a\tb"', '"a;b"'), 'utf16le'), size)).toEqual({ fields: rows, used: '\t' });
+        }
+    });
+
+    it('finds what separates the columns in the first line with something, and obeys the importer that says it', async () => {
+        expect(await readIn(Buffer.from('\n\n"a;b;c",d\n1,2'), 3)).toEqual({ fields: [['a;b;c', 'd'], ['1', '2']], used: ',' });
+        expect((await readIn(Buffer.from('solo\nuno'), 100)).used).toBe(',');
+        expect((await readIn(Buffer.from('a|b|c'), 2)).fields).toEqual([['a', 'b', 'c']]);
+        expect(await readIn(Buffer.from('a;b\n1;2'), 100, { delimiter: ',' })).toEqual({ fields: [['a;b'], ['1;2']], used: ',' });
+        expect((await readIn(Buffer.from(''), 10)).fields).toEqual([]);
+        // The euro and the long dash of Windows, not the control characters of Latin-1
+        expect((await readIn(Buffer.from([0x61, 0x3b, 0x80, 0x0a]), 10)).fields).toEqual([['a', '€']]);
+        // One bad byte in a file that is UTF-8 does not change the letters of the rest
+        const torn = Buffer.concat([Buffer.from('año,x\n'), Buffer.from([0xff]), Buffer.from('ñ,y\n')]);
+        expect((await readIn(torn, 7)).fields[1][0]).toContain('ñ');
+    });
 });
 
 describe('CSV importers', () => {

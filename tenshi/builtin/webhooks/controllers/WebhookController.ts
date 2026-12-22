@@ -40,7 +40,8 @@ export default class WebhookController extends ActionController {
             const { page, size } = pageOf(reqHandler.getRequest());
             const { rows, total } = await this.webhooks.list(this.viewerOf(reqHandler, viewer), page, size,
                 listQueryOf(reqHandler.getRequest(), WEBHOOK_LIST));
-            return httpExec.successAction(rows.map(endpointToResponse), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
+            const last = await this.webhooks.lastDeliveries(rows);
+            return httpExec.successAction(rows.map((row: WebhookEndpoint) => endpointToResponse(row, last.get(row.id) ?? null)), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });
     }
 
@@ -55,13 +56,13 @@ export default class WebhookController extends ActionController {
     /** GET /webhooks/endpoints/:id */
     async getOne(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.GET_BY_ID, async (id, { viewer, httpExec }) =>
-            httpExec.successAction(endpointToResponse(await this.webhooks.get(this.viewerOf(reqHandler, viewer), id)), ConstHTTPRequest.GET_BY_ID_SUCCESS));
+            httpExec.successAction(await this.withLast(await this.webhooks.get(this.viewerOf(reqHandler, viewer), id)), ConstHTTPRequest.GET_BY_ID_SUCCESS));
     }
 
     /** PUT /webhooks/endpoints/:id { url?, events?, description?, is_active? } */
     async update(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.UPDATE, async (id, { viewer, httpExec }) =>
-            httpExec.successAction(endpointToResponse(await this.webhooks.update(this.viewerOf(reqHandler, viewer), id, reqHandler.getRequest().body ?? {})),
+            httpExec.successAction(await this.withLast(await this.webhooks.update(this.viewerOf(reqHandler, viewer), id, reqHandler.getRequest().body ?? {})),
                 ConstHTTPRequest.UPDATE_SUCCESS));
     }
 
@@ -106,6 +107,10 @@ export default class WebhookController extends ActionController {
     async getDelivery(reqHandler: RequestHandler): Promise<any> {
         return this.withId(reqHandler, ConstFunctions.GET_BY_ID, async (id, { viewer, httpExec }) =>
             httpExec.successAction(deliveryToResponse(await this.webhooks.getDelivery(this.viewerOf(reqHandler, viewer), id)), ConstHTTPRequest.GET_BY_ID_SUCCESS));
+    }
+
+    private async withLast(endpoint: WebhookEndpoint): Promise<Record<string, unknown>> {
+        return endpointToResponse(endpoint, (await this.webhooks.lastDeliveries([endpoint])).get(endpoint.id) ?? null);
     }
 
     /** Who asks, and whether the super admin asks for the destinations of the platform (?space=platform). */

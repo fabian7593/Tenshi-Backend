@@ -982,7 +982,8 @@ Una entrada por «feature flag» (interruptor de función); el nombre lo eliges 
 | `FEATURE_FLAGS.<name>.ROLES` | lista de textos | `[]` | live | — | Códigos de rol que siempre lo reciben. |
 | `FEATURE_FLAGS.<name>.USERS` | lista de textos | `[]` | live | — | Ids de personas que siempre lo reciben. |
 | `FEATURE_FLAGS.<name>.PERCENTAGE` | número 0-100 o null | `null` (= todos) | live | — | Porción del resto de las personas que lo reciben (la misma persona siempre recibe la misma respuesta). Los valores fuera de 0-100 se recortan. |
-| `FEATURE_FLAGS.<name>.DESCRIPTION` | texto | `""` | live | — | Para qué sirve el «flag». |
+| `FEATURE_FLAGS.<name>.NAME` | texto u objeto | `""` | live | — | Cómo la llama la pantalla **Funciones por etapas**: un texto, o uno por idioma (`{ "en": "New dashboard", "es": "Tablero nuevo" }`). Sin él, la clave leída como palabras. |
+| `FEATURE_FLAGS.<name>.DESCRIPTION` | texto u objeto | `""` | live | — | Para qué sirve el «flag», en una línea: un texto, o uno por idioma. |
 
 Mira [Plataforma: config, flags, UDC, health, preferencias](modules/platform.md).
 

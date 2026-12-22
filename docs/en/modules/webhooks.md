@@ -48,6 +48,7 @@ curl -X POST http://localhost:3000/webhooks/endpoints \
     "off_reason": null,
     "consecutive_failures": 0,
     "failing_since": null,
+    "last_delivery": null,
     "created_date": "2026-11-30T00:12:33.000Z",
     "updated_date": "2026-11-30T00:12:33.000Z",
     "secret": "<whsec_...>"
@@ -62,6 +63,7 @@ curl -X POST http://localhost:3000/webhooks/endpoints \
 | `is_active` | Pause it with `PUT /webhooks/endpoints/:id { "is_active": false }` (pending deliveries are then canceled) and resume it with `true`. |
 | `organization_id` | The company the destination belongs to (with companies), or `null` (a person without companies, or the platform). |
 | `state` | `working`; `failing` (the last delivery failed, since `failing_since`); `paused` (by a person); `paused_by_itself` (after `WEBHOOKS.PAUSE_AFTER_FAILURES` deliveries failed in a row, `off_reason: "failures"`). |
+| `last_delivery` | How the newest delivery went: `{ arrived, is_test, date }`; `null` when nothing was sent lately. A failed test does not change `state` (it is not a notice that was lost), so a screen should say "it works" only when `state` is `working` **and** `last_delivery.arrived` is true. |
 | `secret` | `whsec_` plus 256 random bits. **Shown only once** (on create and on rotate). Tenshi stores it encrypted; a later `GET` does not return it. |
 
 A private address is refused when you save it (SSRF protection):
@@ -69,10 +71,14 @@ A private address is refused when you save it (SSRF protection):
 ```json
 {
   "status": { "id": 6, "message": "Validations Error", "http_code": 400 },
-  "data": null,
+  "data": { "reason": "invalid_url", "problem": "private" },
   "info": "The webhook URL points to a private or local address (10.0.0.5): use a public address, or add the host to WEBHOOKS.ALLOWED_HOSTS if you trust it"
 }
 ```
+
+`problem` says what is wrong, so a screen says it in words next to the address: `invalid` (not an address), `scheme` (not http or
+https), `https_only` (http in production), `credentials` (a user or a password in it), `too_long`, `not_found` (the host does not
+exist) or `private`.
 
 **2. Send a test event** (a "ping"). It goes through the queue like a real event.
 
@@ -210,7 +216,7 @@ sequenceDiagram
 2. **Dispatch.** For each active endpoint that listens to the event: one row in `webhook_deliveries` and one queue job `webhook.deliver` (queue name `webhooks`, idempotency key `webhook-delivery:<id>`, `maxAttempts = WEBHOOKS.MAX_ATTEMPTS`).
 3. **Who receives what.** A destination of a company receives only the events whose `payload.organizationId` is that company, whoever created it. A destination of the platform (the super admin) receives every event, of every company. A destination of a person without companies receives only the events about that person (`payload.userId`). When the plans decide (`WEBHOOKS.BY_PLAN`), a company or person whose plan does not include the feature `webhooks` receives nothing.
 4. **Send.** `tenshi/webhooks/WebhookSender.ts` posts the body with a timeout, **never follows redirects** (a 3xx counts as a failure) and reads only the first bytes of the answer.
-5. **Retry.** Status 2xx = `succeeded`. Anything else throws, so the queue retries with exponential backoff. After the last attempt the delivery is `failed` (and the job `dead`). An endpoint deleted or paused cancels its pending deliveries. A URL refused by the SSRF guard, or a secret that cannot be decrypted, is **not retried** (`PermanentJobError`).
+5. **Retry.** Status 2xx = `succeeded`. Anything else throws, so the queue retries with exponential backoff. After the last attempt the delivery is `failed` (and the job `dead`). An endpoint deleted or paused cancels its pending deliveries (a dead job run again from the screen of the tasks then reads `canceled`, not done). A URL refused by the SSRF guard, or a secret that cannot be decrypted, is **not retried** (`PermanentJobError`).
 6. **Pause by itself.** Each delivery that ends `failed` adds one to `consecutive_failures`; one that arrives sets it back to 0. When it reaches `WEBHOOKS.PAUSE_AFTER_FAILURES` (20 by default), the destination pauses (`off_reason: "failures"`) and its admins get the notice `WEBHOOK_PAUSED` once (the owner and admins of the company, or the person, or the super admin), with a button to the screen. A test ("ping") never counts, and it is sent even while the destination is paused, so the admin can check the fix before resuming.
 
 **SSRF guard** (`tenshi/webhooks/SsrfGuard.ts`). SSRF = server-side request forgery: the user chooses the URL but *our server* makes the call, so without care they could aim it at `http://169.254.169.254` (cloud metadata) or `http://localhost:3306`. The guard checks the URL when it is saved **and again at connect time** (`guardedLookup`): the IP that was checked is the IP used, so DNS rebinding cannot swap it. It refuses loopback, private, link-local, carrier-grade NAT, multicast and reserved ranges, also IPv4 hidden inside IPv6, and in production only `https` and no `user:password@`.
@@ -275,7 +281,7 @@ Off in the project means it does not exist: the routes answer 404 and the web sh
 {
   "space": "organization",
   "state": "on",
-  "limits": { "max_endpoints": 10, "used": 1, "pause_after_failures": 20 },
+  "limits": { "max_endpoints": 10, "used": 1, "pause_after_failures": 20, "max_attempts": 6 },
   "groups": [{ "key": "team", "name": "Team", "names": { "en": "Team", "es": "Equipo" } }],
   "events": [
     {

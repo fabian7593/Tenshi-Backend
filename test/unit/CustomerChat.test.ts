@@ -2,11 +2,12 @@ import {
     CUSTOMER_CHAT_ROUTES_WITHOUT_API_KEY, CUSTOMER_CHAT_ROUTES_WITHOUT_JWT, normalizeCustomerChatConfig,
 } from '@TenshiJS/config/ConfigManager';
 import {
-    HOSTED_ORIGIN, isPublicKey, isVisitorToken, newPublicKey, newVisitorToken, normalizeOrigin, normalizeOrigins, originAllowed, visitorHashOf,
+    HOSTED_ORIGIN, isPublicKey, isVisitorToken, newPublicKey, newVisitorToken, normalizeOrigin, normalizeOrigins, originAllowed, recentSightings, sightingOriginOf,
+    visitorHashOf, withSighting,
 } from '@TenshiJS/builtin/customer_chat/utils/CustomerChatOrigins';
 import { effectiveLimit, monthStart, nextMonthStart } from '@TenshiJS/builtin/customer_chat/services/CustomerChatAccess';
 import { readSettingsInput } from '@TenshiJS/builtin/customer_chat/services/CustomerChatService';
-import { forVisitor } from '@TenshiJS/builtin/customer_chat/services/CustomerChatVisitorService';
+import { forVisitor, saysUnknown } from '@TenshiJS/builtin/customer_chat/services/CustomerChatVisitorService';
 import { routeAllowed } from '@TenshiJS/utils/apiKeyUtils';
 import { moveCustomerChatSpaces } from '@TenshiJS/builtin/customer_chat/services/CustomerChatTenancy';
 
@@ -60,6 +61,25 @@ describe('the chat for the customers: where it may open', () => {
         expect(originAllowed(settings, null)).toBe(false);
         expect(originAllowed(settings, HOSTED_ORIGIN)).toBe(false);
         expect(originAllowed({ ...settings, hosted_page: true }, HOSTED_ORIGIN)).toBe(true);
+    });
+
+    it('remembers where the line was opened: the listed websites, and only the last ones that are not listed', () => {
+        const at = (minutes: number) => new Date(Date.UTC(2026, 11, 1, 12, minutes));
+        const listed = ['https://www.example.com'];
+        const first = withSighting([], listed[0], listed, at(0))!;
+        expect(first).toEqual([{ origin: listed[0], date: at(0).toISOString() }]);
+        // Opened again at once: nothing to write
+        expect(withSighting(first, listed[0], listed, new Date(at(0).getTime() + 30_000))).toBeNull();
+        // Anybody can copy the line: the list of the websites that are not of the company never grows, and never pushes out its own
+        let seen = first;
+        for (let i = 1; i <= 8; i++) seen = withSighting(seen, `https://copy${i}.example.net`, listed, at(i))!;
+        expect(seen.map(one => one.origin)).toEqual(['https://copy8.example.net', 'https://copy7.example.net', 'https://copy6.example.net', listed[0]]);
+        // After 30 days it is forgotten
+        expect(recentSightings(seen, new Date(Date.UTC(2027, 0, 5)))).toEqual([]);
+        // http is remembered as it is, to say that the chat needs https; what is not a website is not remembered
+        expect([sightingOriginOf('http://www.Example.com/x'), sightingOriginOf('https://www.example.com'), sightingOriginOf('http://localhost:3000')])
+            .toEqual(['http://www.example.com', 'https://www.example.com', 'http://localhost:3000']);
+        for (const wrong of ['hosted', 'www.example.com', 'javascript:alert(1)', 'https://intranet', '', null, 7]) expect([wrong, sightingOriginOf(wrong)]).toEqual([wrong, null]);
     });
 
     it('makes keys and tokens that are random, and keeps only the hash of a token', () => {
@@ -117,6 +137,13 @@ describe('the chat for the customers: the month and the answer', () => {
     it('shows the visitor the answer without the numbers of the sources', () => {
         expect(forVisitor('Yes, the risotto [1] and the fish [2].')).toBe('Yes, the risotto and the fish.');
         expect(forVisitor('No numbers here')).toBe('No numbers here');
+    });
+
+    it('a model that says the sources do not answer is never shown as an answer, even with a citation around it', () => {
+        expect(saysUnknown('UNKNOWN')).toBe(true);
+        expect(saysUnknown('Lo siento, UNKNOWN [1].')).toBe(true);
+        expect(saysUnknown('Yes, we deliver on Sundays [1].')).toBe(false);
+        expect(saysUnknown('The status is unknown to me [1].')).toBe(false);
     });
 });
 

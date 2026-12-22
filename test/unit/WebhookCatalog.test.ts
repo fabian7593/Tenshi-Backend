@@ -50,6 +50,14 @@ describe('the catalog of the events', () => {
         expect(new Set(DEFAULT_WEBHOOK_EVENTS.map(name => webhookEventDefinition(name)!.group)).size).toBeGreaterThan(4);
     });
 
+    it('the notice of a paused destination speaks for the app, never with the name of the framework', () => {
+        for (const language of SUPPORTED_LANGUAGES) {
+            const text = translate(language, 'webhooks', 'notice.paused.message', { count: 2, destination: 'Sales sheet' });
+            expect([language, text]).toEqual([language, expect.not.stringContaining('Tenshi')]);
+            expect(text).toContain('Sales sheet');
+        }
+    });
+
     it('the events of a company say which company (organizationId): its destinations receive them only then', () => {
         for (const name of DEFAULT_WEBHOOK_EVENTS) {
             expect([name, webhookEventDefinition(name)!.example]).toEqual([name, expect.objectContaining({ organizationId: expect.any(String) })]);
@@ -99,6 +107,15 @@ describe('the catalog of the events', () => {
 });
 
 describe('what the screens show', () => {
+    it('a delivery run again for a paused destination reads canceled on the screen of the tasks, not done', async () => {
+        const { deliveryOutcome } = await import('@TenshiJS/webhooks/index');
+        const repository = (status: string) => ({ findDelivery: async () => ({ status }) as any });
+        await expect(deliveryOutcome({ status: 'succeeded' } as any, { deliveryId: 9 }, repository('canceled'))).resolves.toEqual({ state: 'canceled' });
+        await expect(deliveryOutcome({ status: 'succeeded' } as any, { deliveryId: 9 }, repository('succeeded'))).resolves.toEqual({});
+        await expect(deliveryOutcome({ status: 'dead' } as any, { deliveryId: 9 }, repository('canceled'))).resolves.toEqual({});
+        await expect(deliveryOutcome({ status: 'succeeded' } as any, null, repository('canceled'))).resolves.toEqual({});
+    });
+
     it('the state of a destination', () => {
         expect(endpointStateOf({ is_active: true, off_reason: null, failing_since: null })).toBe('working');
         expect(endpointStateOf({ is_active: true, off_reason: null, failing_since: new Date() })).toBe('failing');
@@ -158,6 +175,9 @@ describe('a destination that keeps failing pauses by itself', () => {
         // A test that fails does not count
         await attempt(100, true);
         expect(state.failures).toBe(1);
+        // ...and its job ends well: the person reads the result, and the platform has nothing to run again
+        await expect(job.run({ deliveryId: 101 }, { jobId: 2, type: 'webhook.deliver', queue: 'webhooks', attempt: 1, maxAttempts: 1, isLastAttempt: true })).resolves.toBeUndefined();
+        await expect(job.run({ deliveryId: 4 }, { jobId: 3, type: 'webhook.deliver', queue: 'webhooks', attempt: 1, maxAttempts: 3, isLastAttempt: false })).rejects.toThrow('answered 500');
         await attempt(2, true);
         expect(state).toEqual(expect.objectContaining({ failures: 2, paused: true }));
         expect(published).toHaveBeenCalledWith('webhook.endpoint_paused', expect.objectContaining({ endpointId: 9, organizationId: 'org-a', userId: 'u1', failures: 2 }));
@@ -181,6 +201,20 @@ describe('a destination that keeps failing pauses by itself', () => {
         ok = true;
         await job.run({ deliveryId: 6 }, context);
         expect(state).toEqual({ failures: 0, failingSince: null, paused: false });
+    });
+
+    it('an address of the private network that was saved before is never called', async () => {
+        Object.assign(config.WEBHOOKS, { ENCRYPTION_KEY: KEY, PAUSE_AFTER_FAILURES: 0, BLOCK_PRIVATE_NETWORKS: true, ALLOWED_HOSTS: [] });
+        const endpoint = Object.assign(new WebhookEndpoint(), { id: 11, user_id: 'u1', organization_id: null, url: 'http://169.254.169.254/latest', is_active: true });
+        endpoint.secret_encrypted = new SecretBox(KEY).encrypt(Buffer.from('whsec_x', 'utf8'), endpointSecretContextOf(endpoint));
+        const { endpoints, deliveries } = world(endpoint);
+        const send = jest.fn(async () => ({ ok: true, status: 200, durationMs: 5, body: 'ok', error: null }));
+        const attempts: any[] = [];
+        deliveries.recordAttempt = async (_id: number, attempt: any) => { attempts.push(attempt); };
+        const job = new WebhookDeliveryJob(endpoints, deliveries, send);
+        await expect(job.run({ deliveryId: 1 }, { jobId: 1, type: 'webhook.deliver', queue: 'webhooks', attempt: 1, maxAttempts: 1, isLastAttempt: true })).rejects.toThrow('private or local address');
+        expect(send).not.toHaveBeenCalled();
+        expect(attempts[0].error).toMatch(/^Blocked/);
     });
 
     it('the secret of a destination of a company is bound to the company, the one of a person to the person', () => {

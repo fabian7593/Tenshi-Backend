@@ -1,6 +1,8 @@
 import ConfigManager from "tenshi/config/ConfigManager";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isModuleEnabled } from "tenshi/modules/ModuleRegistry";
+import type { Language } from "tenshi/i18n/Languages";
+import { textIn } from "tenshi/i18n/Translations";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { MAX_FILE_MB_METRIC } from "tenshi/uploads/UploadSettings";
 
@@ -36,7 +38,7 @@ export interface StorageOverview {
 
 const toNumber = (value: unknown): number => Number(value ?? 0) || 0;
 
-export async function storageOverview(): Promise<StorageOverview> {
+export async function storageOverview(language: Language | null = null): Promise<StorageOverview> {
     const config = ConfigManager.getInstance().getConfig();
     const dataSource = await Database.getInstance();
     const [used] = await dataSource.query(
@@ -71,12 +73,12 @@ export async function storageOverview(): Promise<StorageOverview> {
             import_max_errors: config.UPLOADS.IMPORT_MAX_ERRORS,
             import_preview_rows: config.UPLOADS.IMPORT_PREVIEW_ROWS,
         },
-        plans: await planLimits(),
+        plans: await planLimits(language),
     };
 }
 
 /** The largest file of each plan that is not archived (none without the module billing). */
-async function planLimits(): Promise<StorageOverview["plans"]> {
+async function planLimits(language: Language | null): Promise<StorageOverview["plans"]> {
     if (!isModuleEnabled("billing")) return [];
     try {
         // Loaded here: the billing code reads the database, and this file must not need it when billing is off
@@ -84,7 +86,7 @@ async function planLimits(): Promise<StorageOverview["plans"]> {
         const catalog = await planCatalog();
         return catalog.plans
             .filter((plan: any) => plan.status !== "archived")
-            .map((plan: any) => ({ code: String(plan.code), name: String(plan.name), max_file_mb: plan.limits?.[MAX_FILE_MB_METRIC] ?? null }));
+            .map((plan: any) => ({ code: String(plan.code), name: String(textIn(plan, language).name), max_file_mb: plan.limits?.[MAX_FILE_MB_METRIC] ?? null }));
     } catch {
         return [];
     }

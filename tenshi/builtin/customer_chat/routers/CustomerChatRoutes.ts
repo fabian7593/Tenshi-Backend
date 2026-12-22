@@ -30,6 +30,7 @@ const VIEW = {
     state: "on", settings: { ...SETTINGS_EXAMPLE, public_key: "cc_Q2hhdEZvckN1c3RvbWVyc0V4YW1wbGUx", updated_date: DATE },
     usage: { used: 41, limit: 500, plan_limit: 1000, resets_at: "2027-01-01T00:00:00.000Z" },
     files: [{ id: 12, name: "Menu.pdf", ready: true }, { id: 15, name: "Hours and address", ready: true }],
+    seen: [{ website: "https://www.example.com", allowed: true, last_date: DATE }],
     limits: { max_message_chars: 500, max_origins: 10, keep_days: 90 },
 };
 const SUMMARY = {
@@ -57,6 +58,7 @@ const EMBED_HEADER = {
  *
  * The visitors (public: no JWT, no API key; the public key, its websites and the limits):
  *   GET    /customer-chat/public/:key            what the widget needs to open
+ *   POST   /customer-chat/public/:key/opened     the web says on which website the line was opened
  *   GET    /customer-chat/public/:key/messages   the conversation of the browser (header x-visitor-session)
  *   POST   /customer-chat/public/:key/messages   { session, message, language }
  *   POST   /customer-chat/public/:key/email      { session, email }
@@ -81,7 +83,8 @@ export default class CustomerChatRoutes extends GenericRoutes {
         this.describe("get", base, {
             summary: "The chat for the customers of the company",
             description: `Spec 130 (5.10): state on, off or not_in_plan (the plan of the company does not include it: nothing shows to visitors). settings.public_key is null until the first save. ` +
-                `usage: the conversations of this month (UTC) and the lower of the limit of the plan and the one of the company. files: the sources it may read. ${company}`,
+                `usage: the conversations of this month (UTC) and the lower of the limit of the plan and the one of the company. files: the sources it may read. ` +
+                `seen: the websites that opened its line in the last 30 days (allowed false: it is not in origins, so the chat does not show there). ${company}`,
             errors: [403, 409], responseExample: VIEW,
         });
 
@@ -133,6 +136,16 @@ export default class CustomerChatRoutes extends GenericRoutes {
                 "origins: the websites where it may open (the web puts them in the frame-ancestors of the page).",
             errors: [404],
             responseExample: { name: "Example Restaurant", greeting: SETTINGS_EXAMPLE.greeting, color: "#0f766e", max_message_chars: 500, hosted_page: true, origins: ["https://www.example.com"] },
+        });
+
+        // Its own count: the pages a visitor reads never use up the messages they may send
+        const perOpening = routeRateLimit("customer-chat-opened", () => config.CUSTOMER_CHAT.RATE_LIMIT.ADDRESS);
+        this.router.post(`${base}/public/:key/opened`, perOpening, (req: Request, res: Response) => controller().publicOpened(this.handler(req, res, "openedCustomerChatPublic")));
+        this.describe("post", `${base}/public/:key/opened`, {
+            summary: "The web says on which website the line of a company was opened (public)",
+            description: "Only with the API key of the web: without it nothing is noted. The answer is always the same, also for a key that does not exist, so it tells nothing about the companies. " +
+                "The company reads it in seen (GET /customer-chat): its line is on the website, or the address is missing in its list.",
+            headers: EMBED_HEADER, errors: [429], responseExample: { received: true },
         });
 
         this.router.get(`${base}/public/:key/messages`, perAddress, (req: Request, res: Response) => controller().publicHistory(this.handler(req, res, "getCustomerChatPublicMessages")));
