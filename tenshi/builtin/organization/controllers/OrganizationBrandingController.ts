@@ -63,7 +63,7 @@ export default class OrganizationBrandingController extends ActionController {
     async saveDomain(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const domain = parseCustomDomain(reqHandler.getRequest().body, ownDomains());
-            const view = await this.domains.save(activeOrganizationOf(jwt, "Organization"), domain, eventContextOf(reqHandler.getResponse()));
+            const view = await this.named(reqHandler, this.domains.save(activeOrganizationOf(jwt, "Organization"), domain, eventContextOf(reqHandler.getResponse())));
             return httpExec.successAction(view, ConstMessagesJson.ORGANIZATION_DOMAIN_SAVED);
         });
     }
@@ -79,7 +79,7 @@ export default class OrganizationBrandingController extends ActionController {
     /** DELETE /organization/branding/domain */
     async removeDomain(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) =>
-            httpExec.successAction(await this.domains.remove(activeOrganizationOf(jwt, "Organization"), eventContextOf(reqHandler.getResponse())),
+            httpExec.successAction(await this.named(reqHandler, this.domains.remove(activeOrganizationOf(jwt, "Organization"), eventContextOf(reqHandler.getResponse()))),
                 ConstMessagesJson.ORGANIZATION_DOMAIN_REMOVED));
     }
 
