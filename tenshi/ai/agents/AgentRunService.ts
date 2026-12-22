@@ -202,7 +202,8 @@ export class AgentRunService {
             if (balance !== null && balance.available <= 0) {
                 // The client of an agency asks its agency, and never reads the numbers of its wallet
                 if (balance.agency) throw new AgentRunError("no_credits", noCreditsOfAgency(balance.agency).message, { paid_by_agency: balance.agency });
-                throw new AgentRunError("no_credits", getMessage(ConstMessagesJson.AI_RUN_NO_CREDITS), balance);
+                throw new AgentRunError("no_credits", getMessage(ConstMessagesJson.AI_RUN_NO_CREDITS),
+                    { balance: balance.balance, reserved: balance.reserved, available: balance.available });
             }
             resume = { step: null, decision: "continue" };
             override = true;
