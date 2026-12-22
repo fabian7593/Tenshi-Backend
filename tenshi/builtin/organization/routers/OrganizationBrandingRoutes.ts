@@ -84,6 +84,8 @@ class OrganizationBrandingRoutes extends GenericRoutes {
                 "hide_powered_by and slug are white label: they need TENANCY.ORG_BRANDING white_label (404 reason white_label_off) and the plan feature white_label (402 reason feature_not_in_plan). " +
                 "slug is 3 to 40 characters, lower case letters, digits and single hyphens, not a reserved word; another company has it: 409 reason slug_taken; another company gave it up less than " +
                 "90 days ago: 409 reason slug_retired with available_at. The slug the company gives up is held back from other companies for 90 days.",
+            // The company is the one of the token: an update without an id in the path takes none in the query either
+            query: {},
             body: {
                 type: "object",
                 properties: {

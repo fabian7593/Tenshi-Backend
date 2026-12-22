@@ -14,6 +14,7 @@ import { RouteRegistry, IDEMPOTENCY_KEY_HEADERS } from '@TenshiJS/openapi/RouteR
 import { documentRoute, pathParamsOf } from '@TenshiJS/openapi/RouteCollector';
 import { normalizeOpenApiConfig } from '@TenshiJS/config/ConfigManager';
 import { TestItem } from '../support/entities/TestItem';
+import OrganizationBrandingRoutes from '@TenshiJS/builtin/organization/routers/OrganizationBrandingRoutes';
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
 /*
@@ -384,6 +385,17 @@ describe('documentRoute', () => {
         expect(documented).toMatchObject({ probed: false, pathParams: ['id'], permission: null, roleModule: null, action: null, entity: null, credits: null, transactional: false });
         const without = await documentRoute({ module: 'm', method: 'get', path: '/x', handlers: [], routerName: '', description: null });
         expect(without.probed).toBe(false);
+    });
+});
+
+describe('a route of the company of the token', () => {
+    it('PUT /organization/branding asks for no id: the company is always the one of the token', async () => {
+        const registry = new RouteRegistry();
+        registry.claim('organization', [new OrganizationBrandingRoutes()]);
+        const doc: any = await buildOpenApiDocument({ registry, modulesRegistry: new ModuleRegistry(), config: configWith({}) });
+        const update = doc.paths['/organization/branding'].put;
+        expect((update.parameters ?? []).filter((parameter: any) => parameter.in !== 'header')).toEqual([]);
+        expect(update.requestBody.content['application/json'].schema.properties).toHaveProperty('slug');
     });
 });
 
