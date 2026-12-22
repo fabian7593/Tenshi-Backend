@@ -181,9 +181,12 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
     it('the coupons redeemed are of the organization: A redeems it once for all its members, B does not see it', async () => {
         const code = `ORG${run}`.toUpperCase();
         expect((await api().post('/me/coupons/redeem').set(as('memberA')).set('Idempotency-Key', newKey()).send({ code })).status).toBe(403);
-        expect((await api().post('/me/coupons/redeem').set(as('ownerA')).set('Idempotency-Key', newKey()).send({ code })).status).toBe(200);
-        // A has used its one redemption (max_per_owner 1 is per organization)
-        expect((await api().post('/me/coupons/redeem').set(as('ownerA')).set('Idempotency-Key', newKey()).send({ code })).status).toBe(409);
+        const first = await api().post('/me/coupons/redeem').set(as('ownerA')).set('Idempotency-Key', newKey()).send({ code });
+        expect(first.status).toBe(200);
+        // A has its one redemption (max_per_owner 1 is per organization): typed again before a charge uses it, it is that same one, not a second
+        const again = await api().post('/me/coupons/redeem').set(as('ownerA')).set('Idempotency-Key', newKey()).send({ code });
+        expect([again.status, again.body.data.id]).toEqual([200, first.body.data.id]);
+        expect(Number((await (await Database.getInstance()).getRepository(Coupon).findOneByOrFail({ id: couponId })).redeemed_count)).toBe(1);
         expect((await api().get('/me/coupons').set(as('memberA'))).body.data).toEqual([expect.objectContaining({ code })]);
         expect((await api().get('/me/coupons').set(as('ownerB'))).body.data).toEqual([]);
         // B can redeem it for itself

@@ -78,9 +78,12 @@ describeWithDb('e2e: the total of a pack of credits before paying', () => {
 
     it('with a coupon of 50 % that was already redeemed, and once: the next pack has its price again', async () => {
         await redeem('half', 'H50');
-        // The route of the coupon cannot say it: its only use for this owner is taken
-        expect((await world.api().get('/me/coupons/quote').query({ code: code('H50'), pack_id: dollars }).set(world.as('half'))).body.data).toEqual({ reason: 'limit_reached' });
+        // Redeemed and not used yet: the route of the coupon says the same total as the quote of the pack (it is that same redemption)
+        const ofCoupon = () => world.api().get('/me/coupons/quote').query({ code: code('H50'), pack_id: dollars }).set(world.as('half'));
+        expect((await ofCoupon()).body.data).toEqual(expect.objectContaining({ code: code('H50'), price: 1999, discount_amount: 999, total: 1000 }));
         await same('half', dollars, { price: 1999, discount: 999, coupon_code: code('H50'), total: 1000 });
+        // Used by that purchase: its only use for this owner is taken
+        expect((await ofCoupon()).body.data).toEqual({ reason: 'limit_reached' });
         await same('half', dollars, { discount: 0, coupon_code: null, total: 1999 });
     });
 

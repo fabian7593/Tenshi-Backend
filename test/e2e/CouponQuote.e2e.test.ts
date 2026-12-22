@@ -188,6 +188,12 @@ describeWithDb('e2e: coupon quote (reasons, no side effect, packs, rate limit)',
         const mine = await addCoupon('mine', { max_per_owner: 1 });
         expect((await quote('quoter', `code=${code('mine')}&price_id=${priceId}`)).status).toBe(200);
         expect((await api().post('/me/coupons/redeem').set(as('quoter')).set('Idempotency-Key', newKey()).send({ code: code('mine') })).status).toBe(200);
+        // Redeemed and not used by a charge yet (a payment that failed leaves it so): the quote is that same coupon
+        expect((await quote('quoter', `code=${code('mine')}&price_id=${priceId}`)).body.data).toEqual(expect.objectContaining({ code: code('mine'), discount_amount: 100, total: 900 }));
+        // A purchase uses it (a pack of credits: 700 - 10 %); then the owner used it as many times as allowed
+        const used = await api().post(`/me/credits/packs/${packId}/purchase`).set(as('quoter')).set('Idempotency-Key', newKey())
+            .send({ provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
+        expect(used.body.data.payment.amount).toBe(630);
         expect((await quote('quoter', `code=${code('mine')}&price_id=${priceId}`)).body.data).toEqual({ reason: 'limit_reached' });
         expect((await quote('buyer', `code=${code('mine')}&price_id=${priceId}`)).status).toBe(200);
         expect(await countOf(mine.id)).toBe(1);

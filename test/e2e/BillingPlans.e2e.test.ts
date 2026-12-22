@@ -169,12 +169,21 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         const repeated = await post('/me/coupons/redeem', winner, { code }, `${run}-redeem-${index}`);
         expect(repeated.body.data.id).toBe(answers[index].body.data.id);
         expect((await post('/me/coupons/redeem', winner, { code: 'OTHER' }, `${run}-redeem-${index}`)).status).toBe(422);
-        expect((await post('/me/coupons/redeem', winner, { code }, newKey())).status).toBe(409);
+        // Typed again with another key while it is not used yet (a payment that failed leaves it so): the same redemption, counted once
+        const again = await post('/me/coupons/redeem', winner, { code }, newKey());
+        expect([again.status, again.body.data.id]).toEqual([200, answers[index].body.data.id]);
+        // A person without one still finds no place
+        const loser = answers.findIndex(answer => answer.status === 409);
+        expect((await post('/me/coupons/redeem', `coupon${loser}`, { code }, newKey())).status).toBe(409);
+        expect(Number((await ds.query('SELECT redeemed_count FROM coupons WHERE id = ?', [coupon.body.data.id]))[0].redeemed_count)).toBe(3);
         expect((await api().get('/me/coupons').set(as(winner))).body.data).toEqual([expect.objectContaining({ code, uses_left: 1, status: 'active' })]);
         // Its next charge is 10 % off (rounded down) and the coupon is used once
         const paid = await post('/me/subscription', winner, { plan_code: 'pro', provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS }, newKey());
         expect(paid.body.data.payment).toEqual(expect.objectContaining({ status: 'succeeded', amount: 630 }));
         expect((await api().get('/me/coupons').set(as(winner))).body.data[0]).toEqual(expect.objectContaining({ uses_left: 0, status: 'used' }));
+        // Used now: typed once more it is refused, and it gives no other place
+        expect((await post('/me/coupons/redeem', winner, { code }, newKey())).status).toBe(409);
+        expect(Number((await ds.query('SELECT redeemed_count FROM coupons WHERE id = ?', [coupon.body.data.id]))[0].redeemed_count)).toBe(3);
         expect((await post('/coupon/archive?id=' + coupon.body.data.id, 'admin', {})).body.data.status).toBe('archived');
         expect((await api().delete(`/coupon/delete?id=${coupon.body.data.id}`).set(as('admin'))).status).toBe(409);
     });

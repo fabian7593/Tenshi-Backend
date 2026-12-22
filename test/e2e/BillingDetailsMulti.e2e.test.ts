@@ -163,8 +163,8 @@ describeWithDb('e2e multi-tenant: billing details, receipts and coupon quote bel
         expect((await api().get(url).set(as('memberA'))).status).toBe(403);
 
         expect((await api().post('/me/coupons/redeem').set(as('ownerA')).set('Idempotency-Key', newKey()).send({ code: couponCode })).status).toBe(200);
-        // A used its one redemption (per organization); B still can use it
-        expect((await api().get(url).set(as('ownerA'))).body.data).toEqual({ reason: 'limit_reached' });
+        // A holds its one redemption (per organization) and no charge used it yet: its quote is that same coupon, with the same numbers. B still can use it
+        expect((await api().get(url).set(as('ownerA'))).body.data).toEqual(quoted.body.data);
         expect((await api().get(url).set(as('ownerB'))).status).toBe(200);
         expect((await (await Database.getInstance()).getRepository(Coupon).findOneByOrFail({ id: couponId })).redeemed_count).toBe(1);
     });
