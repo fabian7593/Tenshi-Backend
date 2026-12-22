@@ -880,6 +880,11 @@
           "access": "organization.client_manage"
         },
         {
+          "method": "GET",
+          "path": "/organization/clients/{id}/possible_owners",
+          "access": "organization.client_transfer"
+        },
+        {
           "method": "POST",
           "path": "/organization/clients/{id}/resume",
           "access": "organization.client_manage"
@@ -957,6 +962,11 @@
         {
           "method": "GET",
           "path": "/public/branding/by-domain",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/public/invitation",
           "access": "public"
         },
         {
@@ -1211,22 +1221,22 @@
         {
           "method": "PUT",
           "path": "/usernotification/mark_read",
-          "access": "role:USER_NOTIFICATION"
+          "access": "login"
         },
         {
           "method": "GET",
           "path": "/usernotification/mine",
-          "access": "role:USER_NOTIFICATION"
+          "access": "login"
         },
         {
           "method": "PUT",
           "path": "/usernotification/read_all",
-          "access": "role:USER_NOTIFICATION"
+          "access": "login"
         },
         {
           "method": "GET",
           "path": "/usernotification/unread_count",
-          "access": "role:USER_NOTIFICATION"
+          "access": "login"
         }
       ],
       "events": [
@@ -1237,6 +1247,7 @@
         "credits.cap_reached",
         "credits.exhausted",
         "credits.expiring",
+        "credits.low",
         "organization.client_transferred",
         "organization.closed",
         "organization.closing_canceled",
@@ -1518,6 +1529,9 @@
         ],
         "routers": [
           "tenshi/builtin/audit/routers/AuditRoutes.ts"
+        ],
+        "services": [
+          "tenshi/builtin/audit/services/AuditNames.ts"
         ]
       },
       "routes": [
@@ -1530,7 +1544,14 @@
       "events": [
         "config.changed",
         "module.disabled",
-        "module.enabled"
+        "module.enabled",
+        "user.logged_in",
+        "user.logged_out",
+        "user.login_failed",
+        "user.password_changed",
+        "user.profile_updated",
+        "user.registered",
+        "user.role_changed"
       ],
       "tables": [
         "audit_logs"
@@ -2070,6 +2091,11 @@
         },
         {
           "method": "GET",
+          "path": "/plan/options",
+          "access": "plan.get_all"
+        },
+        {
+          "method": "GET",
           "path": "/plans",
           "access": "public"
         },
@@ -2364,6 +2390,7 @@
           "tenshi/builtin/credits/controllers/CreditPackController.ts"
         ],
         "services": [
+          "tenshi/builtin/credits/services/AgencyCreditService.ts",
           "tenshi/builtin/credits/services/AiCreditRateAdminService.ts",
           "tenshi/builtin/credits/services/CreditActionPriceAdminService.ts",
           "tenshi/builtin/credits/services/CreditCapAdminService.ts",
@@ -2395,6 +2422,11 @@
         {
           "method": "GET",
           "path": "/ai_credit_rate/get_all",
+          "access": "role:AI_CREDIT_RATE"
+        },
+        {
+          "method": "GET",
+          "path": "/ai_credit_rate/options",
           "access": "role:AI_CREDIT_RATE"
         },
         {
@@ -2489,6 +2521,11 @@
         },
         {
           "method": "GET",
+          "path": "/me/credits/clients",
+          "access": "login"
+        },
+        {
+          "method": "GET",
           "path": "/me/credits/history",
           "access": "login"
         },
@@ -2523,9 +2560,11 @@
         "credit_pack.deleted",
         "credit_pack.updated",
         "credits.adjusted",
+        "organization.created",
         "subscription.canceled",
         "subscription.changed",
-        "subscription.expired"
+        "subscription.expired",
+        "user.logged_in"
       ],
       "tables": [
         "ai_credit_rates",
@@ -3891,6 +3930,11 @@
         {
           "method": "POST",
           "path": "/customer-chat/public/{key}/messages",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/customer-chat/public/{key}/opened",
           "access": "public"
         }
       ],

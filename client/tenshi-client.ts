@@ -144,8 +144,6 @@ export interface Notification {
 
 export interface NotificationEditInput {
     type?: string;
-    subject?: string;
-    email_message?: string;
     notification_message?: string;
     another_message?: string;
     required_send_email?: boolean;
@@ -281,6 +279,10 @@ export interface UserInput {
     fail_login_number?: number;
 }
 
+export interface AiCreditRateOptions {
+    providers: Array<{ provider: string; configured: boolean; models: Array<{ model: string; configured: boolean }> }>;
+}
+
 export interface CreditActionPrice {
     id: number;
     code: string;
@@ -317,8 +319,10 @@ export interface CreditWallet {
     reserved: number;
     available: number;
     total: number;
+    low: boolean;
     expiring_soon: Array<{ credits: number; expires_at: string }>;
     history: { rows: Array<CreditLedgerEntry>; pagination: Pagination };
+    paid_by: { id: string; name: string } | null;
 }
 
 export interface CreditAdjustmentResult {
@@ -408,11 +412,13 @@ export interface CouponRedemption {
 
 export interface CreditBalance {
     owner: { type: string; id: string };
-    balance: number;
-    reserved: number;
-    available: number;
-    total: number;
+    balance: number | null;
+    reserved: number | null;
+    available: number | null;
+    total: number | null;
+    low: boolean;
     expiring_soon: Array<{ credits: number; expires_at: string }>;
+    paid_by_agency: { name: string; has_credits: boolean; used_this_month: number } | null;
 }
 
 export interface CreditAutoPay {
@@ -426,6 +432,7 @@ export interface CreditAutoPayRetry {
 }
 
 export interface CreditCaps {
+    paid_by_agency: string | null;
     enabled: boolean;
     month: string;
     resets_at: string;
@@ -433,6 +440,14 @@ export interface CreditCaps {
     wallet: { limit: number | null; used: number } | null;
     roles: Array<{ code: string; name: string; level: number; monthly_credits: number | null }> | null;
     people: Array<{ user_id: string; name: string; email: string | null; role_code: string | null; monthly_credits: number; used: number }> | null;
+}
+
+export interface CreditsByClient {
+    month: string;
+    shared: boolean;
+    total: number;
+    own: number;
+    clients: Array<{ id: string; name: string; used: number }>;
 }
 
 export interface CreditHistory {
@@ -499,6 +514,7 @@ export interface MyOrganization {
     kind: string;
     agency: { id: string; name: string } | null;
     paused: boolean;
+    on_hold: boolean;
 }
 
 export interface PaymentMethodList {
@@ -628,6 +644,7 @@ export interface MySubscription {
     owner_credit: Array<{ currency: string; amount: number; amount_display: string }>;
     complimentary: boolean;
     covered_by_agency: boolean;
+    agency_name: string;
 }
 
 export interface SubscribeResult {
@@ -779,7 +796,7 @@ export interface ResumeResult {
 export interface Usage {
     plan: string;
     seats: SeatUse | null;
-    metrics: Array<{ metric: string; period: string; limit: number | null; used: number; remaining: number | null; resets_at: string | null }>;
+    metrics: Array<{ metric: string; name: string | null; period: string; limit: number | null; used: number; remaining: number | null; resets_at: string | null }>;
 }
 
 export interface OrganizationInvitationDelivery {
@@ -843,6 +860,7 @@ export interface OrganizationRole {
     level: number;
     kind: string;
     based_on: string | null;
+    based_on_name: string | null;
     assignable: boolean;
     editable: boolean;
     in_effect: boolean;
@@ -892,6 +910,7 @@ export interface OrganizationBranding {
     level: string;
     applied: boolean;
     plan: string | null;
+    plan_name: string | null;
     features: { branding: boolean; white_label: boolean; custom_domain: boolean };
     name: string;
     display_name: string | null;
@@ -937,6 +956,13 @@ export interface ClientAssignment {
     email: string | null;
     assigned_by: string | null;
     created_date: string;
+}
+
+export interface ClientPossibleOwner {
+    user_id: string;
+    first_name: string | null;
+    last_name: string | null;
+    email: string;
 }
 
 export interface ClientOverview {
@@ -1053,6 +1079,7 @@ export interface AdminPaymentsList {
 export interface PaymentAdminDetail {
     organization: { id: string; name: string } | null;
     payer: { id: string; name: string; email: string } | null;
+    plan_name: string | null;
     id: number;
     reference: string;
     user_id: string;
@@ -1114,8 +1141,9 @@ export interface PlanAdmin {
     interval: string | null;
     trial_days: number;
     features: Array<string>;
-    limits: Array<{ metric: string; limit: number; period: string }>;
-    credits: Array<{ type: string; credits: number; rollover_max: number; overage_max: number }>;
+    feature_names: Record<string, unknown>;
+    limits: Array<{ metric: string; limit: number; period: string; name: string | null }>;
+    credits: Array<{ type: string; credits: number; name: string | null; rollover_max: number; overage_max: number }>;
     is_default: boolean;
     translations: Translations;
     prices: Array<PlanPriceAdmin>;
@@ -1124,6 +1152,13 @@ export interface PlanAdmin {
     sort_order: number;
     active_subscribers: number;
     trial_subscribers: number;
+}
+
+export interface PlanOptions {
+    groups: Array<{ key: string; name: string }>;
+    features: Array<{ code: string; name: string; description: string | null; group: string; declared: boolean; available: boolean }>;
+    limits: Array<{ metric: string; period: string; name: string; description: string | null; group: string; declared: boolean; available: boolean; when_empty: string; default_value: number | null; max: number | null }>;
+    credit_types: Array<{ type: string; name: string; description: string | null; group: string; declared: boolean; available: boolean }>;
 }
 
 export interface PlansList {
@@ -1139,6 +1174,16 @@ export interface OrganizationBrandingByDomain {
     hide_powered_by: boolean;
     slug: string | null;
     organization_id: string;
+}
+
+export interface OrganizationInvitationPreview {
+    id: number;
+    organization_name: string;
+    agency_name: string | null;
+    role_name: string | null;
+    email_hint: string;
+    status: string;
+    expires_at: string;
 }
 
 export interface TlsAllowed {
@@ -1210,8 +1255,9 @@ export interface Plan {
     interval: string | null;
     trial_days: number;
     features: Array<string>;
-    limits: Array<{ metric: string; limit: number; period: string }>;
-    credits: Array<{ type: string; credits: number; rollover_max: number; overage_max: number }>;
+    feature_names: Record<string, unknown>;
+    limits: Array<{ metric: string; limit: number; period: string; name: string | null }>;
+    credits: Array<{ type: string; credits: number; name: string | null; rollover_max: number; overage_max: number }>;
     is_default: boolean;
     prices: Array<PlanPrice>;
 }
@@ -1327,12 +1373,13 @@ export interface CreditLedgerEntry {
     id: number;
     type: string;
     amount: number;
-    balance_after: number;
-    reserved_after: number;
-    available_after: number;
+    balance_after: number | null;
+    reserved_after: number | null;
+    available_after: number | null;
     reason: string | null;
     reference: string | null;
     action: string | null;
+    used_by: { id: string; name: string } | null;
     created_date: string;
     payment: CreditPurchasePayment | null;
 }
@@ -1449,6 +1496,11 @@ export class TenshiClient {
     /** List the AI credit rates */
     getAiCreditRateGetAll(): Promise<ApiEnvelope<AiCreditRate>> {
         return this.request<ApiEnvelope<AiCreditRate>>("GET", "/ai_credit_rate/get_all");
+    }
+
+    /** The providers and models the editor of the rates offers */
+    getAiCreditRateOptions(): Promise<ApiEnvelope<AiCreditRateOptions>> {
+        return this.request<ApiEnvelope<AiCreditRateOptions>>("GET", "/ai_credit_rate/options");
     }
 
     /** The agents I may start: title, what it does, its form, about how many credits and whether it asks for approval */
@@ -1807,7 +1859,7 @@ export class TenshiClient {
     }
 
     /** GET /audit */
-    getAudit(options?: { query?: { page?: number; size?: number; actor_id?: string; action?: string; entity?: string; entity_id?: string; request_id?: string; user_id?: string; security?: string; from?: string; to?: string; sort?: string; order?: string; q?: string; is_security?: boolean; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
+    getAudit(options?: { query?: { page?: number; size?: number; actor_id?: string; action?: string; entity?: string; entity_id?: string; request_id?: string; user_id?: string; security?: string; topic?: string; from?: string; to?: string; person?: string; sort?: string; order?: string; q?: string; is_security?: boolean; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/audit", options);
     }
 
@@ -2012,7 +2064,7 @@ export class TenshiClient {
     }
 
     /** The wallet of an owner and a page of its ledger (admin, credits.read) */
-    getCreditsWalletsByOwnerTypeByOwnerId(options: { params: { ownerType: string; ownerId: string }; query?: { sort?: string; order?: string; q?: string; type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<CreditWallet>> {
+    getCreditsWalletsByOwnerTypeByOwnerId(options: { params: { ownerType: string; ownerId: string }; query?: { sort?: string; order?: string; q?: string; type?: string; used_by_organization_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<CreditWallet>> {
         return this.request<ApiEnvelope<CreditWallet>>("GET", "/credits/wallets/{ownerType}/{ownerId}", options);
     }
 
@@ -2069,6 +2121,11 @@ export class TenshiClient {
     /** A visitor asks the chat of a company (public) */
     postCustomerChatPublicByKeyMessages(options: { params: { key: string }; headers?: { "x-embed-origin"?: string }; body: { session: string | null; message: string; language: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/customer-chat/public/{key}/messages", options);
+    }
+
+    /** The web says on which website the line of a company was opened (public) */
+    postCustomerChatPublicByKeyOpened(options: { params: { key: string }; headers?: { "x-embed-origin"?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/customer-chat/public/{key}/opened", options);
     }
 
     /** The Swagger UI (development only) */
@@ -2227,8 +2284,8 @@ export class TenshiClient {
     }
 
     /** Every feature flag, described (read only, for the super admin) */
-    getFeaturesFlags(): Promise<ApiEnvelope<{ flags: Array<{ name: string; description: string; reach: string; roles: Array<{ code: string; name: string }>; people: number; percentage: number | null; plans: Array<{ code: string; name: string }> }> }>> {
-        return this.request<ApiEnvelope<{ flags: Array<{ name: string; description: string; reach: string; roles: Array<{ code: string; name: string }>; people: number; percentage: number | null; plans: Array<{ code: string; name: string }> }> }>>("GET", "/features/flags");
+    getFeaturesFlags(): Promise<ApiEnvelope<{ flags: Array<{ name: string; label: string | null; description: string; reach: string; roles: Array<{ code: string; name: string }>; people: number; percentage: number | null; plans: Array<{ code: string; name: string }> }> }>> {
+        return this.request<ApiEnvelope<{ flags: Array<{ name: string; label: string | null; description: string; reach: string; roles: Array<{ code: string; name: string }>; people: number; percentage: number | null; plans: Array<{ code: string; name: string }> }> }>>("GET", "/features/flags");
     }
 
     /** POST /forgot_password */
@@ -2461,8 +2518,13 @@ export class TenshiClient {
         return this.request<ApiEnvelope<CreditCaps>>("PUT", "/me/credits/caps", options);
     }
 
+    /** How much of the credits of my agency each client used this month */
+    getMeCreditsClients(): Promise<ApiEnvelope<CreditsByClient>> {
+        return this.request<ApiEnvelope<CreditsByClient>>("GET", "/me/credits/clients");
+    }
+
     /** My AI credit ledger, the newest first */
-    getMeCreditsHistory(options?: { query?: { sort?: string; order?: string; q?: string; type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<CreditHistory>> {
+    getMeCreditsHistory(options?: { query?: { holds?: string; sort?: string; order?: string; q?: string; type?: string; used_by_organization_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<CreditHistory>> {
         return this.request<ApiEnvelope<CreditHistory>>("GET", "/me/credits/history", options);
     }
 
@@ -2537,8 +2599,8 @@ export class TenshiClient {
     }
 
     /** The organizations where the user is an active member */
-    getMeOrganizations(): Promise<ApiEnvelope<Array<MyOrganization>>> {
-        return this.request<ApiEnvelope<Array<MyOrganization>>>("GET", "/me/organizations");
+    getMeOrganizations(options?: { query?: { on_hold?: boolean } }): Promise<ApiEnvelope<Array<MyOrganization>>> {
+        return this.request<ApiEnvelope<Array<MyOrganization>>>("GET", "/me/organizations", options);
     }
 
     /** The organizations of the user that open at a host (a custom domain) */
@@ -2917,7 +2979,7 @@ export class TenshiClient {
     }
 
     /** Change the branding of the active company (a field that is not sent stays; null clears display_name and accent_color) */
-    putOrganizationBranding(options: { query: { id: string | number }; body: { display_name: string | null; accent_color: string | null; hide_powered_by: boolean; slug: string } }): Promise<ApiEnvelope<OrganizationBranding>> {
+    putOrganizationBranding(options: { body: { display_name: string | null; accent_color: string | null; hide_powered_by: boolean; slug: string } }): Promise<ApiEnvelope<OrganizationBranding>> {
         return this.request<ApiEnvelope<OrganizationBranding>>("PUT", "/organization/branding", options);
     }
 
@@ -2984,6 +3046,11 @@ export class TenshiClient {
     /** Pause a client workspace: nobody enters it, it does not count against client_workspaces, and nothing is deleted */
     postOrganizationClientsByIdPause(options: { params: { id: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
         return this.request<ApiEnvelope<ClientWorkspace>>("POST", "/organization/clients/{id}/pause", options);
+    }
+
+    /** The people a client workspace can be handed over to */
+    getOrganizationClientsByIdPossibleOwners(options: { params: { id: string }; query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<ClientPossibleOwner>>> {
+        return this.request<ApiEnvelope<Array<ClientPossibleOwner>>>("GET", "/organization/clients/{id}/possible_owners", options);
     }
 
     /** Resume a paused client workspace (paused by hand or by the plan) */
@@ -3186,6 +3253,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Array<PlanAdmin>>>("GET", "/plan/get_all", options);
     }
 
+    /** What a plan can include, by name: the features, the limits and the kinds of credits */
+    getPlanOptions(): Promise<ApiEnvelope<PlanOptions>> {
+        return this.request<ApiEnvelope<PlanOptions>>("GET", "/plan/options");
+    }
+
     /** The public plans with their prices, and the payment providers that are on (no login needed) */
     getPlans(): Promise<ApiEnvelope<PlansList>> {
         return this.request<ApiEnvelope<PlansList>>("GET", "/plans");
@@ -3289,6 +3361,11 @@ export class TenshiClient {
     /** PUBLIC: what a stranger sees of a company, by its custom domain */
     getPublicBrandingByDomain(options: { query: { host: string } }): Promise<ApiEnvelope<OrganizationBrandingByDomain>> {
         return this.request<ApiEnvelope<OrganizationBrandingByDomain>>("GET", "/public/branding/by-domain", options);
+    }
+
+    /** PUBLIC: what the invitation of a link says (its company, role, account and whether it still works) */
+    postPublicInvitation(options: { body: { token: string } }): Promise<ApiEnvelope<OrganizationInvitationPreview>> {
+        return this.request<ApiEnvelope<OrganizationInvitationPreview>>("POST", "/public/invitation", options);
     }
 
     /** PUBLIC: whether a custom domain may get an HTTPS certificate */
@@ -3642,7 +3719,7 @@ export class TenshiClient {
     }
 
     /** Create a new user */
-    postUserAdd(options: { body: { email: string; card_id?: number | null; first_name: string; last_name: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number } }): Promise<ApiEnvelope<User>> {
+    postUserAdd(options: { body: { email: string; card_id?: number | null; first_name: string; last_name: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password?: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number } }): Promise<ApiEnvelope<User>> {
         return this.request<ApiEnvelope<User>>("POST", "/User/add", options);
     }
 
@@ -3747,23 +3824,23 @@ export class TenshiClient {
     }
 
     /** The webhook destinations */
-    getWebhooksEndpoints(options?: { query?: { space?: string; page?: number; size?: number; sort?: string; order?: string; q?: string; is_active?: boolean; user_id?: string } }): Promise<ApiEnvelope<Array<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>>> {
-        return this.request<ApiEnvelope<Array<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>>>("GET", "/webhooks/endpoints", options);
+    getWebhooksEndpoints(options?: { query?: { space?: string; page?: number; size?: number; sort?: string; order?: string; q?: string; is_active?: boolean; user_id?: string } }): Promise<ApiEnvelope<Array<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string }>>> {
+        return this.request<ApiEnvelope<Array<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string }>>>("GET", "/webhooks/endpoints", options);
     }
 
     /** Create a destination; the answer holds its signing secret once */
-    postWebhooksEndpoints(options: { query?: { space?: string }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string; secret: string }>> {
-        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string; secret: string }>>("POST", "/webhooks/endpoints", options);
+    postWebhooksEndpoints(options: { query?: { space?: string }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string; secret: string }>> {
+        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string; secret: string }>>("POST", "/webhooks/endpoints", options);
     }
 
     /** One destination */
-    getWebhooksEndpointsById(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>> {
-        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>>("GET", "/webhooks/endpoints/{id}", options);
+    getWebhooksEndpointsById(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string }>> {
+        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string }>>("GET", "/webhooks/endpoints/{id}", options);
     }
 
     /** Edit, pause or resume a destination (every field is optional) */
-    putWebhooksEndpointsById(options: { params: { id: string }; query?: { space?: string }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>> {
-        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string }>>("PUT", "/webhooks/endpoints/{id}", options);
+    putWebhooksEndpointsById(options: { params: { id: string }; query?: { space?: string }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string }>> {
+        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string }>>("PUT", "/webhooks/endpoints/{id}", options);
     }
 
     /** Delete a destination and its deliveries */
@@ -3782,12 +3859,12 @@ export class TenshiClient {
     }
 
     /** A new signing secret: the old one stops working at once, and the answer holds the new one once */
-    postWebhooksEndpointsByIdRotateSecret(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string; secret: string }>> {
-        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; created_date: string; updated_date: string; secret: string }>>("POST", "/webhooks/endpoints/{id}/rotate_secret", options);
+    postWebhooksEndpointsByIdRotateSecret(options: { params: { id: string }; query?: { space?: string } }): Promise<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string; secret: string }>> {
+        return this.request<ApiEnvelope<{ id: number; user_id: string; organization_id: string | null; url: string; description: string | null; events: Array<string>; is_active: boolean; state: string; off_reason: string | null; consecutive_failures: number; failing_since: string | null; last_delivery: { arrived: boolean; is_test: boolean; date: string } | null; created_date: string; updated_date: string; secret: string }>>("POST", "/webhooks/endpoints/{id}/rotate_secret", options);
     }
 
     /** The events a destination can receive, with their texts and examples; whose destinations, whether the plan includes them and the limits */
-    getWebhooksEvents(options?: { query?: { space?: string } }): Promise<ApiEnvelope<{ space: string; state: string; limits: { max_endpoints: number; used: number; pause_after_failures: number }; groups: Array<{ key: string; name: string; names: Record<string, unknown> }>; events: Array<{ name: string; group: string; version: number; title: string; description: string; texts: Record<string, unknown>; example: Record<string, unknown> }> }>> {
-        return this.request<ApiEnvelope<{ space: string; state: string; limits: { max_endpoints: number; used: number; pause_after_failures: number }; groups: Array<{ key: string; name: string; names: Record<string, unknown> }>; events: Array<{ name: string; group: string; version: number; title: string; description: string; texts: Record<string, unknown>; example: Record<string, unknown> }> }>>("GET", "/webhooks/events", options);
+    getWebhooksEvents(options?: { query?: { space?: string } }): Promise<ApiEnvelope<{ space: string; state: string; limits: { max_endpoints: number; used: number; pause_after_failures: number; max_attempts: number }; groups: Array<{ key: string; name: string; names: Record<string, unknown> }>; events: Array<{ name: string; group: string; version: number; title: string; description: string; texts: Record<string, unknown>; example: Record<string, unknown> }> }>> {
+        return this.request<ApiEnvelope<{ space: string; state: string; limits: { max_endpoints: number; used: number; pause_after_failures: number; max_attempts: number }; groups: Array<{ key: string; name: string; names: Record<string, unknown> }>; events: Array<{ name: string; group: string; version: number; title: string; description: string; texts: Record<string, unknown>; example: Record<string, unknown> }> }>>("GET", "/webhooks/events", options);
     }
 }

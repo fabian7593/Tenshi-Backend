@@ -13,7 +13,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | oauth | optional | - | 7 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
-| organizations | optional, on by default | - | 65 | 7 |
+| organizations | optional, on by default | - | 67 | 7 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 20 | 2 |
 | logs | core | - | 3 | 1 |
@@ -25,9 +25,9 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | queue | optional, on by default | - | 5 | 1 |
 | webhooks | optional | queue | 11 | 2 |
 | preferences | optional, on by default | - | 4 | 1 |
-| billing | optional, on by default | - | 42 | 18 |
+| billing | optional, on by default | - | 43 | 18 |
 | payments | optional | billing, queue | 28 | 7 |
-| credits | optional | billing | 28 | 9 |
+| credits | optional | billing | 30 | 9 |
 | vector | optional | - | 0 | 1 |
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
@@ -39,7 +39,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | uploads | optional, on by default | document, queue | 21 | 3 |
 | openapi | optional, on by default | - | 3 | 0 |
 | mcp | optional | - | 16 | 3 |
-| customer_chat | optional | ai, rag | 10 | 3 |
+| customer_chat | optional | ai, rag | 11 | 3 |
 
 ## config
 
@@ -248,6 +248,7 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - GET /organization/clients/{id}/assignments [organization.client_read]
   - POST /organization/clients/{id}/assignments [organization.client_manage]
   - POST /organization/clients/{id}/pause [organization.client_manage]
+  - GET /organization/clients/{id}/possible_owners [organization.client_transfer]
   - POST /organization/clients/{id}/resume [organization.client_manage]
   - POST /organization/clients/{id}/transfer [organization.client_transfer]
   - GET /organization/clients/overview [organization.client_read]
@@ -264,6 +265,7 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - GET /organization/support_visits [organization.update]
   - POST /organization/suspend [organization.suspend]
   - GET /public/branding/by-domain [public]
+  - POST /public/invitation [public]
   - GET /public/tls/allowed [public]
 
 ## udc
@@ -300,7 +302,7 @@ Notifications and the notifications of each user
 - controllers: NoticeChoiceController.ts, NotificationController.ts, UserNotificationController.ts
 - services: NoticeChoiceService.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: ai.conversation_shared, ai.model_blocked, ai.provider_refused, credits.auto_pay_failed, credits.cap_reached, credits.exhausted, credits.expiring, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.failed, payment.needs_attention, payment.proof_uploaded, payment.refunded, payment.succeeded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.expiring, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.renewing_soon, subscription.resumed, subscription.trial_ending, user.registered
+- events: ai.conversation_shared, ai.model_blocked, ai.provider_refused, credits.auto_pay_failed, credits.cap_reached, credits.exhausted, credits.expiring, credits.low, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.failed, payment.needs_attention, payment.proof_uploaded, payment.refunded, payment.succeeded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.expiring, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.renewing_soon, subscription.resumed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - GET /me/notices [login]
@@ -319,10 +321,10 @@ Notifications and the notifications of each user
   - GET /usernotification/get [user_notification.get_by_id]
   - GET /usernotification/get_all [user_notification.get_all]
   - PUT /usernotification/is_read [user_notification.update]
-  - PUT /usernotification/mark_read [role:USER_NOTIFICATION]
-  - GET /usernotification/mine [role:USER_NOTIFICATION]
-  - PUT /usernotification/read_all [role:USER_NOTIFICATION]
-  - GET /usernotification/unread_count [role:USER_NOTIFICATION]
+  - PUT /usernotification/mark_read [login]
+  - GET /usernotification/mine [login]
+  - PUT /usernotification/read_all [login]
+  - GET /usernotification/unread_count [login]
 
 ## logs
 
@@ -398,8 +400,9 @@ The audit trail: who did what, when and from where
 - folder: `tenshi/builtin/audit`
 - module: AuditModule.ts
 - routers: AuditRoutes.ts
+- services: AuditNames.ts
 - tests: test/unit/Rbac.test.ts, test/e2e/AuditPrivacy.e2e.test.ts
-- events: config.changed, module.disabled, module.enabled
+- events: config.changed, module.disabled, module.enabled, user.logged_in, user.logged_out, user.login_failed, user.password_changed, user.profile_updated, user.registered, user.role_changed
 - tables: audit_logs
 - routes (who may call them):
   - GET /audit [audit.get_all]
@@ -551,6 +554,7 @@ Plans, subscriptions and quotas
   - PUT /plan/edit [plan.update]
   - GET /plan/get [role:PLAN]
   - GET /plan/get_all [role:PLAN]
+  - GET /plan/options [plan.get_all]
   - GET /plans [public]
   - GET /subscriptions [role:SUBSCRIPTION]
   - POST /subscriptions [role:SUBSCRIPTION]
@@ -606,9 +610,9 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
 - module: CreditsModule.ts
 - routers: AiCreditRateRoutes.ts, CreditActionPriceRoutes.ts, CreditPackRoutes.ts, CreditRoutes.ts
 - controllers: AiCreditRateController.ts, CreditActionPriceController.ts, CreditController.ts, CreditPackController.ts
-- services: AiCreditRateAdminService.ts, CreditActionPriceAdminService.ts, CreditCapAdminService.ts, CreditFileService.ts, CreditPackAdminService.ts
+- services: AgencyCreditService.ts, AiCreditRateAdminService.ts, CreditActionPriceAdminService.ts, CreditCapAdminService.ts, CreditFileService.ts, CreditPackAdminService.ts
 - tests: test/unit/Credits.test.ts, test/integration/Credits.test.ts
-- events: ai_credit_rate.created, ai_credit_rate.deleted, ai_credit_rate.updated, billing.period_started, credit_action_price.updated, credit_pack.created, credit_pack.deleted, credit_pack.updated, credits.adjusted, subscription.canceled, subscription.changed, subscription.expired
+- events: ai_credit_rate.created, ai_credit_rate.deleted, ai_credit_rate.updated, billing.period_started, credit_action_price.updated, credit_pack.created, credit_pack.deleted, credit_pack.updated, credits.adjusted, organization.created, subscription.canceled, subscription.changed, subscription.expired, user.logged_in
 - tables: ai_credit_rates, credit_action_prices, credit_auto_pay, credit_caps, credit_ledger, credit_lots, credit_packs, credit_reservations, credit_wallets
 - routes (who may call them):
   - POST /ai_credit_rate/add [role:AI_CREDIT_RATE]
@@ -616,6 +620,7 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
   - PUT /ai_credit_rate/edit [ai_credit_rate.update]
   - GET /ai_credit_rate/get [role:AI_CREDIT_RATE]
   - GET /ai_credit_rate/get_all [role:AI_CREDIT_RATE]
+  - GET /ai_credit_rate/options [role:AI_CREDIT_RATE]
   - PUT /credit_action_price/edit [credit_action_price.update]
   - GET /credit_action_price/get [role:CREDIT_ACTION_PRICE]
   - GET /credit_action_price/get_all [role:CREDIT_ACTION_PRICE]
@@ -634,6 +639,7 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
   - POST /me/credits/auto-pay/retry [login]
   - GET /me/credits/caps [login]
   - PUT /me/credits/caps [login]
+  - GET /me/credits/clients [login]
   - GET /me/credits/history [login]
   - GET /me/credits/packs [login]
   - POST /me/credits/packs/{id}/purchase [login]
@@ -969,3 +975,4 @@ A chat for the visitors of the website of each company, answered by the AI from 
   - POST /customer-chat/public/{key}/email [public]
   - GET /customer-chat/public/{key}/messages [public]
   - POST /customer-chat/public/{key}/messages [public]
+  - POST /customer-chat/public/{key}/opened [public]

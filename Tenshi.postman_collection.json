@@ -1138,6 +1138,36 @@
           "response": []
         },
         {
+          "name": "The providers and models the editor of the rates offers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai_credit_rate/options",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai_credit_rate",
+                "options"
+              ]
+            },
+            "description": "Every provider Tenshi knows; for each one the models the AI profiles of this app use (configured: true) and the ones that already have a rate. The configured ones go first. \"*\" (any provider or model) is not listed: the screen says it in words."
+          },
+          "response": []
+        },
+        {
           "name": "Change the price, the texts or whether an action is active (its code never changes)",
           "request": {
             "method": "PUT",
@@ -1454,6 +1484,11 @@
                 },
                 {
                   "key": "type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "used_by_organization_id",
                   "value": "",
                   "disabled": true
                 },
@@ -1783,6 +1818,37 @@
           "response": []
         },
         {
+          "name": "How much of the credits of my agency each client used this month",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/credits/clients",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "credits",
+                "clients"
+              ]
+            },
+            "description": "The clients an agency pays for use its credits (TENANCY.SUB_ACCOUNT_CREDITS \"shared\"). Multi-tenant: organization.billing. A company without clients gets an empty list; the workspace of a client answers 409 with data.reason credits_paid_by_agency."
+          },
+          "response": []
+        },
+        {
           "name": "My AI credit ledger, the newest first",
           "request": {
             "method": "GET",
@@ -1810,6 +1876,11 @@
               ],
               "query": [
                 {
+                  "key": "holds",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "sort",
                   "value": "",
                   "disabled": true
@@ -1830,6 +1901,11 @@
                   "disabled": true
                 },
                 {
+                  "key": "used_by_organization_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "created_date_from",
                   "value": "",
                   "disabled": true
@@ -1840,7 +1916,8 @@
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "An agency reads which client used the credits (used_by), and filters by one: ?used_by_organization_id=. A client whose agency pays reads only what it used itself: the rows consume, with balance_after, reserved_after and available_after null."
           },
           "response": []
         },
@@ -2056,7 +2133,7 @@
                 }
               }
             },
-            "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored. 3.1.15: credits are the AI credits the answer was charged (0 without the module credits); the conversation keeps them with the answer. 3.1.19, what it uses (GET /ai/knowledge): sources, general and web, each one true or false; a missing one takes the default of the company, one against a lock answers 403 (reason knowledge_locked, kind) and nothing left 400 (reason nothing_to_use). The sources read only the chunks found by meaning with AI.RAG.MIN_SIMILARITY. With general false the answer uses only the sources and the web (nothing found: no_sources); with it true the model answers what they do not cover and says so. The web is the credit action ai.web_search (402 without credits; web_credits says its part of credits), its results are numbered after the files and their citations have web true and url. A search that fails answers 503 (reason web_failed). knowledge: what the answer used. 3.1.23, app: the AI works in the app with the tools the role of the person allows. What reads runs while it answers (the event tool { name, status } of the stream, status running, ok, failed...; the pieces sent before it are not the answer; tools lists them). An answer that says it did something it did not goes back to the model once (the event restart: what was sent before it is not the answer); when it insists, unconfirmed is true: nothing was changed, whatever it says. What changes something does not run: finish_reason \"awaiting_approval\" with run, the run of agents that waits; approve or reject it with POST /ai/runs/{id}/continue and follow it with its events: its answer enters the conversation. 3.1.24, task instead of message: a task of GET /ai/tasks with the value of each of its blanks. The server writes the question and uses what the task says; the conversation keeps its title and its values with the question. 400 with the blank that is missing (task.values.<blank>), 404 for a task I do not see and 409 (reason task_unavailable, why) when it needs something that is not on here. 3.1.25, cards: what a screen draws under the answer, at most 4, each { kind, data }; the kind report brings the query the AI made of the data (module reports): ask it again with POST /reports/results. 3.1.27: the question is kept from the moment it is asked: the conversation says answering until its answer is saved, also when the client left (AI.CHAT.ON_LEAVE). One answer at a time: 409 with the reason still_answering (that conversation) or same_question (the same question of mine is being answered in the conversation conversation_id), and nothing is asked nor charged."
+            "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored. A message that only asks to remember something is answered by the code (finish_reason \"memory\", 0 credits, a card \"memory\"). 3.1.15: credits are the AI credits the answer was charged (0 without the module credits); the conversation keeps them with the answer. 3.1.19, what it uses (GET /ai/knowledge): sources, general and web, each one true or false; a missing one takes the default of the company, one against a lock answers 403 (reason knowledge_locked, kind) and nothing left 400 (reason nothing_to_use). The sources read only the chunks found by meaning with AI.RAG.MIN_SIMILARITY, or with the words of the question. With general false the answer uses only the sources and the web (nothing found: no_sources); with it true the model answers what they do not cover and says so. The web is the credit action ai.web_search (402 without credits; web_credits says its part of credits), its results are numbered after the files and their citations have web true and url. A search that fails answers 503 (reason web_failed). knowledge: what the answer used. 3.1.23, app: the AI works in the app with the tools the role of the person allows. What reads runs while it answers (the event tool { name, status } of the stream, status running, ok, failed...; the pieces sent before it are not the answer; tools lists them). An answer that says it did something it did not goes back to the model once (the event restart: what was sent before it is not the answer); when it insists, unconfirmed is true: nothing was changed, whatever it says. What changes something does not run: finish_reason \"awaiting_approval\" with run, the run of agents that waits; approve or reject it with POST /ai/runs/{id}/continue and follow it with its events: its answer enters the conversation. 3.1.24, task instead of message: a task of GET /ai/tasks with the value of each of its blanks. The server writes the question and uses what the task says; the conversation keeps its title and its values with the question. 400 with the blank that is missing (task.values.<blank>), 404 for a task I do not see and 409 (reason task_unavailable, why) when it needs something that is not on here. 3.1.25, cards: what a screen draws under the answer, at most 4, each { kind, data }; the kind report brings the query the AI made of the data (module reports): ask it again with POST /reports/results. 3.1.27: the question is kept from the moment it is asked: the conversation says answering until its answer is saved, also when the client left (AI.CHAT.ON_LEAVE). One answer at a time: 409 with the reason still_answering (that conversation) or same_question (the same question of mine is being answered in the conversation conversation_id), and nothing is asked nor charged."
           },
           "response": []
         },
@@ -4671,12 +4748,22 @@
                   "disabled": true
                 },
                 {
+                  "key": "topic",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "from",
                   "value": "",
                   "disabled": true
                 },
                 {
                   "key": "to",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "person",
                   "value": "",
                   "disabled": true
                 },
@@ -6473,6 +6560,36 @@
           "response": []
         },
         {
+          "name": "What a plan can include, by name: the features, the limits and the kinds of credits",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/plan/options",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "plan",
+                "options"
+              ]
+            },
+            "description": "The catalog of the editor of plans: what the modules that are on declare (planFeatures, planLimits and creditTypes of defineModule), the flags of FEATURE_FLAGS and what a plan already has and nobody declares (declared: false). available: false = the configuration of the project does not use it now. The texts are in the language of the request (Accept-Language). Permission plan.get_all."
+          },
+          "response": []
+        },
+        {
           "name": "The public plans with their prices, and the payment providers that are on (no login needed)",
           "request": {
             "method": "GET",
@@ -6717,7 +6834,7 @@
                 "customer-chat"
               ]
             },
-            "description": "Spec 130 (5.10): state on, off or not_in_plan (the plan of the company does not include it: nothing shows to visitors). settings.public_key is null until the first save. usage: the conversations of this month (UTC) and the lower of the limit of the plan and the one of the company. files: the sources it may read. In a company it needs ai.customer_chat (the owner and the admins); in single mode each account has its own chat."
+            "description": "Spec 130 (5.10): state on, off or not_in_plan (the plan of the company does not include it: nothing shows to visitors). settings.public_key is null until the first save. usage: the conversations of this month (UTC) and the lower of the limit of the plan and the one of the company. files: the sources it may read. seen: the websites that opened its line in the last 30 days (allowed false: it is not in origins, so the chat does not show there). In a company it needs ai.customer_chat (the owner and the admins); in single mode each account has its own chat."
           },
           "response": []
         },
@@ -7014,6 +7131,33 @@
               }
             },
             "description": "It answers only from the sources the company chose, with its rules always on, and charges the credits of the company. kind: answer, unknown (the sources do not say it), out_of_bounds (the rules: answer is their message), unavailable (no month left or no credits: nothing charged) or limit (the conversation is full). offer_email: show the field to leave an email. session: the token the browser keeps (send it back). 400 message too_long; 403 origin_not_allowed; 429 too_many (per visitor and per address)."
+          },
+          "response": []
+        },
+        {
+          "name": "The web says on which website the line of a company was opened (public)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-embed-origin",
+                "value": "{{x_embed_origin}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/customer-chat/public/{{key}}/opened",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "customer-chat",
+                "public",
+                "{{key}}",
+                "opened"
+              ]
+            },
+            "description": "Only with the API key of the web: without it nothing is noted. The answer is always the same, also for a key that does not exist, so it tells nothing about the companies. The company reads it in seen (GET /customer-chat): its line is on the website, or the address is missing in its list. It reads no body: the website is the header."
           },
           "response": []
         }
@@ -8747,7 +8891,7 @@
                 "flags"
               ]
             },
-            "description": "FEATURE_FLAGS of the configuration is the only place that changes a flag; this list only shows it. reach: off (ENABLED false: nobody, the plans neither), everyone, some (some roles, some people, a share of the people and/or the plans that include it) or plans_only (not in FEATURE_FLAGS: only the plans that include it). people is how many user ids FEATURE_FLAGS lists (never the ids). Role and plan names in the language of Accept-Language. Needs module.read (the permission of GET /app/modules)."
+            "description": "FEATURE_FLAGS of the configuration is the only place that changes a flag; this list only shows it. reach: off (ENABLED false: nobody, the plans neither), everyone, some (some roles, some people, a share of the people and/or the plans that include it) or plans_only (not in FEATURE_FLAGS: only the plans that include it). people is how many user ids FEATURE_FLAGS lists (never the ids). label is its name for people (NAME), null without one. Texts, role and plan names in the language of Accept-Language. Needs module.read (the permission of GET /app/modules)."
           },
           "response": []
         },
@@ -9231,7 +9375,7 @@
                 }
               ]
             },
-            "description": "The newest first, paginated like every list. from and to: a day (2026-12-20, the whole day) or a moment (ISO 8601). level: error (the type ERROR or a status of 500 or more), warning (a refusal: a status from 400 to 499 or the type WARN) or info (the rest). q: a text in the message, the method, the class or the action. person: an email (or a part of it) or a user id. Each row has the person it was about (name and email) and its technical details apart. 400 data { reason: \"invalid_date\" | \"invalid_level\" }."
+            "description": "The newest first, paginated like every list. from and to: a day (2026-12-20, the whole day) or a moment (ISO 8601). level: error (the type ERROR or a status of 500 or more), warning (a refusal: a status from 400 to 499 or the type WARN) or info (the rest). q: a text in the message, the method, the class or the action. starts (with q): beginnings of messages that count as found too, one per line, for a screen that says some messages in its own words. person: an email or a name (or a part of them) or a user id. routine: true brings also the automatic tasks that ended well (they run every minute; the ones that failed are always there). Each row has the person it was about (name and email) and its technical details apart. 400 data { reason: \"invalid_date\" | \"invalid_level\" }."
           },
           "response": []
         }
@@ -10039,9 +10183,16 @@
               "path": [
                 "me",
                 "organizations"
+              ],
+              "query": [
+                {
+                  "key": "on_hold",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             },
-            "description": "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only. kind (agency, client or standard) and agency say what kind of company it is for this person; when any is agency the web also calls GET /me/client_workspaces. paused: a paused client workspace (switching into it answers 409 workspace_paused)."
+            "description": "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only. kind (agency, client or standard) and agency say what kind of company it is for this person; when any is agency the web also calls GET /me/client_workspaces. paused: a paused client workspace (switching into it answers 409 workspace_paused). With on_hold=true the companies that suspended this person come at the end, with on_hold: true: for a screen that says why they cannot enter, never a way in."
           },
           "response": []
         },
@@ -11227,19 +11378,13 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/organization/branding?id={{organization_id}}",
+              "raw": "{{host}}/organization/branding",
               "host": [
                 "{{host}}"
               ],
               "path": [
                 "organization",
                 "branding"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
               ]
             },
             "body": {
@@ -11737,6 +11882,50 @@
               ]
             },
             "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage and being able to enter the workspace (the owner of the agency, or a rule that reaches it; else 404). Every session inside ends (its members and the agency team; a refresh answers 401 workspace_paused) and switching into it answers 409 workspace_paused. paused_reason is manual: it never comes back by itself. The agency can still hand it over (that resumes it) or close it (DELETE /organization/delete?id=). 409 workspace_paused when it is paused already, client_already_transferred when it was handed over, organization_closed when it is closed."
+          },
+          "response": []
+        },
+        {
+          "name": "The people a client workspace can be handed over to",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients/{{client_id}}/possible_owners",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients",
+                "{{client_id}}",
+                "possible_owners"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_transfer (the owner of the agency). The active members of the workspace with an active account who are not people of the agency, by name: send one of them as user_id to POST /organization/clients/{id}/transfer. An empty list means that nobody of the client accepted an invitation yet. 409 client_already_transferred after the hand-over: its people are not the agency's to see any more."
           },
           "response": []
         },
@@ -12414,6 +12603,40 @@
               ]
             },
             "description": "Needs the API key, no JWT: the front end asks it when a request arrives at a host that is not its own. The same answer as GET /organization/branding/public, plus the slug and organization_id. organization_id is for the server of the front end; do not print it in a public page. The companies of a signed person that open at the host: GET /me/organizations/by-domain. The same 404 (reason not_found) answers a domain nobody has, one that is pending or failed, a company that is not active, a plan without white_label and custom_domain, and TENANCY.CUSTOM_DOMAINS off. A port in host is ignored. Kept 30 seconds (Cache-Control: public, max-age=30)."
+          },
+          "response": []
+        },
+        {
+          "name": "PUBLIC: what the invitation of a link says (its company, role, account and whether it still works)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/public/invitation",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "public",
+                "invitation"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"token\": \"inv_7f3c9a1e5b_example_token\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs the API key, no JWT: the token of the link is the proof, and the email that carried it says the same. The front end asks it before the person signs in, so they know which company they join and with which account (email_hint is the invited email with its name hidden). agency_name comes for a client workspace. 404 (reason not_found) for a link that a newer one replaced and for a company that is closed. Nobody joins with this route."
           },
           "response": []
         },
@@ -13541,7 +13764,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"type\": \"SECURITY\",\n    \"subject\": \"Your password was changed\",\n    \"email_message\": \"We changed the password of your account.\",\n    \"notification_message\": \"Your password was changed\",\n    \"another_message\": \"If it was not you, contact support.\",\n    \"required_send_email\": true,\n    \"email_template\": \"notification\",\n    \"action_text\": \"Review my account\",\n    \"action_url\": \"https://example.com/account/security\",\n    \"language\": \"en\",\n    \"text_from_email_message_json\": false,\n    \"is_deleted\": false\n}",
+              "raw": "{\n    \"type\": \"SECURITY\",\n    \"notification_message\": \"Your password was changed\",\n    \"another_message\": \"If it was not you, contact support.\",\n    \"required_send_email\": true,\n    \"email_template\": \"notification\",\n    \"action_text\": \"Review my account\",\n    \"action_url\": \"https://example.com/account/security\",\n    \"language\": \"en\",\n    \"text_from_email_message_json\": false,\n    \"is_deleted\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -14839,7 +15062,8 @@
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "?payer= finds the payments by a part of the name or the email of who paid, or of the name of the company; ?user_id= those of one account."
           },
           "response": []
         },
