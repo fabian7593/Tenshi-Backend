@@ -257,7 +257,7 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
 
 ### Fixed
 
-- **The OpenAPI document of `PUT /organization/branding` asks for no `id`.** The company is always the one of the token; the document asked for a required `id` in the query that the route never read. ([Companies](docs/en/modules/organizations.md))
+- **The OpenAPI document of `PUT /organization/branding` asks for no `id`.** The company is always the one of the token; the document asked for a required `id` in the query that the route never read. ([Multi-tenant](docs/en/modules/multi-tenant.md))
 - **A workspace its agency pays for says who.** `GET /me/subscription` answers `agency_name` with `covered_by_agency`, as `GET /me/credits` already named the agency that pays the credits. ([Billing](docs/en/modules/billing.md))
 
 - **A new coupon that already ended.** `POST /coupon/add` with an `expires_at` in the past answers `400 out_of_range` on `expires_at`: nobody could have redeemed it. ([Billing](docs/en/modules/billing.md))
