@@ -5,7 +5,8 @@
     text is for humans and can change or be translated. Branching on a stable code is the industry
     standard for API errors.
 
-        insufficient_credits    402  not enough AI credits (buy a pack)
+        insufficient_credits    402  not enough AI credits (buy a pack; with data.paid_by_agency, the client of an agency asks that agency)
+        credits_paid_by_agency  409  the agency of this workspace pays its credits: there is nothing to buy or choose here (data.agency: its name)
         quota_exceeded          402  the quota of the plan is spent and a better plan allows more
                                 429  the quota is spent and no plan allows more (wait; Retry-After)
                                      data: { reason, metric, limit, resets_at }
@@ -24,6 +25,7 @@ export const REASON_QUOTA_EXCEEDED = "quota_exceeded";
 export const REASON_RATE_LIMITED = "rate_limited";
 export const REASON_PROVIDER_RATE_LIMITED = "provider_rate_limited";
 export const REASON_CREDIT_CAP = "credit_cap";
+export const REASON_CREDITS_PAID_BY_AGENCY = "credits_paid_by_agency";
 
 /** The data of a 402 for not enough AI credits. */
 export function insufficientCreditsData(extra: object | null = null): { reason: string } {

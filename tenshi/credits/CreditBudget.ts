@@ -3,6 +3,7 @@ import { crossesRunCap, RunBudgetPauseError, RunCapPauseError, runBudgetOf } fro
 import { defaultPlanCode, getPlan, limitOf } from "tenshi/billing/Plans";
 import { SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
 import { CreditOwner } from "tenshi/credits/CreditOwner";
+import { coveringAgencyOf } from "tenshi/tenancy/AgencyAccess";
 import type { CreditRepository } from "tenshi/credits/CreditRepository";
 import { ReservationCheck, ReservationState } from "tenshi/credits/CreditService";
 
@@ -58,7 +59,8 @@ type SubscriptionReader = Pick<SubscriptionRepository, "currentOf">;
 /** The percent of [owner]: the one of its plan (plan_limits), else AI.CREDITS.PAUSE_AT_PERCENT. */
 export async function pausePercentOf(owner: CreditOwner, subscriptions: SubscriptionReader): Promise<number> {
     const fallback = ConfigManager.getInstance().getConfig().AI.CREDITS.PAUSE_AT_PERCENT;
-    const current = await subscriptions.currentOf(owner.id);
+    // A client workspace its agency pays for has the plan of the agency, also when it uses its own credits
+    const current = await subscriptions.currentOf((await coveringAgencyOf(owner.id)) ?? owner.id);
     const planCode = current && (await getPlan(current.plan_code)) ? current.plan_code : await defaultPlanCode();
     const limit = await limitOf(planCode, PAUSE_AT_PERCENT_METRIC);
     return limit === null ? fallback : pausePercent(limit, fallback);

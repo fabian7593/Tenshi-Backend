@@ -8,7 +8,9 @@ import { AiCreditRate } from "@TenshiJS/entity/AiCreditRate";
 import { BillingPeriodEventPayload } from "@TenshiJS/events/TenshiEvents";
 import { useCreditMeter } from "@TenshiJS/ai/usage/CreditMeter";
 import { creditService, setReservationCheck } from "@TenshiJS/credits/CreditService";
-import { runBudgetCheck } from "@TenshiJS/credits/CreditBudget";
+import { PAUSE_AT_PERCENT_METRIC, runBudgetCheck } from "@TenshiJS/credits/CreditBudget";
+import { isAIPieceOn } from "@TenshiJS/ai/AIFeatures";
+import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { organizationOwner, userOwner } from "@TenshiJS/credits/CreditOwner";
 import { autoPayService, registerAutoPay } from "@TenshiJS/credits/AutoPay";
 import { CreditAutoPay } from "@TenshiJS/entity/CreditAutoPay";
@@ -16,6 +18,8 @@ import { registerAutoPayNotices } from "@TenshiJS/builtin/notification/subscribe
 import { registerCreditCapNotices } from "@TenshiJS/builtin/notification/subscribers/CreditCapNotices";
 import { registerCreditNotices } from "@TenshiJS/builtin/notification/subscribers/CreditNotices";
 import { creditCaps } from "@TenshiJS/credits/CreditCaps";
+import { FreePlanCredits } from "@TenshiJS/credits/FreePlanCredits";
+import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { CreditCap } from "@TenshiJS/entity/CreditCap";
 import { DatabaseCreditMeter } from "@TenshiJS/credits/DatabaseCreditMeter";
 import { registerCreditPurchases } from "@TenshiJS/credits/CreditPurchases";
@@ -68,6 +72,16 @@ export const creditsModule = defineModule({
         } else {
             bus.on("billing.period_started", grantPeriod, { name: "credits:period-grant" });
         }
+        // The month of the free plan at once (the job looks every 5 minutes): a new company, or a person who signs in for the first time
+        const firstFreeMonth = async (ownerId: string): Promise<void> => {
+            await new FreePlanCredits(creditService()).grantNow(ownerId);
+        };
+        bus.on("organization.created", async (event) => {
+            if (isMultiTenant()) await firstFreeMonth(event.organizationId);
+        }, { name: "credits:free-plan-new-company" });
+        bus.on("user.logged_in", async (event) => {
+            if (!isMultiTenant()) await firstFreeMonth(event.userId);
+        }, { mode: "async", name: "credits:free-plan-sign-in" });
         // 3.1.3: what a plan kept for the next period is lost when the plan goes down, is canceled now or expires
         const ownerOf = (event: { organizationId?: string | null; userId: string }) =>
             event.organizationId ? organizationOwner(event.organizationId) : userOwner(event.userId);
@@ -109,6 +123,10 @@ export const creditsModule = defineModule({
         await seedCreditActions(dataSource);
     },
     privacy: [creditPrivacyHandler],
+    creditTypes: [{ type: "ai", group: "ai" }],
+    // Where a run of agents pauses to ask before it goes on (CreditBudget.ts)
+    planLimits: [{ metric: PAUSE_AT_PERCENT_METRIC, group: "ai", max: 100, whenEmpty: "default", available: () => isModuleActive("ai") && isAIPieceOn("agents"),
+                   defaultValue: () => ConfigManager.getInstance().getConfig().AI.CREDITS.PAUSE_AT_PERCENT }],
     permissions: [
         { module: CREDIT_PACK_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the packs of AI credits", scoped: false, scope: "platform" },
         { module: AI_CREDIT_RATE_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the AI credit rates of the models", scoped: false, scope: "platform" },

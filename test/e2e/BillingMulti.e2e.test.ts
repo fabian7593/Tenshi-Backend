@@ -142,6 +142,26 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         expect(mineA).not.toHaveProperty('payer');
         expect(mineA).not.toHaveProperty('organization');
 
+        // The payments of a company are read in its space: whoever may manage its billing sees the one the owner made (as its
+        // receipts), a member without organization.billing does not, nor anybody of another company
+        const paymentId = bought.body.data.payment.id;
+        const idsOf = async (who: string) => (await api().get('/me/payments').set(as(who))).body.data.map((item: any) => item.id);
+        expect(await idsOf('adminA')).toContain(paymentId);
+        expect((await api().get(`/me/payments/${paymentId}`).set(as('adminA'))).status).toBe(200);
+        expect(await idsOf('memberA')).not.toContain(paymentId);
+        expect((await api().get(`/me/payments/${paymentId}`).set(as('memberA'))).status).toBe(404);
+        expect(await idsOf('ownerB')).not.toContain(paymentId);
+        expect((await api().get(`/me/payments/${paymentId}`).set(as('ownerB'))).status).toBe(404);
+        // The owner of A in another company of hers: the payment of A is not in that list, nor reached from there
+        const other = await api().post('/organization/add').set(as('ownerA')).send({ name: `Org A2 ${run}` });
+        expect(other.status).toBe(200);
+        orgs.A2 = other.body.data.id;
+        await switchTo('ownerA', orgs.A2);
+        expect(await idsOf('ownerA')).not.toContain(paymentId);
+        expect((await api().get(`/me/payments/${paymentId}`).set(as('ownerA'))).status).toBe(404);
+        await switchTo('ownerA', orgs.A);
+        expect(await idsOf('ownerA')).toContain(paymentId);
+
         // Every member of A shares the plan of A; B is still on the default plan
         expect((await api().get('/me/subscription').set(as('memberA'))).body.data.plan.code).toBe('pro');
         const mineB = (await api().get('/me/subscription').set(as('ownerB'))).body.data;

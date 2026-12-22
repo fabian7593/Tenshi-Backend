@@ -55,6 +55,8 @@ curl http://localhost:3000/me/credits \
 | `available` | `balance - reserved`: lo que todavía se puede gastar. |
 | `total` | 3.1.27: de cuánto son parte los disponibles, para dibujar «quedan 820 de 1.000»: los créditos que se dieron para este periodo, usados o no, más los paquetes a los que todavía les queda algo. Lo que se usó a crédito (el uso extra) no cuenta. |
 | `expiring_soon` | Créditos que vencen dentro de `CREDITS.EXPIRING_SOON_DAYS` (`[{ credits, expires_at }]`). |
+| `low` | Si ya se usó la mayor parte de los créditos (`CREDITS.LOW_NOTICE_PERCENT`, 80 %): la pantalla avisa con la misma regla que el aviso. |
+| `paid_by_agency` | Casi siempre `null`. En el espacio de un cliente cuyos créditos paga la agencia, el nombre de la agencia: entonces `balance`, `reserved`, `available` y `total` son `null` ([más abajo](#los-clientes-de-una-agencia)). |
 
 **Paso 2. Una llamada de IA sin créditos se rechaza.**
 
@@ -218,6 +220,37 @@ Paso a paso:
 
 **Periodos de más de un mes (3.1.3).** Los créditos de un plan se dan cada mes: un precio anual da el primer mes al empezar el periodo y el job da los siguientes (claves `period:<id>:m<k>`, una vez cada una), y cada uno vence un mes después. **Las pruebas gratis** dan los créditos del plan solo mientras todos los modelos cuestan cero; con modelos de pago, los que paga `CREDITS.TRIAL_AI_BUDGET_USD` (0 por defecto: ninguno). `GET /ai/margins` muestra `trial_budget_usd` y `trial_credits_max`, el costo de conseguir un cliente, aparte del margen.
 
+**Los créditos del plan gratis.** El plan con el que empieza todo el mundo (`is_default`) también puede dar créditos: se escriben en el plan, como en cualquier otro. Quien nunca pagó no tiene suscripción, así que su mes se cuenta desde el día en que se creó la empresa (sin empresas, el día de la persona): creada el 3 de noviembre, sus créditos llegan el 3 de cada mes. Una empresa nueva los tiene al instante; el job da los siguientes.
+
+- *Una vez al mes, nunca dos*: el libro tiene la llave `free:<dueño>:<primer día>`, también con dos servidores a la vez.
+- *No se acumulan*: lo que sobra termina con el mes, también con `CREDITS.ROLLOVER`. Un mes en que la plataforma estuvo apagada no se da después.
+- *No en un mes en que un plan de pago ya dio créditos*: quien baja al plan gratis conserva lo que tenía, y los gratis empiezan con su siguiente mes. Subir y bajar no fabrica créditos.
+- *No a los clientes que paga una agencia*: ellos tienen el plan de la agencia.
+- *Ejemplo.* El plan gratis da 50 al mes. Una panadería se registra el día 3, usa 20 y el día 2 le quedan 30; el 3 vuelve a tener 50, no 80. `0` créditos en el plan lo apaga.
+
+#### Los clientes de una agencia
+
+Una agencia que paga el plan de sus clientes (`TENANCY.SUB_ACCOUNT_BILLING: "parent"`) también paga los créditos que ellos usan. Eso es `TENANCY.SUB_ACCOUNT_CREDITS: "shared"`, el valor por defecto: hay **una sola billetera, la de la agencia**, y todos los clientes la usan.
+
+```text
+Café Norte (cliente) le pregunta a la IA, 12 créditos  ->  la billetera de Agencia Horizonte: -12, «los usó Café Norte»
+```
+
+- **La agencia ve cuánto usó cada cliente** este mes (`GET /me/credits/clients`), y cada fila de su historial dice qué cliente la usó (`used_by`). Ella recibe los avisos (80 % usado, no queda ninguno), compra los paquetes y pone los topes.
+- **El cliente no compra nada.** `GET /me/credits` responde `paid_by_agency` con el nombre de la agencia y ningún número de su billetera; el historial muestra solo lo que usó el cliente. Los paquetes, el pago automático y los topes responden `409 credits_paid_by_agency`. Cuando no queda ninguno, el `402` trae `paid_by_agency`, y la pantalla dice a quién pedirle.
+- **Solo por quien paga la agencia.** Un cliente que paga lo suyo (`each`, o ya entregado) usa su propia billetera; todos los demás también. Quién paga se decide al apartar los créditos, con la billetera bloqueada, así que dos clientes a la vez nunca usan el mismo crédito.
+- **Lo que vuelve, vuelve a donde salió**: una llamada que falló, o que costó menos de lo previsto, devuelve los créditos a la billetera que los pagó, aunque el cliente se haya entregado en el medio.
+- **Sus propios créditos esperan.** Lo que un cliente compró antes se queda en su billetera para el día en que pague lo suyo.
+
+**¿Cuál elijo?**
+
+| Quieres | `TENANCY.SUB_ACCOUNT_CREDITS` | Ejemplo |
+|---|---|---|
+| Que la agencia revenda tu producto y pague una sola factura | `"shared"` (por defecto) | Como GoHighLevel: la agencia tiene 20 000 créditos para sus 12 clientes |
+| Que cada cliente compre lo que usa, aunque la agencia pague el plan | `"own"` | El plan va en la factura de la agencia; la IA la paga quien la usa |
+
+La pregunta es la misma en los dos casos: ¿a quién le llega la factura de la IA? Cambiar el interruptor no mueve créditos: desde ese momento, las llamadas las paga la otra billetera.
+
 **Cuando se acaban los créditos: pagos automáticos (3.1.3).** Cada dueño puede elegir una forma para que su billetera pague sola, con su tarjeta principal (una que se pueda cobrar sola; transferencia y SINPE quedan para paquetes comprados a mano). `GET /me/credits/auto-pay` dice qué eligió y qué puede elegir; `PUT` elige, `DELETE` lo apaga, `POST /me/credits/auto-pay/retry` vuelve a cobrar lo que falló (multi-tenant: `organization.billing`; el miembro que elige paga los cobros).
 
 - **Recarga automática** (`mode: "top_up"`, encendida para la plataforma por defecto con `CREDITS.AUTO_TOP_UP.ENABLED`): cuando los créditos disponibles bajan de `threshold`, se compra el paquete `pack_id`, como mucho `max_per_month` veces al mes (hasta `CREDITS.AUTO_TOP_UP.MAX_PER_MONTH`). Sigue siendo prepago: la plataforma no arriesga nada.
@@ -239,11 +272,13 @@ Paso a paso:
 | Cuándo | Aviso | Quién lo recibe |
 |---|---|---|
 | se acabaron los créditos de una empresa (evento `credits.exhausted`) | `CREDITS_EXHAUSTED`: cuántos quedan, cuántos hacían falta y qué hacer | los dueños y admins activos de la empresa |
+| ya se usó la mayor parte de los créditos (evento `credits.low`) | `CREDITS_LOW`: cuántos quedan de cuántos | la misma gente; sin empresas, la persona |
 | los créditos **comprados** vencen pronto (evento `credits.expiring`) | `CREDITS_EXPIRING`: cuántos y desde qué día | la misma gente; sin empresas, la persona |
 | alguien llegó a un tope mensual | `CREDITS_CAP_REACHED` (abajo) | esa persona; el tope de toda la cuenta, también quien paga |
 | falló la compra automática | `CREDITS_AUTO_PAY_FAILED` | quien la encendió y quien paga |
 
 - **Se acabaron, una vez.** La primera llamada que no alcanza les avisa, y no se manda nada más hasta que entren créditos otra vez. No se manda mientras una compra automática viene en camino. Cuando hay una encendida pero no puede ayudar, el aviso dice por qué: llegó a su `max_per_month`, o a su `overage_limit`. El miembro que estaba usando la IA no recibe aviso, porque lo lee en la pantalla; el dueño estaba en otra parte. Sin empresas es la misma persona, así que no hay aviso.
+- **Quedan pocos, una vez.** Al llegar a `CREDITS.LOW_NOTICE_PERCENT` (80; `0` = apagado) de los créditos que cuentan ahora (los del periodo y los paquetes que tienen algo). Solo se manda otra vez después de que volvió a haber suficientes. No se manda mientras una compra automática se encarga.
 - **Vencen pronto, una vez por paquete.** `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = apagado) dice cuántos días antes. De un paquete que dura 25 días se avisa en el último tercio de su vida, no el día en que se compra. Los paquetes que vencen juntos van en un solo aviso. Los créditos mensuales de un plan nunca se avisan: vuelven cada mes, y un aviso cada mes es ruido.
 - *Ejemplo.* A una panadería le quedan 3 créditos y una pregunta necesita 12. El miembro que preguntó ve «no quedan créditos». El dueño recibe «La panadería se quedó sin créditos de IA» con un botón que abre los créditos de la panadería, aunque estuviera trabajando en otra empresa suya.
 
@@ -280,7 +315,7 @@ Topes por rol con una excepción por persona es lo que hacen Microsoft 365 Copil
 | Un plan anual que no se gaste el año en un día | nada: un precio anual da sus créditos cada mes | estándar de la industria |
 | Una prueba con IA de pago | `CREDITS.TRIAL_AI_BUDGET_USD: 2` | dos dólares de IA por cliente nuevo |
 
-**Tarifas.** `ai_credit_rates` dice cuántos créditos cuesta un millón de tokens (entrada, salida y, opcionalmente, entrada en caché). El orden de búsqueda es: el proveedor y modelo exactos, luego el proveedor con modelo `*`, luego `*` con el modelo, y por último la fila por defecto `*`/`*` (sembrada con 250/1250 desde la 3.1.25, no se puede borrar). Es un punto de partida para un modelo barato: una pregunta cuesta cerca de 1 crédito, y una que usa la app cerca de 2. Un modelo más caro necesita su propia fila, o sus tokens se venden por debajo de lo que cuestan: `GET /ai/margins` la sugiere (`min_rate`), y un modelo sin su margen queda bloqueado.
+**Tarifas.** `ai_credit_rates` dice cuántos créditos cuesta un millón de tokens (entrada, salida y, opcionalmente, entrada en caché). El orden de búsqueda es: el proveedor y modelo exactos, luego el proveedor con modelo `*`, luego `*` con el modelo, y por último la fila por defecto `*`/`*` (sembrada con 250/1250 desde la 3.1.25, no se puede borrar). Es un punto de partida para un modelo barato: una pregunta cuesta cerca de 1 crédito, y una que usa la app cerca de 2. Un modelo más caro necesita su propia fila, o sus tokens se venden por debajo de lo que cuestan: `GET /ai/margins` la sugiere (`min_rate`), y un modelo sin su margen queda bloqueado. El editor de tarifas elige de listas: `GET /ai_credit_rate/options` (el permiso de `get_all`) responde cada proveedor que Tenshi conoce y, para cada uno, los modelos que usan los perfiles de IA de la app (`configured: true`, primero) y los que ya tienen tarifa; `*` no se lista, la pantalla dice «todos los proveedores» y «todos los modelos» con palabras.
 
 **Reembolsos.** Un reembolso del pago de un paquete retira la misma proporción de créditos que la proporción de dinero reembolsado, redondeada hacia arriba, pero nunca más de lo que queda sin usar de ese paquete y nunca más de lo que hay disponible ahora.
 
@@ -371,6 +406,8 @@ Se combinan: una ruta puede tener una cuota del plan **y** un precio en crédito
 | `CREDITS.RESERVATION_MINUTES` | `15` | Cuánto vive una retención sin terminar antes de que el job la libere. |
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | La ventana de `expiring_soon`. |
 | `CREDITS.EXPIRY_NOTICE_DAYS` | `30` | 3.1.27: días antes de que venzan los créditos **comprados** en que se le avisa a su dueño (el aviso `CREDITS_EXPIRING`, evento `credits.expiring`), una vez por paquete. De un paquete que dura poco se avisa en el último tercio de su vida, nunca el día en que se compra. `0` = nunca. |
+| `CREDITS.LOW_NOTICE_PERCENT` | `80` | El porcentaje de los créditos que tiene que estar usado para el aviso `CREDITS_LOW` (evento `credits.low`) y para `low` en `GET /me/credits`; `0` = nunca. |
+| `TENANCY.SUB_ACCOUNT_CREDITS` | `"shared"` | Quién paga los créditos que usa el cliente de una agencia: `shared`, la agencia; `own`, cada cliente. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Las ejecuciones de agente se pausan antes de pasar este porcentaje. |
 
 **Nunca a pérdida (3.1.2).** Con el módulo encendido, una llamada de IA nunca le cuesta a la plataforma más de lo que cobra. Cinco reglas que revisa el servidor:
@@ -429,6 +466,7 @@ Subir `MIN_PERCENT` protege más contra un proveedor que sube el precio; 30 % es
 - **Saldo negativo.** El consumo, el vencimiento, los reembolsos y los ajustes negativos se limitan a lo disponible (un ajuste negativo por encima de eso responde 409).
 - **Manipulación.** No hay `UPDATE` ni `DELETE` del ledger en el código ni una ruta PUT/PATCH/DELETE sobre él (una prueba unitaria lo busca).
 - **Filtraciones entre clientes.** Dos dueños nunca comparten créditos; en modo multi-tenant la billetera es de la organización y el filtro falla cerrado ([ADR 0018](../adr/0018-tenant-filter-fails-closed.md)).
+- **Filtraciones dentro de una agencia.** A un cliente se le responde solo lo que usó: nunca cuántos créditos tiene su agencia, qué compró, ni qué usó otro cliente.
 - **Privacidad.** La exportación tiene una sección `credits` y borrar una cuenta anonimiza la billetera; las filas del ledger no se reescriben.
 - **Vender a pérdida.** Una tarifa, un paquete o un plan que deja un modelo bajo el margen mínimo no se guarda, y un modelo que cae bajo él se bloquea (`503 model_blocked`) en vez de endeudarse (3.1.2).
 
@@ -443,6 +481,8 @@ Errores comunes que evita: cobrar dos veces una llamada de IA después de un rei
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
 | `test/unit/AIMargins.test.ts` y `test/e2e/AIMargins.e2e.test.ts` | 3.1.2: `the value of a credit`, `the smallest rate that keeps 30 %`, `a plan never gives more AI than it pays`; de punta a punta, `a rate below the minimum margin is not saved`, `a pack that makes credits too cheap is not saved`, `a paid model without price is blocked and the super admins are told once`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
+| `test/e2e/CreditsAgency.e2e.test.ts` | Dos clientes gastando a la vez, un cliente de otra agencia, uno que paga lo suyo, lo que vuelve, y lo que un cliente no puede ver ni comprar. |
+| `test/integration/FreePlanCredits.test.ts` | Una vez al mes con dos servidores, nada se acumula, y ninguno en un mes en que un plan de pago ya dio créditos. |
 | `test/e2e/CreditPackQuote.e2e.test.ts` | La cotización de un paquete y su pago con el mismo número: sin cupón, uno del 50 %, uno limitado a planes, uno que cubre todo, yenes. |
 | `test/integration/CreditActions.test.ts` | El precio de una acción (2.1p.2): la siembra nunca pisa un precio; reservar y luego cobrar con la acción en el ledger; liberado con un `500`; cobrado cuando el trabajo se hizo y la página se cerró, y guardado para el job cuando nadie responde (2.1v); apagada o en `0` es gratis; dos pedidos a la vez con créditos para uno: pasa exactamente uno; un código no declarado falla cerrado. |
 | `test/e2e/CreditActions.e2e.test.ts` | `GET /me/credits/prices`, el `402` con `action`, `credits` y `available`, el cobro en el historial, y la plataforma editando un precio que el siguiente pedido ya usa. |

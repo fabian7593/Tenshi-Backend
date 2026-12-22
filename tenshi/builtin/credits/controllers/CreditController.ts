@@ -12,6 +12,7 @@ import { idParam, listQueryOf, pageOf, paginationOf, textQuery } from "@TenshiJS
 import { CREDIT_LEDGER_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { creditService } from "@TenshiJS/credits/CreditService";
 import { CreditOwner, creditOwnerOf } from "@TenshiJS/credits/CreditOwner";
+import { CreditPayer, agencyNameOf, creditPayerOf, payerOf } from "@TenshiJS/credits/CreditPayer";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
 import { CREDIT_PACK_PURPOSE } from "@TenshiJS/credits/CreditPurchases";
 import { creditActionPrices, isDeclaredCreditAction } from "@TenshiJS/credits/CreditActions";
@@ -28,7 +29,8 @@ import { BILLING_PERMISSION, mayManageBilling } from "@TenshiJS/builtin/billing/
 import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { paymentToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { packQuoteToResponse, packToResponse } from "@TenshiJS/builtin/credits/dtos/CreditPackDTO";
-import { autoPayToResponse, balanceToResponse, entryToResponse, paymentIdOfEntry, purchasePaymentToResponse } from "@TenshiJS/builtin/credits/dtos/CreditDTO";
+import { AgencyCreditService, paidByAgency } from "@TenshiJS/builtin/credits/services/AgencyCreditService";
+import { autoPayToResponse, balanceToResponse, clientCreditsToResponse, entryToResponse, paymentIdOfEntry, purchasePaymentToResponse } from "@TenshiJS/builtin/credits/dtos/CreditDTO";
 import { autoPayService } from "@TenshiJS/credits/AutoPay";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import { CreditCapAdminService, parseCapBody } from "@TenshiJS/builtin/credits/services/CreditCapAdminService";
@@ -45,10 +47,14 @@ function textOf(value: unknown): string | null {
     The AI credits of the logged-in user (or of its active organization in multi-tenant mode), the
     purchase of a pack, and the admin routes of a wallet (see CreditRoutes.ts). The ledger is only
     read here: a correction is a new row "adjust" (POST .../adjust), never an edit.
+
+    In the workspace of a client whose agency pays the credits (tenshi/credits/CreditPayer.ts) the client reads who pays and what it used
+    itself, and everything that buys, chooses or caps answers 409 paid_by_agency.
 */
 export default class CreditController extends ActionController {
 
-    constructor(private readonly packs: CreditPackAdminService = new CreditPackAdminService()) {
+    constructor(private readonly packs: CreditPackAdminService = new CreditPackAdminService(),
+                private readonly agency: AgencyCreditService = new AgencyCreditService()) {
         super(CreditWallet);
     }
 
@@ -57,20 +63,39 @@ export default class CreditController extends ActionController {
         return creditOwnerOf(userId) as CreditOwner;
     }
 
+    /** Who pays the credits of the request (the owner itself, or the agency of the client workspace). */
+    private async payerOfRequest(userId: string): Promise<CreditPayer> {
+        return await creditPayerOf(userId) as CreditPayer;
+    }
+
+    /** The owner of the request when it pays its own credits; a client whose agency pays them is refused (409 paid_by_agency). */
+    private payingOwnerOf(userId: string): Promise<CreditOwner> {
+        return this.agency.assertPaysItself(this.ownerOf(userId));
+    }
+
     /**
      * A page of the ledger of [owner] with its pagination block ([names]: see entryToResponse). 2.1x: a purchase row carries its payment, all of
      * the page read in one query; [receipts]: the viewer may read the receipts (else receipt_id is null).
      */
     private async historyOf(reqHandler: RequestHandler, owner: CreditOwner, names: ReadonlyMap<string, string> | null = null, receipts: boolean = true) {
         const { page, size } = pageOf(reqHandler.getRequest());
-        const { rows, total } = await creditService().history(owner, page, size, listQueryOf(reqHandler.getRequest(), CREDIT_LEDGER_LIST));
+        const { rows, total } = await creditService().history(owner, page, size, listQueryOf(reqHandler.getRequest(), CREDIT_LEDGER_LIST),
+            reqHandler.getRequest().query.holds !== "false");
         const ids = rows.map(row => paymentIdOfEntry(row)).filter((id): id is number => id !== null);
         const paid = ids.length > 0 && isModuleLoaded("payments") ? await paymentServices().payments.payments.withReceiptIds(ids) : new Map();
         const paymentOf = (row: CreditLedgerEntry) => {
             const found = paid.get(paymentIdOfEntry(row) ?? 0);
             return found ? purchasePaymentToResponse(found.payment, receipts ? found.receiptId : null) : null;
         };
-        return { rows: rows.map(row => entryToResponse(row, names, paymentOf(row))), pagination: paginationOf(total, page, size) };
+        const clients = await this.agency.clientsOf(rows);
+        return { rows: rows.map(row => entryToResponse(row, names, paymentOf(row), clients)), pagination: paginationOf(total, page, size) };
+    }
+
+    /** What the client workspace [clientId] used of the credits of its agency: only its own rows, with no number of the wallet. */
+    private async clientHistoryOf(reqHandler: RequestHandler, clientId: string, names: ReadonlyMap<string, string>) {
+        const { page, size } = pageOf(reqHandler.getRequest());
+        const { rows, total } = await creditService().repository.entriesUsedBy(clientId, page, size);
+        return { rows: rows.map(row => entryToResponse(row, names, null, new Map(), true)), pagination: paginationOf(total, page, size) };
     }
 
     /** code -> name of the actions that have a name of their own in [language]. */
@@ -79,25 +104,41 @@ export default class CreditController extends ActionController {
         return new Map(rows.map(row => [row.code, textIn(row, language).name]));
     }
 
-    /** GET /me/credits -> { owner, balance, reserved, available, total, expiring_soon } */
+    /** GET /me/credits -> { owner, balance, reserved, available, total, expiring_soon, paid_by_agency } */
     async myCredits(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
-            const owner = this.ownerOf(viewer.userId);
+            const payer = await this.payerOfRequest(viewer.userId);
+            const { owner } = payer;
+            if (payer.usedBy !== null) {
+                return httpExec.successAction(clientCreditsToResponse(this.ownerOf(viewer.userId), await this.agency.clientCredits(payer)), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+            }
             return httpExec.successAction(balanceToResponse(owner, await creditService().balanceOf(owner)), ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
 
     /** GET /me/credits/history?page=&size= (newest first; the actions named in the language of the request) */
     async myHistory(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ viewer, jwt, httpExec }) =>
-            httpExec.successAction(await this.historyOf(reqHandler, this.ownerOf(viewer.userId), await this.actionNamesIn(this.textLanguage(reqHandler)),
-                await mayManageBilling(jwt)), ConstHTTPRequest.GET_ALL_SUCCESS));
+        return this.run(reqHandler, null, async ({ viewer, jwt, httpExec }) => {
+            const { owner, usedBy } = await this.payerOfRequest(viewer.userId);
+            const names = await this.actionNamesIn(this.textLanguage(reqHandler));
+            return httpExec.successAction(usedBy !== null ? await this.clientHistoryOf(reqHandler, usedBy, names)
+                : await this.historyOf(reqHandler, owner, names, await mayManageBilling(jwt)), ConstHTTPRequest.GET_ALL_SUCCESS);
+        });
     }
 
-    /** GET /me/credits/packs: the packs on sale, in the language of the request */
+    /** GET /me/credits/clients: how much of the credits of this agency each client used this month (multi-tenant: organization.billing) */
+    async byClient(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ viewer, jwt, httpExec }) => {
+            if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            return httpExec.successAction(await this.agency.byClient(await this.payingOwnerOf(viewer.userId)), ConstHTTPRequest.GET_ALL_SUCCESS);
+        });
+    }
+
+    /** GET /me/credits/packs: the packs on sale, in the language of the request (none for a client whose agency pays) */
     async packsOnSale(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ httpExec }) => {
+        return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
             const language = this.textLanguage(reqHandler);
+            if ((await this.payerOfRequest(viewer.userId)).usedBy !== null) return httpExec.successAction([], ConstHTTPRequest.GET_ALL_SUCCESS);
             return httpExec.successAction((await this.packs.list(true)).map(pack => packToResponse(pack, language)), ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }
@@ -126,6 +167,7 @@ export default class CreditController extends ActionController {
      */
     private async packPurchaseOf(reqHandler: RequestHandler, jwt: JWTObject, userId: string): Promise<{ pack: CreditPack; coupon: CouponDiscount | null; total: number } | null> {
         if (isMultiTenant() && !(await getPermissionService().check(jwt.role, BILLING_PERMISSION, typeof jwt.org === "string" ? jwt.org : null)).allowed) return null;
+        await this.payingOwnerOf(userId);
         const pack = await this.packs.find(idParam(reqHandler.getRequest()) ?? 0);
         if (!pack.is_active) throw new CreditError("not_found", "The credit pack is not on sale");
         const coupon = isModuleActive("billing") ? await paymentServices().coupons.discountForPack(billingOwnerOf(userId).ownerId, pack.price, pack.currency) : null;
@@ -186,7 +228,7 @@ export default class CreditController extends ActionController {
     async autoPay(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
-            return httpExec.successAction(autoPayToResponse(await autoPayService().read(this.ownerOf(viewer.userId))), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+            return httpExec.successAction(autoPayToResponse(await autoPayService().read(await this.payingOwnerOf(viewer.userId))), ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
 
@@ -194,7 +236,7 @@ export default class CreditController extends ActionController {
     async chooseAutoPay(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
-            const owner = this.ownerOf(viewer.userId);
+            const owner = await this.payingOwnerOf(viewer.userId);
             await autoPayService().choose(owner, viewer.userId, parseAutoPayBody(reqHandler.getRequest().body));
             return httpExec.successAction(autoPayToResponse(await autoPayService().read(owner)), ConstHTTPRequest.UPDATE_SUCCESS);
         });
@@ -204,7 +246,7 @@ export default class CreditController extends ActionController {
     async turnOffAutoPay(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
-            const owner = this.ownerOf(viewer.userId);
+            const owner = await this.payingOwnerOf(viewer.userId);
             await autoPayService().turnOff(owner);
             return httpExec.successAction(autoPayToResponse(await autoPayService().read(owner)), ConstHTTPRequest.DELETE_SUCCESS);
         });
@@ -214,19 +256,22 @@ export default class CreditController extends ActionController {
     async retryAutoPay(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
-            const owner = this.ownerOf(viewer.userId);
+            const owner = await this.payingOwnerOf(viewer.userId);
             const payment = await autoPayService().retry(owner);
             return httpExec.successAction({ payment: paymentToResponse(payment, true), auto_pay: autoPayToResponse(await autoPayService().read(owner)) },
                                           ConstHTTPRequest.UPDATE_SUCCESS);
         });
     }
 
-    /** GET /me/credits/caps: my monthly cap; who manages the billing also the caps of the wallet, the roles below it and the exceptions */
+    /**
+     * GET /me/credits/caps: my monthly cap; who manages the billing also the caps of the wallet, the roles below it and the exceptions. In the
+     * workspace of a client whose agency pays there is nothing to manage: only the cap the person has in the agency, when it is of its team.
+     */
     async caps(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
-            const owner = this.ownerOf(viewer.userId);
-            return httpExec.successAction(await new CreditCapAdminService().read(owner, await actorOf(jwt), await mayManageBilling(jwt),
-                this.textLanguage(reqHandler)), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+            const { owner, usedBy } = await this.payerOfRequest(viewer.userId);
+            const view = await new CreditCapAdminService().read(owner, await actorOf(jwt), usedBy === null && await mayManageBilling(jwt), this.textLanguage(reqHandler));
+            return httpExec.successAction({ ...view, paid_by_agency: usedBy === null ? null : await agencyNameOf(owner.id) }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
 
@@ -234,11 +279,11 @@ export default class CreditController extends ActionController {
     async setCap(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
-            const owner = this.ownerOf(viewer.userId);
+            const owner = await this.payingOwnerOf(viewer.userId);
             const actor = await actorOf(jwt);
             const service = new CreditCapAdminService();
             await service.set(owner, actor, parseCapBody(reqHandler.getRequest().body));
-            return httpExec.successAction(await service.read(owner, actor, true, this.textLanguage(reqHandler)), ConstHTTPRequest.UPDATE_SUCCESS);
+            return httpExec.successAction({ ...await service.read(owner, actor, true, this.textLanguage(reqHandler)), paid_by_agency: null }, ConstHTTPRequest.UPDATE_SUCCESS);
         });
     }
 
@@ -246,7 +291,10 @@ export default class CreditController extends ActionController {
     async wallet(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ httpExec }) => {
             const owner = walletOwnerOf(reqHandler.getRequest());
+            const payer = await payerOf(owner);
+            // What the workspace has of its own waits for the day it pays for itself: what it uses now is in the wallet of its agency
             return httpExec.successAction({ ...balanceToResponse(owner, await creditService().balanceOf(owner)),
+                                            paid_by: payer.usedBy === null ? null : { id: payer.owner.id, name: await agencyNameOf(payer.owner.id) },
                                             history: await this.historyOf(reqHandler, owner) }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
@@ -260,6 +308,9 @@ export default class CreditController extends ActionController {
             const req = reqHandler.getRequest();
             const owner = walletOwnerOf(req);
             const body = parseAdjustBody(req.body);
+            // Credits given to the workspace of a client whose agency pays could not be used there
+            const payer = await payerOf(owner);
+            if (payer.usedBy !== null && body.amount > 0) throw paidByAgency(await agencyNameOf(payer.owner.id));
             const key = requireIdempotencyKey(textQuery(req.header("idempotency-key"), 100));
             const result = await creditService().adjust(owner, body.amount, body.reason, viewer.userId, `adjust:${viewer.userId}:${key}`);
             if (result.created) {

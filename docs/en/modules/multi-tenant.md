@@ -493,6 +493,7 @@ Baker  PUT  /organization/agency_access { "role_code": "member" }     -> the age
 | Who pays | The agency, one subscription | Each workspace, its own |
 | The plan limits | Per workspace (members, quotas), taken from the agency's plan | Per workspace, from its own plan |
 | How many workspaces | The plan limit `client_workspaces` of the agency | The same limit of the agency's plan: it counts the workspaces the agency owns, whoever pays for them |
+| The AI credits | The wallet of the agency (`TENANCY.SUB_ACCOUNT_CREDITS: "shared"`), or one of each client (`"own"`): see [credits](credits.md#the-clients-of-an-agency) | Each workspace, its own |
 | Good for | Agencies that resell and pay one bill | Marketplaces and platforms where the client is the customer |
 | Transfer | The workspace leaves the agency's plan | Nothing changes in the billing |
 

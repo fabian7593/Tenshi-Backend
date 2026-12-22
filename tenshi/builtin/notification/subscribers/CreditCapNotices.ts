@@ -30,9 +30,12 @@ export function capReachedNotice(event: Pick<CreditCapReachedPayload, "cap" | "s
     };
 }
 
-/** Who is told: the person; for the cap of the wallet, also who manages the billing. */
-export async function capReachedRecipients(event: Pick<CreditCapReachedPayload, "cap" | "userId" | "ownerId" | "organizationId">): Promise<string[]> {
-    const person = event.userId !== null ? [event.userId] : [];
+/**
+ * Who is told: the person; for the cap of the wallet, also who manages the billing. A person inside the client of an agency is not told the cap
+ * of the wallet: it is of the agency, and the screen already said to ask the agency.
+ */
+export async function capReachedRecipients(event: Pick<CreditCapReachedPayload, "cap" | "userId" | "ownerId" | "organizationId"> & { usedBy?: string | null }): Promise<string[]> {
+    const person = event.userId !== null && !(event.cap === "wallet" && event.usedBy) ? [event.userId] : [];
     const payers = event.cap === "wallet" ? await billingRecipients(event.userId ?? event.ownerId, event.organizationId) : [];
     return [...new Set([...person, ...payers])];
 }

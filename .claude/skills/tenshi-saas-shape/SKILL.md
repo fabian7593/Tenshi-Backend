@@ -49,7 +49,7 @@ The guide is `docs/en/SAAS-MODELS.md` (`docs/es/` for a Spanish speaker): read o
    |---|---|
    | `personal` | `TENANCY.MODE=single` |
    | `team`, `team-solo` | `MODULES.organizations=true TENANCY.MODE=multi TENANCY.SIGNUP_CREATES_ORGANIZATION=true TENANCY.SEATS=true` |
-   | `agency` | The ones of `team` and `TENANCY.SUB_ACCOUNTS=true TENANCY.SUB_ACCOUNT_BILLING=parent` |
+   | `agency` | The ones of `team` and `TENANCY.SUB_ACCOUNTS=true TENANCY.SUB_ACCOUNT_BILLING=parent TENANCY.SUB_ACCOUNT_CREDITS=shared` |
    | Brand | `TENANCY.ORG_BRANDING=basic`, or `white_label`; with a domain, also `TENANCY.CUSTOM_DOMAINS=true TENANCY.CUSTOM_DOMAIN_TARGET=<host>` |
    | Companies | `TENANCY.USERS_CAN_CREATE_ORGANIZATIONS=false` (only you create them), `TENANCY.ORG_CUSTOM_ROLES=true` (roles of their own) |
 5. **Write it.**

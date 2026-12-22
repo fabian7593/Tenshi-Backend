@@ -25,6 +25,12 @@ export default class AiCreditRateController extends ActionController {
             httpExec.successAction(this.dto(reqHandler).entitiesToResponse(await this.rates.list()), ConstHTTPRequest.GET_ALL_SUCCESS));
     }
 
+    /** GET /ai_credit_rate/options: the providers and the models the editor offers (the same permission as the list) */
+    async options(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) =>
+            httpExec.successAction({ providers: await this.rates.options() }, ConstHTTPRequest.GET_ALL_SUCCESS));
+    }
+
     /** GET /ai_credit_rate/get?id= */
     async getOne(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_BY_ID, async ({ httpExec }) =>

@@ -1,3 +1,4 @@
+import type { Language } from "@TenshiJS/i18n/Languages";
 import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { fieldError } from "@TenshiJS/errors/FieldErrors";
@@ -7,7 +8,8 @@ import { Subscription } from "@TenshiJS/entity/Subscription";
 import { User } from "@TenshiJS/entity/User";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { dateQuery, idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
-import { defaultPlanCode, getPlan, getPrice, isPriceOnSale, isPurchasable, listPublicPlans, planCatalog, planToResponse, purchasePrice } from "@TenshiJS/billing/Plans";
+import { limitText } from "@TenshiJS/billing/PlanOptions";
+import { defaultPlanCode, getPlan, getPrice, isPriceOnSale, isPurchasable, listPublicPlans, planCatalog, planNameOf, planToResponse, purchasePrice } from "@TenshiJS/billing/Plans";
 import { seatUseOf } from "@TenshiJS/billing/OwnerPlan";
 import { isSeatQuantity } from "@TenshiJS/billing/SeatPricing";
 import { CatalogPlan, CatalogPrice } from "@TenshiJS/billing/PlanCatalog";
@@ -722,13 +724,14 @@ export default class BillingController extends ActionController {
         });
     }
 
-    /** GET /me/usage -> { plan, seats, metrics: [{ metric, period, limit, used, remaining, resets_at }] } */
+    /** GET /me/usage -> { plan, seats, metrics: [{ metric, name, period, limit, used, remaining, resets_at }] } */
     async usage(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
             const { plan, metrics } = await this.services.quotas.usageOf(viewer.userId);
+            const language = this.textLanguage(reqHandler);
             const seats = await seatUseOf(billingOwnerOf(viewer.userId).tenantId, await this.services.subscriptions.planOf(viewer.userId));
             return httpExec.successAction({ plan, seats, metrics: metrics.map(metric => ({
-                metric: metric.metric, period: metric.period, limit: metric.limit, used: metric.used, remaining: metric.remaining,
+                metric: metric.metric, name: limitText(metric.metric, language)?.name ?? null, period: metric.period, limit: metric.limit, used: metric.used, remaining: metric.remaining,
                 resets_at: metric.resetsAt ? metric.resetsAt.toISOString() : null,
             })) }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
@@ -756,8 +759,8 @@ export default class BillingController extends ActionController {
     }
 
     /** The admin rows of [subscriptions]: each with its company, its owner and the name of its plan (grouped queries for the whole page). */
-    private async rowsOf(subscriptions: Subscription[]): Promise<Record<string, unknown>[]> {
-        return subscriptionRowsToResponse(subscriptions, await this.services.subscriptions.records.contextOf(subscriptions));
+    private async rowsOf(subscriptions: Subscription[], language: Language): Promise<Record<string, unknown>[]> {
+        return subscriptionRowsToResponse(subscriptions, await this.services.subscriptions.records.contextOf(subscriptions), language);
     }
 
     /**
@@ -777,7 +780,7 @@ export default class BillingController extends ActionController {
             };
             const read = async () => {
                 const { rows, total } = await this.services.subscriptions.list(filters, page, size);
-                return { rows: await this.rowsOf(rows), total };
+                return { rows: await this.rowsOf(rows, this.textLanguage(reqHandler)), total };
             };
             const { rows, total } = (await this.reachesEveryCompany(jwt)) ? await this.everyCompany(read) : await read();
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
@@ -801,7 +804,11 @@ export default class BillingController extends ActionController {
                 throw new SubscriptionError("invalid_request", "mrr_past_due must be include or exclude").withFields(fieldError("mrr_past_due", "invalid"));
             }
             const read = () => this.metricsService.compute(range, pastDue);
-            return httpExec.successAction(await (isMultiTenant() ? this.everyCompany(read) : read()), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+            const metrics = await (isMultiTenant() ? this.everyCompany(read) : read());
+            // The names of the plans in the language of who reads (the numbers are kept for a while, the names are not)
+            const language = this.textLanguage(reqHandler);
+            const plans = await Promise.all(metrics.plans.map(async row => ({ ...row, plan_name: (await planNameOf(row.plan_code, language)) ?? row.plan_name })));
+            return httpExec.successAction({ ...metrics, plans }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
 
@@ -850,7 +857,7 @@ export default class BillingController extends ActionController {
                 const assignTo = () => this.services.subscriptions.assign(payer, String(body.plan_code ?? ""), validEnd, context, { owner: ownerOfOrganization(organizationId, payer), via, forever, quantity });
                 const { subscription, events } = everyCompany ? await this.everyCompany(assignTo) : await assignTo();
                 await events.publish();
-                return httpExec.successAction((await this.rowsOf([subscription]))[0], ConstHTTPRequest.INSERT_SUCCESS);
+                return httpExec.successAction((await this.rowsOf([subscription], this.textLanguage(reqHandler)))[0], ConstHTTPRequest.INSERT_SUCCESS);
             }
             if (typeof body.user_id !== "string" || body.user_id === "" || endErrors.length > 0) {
                 throw new SubscriptionError("invalid_request", "Send user_id, plan_code and optionally current_period_end (a future ISO 8601 date) or forever: true (not both)")
@@ -861,7 +868,7 @@ export default class BillingController extends ActionController {
             }
             const { subscription, events } = await this.services.subscriptions.assign(body.user_id, String(body.plan_code ?? ""), validEnd, context, { forever, quantity });
             await events.publish();
-            return httpExec.successAction((await this.rowsOf([subscription]))[0], ConstHTTPRequest.INSERT_SUCCESS);
+            return httpExec.successAction((await this.rowsOf([subscription], this.textLanguage(reqHandler)))[0], ConstHTTPRequest.INSERT_SUCCESS);
         });
     }
 
@@ -889,7 +896,7 @@ export default class BillingController extends ActionController {
                 result = await update(null);
             }
             await result.events.publish();
-            return httpExec.successAction((await this.rowsOf([result.subscription]))[0], "SUBSCRIPTION_UPDATED");
+            return httpExec.successAction((await this.rowsOf([result.subscription], this.textLanguage(reqHandler)))[0], "SUBSCRIPTION_UPDATED");
         });
     }
 

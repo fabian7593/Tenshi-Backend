@@ -302,7 +302,7 @@ curl -X POST http://localhost:3000/plan_price/add ... \
 5. En una prueba gratis cambia sin dinero.
 6. Un cambio por petición: una fila en `subscription_changes` con la llave única `<owner>:<Idempotency-Key>`, la suscripción bloqueada (`FOR UPDATE`) y la llave revisada otra vez bajo el bloqueo. Diez peticiones idénticas hacen 1 cambio y 1 pago.
 
-**Cupones** (`CouponService`): canjear bloquea la fila del cupón (`SELECT ... FOR UPDATE`) y revisa el límite total y el límite por dueño **dentro del mismo bloqueo**, así que la cuota es exacta bajo concurrencia. Un cupón baja el **siguiente** cobro (alta o renovación); el uso se cuenta cuando el pago tiene éxito. Un cupón no descuenta un cobro prorrateado de un cambio de plan (se dejó simple a propósito). En un precio por asiento se resta una sola vez del total, nunca una vez por asiento.
+**Cupones** (`CouponService`): canjear bloquea la fila del cupón (`SELECT ... FOR UPDATE`) y revisa el límite total y el límite por dueño **dentro del mismo bloqueo**, así que la cuota es exacta bajo concurrencia. Un cupón baja el **siguiente** cobro (alta o renovación); el uso se cuenta cuando el pago tiene éxito. Así, un pago que falla le deja el cupón al dueño: escrito de nuevo cuando vuelve a pagar, es ese mismo cupón (la cotización y la compra lo tienen, y se cuenta una vez), no «ya canjeado». Un cupón no descuenta un cobro prorrateado de un cambio de plan (se dejó simple a propósito). En un precio por asiento se resta una sola vez del total, nunca una vez por asiento.
 
 **Un cupón y un proveedor que renueva solo** (Stripe, PayPal «automatic»). Ese proveedor cobra **su** precio completo y no conoce el cupón, así que solo lleva una suscripción cuyo próximo cobro es el precio completo. Con un cupón **renueva Tenshi**, por el monto con descuento: una compra con cupón es un solo pago; un cupón canjeado después (`POST /me/coupons/redeem`) termina la suscripción en el proveedor, no cobra nada y deja las fechas igual. Desde ahí `renews_automatically` es `false`, `next_charge` dice el total con descuento y el dueño recibe el aviso para pagar. A nadie se le cobra más de lo que dijo la pantalla; el costo es que el dueño paga cada renovación a mano. Si el proveedor no responde en ese momento, Tenshi renueva igual y el job se lo vuelve a pedir hasta que termine la suya ([3.15](#315-el-dinero-cuadra-siempre-21v)); si cobra mientras tanto, ese cobro queda como saldo del dueño.
 
@@ -1031,6 +1031,51 @@ Migración `MoneyRules`: las tablas `period_payments`, `payment_credits` y `prov
 | `test/e2e/MoneyRenewals.e2e.test.ts` | el periodo y su pago juntos, cancelar un pago que ya se había cobrado, las renovaciones del proveedor, sus fechas, el aviso atrasado de un fallo |
 | `test/unit/PaidPeriods.test.ts` | lo que se pagó por un periodo y lo que queda de eso |
 | `test/unit/PaymentEffect.test.ts` | lo que hace un pago cuando llega: empieza, renueva o reemplaza la suscripción, o es saldo |
+
+### 3.16 Lo que puede incluir un plan, por su nombre
+
+Nadie tiene que saberse un código de memoria para hacer un plan. **Cada módulo declara lo que le pide a un plan**, con su nombre y una línea en cada idioma, y el editor de planes de la plataforma muestra la lista: las funciones como interruptores por grupo, los límites como números que dicen qué significa el campo vacío, y los tipos de créditos.
+
+| De dónde sale | Qué es |
+|---|---|
+| `planFeatures`, `planLimits`, `creditTypes` de `defineModule` | Lo que declaran los módulos encendidos. Los de Tenshi escriben sus textos en `tenshi/data/json/i18n/plans.<idioma>.json`. |
+| `FEATURE_FLAGS` de la configuración | Un plan también puede incluir un interruptor: aparece en «De tu app» con su `DESCRIPTION`. |
+| Los planes que existen | Un código que un plan ya tiene y nadie declara **no se pierde nunca**: sale con `declared: false`, aparte. |
+
+`GET /plan/options` (permiso `plan.get_all`, textos según `Accept-Language`) lo responde:
+
+```json
+{
+  "groups": [{ "key": "company", "name": "La empresa y su marca" }],
+  "features": [{ "code": "branding", "name": "Su logo y sus colores", "description": "…", "group": "company", "declared": true, "available": true }],
+  "limits": [{ "metric": "uploads.max_file_mb", "period": "lifetime", "name": "Archivo más grande, en MB", "when_empty": "default", "default_value": 25, "max": null, "…": "…" }],
+  "credit_types": [{ "type": "ai", "name": "Créditos de IA", "…": "…" }]
+}
+```
+
+`available: false` significa que la configuración del proyecto no lo usa ahora (los dominios propios están apagados, los webhooks son para todos los planes…), así que no cambia nada en un plan: el editor lo ofrece solo en un plan que ya lo tiene. `when_empty` dice qué significa un plan **sin** ese límite: `unlimited` (sin límite), `none` (no está incluido) o `default` (el valor de la configuración).
+
+**Tu aplicación declara los suyos** en su módulo, y lo demás viene solo: el editor lo lista, y la página de precios, la de uso y los avisos usan su nombre en el idioma de quien lee.
+
+```ts
+export const matchesModule = defineModule({
+    name: "matches", version: "1.0.0", description: "…",
+    planFeatures: [{
+        code: "priority_matching",                       // lo que pregunta requireFeature("priority_matching")
+        texts: { en: { name: "Priority matching", description: "First in the line." }, es: { name: "Prioridad en las partidas" } },
+    }],
+    planLimits: [{
+        metric: "matches_per_week",                      // lo que cuenta requireQuota("matches_per_week"); el final dice el periodo
+        texts: { en: { name: "Matches" } },
+        // whenEmpty: "unlimited" (el valor por defecto), "none" o "default" con defaultValue: () => number
+    }],
+    creditTypes: [{ type: "sms", texts: { en: { name: "Text messages" } } }],
+});
+```
+
+El inglés es obligatorio y es lo que lee un idioma sin su texto. `group` lo pone en otro grupo (`company`, `connections`, `files`, `ai`, `app`, o uno tuyo) y `available: () => boolean` dice cuándo cuenta. Una declaración mal hecha detiene el arranque y dice el nombre del módulo. `GET /plans`, `GET /me/subscription` y `GET /me/usage` traen los mismos nombres (`feature_names`, y `name` en cada límite y crédito).
+
+> **¿Cuál elijo?** Una **función** cuando un plan la tiene o no la tiene (reportes, tu propio dominio). Un **límite** cuando todos los planes lo tienen y los grandes tienen más (personas, exportaciones). Un **tipo de créditos** cuando cada uso te cuesta plata y quieres vender más (IA, SMS).
 
 ## 4. Por qué se hizo así
 

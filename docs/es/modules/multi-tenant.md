@@ -494,6 +494,7 @@ Panadero PUT /organization/agency_access { "role_code": "member" }     -> la age
 | Quién paga | La agencia, una sola suscripción | Cada espacio, la suya |
 | Los límites del plan | Por espacio (miembros, cuotas), tomados del plan de la agencia | Por espacio, de su propio plan |
 | Cuántos espacios | El límite de plan `client_workspaces` de la agencia | El mismo límite del plan de la agencia: cuenta los espacios que la agencia tiene, pague quien pague |
+| Los créditos de IA | La billetera de la agencia (`TENANCY.SUB_ACCOUNT_CREDITS: "shared"`), o una de cada cliente (`"own"`): ver [créditos](credits.md#los-clientes-de-una-agencia) | Cada espacio, los suyos |
 | Sirve para | Agencias que revenden y pagan una sola factura | Marketplaces y plataformas donde el cliente es el comprador |
 | Traspaso | El espacio sale del plan de la agencia | El cobro no cambia |
 

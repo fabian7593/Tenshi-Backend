@@ -9,6 +9,7 @@ import { JobRepository } from "tenshi/queue/JobRepository";
 import { ConstMessagesJson } from "tenshi/consts/Const";
 import { getMessage } from "tenshi/utils/jsonUtils";
 import { AICreditBalance, currentCreditMeter } from "tenshi/ai/usage/CreditMeter";
+import { noCreditsOfAgency } from "tenshi/credits/CreditPayer";
 import { AiRun } from "tenshi/ai/entities/AiRun";
 import { AIViewer, ConversationStore } from "tenshi/ai/memory/ConversationStore";
 import { agentRunDefinition } from "tenshi/ai/agents/AgentRuns";
@@ -199,6 +200,8 @@ export class AgentRunService {
         } else if (reason === "budget") {
             const balance = (await currentCreditMeter()?.balanceOf?.({ userId: run.user_id })) ?? null;
             if (balance !== null && balance.available <= 0) {
+                // The client of an agency asks its agency, and never reads the numbers of its wallet
+                if (balance.agency) throw new AgentRunError("no_credits", noCreditsOfAgency(balance.agency).message, { paid_by_agency: balance.agency });
                 throw new AgentRunError("no_credits", getMessage(ConstMessagesJson.AI_RUN_NO_CREDITS), balance);
             }
             resume = { step: null, decision: "continue" };

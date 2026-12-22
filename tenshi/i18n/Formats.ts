@@ -37,3 +37,8 @@ export function formatMoney(amount: number, currency: string, language: Language
 export function formatNumber(value: number, language: Language): string {
     return new Intl.NumberFormat(INTL_LOCALES[language]).format(value);
 }
+
+/** A percent, 80 = "80 %", the way [language] writes it. */
+export function formatPercent(value: number, language: Language): string {
+    return new Intl.NumberFormat(INTL_LOCALES[language], { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
+}

@@ -7,6 +7,7 @@ import type { JobQueue } from "tenshi/queue/JobQueue";
 import type { AppConfig } from "tenshi/config/ConfigManager";
 import type { JsonSchema } from "tenshi/ai/json/JsonSchema";
 import { DatasetDefinition, checkDataset } from "tenshi/reports/DatasetDefinition";
+import { CreditTypeDeclaration, PlanFeatureDeclaration, PlanLimitDeclaration, checkPlanOptions } from "tenshi/billing/PlanOptionDefinition";
 import { Language, SUPPORTED_LANGUAGES, isSupportedLanguage } from "tenshi/i18n/Languages";
 
 /*
@@ -293,6 +294,13 @@ export interface TenshiModuleDefinition {
     privacy?: PrivacyHandler[];
     /** Its permissions (seeded by the roles of the database in phase A2) */
     permissions?: ModulePermission[];
+    /**
+     * What the plans may include of this module: the features, the limits and the kinds of credits its code asks for, with their names
+     * for people (tenshi/billing/PlanOptionDefinition.ts). The editor of plans offers them, so nobody types a code by heart.
+     */
+    planFeatures?: PlanFeatureDeclaration[];
+    planLimits?: PlanLimitDeclaration[];
+    creditTypes?: CreditTypeDeclaration[];
     /** The types of the UDC lists the module uses (units_dynamic_central.type) */
     udcTypes?: string[];
     /** The actions it always writes to the audit trail ("payment.refunded") */
@@ -500,6 +508,7 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
     for (const dataset of definition.datasets ?? []) checkDataset(dataset);
     return Object.freeze({
         ...definition,
+        ...checkPlanOptions(definition, name),
         name,
         dependsOn,
         udcTypes,

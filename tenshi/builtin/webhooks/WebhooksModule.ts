@@ -4,6 +4,7 @@ import { WebhookEndpoint } from "@TenshiJS/entity/WebhookEndpoint";
 import { WebhookDelivery } from "@TenshiJS/entity/WebhookDelivery";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { purgeOldWebhookDeliveries, registerWebhookJobs, subscribeWebhookDispatcher } from "@TenshiJS/webhooks";
+import { WEBHOOKS_FEATURE, webhooksByPlan } from "@TenshiJS/webhooks/WebhookAccess";
 import WebhookRoutes from "@TenshiJS/builtin/webhooks/routers/WebhookRoutes";
 import { webhookPrivacyHandler } from "@TenshiJS/builtin/webhooks/privacy/WebhookPrivacy";
 import { declareWebhookNotices, subscribeWebhookNotices } from "@TenshiJS/builtin/webhooks/services/WebhookNotices";
@@ -39,6 +40,7 @@ export const webhooksModule = defineModule({
     },
     onLoad: () => declareWebhookNotices(),
     privacy: [webhookPrivacyHandler],
+    planFeatures: [{ code: WEBHOOKS_FEATURE, group: "connections", available: webhooksByPlan }],
     permissions: [{
         key: WEBHOOK_MANAGE_PERMISSION, scope: "organization", grantTo: ["admin", "owner"],
         description: "Manage the webhook destinations of the active organization (or, without organizations, the own ones): add, test, pause and delete them",

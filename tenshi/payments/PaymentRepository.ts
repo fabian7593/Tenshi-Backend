@@ -1,4 +1,4 @@
-import { EntityManager } from "typeorm";
+import { Brackets, EntityManager } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { Payment } from "tenshi/entity/Payment";
 import { ListQuery, applyListQuery } from "tenshi/generics/ListQuery";
@@ -6,11 +6,15 @@ import { ListQuery, applyListQuery } from "tenshi/generics/ListQuery";
 /** Filters of the admin listing (GET /payments). */
 export interface PaymentFilters {
     userId?: string | null;
+    /** The company the payment was made for; null: the ones of no company; undefined: any */
+    organizationId?: string | null;
     status?: string | null;
     provider?: string | null;
     flow?: string | null;
     from?: Date | null;
     to?: Date | null;
+    /** Who paid or the company, by a part of the name or the email of the person, or of the name of the company */
+    payer?: string | null;
     /** The sort, search and filters of the list convention (ListQuery.ts) */
     list?: ListQuery | null;
 }
@@ -64,11 +68,19 @@ export class PaymentRepository extends GenericRepository {
         await this.ready();
         const query = this.getRepository().createQueryBuilder("p");
         if (filters.userId) query.andWhere("p.user_id = :userId", { userId: filters.userId });
+        if (filters.organizationId === null) query.andWhere("p.organization_id IS NULL");
+        else if (filters.organizationId !== undefined) query.andWhere("p.organization_id = :organizationId", { organizationId: filters.organizationId });
         if (filters.status) query.andWhere("p.status = :status", { status: filters.status });
         if (filters.provider) query.andWhere("p.provider = :provider", { provider: filters.provider });
         if (filters.flow) query.andWhere("p.flow = :flow", { flow: filters.flow });
         if (filters.from) query.andWhere("p.created_date >= :from", { from: filters.from });
         if (filters.to) query.andWhere("p.created_date <= :to", { to: filters.to });
+        if (filters.payer) {
+            const like = `%${filters.payer.replace(/[\\%_]/g, char => `\\${char}`)}%`;
+            query.andWhere(new Brackets(where => where
+                .where("p.user_id IN (SELECT u.id FROM users u WHERE u.email LIKE :payer OR CONCAT_WS(' ', u.first_name, u.last_name) LIKE :payer)", { payer: like })
+                .orWhere("p.organization_id IN (SELECT o.id FROM organizations o WHERE o.name LIKE :payer)", { payer: like })));
+        }
         query.orderBy("p.id", "DESC");
         if (filters.list) applyListQuery(query, "p", filters.list);
         const [rows, total] = await query.skip((page - 1) * size).take(size).getManyAndCount();

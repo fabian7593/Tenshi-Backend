@@ -113,10 +113,10 @@ describeWithDb('e2e: the checkout of the fake provider (redirect, embedded, 3-D 
         const page = await api().get(path);
         expect(page.status).toBe(200);
         expect(page.headers['content-type']).toMatch(/text\/html/);
-        expect(page.text).toContain('Test provider: no real money moves.');
-        expect(page.text).toContain('7.00 USD');
+        expect(page.text).toContain('This is a test page: no money moves');
+        expect(page.text).toContain('$7.00');
         expect(page.text).toContain(row.reference);
-        for (const label of ['Pay and save the card', 'Pay once', 'Decline', 'Cancel']) expect(page.text).toContain(`>${label}</button>`);
+        for (const label of ['Pay and save the card', 'Pay once, without saving the card', 'Decline the card', 'Cancel and go back']) expect(page.text).toContain(`>${label}</button>`);
         // Nothing personal on it
         expect(page.text).not.toContain(emailOf('save'));
         expect(page.text).not.toContain('Ejemplo');
@@ -193,8 +193,8 @@ describeWithDb('e2e: the checkout of the fake provider (redirect, embedded, 3-D 
         const page = await api().get(okUrl.pathname + okUrl.search);
         expect(page.status).toBe(200);
         expect(page.text).toContain('>Approve</button>');
-        expect(page.text).toContain('>Fail</button>');
-        expect(page.text).not.toContain('>Pay once</button>');
+        expect(page.text).toContain('>Reject</button>');
+        expect(page.text).not.toContain('>Pay once, without saving the card</button>');
         const okRow = await paymentRow(approved.body.data.payment.id);
         const ok = await press('', okRow, 'approve', formOf(page.text));
         expect(ok.status).toBe(303);
@@ -282,7 +282,7 @@ describeWithDb('e2e: the checkout of the fake provider (redirect, embedded, 3-D 
         const ancestors = /frame-ancestors ([^;]*)/.exec(policy)?.[1] ?? '';
         expect(ancestors.split(' ')).toEqual(["'self'", ...origins]);
         expect(embedded.headers['x-frame-options']).toBeUndefined();
-        expect(embedded.text).toContain('>Pay once</button>');
+        expect(embedded.text).toContain('>Pay once, without saving the card</button>');
 
         // The others keep the headers of Helmet: only the same origin may frame them
         const other = await start('guard', 'redirect');
@@ -297,7 +297,7 @@ describeWithDb('e2e: the checkout of the fake provider (redirect, embedded, 3-D 
 
         const pressed = await press(path, row, 'pay_once');
         expect(pressed.status).toBe(200);
-        expect(pressed.text).toContain('Payment sent.');
+        expect(pressed.text).toContain('Payment sent');
         const nonce = /nonce="([^"]+)"/.exec(pressed.text)?.[1];
         expect(nonce).toBeTruthy();
         expect(String(pressed.headers['content-security-policy'])).toContain(`'nonce-${nonce}'`);

@@ -217,6 +217,7 @@ Cuando esa persona quiere ayuda, sube al plan de equipo: los datos ya están en 
 |---|---|---|
 | `SUB_ACCOUNTS` | `false` | `true` enciende el modelo |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `"parent"`: la agencia paga por todos. `"each"`: cada cliente paga lo suyo. Queda fijo cuando se crea un espacio, así que un cambio solo alcanza a los siguientes |
+| `SUB_ACCOUNT_CREDITS` | `"shared"` | Quién paga la IA de un cliente que paga la agencia. `"shared"`: los créditos de la agencia, que ve lo que usó cada cliente. `"own"`: cada cliente compra los suyos |
 | `AGENCY_OWNER_ACCESS` | `"all"` | `"none"`: ni el dueño de la agencia entra hasta que alguien escriba la regla |
 | `MAX_CLIENT_WORKSPACES` | `25` | Solo se lee con el módulo `billing` apagado. Con facturación decide el límite `client_workspaces` del plan |
 | `ORG_BRANDING` | `"off"` | `"white_label"`: los clientes ven la marca de la agencia |

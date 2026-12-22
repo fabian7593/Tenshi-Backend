@@ -18,6 +18,7 @@ export type TenancyMode = "single" | "multi";
 
 const MODES: ReadonlyArray<string> = ["single", "multi"];
 const SUB_ACCOUNT_BILLINGS: ReadonlyArray<string> = ["parent", "each"];
+const SUB_ACCOUNT_CREDITS: ReadonlyArray<string> = ["shared", "own"];
 const AGENCY_OWNER_ACCESS: ReadonlyArray<string> = ["all", "none"];
 
 // The mode of this process, fixed at start (null before: the configuration in use decides)
@@ -62,6 +63,11 @@ export function tenancyProblems(config: AppConfig): string[] {
     const billing = String((config as any)?.TENANCY?.SUB_ACCOUNT_BILLING ?? "parent");
     if (!SUB_ACCOUNT_BILLINGS.includes(billing)) {
         return [`TENANCY.SUB_ACCOUNT_BILLING "${billing.slice(0, 30)}" must be "parent" or "each"`];
+    }
+    // Whose credits those workspaces use: the same, never chosen by a typo
+    const credits = String((config as any)?.TENANCY?.SUB_ACCOUNT_CREDITS ?? "shared");
+    if (!SUB_ACCOUNT_CREDITS.includes(credits)) {
+        return [`TENANCY.SUB_ACCOUNT_CREDITS "${credits.slice(0, 30)}" must be "shared" or "own"`];
     }
     const cap = (config as any)?.TENANCY?.MAX_CLIENT_WORKSPACES;
     if (cap !== undefined && !(typeof cap === "number" && Number.isInteger(cap) && cap >= 0 && cap <= 10_000)) {

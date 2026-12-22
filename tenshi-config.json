@@ -379,6 +379,7 @@
         "CUSTOM_DOMAIN_TARGET": "",
         "SUB_ACCOUNTS": false,
         "SUB_ACCOUNT_BILLING": "parent",
+        "SUB_ACCOUNT_CREDITS": "shared",
         "MAX_CLIENT_WORKSPACES": 25,
         "AGENCY_OWNER_ACCESS": "all"
     },
@@ -569,6 +570,7 @@
         "EXPIRING_SOON_DAYS": 7,
         "PACK_EXPIRY_MONTHS": 12,
         "EXPIRY_NOTICE_DAYS": 30,
+        "LOW_NOTICE_PERCENT": 80,
         "TRIAL_AI_BUDGET_USD": 0,
         "AUTO_TOP_UP": { "ENABLED": true, "MAX_PER_MONTH": 10 },
         "OVERAGE": { "ENABLED": false },

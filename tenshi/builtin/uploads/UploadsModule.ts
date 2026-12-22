@@ -1,9 +1,11 @@
+import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { defineModule } from "@TenshiJS/modules/defineModule";
 import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { Upload } from "@TenshiJS/entity/Upload";
 import { DataImport } from "@TenshiJS/entity/DataImport";
 import { TextExtraction } from "@TenshiJS/entity/TextExtraction";
+import { MAX_FILE_MB_METRIC } from "@TenshiJS/uploads/UploadSettings";
 import { DEFAULT_UPLOAD_TARGET, registerUploadTarget } from "@TenshiJS/uploads/UploadTargets";
 import { CHECKSUM_JOB, uploadService } from "@TenshiJS/uploads/UploadService";
 import { deleteTusFile } from "@TenshiJS/uploads/TusServer";
@@ -54,6 +56,7 @@ export const uploadsModule = defineModule({
         registerImportTaskKind();
     },
     privacy: [uploadPrivacyHandler],
+    planLimits: [{ metric: MAX_FILE_MB_METRIC, group: "files", whenEmpty: "default", defaultValue: () => ConfigManager.getInstance().getConfig().UPLOADS.DEFAULT_MAX_FILE_MB }],
     permissions: [
         // The clients upload their own files (scope "own")
         { module: UPLOAD_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Upload large files and follow, pause, resume or cancel them", grantTo: ["admin", "client"] },

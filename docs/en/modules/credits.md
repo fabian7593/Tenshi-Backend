@@ -54,6 +54,8 @@ curl http://localhost:3000/me/credits \
 | `available` | `balance - reserved`: what can still be spent. |
 | `total` | 3.1.27: what the available ones are part of, to draw "820 of 1,000 left": the credits given for this period, used or not, plus the packs that still have something left. What was used on credit (the overage) is not in it. |
 | `expiring_soon` | Credits that expire within `CREDITS.EXPIRING_SOON_DAYS` (`[{ credits, expires_at }]`). |
+| `low` | Whether most of the credits are used (`CREDITS.LOW_NOTICE_PERCENT`, 80 %): the screen warns with the same rule as the notice. |
+| `paid_by_agency` | `null` almost always. In the workspace of a client whose agency pays the credits, the name of the agency: then `balance`, `reserved`, `available` and `total` are `null` ([below](#the-clients-of-an-agency)). |
 
 **Step 2. An AI call without credits is refused.**
 
@@ -217,6 +219,37 @@ Step by step:
 
 **Periods longer than a month (3.1.3).** The credits of a plan are given each month: an annual price gives the first month when the period starts and the job gives the next ones (keys `period:<id>:m<k>`, once each), each one expiring a month later. **Free trials** give the credits of the plan only while every model costs nothing; with paid models, as many as `CREDITS.TRIAL_AI_BUDGET_USD` pays (0 by default: none). `GET /ai/margins` shows `trial_budget_usd` and `trial_credits_max`, the cost of getting a customer, apart from the margin.
 
+**The credits of the free plan.** The plan everybody starts with (`is_default`) can give credits too: write them in the plan, as in any other. Who never paid has no subscription, so its month is counted from the day the company was created (without companies, the day of the person): created on November 3, its credits come on the 3rd of each month. A new company has them at once; the job gives the next ones.
+
+- *Once a month, never twice*: the ledger has the key `free:<owner>:<first day>`, also with two servers at the same time.
+- *They do not pile up*: what is left ends with the month, also with `CREDITS.ROLLOVER`. A month the platform was turned off is not given later.
+- *Not in a month a paid plan already gave credits*: who goes down to the free plan keeps what it had, and the free ones start with its next month. Going up and down does not make credits.
+- *Not to the clients an agency pays for*: they have the plan of the agency.
+- *Example.* The free plan gives 50 a month. A bakery signs up on the 3rd, uses 20 and has 30 left on the 2nd; on the 3rd it has 50 again, not 80. `0` credits in the plan turns it off.
+
+#### The clients of an agency
+
+An agency that pays the plan of its clients (`TENANCY.SUB_ACCOUNT_BILLING: "parent"`) also pays the credits they use. That is `TENANCY.SUB_ACCOUNT_CREDITS: "shared"`, the default: there is **one wallet, the one of the agency**, and every client uses it.
+
+```text
+Café Norte (client) asks the AI, 12 credits  ->  the wallet of Agencia Horizonte: -12, "used by Café Norte"
+```
+
+- **The agency sees how much each client used** this month (`GET /me/credits/clients`), and each row of its history says which client used it (`used_by`). It gets the notices (80 % used, none left), buys the packs and sets the caps.
+- **The client buys nothing.** `GET /me/credits` answers `paid_by_agency` with the name of the agency and no numbers of its wallet; the history shows only what the client used. The packs, the automatic payment and the caps answer `409 credits_paid_by_agency`. When none are left, the `402` carries `paid_by_agency`, so the screen says who to ask.
+- **Only who the agency pays for.** A client that pays for itself (`each`, or handed over) uses its own wallet; so does everybody else. The payer is decided when the credits are held, with the wallet locked, so two clients at once never use the same credit.
+- **What comes back goes where it came from**: a call that failed, or was cheaper than expected, returns the credits to the wallet that paid them, even when the client was handed over in the middle.
+- **Its own credits wait.** What a client bought before stays in its wallet for the day it pays for itself.
+
+**Which one do I choose?**
+
+| You want | `TENANCY.SUB_ACCOUNT_CREDITS` | Example |
+|---|---|---|
+| The agency resells your product and pays one bill | `"shared"` (default) | GoHighLevel style: the agency has 20 000 credits for its 12 clients |
+| Each client buys what it uses, though the agency pays the plan | `"own"` | The plan is in the bill of the agency; the AI is paid by who uses it |
+
+It is the same question in both cases: who gets the bill of the AI? Changing the switch moves no credits: from then on, calls are paid by the other wallet.
+
 **When the credits run out: automatic payments (3.1.3).** Each owner may choose one way for its wallet to pay by itself, with its principal card (a card that can be charged by itself; a bank transfer or SINPE stay for packs bought by hand). `GET /me/credits/auto-pay` says what it chose and what it may choose; `PUT` chooses, `DELETE` turns it off, `POST /me/credits/auto-pay/retry` charges again what failed (multi-tenant: `organization.billing`; the member who chooses pays the charges).
 
 - **Top-up** (`mode: "top_up"`, on for the platform by default with `CREDITS.AUTO_TOP_UP.ENABLED`): when the available credits go below `threshold`, the pack `pack_id` is bought, at most `max_per_month` times a month (up to `CREDITS.AUTO_TOP_UP.MAX_PER_MONTH`). It is still prepaid: the platform risks nothing.
@@ -238,11 +271,13 @@ Step by step:
 | When | Notice | Who gets it |
 |---|---|---|
 | the credits of a company ran out (event `credits.exhausted`) | `CREDITS_EXHAUSTED`: how many are left, how many were needed, and what to do | the active owners and admins of the company |
+| most of the credits are used (event `credits.low`) | `CREDITS_LOW`: how many are left of how many | the same people; without companies, the person |
 | credits that were **bought** expire soon (event `credits.expiring`) | `CREDITS_EXPIRING`: how many and from which day | the same people; without companies, the person |
 | somebody reached a monthly cap | `CREDITS_CAP_REACHED` (below) | that person; the cap of the whole account, also who pays |
 | the automatic purchase failed | `CREDITS_AUTO_PAY_FAILED` | who turned it on, and who pays |
 
 - **Ran out, once.** The first call that does not fit tells them, and nothing else is sent until credits come in again. It is not sent while an automatic purchase is on its way. When one is on but cannot help, the notice says why: it reached its `max_per_month`, or its `overage_limit`. The member who was using the AI gets no notice, because they read it on the screen; the owner was somewhere else. Without companies it is the same person, so there is no notice.
+- **Few left, once.** At `CREDITS.LOW_NOTICE_PERCENT` (80; `0` = off) of the credits that count now (the ones of the period and the packs with something left). It is sent again only after there were enough again. Not while an automatic purchase takes care of it.
 - **Expire soon, once for each pack.** `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = off) says how many days before. A pack that lasts 25 days is told in the last third of its life, not the day it is bought. Packs that expire together go in one notice. The monthly credits of a plan are never announced: they come back every month, and a notice every month is noise.
 - *Example.* A bakery has 3 credits left and a question needs 12. The member who asked sees "there are no credits left". The owner gets "The bakery ran out of AI credits" with a button that opens the credits of the bakery, even if they were working in another company of theirs.
 
@@ -279,7 +314,7 @@ Caps by role with an exception per person is what Microsoft 365 Copilot and GitH
 | An annual plan that cannot spend the year in a day | nothing: an annual price gives its credits every month | industry standard |
 | A trial with paid AI | `CREDITS.TRIAL_AI_BUDGET_USD: 2` | two dollars of AI per new customer |
 
-**Rates.** `ai_credit_rates` say how many credits one million tokens cost (input, output, optionally cached input). The lookup order is: the exact provider and model, then the provider with model `*`, then `*` with the model, then the default row `*`/`*` (seeded with 250/1250 since 3.1.25, cannot be deleted). It is a starting point for a cheap model: a question costs about 1 credit, and one that uses the app about 2. A more expensive model needs a row of its own, or its tokens are sold below what they cost: `GET /ai/margins` suggests it (`min_rate`), and a model without its margin is blocked.
+**Rates.** `ai_credit_rates` say how many credits one million tokens cost (input, output, optionally cached input). The lookup order is: the exact provider and model, then the provider with model `*`, then `*` with the model, then the default row `*`/`*` (seeded with 250/1250 since 3.1.25, cannot be deleted). It is a starting point for a cheap model: a question costs about 1 credit, and one that uses the app about 2. A more expensive model needs a row of its own, or its tokens are sold below what they cost: `GET /ai/margins` suggests it (`min_rate`), and a model without its margin is blocked. The editor of the rates chooses from lists: `GET /ai_credit_rate/options` (the permission of `get_all`) answers every provider Tenshi knows and, for each one, the models the AI profiles of the app use (`configured: true`, first) and the ones that already have a rate; `*` is not listed, the screen says "every provider" and "every model" in words.
 
 **Refunds.** A refund of a pack payment takes back the same share of the credits as the share of money refunded, rounded up, but never more than what is left unused of that pack and never more than what is available now.
 
@@ -370,6 +405,8 @@ They combine: a route may have a quota of the plan **and** a price in credits. N
 | `CREDITS.RESERVATION_MINUTES` | `15` | How long an unfinished hold lives before the job frees it. |
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | The window of `expiring_soon`. |
 | `CREDITS.EXPIRY_NOTICE_DAYS` | `30` | 3.1.27: days before credits that were **bought** expire when their owner is told (the notice `CREDITS_EXPIRING`, event `credits.expiring`), once per pack. A pack that lasts little is told in the last third of its life, never the day it is bought. `0` = never. |
+| `CREDITS.LOW_NOTICE_PERCENT` | `80` | The percent of the credits that must be used for the notice `CREDITS_LOW` (event `credits.low`) and for `low` in `GET /me/credits`; `0` = never. |
+| `TENANCY.SUB_ACCOUNT_CREDITS` | `"shared"` | Who pays the credits a client of an agency uses: `shared`, the agency; `own`, each client. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Agent runs pause before passing this percent. |
 
 **Never at a loss (3.1.2).** With the module on, an AI call can never cost the platform more than it charges. Five rules, checked by the server:
@@ -428,6 +465,7 @@ Raising `MIN_PERCENT` protects more against a provider that raises its price; 30
 - **Negative balance.** Consumption, expiry, refunds and negative adjustments are capped to what is available (a negative adjustment above that answers 409).
 - **Tampering.** There is no `UPDATE` or `DELETE` of the ledger in the code and no PUT/PATCH/DELETE route on it (a unit test scans for it).
 - **Leaks between customers.** Two owners never share credits; in multi-tenant mode the wallet is of the organization and the filter fails closed ([ADR 0018](../adr/0018-tenant-filter-fails-closed.md)).
+- **Leaks inside an agency.** A client is answered only what it used: never how many credits its agency has, what it bought, nor what another client used.
 - **Privacy.** The export has a `credits` section and deleting an account anonymizes the wallet; the ledger rows are not rewritten.
 - **Selling at a loss.** A rate, pack or plan that leaves a model under the minimum margin is not saved, and a model that falls under it is blocked (`503 model_blocked`) instead of going into debt (3.1.2).
 
@@ -442,6 +480,8 @@ Common mistakes it avoids: charging an AI call twice after a retry, losing a cre
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
 | `test/unit/AIMargins.test.ts` and `test/e2e/AIMargins.e2e.test.ts` | 3.1.2: `the value of a credit`, `the smallest rate that keeps 30 %`, `a plan never gives more AI than it pays`; end to end, `a rate below the minimum margin is not saved`, `a pack that makes credits too cheap is not saved`, `a paid model without price is blocked and the super admins are told once`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
+| `test/e2e/CreditsAgency.e2e.test.ts` | Two clients spending at once, a client of another agency, one that pays for itself, what comes back, and what a client may not see nor buy. |
+| `test/integration/FreePlanCredits.test.ts` | Once a month with two servers, nothing piles up, and none in a month a paid plan already gave credits. |
 | `test/e2e/CreditPackQuote.e2e.test.ts` | The quote of a pack and its payment with the same number: no coupon, one of 50 %, one limited to plans, one that covers everything, yen. |
 | `test/integration/CreditActions.test.ts` | The price of an action (2.1p.2): the seed never overwrites a price; reserve then charge with the action in the ledger; released on a `500`; charged when the work was done and the page was closed, and held for the job when nobody answers (2.1v); turned off or `0` is free; two requests at once with credits for one: exactly one passes; an undeclared code fails closed. |
 | `test/e2e/CreditActions.e2e.test.ts` | `GET /me/credits/prices`, the `402` with `action`, `credits` and `available`, the charge in the history, and the platform editing a price that the next request already uses. |

@@ -142,6 +142,7 @@ Todos están bajo `TENANCY` en `tenshi-config.json`. Aplican solo en `multi` (`G
 | `CUSTOM_DOMAINS` | `false` | Una empresa con marca blanca abre la aplicación en un dominio suyo (`app.agency.com`). Necesita `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q). |
 | `SUB_ACCOUNTS` | `false` | La forma agencia: espacios de cliente bajo una empresa. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-cliente-21l2). |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (paga la agencia) o `each` (paga cada espacio). Solo se lee con `SUB_ACCOUNTS` encendido. |
+| `SUB_ACCOUNT_CREDITS` | `"shared"` | `shared` (los créditos de la agencia pagan la IA de los clientes que cubre) u `own` (cada cliente compra los suyos). |
 | `AGENCY_OWNER_ACCESS` | `"all"` | `all`: el primer espacio le da al rol dueño de la agencia el rol admin en todos los espacios (una regla editable); `none`: ninguna regla hasta que alguien escriba una. Solo se lee con `SUB_ACCOUNTS` encendido. |
 
 La tabla completa, con el tipo y si cada clave es en vivo, está en [Configuración](CONFIGURATION.md#tenancy). Apagar un interruptor nunca borra datos: al encenderlo otra vez todo vuelve.

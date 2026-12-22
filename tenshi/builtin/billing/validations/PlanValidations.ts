@@ -74,10 +74,16 @@ export interface PlanInput {
     creditsOverage?: Record<string, number>;
 }
 
+const SHAPES: Readonly<Record<string, string>> = { limits: '{ "members": 5, "exports_per_month": 100 }' };
+
 /** A map of whole numbers (limits, credits) with keys of [KEY]. */
 function numberMap(value: unknown, name: string, max: number): Record<string, number> | undefined {
     if (value === undefined || value === null) return undefined;
-    if (typeof value !== "object" || Array.isArray(value)) throw invalid(name, "invalid", `${name} must be an object such as { "exports_per_month": 5 }`);
+    if (typeof value !== "object" || Array.isArray(value)) {
+        // GET /plan/get answers them as a list: whoever sends that list back reads what to send instead
+        throw invalid(name, "invalid", `${name} must be an object of name and number, such as ${SHAPES[name] ?? '{ "ai": 100 }'}`
+            + (Array.isArray(value) ? ` (not the list that GET /plan/get answers)` : ""));
+    }
     const result: Record<string, number> = {};
     for (const [key, amount] of Object.entries(value as Record<string, unknown>)) {
         if (!KEY.test(key)) throw invalid(name, "format", `${name}: "${key.slice(0, 100)}" must be letters, digits, "_" or "."`);

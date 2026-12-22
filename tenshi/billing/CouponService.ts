@@ -132,7 +132,8 @@ export class CouponService {
                 const rows = await manager.query("SELECT * FROM coupons WHERE code = ? AND is_deleted = 0 FOR UPDATE", [String(code).trim().toUpperCase()]);
                 if (rows.length === 0) throw new CouponError("not_found", "The coupon does not exist");
                 const coupon: Coupon = Object.assign(new Coupon(), rows[0]);
-                await this.assertRedeemable(coupon, owner, manager);
+                const held = await this.heldInstead(coupon, owner, manager);
+                if (held !== null) return { redemption: held, coupon, created: false };
                 const redemption = await manager.save(CouponRedemption, Object.assign(new CouponRedemption(), {
                     coupon_id: coupon.id, owner_id: owner.ownerId, tenant_id: owner.tenantId, user_id: owner.userId,
                     uses_left: coupon.duration === "forever" ? null : coupon.duration === "repeating" ? Number(coupon.duration_periods ?? 1) : 1,
@@ -174,12 +175,35 @@ export class CouponService {
         }
     }
 
+    /**
+     * [owner] types again a coupon it redeemed and has not used yet (the payment of that purchase failed, and it pays again): where the
+     * limit would refuse it, that same redemption is the answer, counted once. null: it may be redeemed now. Any other refusal is thrown.
+     */
+    private async heldInstead(coupon: Coupon, owner: BillingOwner, manager: EntityManager): Promise<CouponRedemption | null> {
+        try {
+            await this.assertRedeemable(coupon, owner, manager);
+            return null;
+        } catch (error) {
+            const held = error instanceof CouponError && error.code === "limit_reached" ? await this.heldOf(coupon.id, owner.ownerId, manager) : null;
+            if (held === null) throw error;
+            return held;
+        }
+    }
+
+    /** The redemption of [couponId] that [ownerId] holds with uses left (the oldest), or null. */
+    private async heldOf(couponId: number, ownerId: string, manager: EntityManager): Promise<CouponRedemption | null> {
+        const rows: Array<{ id: number }> = await manager.query(
+            "SELECT id FROM coupon_redemptions WHERE coupon_id = ? AND owner_id = ? AND status = 'active' AND is_deleted = 0 AND (uses_left IS NULL OR uses_left > 0) ORDER BY id LIMIT 1",
+            [couponId, ownerId]);
+        return rows.length === 0 ? null : manager.findOne(CouponRedemption, { where: { id: rows[0].id } });
+    }
+
     /** The coupon [code] when [owner] could redeem it now, with no side effect; otherwise the error redeem() would answer. */
     private async redeemable(owner: BillingOwner, code: string): Promise<Coupon> {
         const manager = await this.manager();
         const coupon = await manager.findOne(Coupon, { where: { code: String(code).trim().toUpperCase(), is_deleted: false } });
         if (!coupon) throw new CouponError("not_found", "The coupon does not exist");
-        await this.assertRedeemable(coupon, owner, manager);
+        await this.heldInstead(coupon, owner, manager);
         return coupon;
     }
 

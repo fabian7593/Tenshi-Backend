@@ -105,9 +105,13 @@ export class AICreditsError extends AIError {
      */
     readonly cap: { cap: "wallet" | "person"; source: "wallet" | "role" | "user"; limit: number; used: number; resetsAt: Date } | null;
 
-    constructor(message: string, cap: AICreditsError["cap"] = null) {
+    /** The name of the agency that pays the credits of the client workspace the call was of (null: it is not one). */
+    readonly agency: string | null;
+
+    constructor(message: string, cap: AICreditsError["cap"] = null, agency: string | null = null) {
         super("insufficient_credits", message);
         this.cap = cap;
+        this.agency = agency;
         this.name = "AICreditsError";
     }
 }

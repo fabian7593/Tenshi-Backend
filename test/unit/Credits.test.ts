@@ -259,7 +259,7 @@ describe('The meter of the database', () => {
         const settle = jest.spyOn(service, 'settle').mockResolvedValue(1);
         const release = jest.spyOn(service, 'release').mockResolvedValue(true);
         const hold = await meter.reserve(estimate, { purpose: 'chat', userId: 'u1', runId: 'r1' });
-        expect(reserve).toHaveBeenCalledWith(userOwner('u1'), 2, 'chat', 'r1', 'u1', null);
+        expect(reserve).toHaveBeenCalledWith(userOwner('u1'), 2, 'chat', 'r1', 'u1', null, null);
         await hold!.settle({ provider: 'fake', model: 'fake-chat', usage: { inputTokens: 10, outputTokens: 1, totalTokens: 11 }, usageId: 5 });
         expect(settle).toHaveBeenCalledWith(9, 1, 'chat fake/fake-chat', 'ai_usage:5');
         await hold!.settle({ provider: 'fake', model: 'fake-chat', usage: { inputTokens: 10, outputTokens: 1, totalTokens: 11 }, usageId: null });

@@ -1,7 +1,7 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import PlanController from "@TenshiJS/builtin/billing/controllers/PlanController";
 import { PLAN_LIST } from "@TenshiJS/generics/CoreListSpecs";
-import { DELETED, PLAN_ADMIN, PLAN_CREATE_BODY, PLAN_EDIT_BODY } from "@TenshiJS/builtin/billing/BillingSchemas";
+import { DELETED, PLAN_ADMIN, PLAN_CREATE_BODY, PLAN_EDIT_BODY, PLAN_OPTIONS } from "@TenshiJS/builtin/billing/BillingSchemas";
 
 /* The examples of the answers of these routes (the mock servers and the contract tests of a client use them). Amounts are minor units. */
 const PRICE = {
@@ -14,6 +14,17 @@ const PLAN = {
     is_default: false, is_public: true, status: "active", sort_order: 1,
 };
 
+const OPTIONS = {
+    groups: [{ key: "company", name: "The company and its brand" }, { key: "app", name: "Of your app" }],
+    features: [
+        { code: "branding", name: "Its logo and its colors", description: "The company sees the app with its logo, its color and its name.", group: "company", declared: true, available: true },
+        { code: "priority_support", name: "Priority support", description: null, group: "app", declared: false, available: true },
+    ],
+    limits: [{ metric: "members", period: "lifetime", name: "People in the company", description: "Members and pending invitations count together.", group: "company", declared: true, available: true,
+               when_empty: "unlimited", default_value: null, max: null }],
+    credit_types: [{ type: "ai", name: "AI credits", description: "What the AI spends each time it answers or works.", group: "ai", declared: true, available: true }],
+};
+
 /** Permission module of the admin routes of the plans: plan.get_all, plan.create, plan.update... */
 export const PLAN_MODULE = "PLAN";
 
@@ -24,6 +35,7 @@ export const PLAN_MODULE = "PLAN";
  *
  *   GET    /plan/get_all          every plan (also archived and private) with every price   (plan.get_all)
  *   GET    /plan/get?id=          one plan                                                   (plan.get_by_id)
+ *   GET    /plan/options          what a plan can include, by name (PlanOptions.ts)            (plan.get_all)
  *   POST   /plan/add              { code, name, description?, translations?, is_public?, is_default?, sort_order?,
  *                                   limits?: { metric: n }, features?: [..], credits?: { ai: n } }  (plan.create)
  *   PUT    /plan/edit?id=         the same fields but the code (which never changes)         (plan.update)
@@ -43,6 +55,11 @@ class PlanRoutes extends GenericRoutes {
         return new RequestHandlerBuilder(res, req).setMethod(method).isValidateRole(PLAN_MODULE).build();
     }
 
+    /** GET /plan/options reads the same catalog as the list: the permission of the list opens it. */
+    private optionsHandler(req: Request, res: Response): RequestHandler {
+        return new RequestHandlerBuilder(res, req).setMethod("getPlanOptions").requirePermission("plan.get_all").build();
+    }
+
     protected initializeRoutes() {
         const base = this.getRouterName();
         const controller = () => this.getController() as PlanController;
@@ -51,6 +68,14 @@ class PlanRoutes extends GenericRoutes {
         this.describe("get", `${base}/get_all`, {
             summary: "Every plan (also archived and private ones) with its prices and how many subscriptions use it", paged: true, list: PLAN_LIST,
             response: { type: "array", items: PLAN_ADMIN }, responseExample: [{ ...PLAN, active_subscribers: 12, trial_subscribers: 3 }],
+        });
+        this.router.get(`${base}/options`, (req: Request, res: Response) => controller().options(this.optionsHandler(req, res)));
+        this.describe("get", `${base}/options`, {
+            summary: "What a plan can include, by name: the features, the limits and the kinds of credits",
+            description: "The catalog of the editor of plans: what the modules that are on declare (planFeatures, planLimits and creditTypes of defineModule), the flags of FEATURE_FLAGS and "
+                + "what a plan already has and nobody declares (declared: false). available: false = the configuration of the project does not use it now. The texts are in the language of "
+                + "the request (Accept-Language). Permission plan.get_all.",
+            response: PLAN_OPTIONS, responseExample: OPTIONS,
         });
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getPlanById")));
         this.describe("get", `${base}/get`, { summary: "One plan with every price", response: PLAN_ADMIN, responseExample: { ...PLAN, active_subscribers: 12, trial_subscribers: 3 } });

@@ -1,9 +1,10 @@
 import { CreditLedgerEntry } from "@TenshiJS/entity/CreditRecords";
-import { CreditBalance } from "@TenshiJS/credits/CreditService";
+import { CreditBalance, isLow } from "@TenshiJS/credits/CreditService";
 import { CreditOwner } from "@TenshiJS/credits/CreditOwner";
 import { Payment } from "@TenshiJS/entity/Payment";
 import { toDecimalString } from "@TenshiJS/payments/Money";
 import { parseMetadata } from "@TenshiJS/payments/PaymentMetadata";
+import type { ClientCredits } from "@TenshiJS/builtin/credits/services/AgencyCreditService";
 import { AutoPayState, isCharging, monthKey } from "@TenshiJS/credits/AutoPay";
 
 /** 3.1.3: GET /me/credits/auto-pay: what the owner chose (null = nothing) and what it may choose, with the most it can lose. */
@@ -35,8 +36,15 @@ export function balanceToResponse(owner: CreditOwner, balance: CreditBalance): a
         reserved: balance.reserved,
         available: balance.available,
         total: balance.total,
+        low: isLow(balance),
         expiring_soon: balance.expiringSoon.map(item => ({ credits: item.credits, expires_at: item.expiresAt })),
+        paid_by_agency: null,
     };
+}
+
+/** GET /me/credits in the workspace of a client whose agency pays: who pays, and what the client used. None of the numbers of the agency. */
+export function clientCreditsToResponse(client: CreditOwner, credits: ClientCredits): any {
+    return { owner: { type: client.type, id: client.id }, balance: null, reserved: null, available: null, total: null, low: false, expiring_soon: [], paid_by_agency: credits };
 }
 
 const ACTION_PREFIX = "action:";
@@ -51,20 +59,24 @@ export function actionOfEntry(entry: Pick<CreditLedgerEntry, "reason" | "referen
 
 /**
  * One row of the ledger (GET /me/credits/history). The reason of a charge is the name the action had then; [names] (code of the action ->
- * its name in the language of who reads) says it in that language. The admin gives none: it sees what was written.
+ * its name in the language of who reads) says it in that language. The admin gives none: it sees what was written. [clients] (client workspace ->
+ * its name) says which client of the agency used the credits; [asClient]: the reader is that client, so the numbers of the agency are not answered.
  */
-export function entryToResponse(entry: CreditLedgerEntry, names: ReadonlyMap<string, string> | null = null, payment: PurchasePayment | null = null): any {
+export function entryToResponse(entry: CreditLedgerEntry, names: ReadonlyMap<string, string> | null = null, payment: PurchasePayment | null = null,
+                                clients: ReadonlyMap<string, string> = new Map(), asClient: boolean = false): any {
     const action = actionOfEntry(entry);
     return {
         id: entry.id,
         type: entry.type,
         amount: entry.amount,
-        balance_after: entry.balance_after,
-        reserved_after: entry.reserved_after,
-        available_after: entry.balance_after - entry.reserved_after,
+        balance_after: asClient ? null : entry.balance_after,
+        reserved_after: asClient ? null : entry.reserved_after,
+        available_after: asClient ? null : entry.balance_after - entry.reserved_after,
         reason: (entry.type === "consume" && action !== null ? names?.get(action) : undefined) ?? entry.reason,
         reference: entry.reference,
         action,
+        used_by: asClient || !entry.used_by_organization_id ? null
+            : { id: entry.used_by_organization_id, name: clients.get(entry.used_by_organization_id) ?? "" },
         created_date: entry.created_date,
         payment,
     };

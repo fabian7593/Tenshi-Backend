@@ -265,6 +265,9 @@ export interface TenshiEventMap {
     "ai.conversation_shared": { conversationId: string; title: string; organizationId: string; ownerId: string; people: string[]; context: EventContext };
     // 3.1.27: a wallet had not enough credits for a call (once, until credits come in again); and credits it bought expire soon (once per lot)
     "credits.exhausted": CreditsExhaustedPayload;
+    // Most of the credits of a wallet are used (CREDITS.LOW_NOTICE_PERCENT; once, until there are enough again)
+    "credits.low": { walletId: number; ownerType: string; ownerId: string; organizationId: string | null; available: number; total: number; usedPercent: number;
+                     context: EventContext };
     "credits.expiring": { walletId: number; ownerType: string; ownerId: string; organizationId: string | null; credits: number; /** The first date of them */ expiresAt: string;
                           context: EventContext };
 
@@ -337,6 +340,8 @@ export interface CreditCapReachedPayload {
     organizationId: string | null;
     /** The person whose call was refused (null: the system) */
     userId: string | null;
+    /** The client workspace the call was of, when the wallet is the one of its agency (null: the owner of the wallet) */
+    usedBy: string | null;
     /** wallet: the cap of the whole wallet (the company); person: the cap of the person */
     cap: "wallet" | "person";
     /** Where the cap came from: the wallet, the role of the person, or its own exception */

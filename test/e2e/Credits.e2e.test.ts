@@ -172,6 +172,13 @@ describeWithDb('e2e: AI credits (packs, rates, 402, adjustments, purchases once,
         expect((await api().delete(`/ai_credit_rate/delete?id=${rate.id}`).set(as('admin'))).status).toBe(200);
         // Added again: the same row comes back with the new numbers
         expect((await post('/ai_credit_rate/add', 'admin', { ...rateBody, input_per_million: 7 })).body.data).toEqual(expect.objectContaining({ id: rate.id, input_per_million: 7 }));
+        // The editor chooses from lists: the provider of a rate is offered, "*" never is (the screen says it in words)
+        const options = await api().get('/ai_credit_rate/options').set(as('admin'));
+        expect(options.status).toBe(200);
+        const providers = options.body.data.providers.map((item: any) => item.provider);
+        expect(providers).toEqual(expect.arrayContaining([`p-${run}`, 'openai', 'anthropic', 'ollama']));
+        expect(providers).not.toContain('*');
+        expect((await api().get('/ai_credit_rate/options').set(as('buyer'))).status).toBe(403);
         const rates = (await api().get('/ai_credit_rate/get_all').set(as('admin'))).body.data;
         const fallback = rates.find((item: any) => item.provider === '*' && item.model === '*');
         expect((await api().delete(`/ai_credit_rate/delete?id=${fallback.id}`).set(as('admin'))).status).toBe(409);
@@ -182,7 +189,7 @@ describeWithDb('e2e: AI credits (packs, rates, 402, adjustments, purchases once,
     });
 
     it('without credits the AI answers 402 and the model is never called; with credits a call is charged what it used', async () => {
-        expect(await myCredits('poor')).toEqual({ owner: { type: 'user', id: ids.poor }, balance: 0, reserved: 0, available: 0, total: 0, expiring_soon: [] });
+        expect(await myCredits('poor')).toEqual({ owner: { type: 'user', id: ids.poor }, balance: 0, reserved: 0, available: 0, total: 0, low: false, paid_by_agency: null, expiring_soon: [] });
         const calls = fake.requests.length;
         const refused = await post('/ai/chat', 'poor', { message: 'Hello' });
         expect(refused.status).toBe(402);
@@ -269,9 +276,9 @@ describeWithDb('e2e: AI credits (packs, rates, 402, adjustments, purchases once,
         const plan = (await post('/plan/add', 'admin', { code: `ai-${run}`, name: 'AI plan', credits: { ai: 300 }, credits_rollover: { ai: 300 } })).body.data;
         created.plans.push(plan.id);
         const shown = (await api().get(`/plan/get?id=${plan.id}`).set(as('admin'))).body.data;
-        expect(shown.credits).toEqual([{ type: 'ai', credits: 300, rollover_max: 300, overage_max: 0 }]);
+        expect(shown.credits).toEqual([{ type: 'ai', name: 'AI credits', credits: 300, rollover_max: 300, overage_max: 0 }]);
         expect((await api().put(`/plan/edit?id=${plan.id}`).set(as('admin')).send({ credits_rollover: {} })).status).toBe(200);
-        expect((await api().get(`/plan/get?id=${plan.id}`).set(as('admin'))).body.data.credits).toEqual([{ type: 'ai', credits: 300, rollover_max: 0, overage_max: 0 }]);
+        expect((await api().get(`/plan/get?id=${plan.id}`).set(as('admin'))).body.data.credits).toEqual([{ type: 'ai', name: 'AI credits', credits: 300, rollover_max: 0, overage_max: 0 }]);
         const price = (await post('/plan_price/add', 'admin', { plan_id: plan.id, amount: 900, currency: 'USD', interval: 'month' })).body.data;
         const subscribed = await post('/me/subscription', 'free', { plan_code: `ai-${run}`, price_id: price.id, provider: 'fake', flow: 'direct',
                                                                     payment_method_token: FAKE_TOKENS.SUCCESS }, newKey());

@@ -383,6 +383,7 @@ Cómo leer las tablas:
 | Cuándo | Quién lo recibe | Correo | En la app | Código | Ajuste | Tu texto |
 |---|---|---|---|---|---|---|
 | se acabaron los créditos de la **empresa**: una vez, hasta que entren más. Sin empresas no hay aviso: la persona lo ve en la pantalla | quien paga (la persona que los estaba usando lo ve en la pantalla) | sí | sí | `CREDITS_EXHAUSTED` | siempre | sí |
+| ya se usó la mayor parte de los créditos: una vez, hasta que vuelva a haber suficientes | quien paga | sí | sí | `CREDITS_LOW` | `CREDITS.LOW_NOTICE_PERCENT` (80; `0` = apagado) | sí |
 | los créditos **comprados** vencen pronto: una vez por paquete | quien paga | sí | sí | `CREDITS_EXPIRING` | `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = apagado) | sí |
 | alguien llegó al límite que puso su empresa | esa persona (el límite de toda la empresa: también quien paga) | sí | sí | `CREDITS_CAP_REACHED` | `CREDITS.CAPS.ENABLED` | sí |
 | falló la compra automática de créditos | quien la encendió y quien paga | sí | sí | `CREDITS_AUTO_PAY_FAILED` | `CREDITS.AUTO_TOP_UP.ENABLED`, `CREDITS.OVERAGE.ENABLED` | sí |

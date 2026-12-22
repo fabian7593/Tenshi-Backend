@@ -5,15 +5,18 @@ import { Payment } from "@TenshiJS/entity/Payment";
 import { withoutTenant } from "@TenshiJS/tenancy/TenantContext";
 import { planNameOf } from "@TenshiJS/billing/Plans";
 import { requestLanguage } from "@TenshiJS/i18n/ActiveLanguages";
+import type { Language } from "@TenshiJS/i18n/Languages";
+import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
 import { paymentServices } from "@TenshiJS/payments";
 import { PaymentError } from "@TenshiJS/payments/PaymentErrors";
 import { parseMetadata } from "@TenshiJS/payments/PaymentMetadata";
 import { returnUrlsOf } from "@TenshiJS/payments/ReturnUrls";
+import { insertLogBackend } from "@TenshiJS/utils/logsUtils";
 import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { FakeProvider } from "@TenshiJS/payments/providers/FakeProvider";
 import {
     CHECKOUT_RESULTS, CheckoutPageData, CheckoutResult, CheckoutView, checkoutEvent, checkoutPage, checkoutToken, checkoutTokenMatches,
-    closedPage, messagePage, payableStatus, sentPage,
+    closedPage, donePage, messagePage, payableStatus, sentPage,
 } from "@TenshiJS/payments/providers/FakeCheckout";
 
 /*
@@ -107,10 +110,17 @@ export default class FakeCheckoutController {
         return kinds.includes(payment.flow) ? payment : null;
     }
 
-    /** What the page of [payment] shows (the plan named in the language of the browser). */
-    private async dataOf(req: Request, payment: Payment): Promise<CheckoutPageData> {
-        return { providerPaymentId: String(payment.provider_payment_id), reference: payment.reference, amount: Number(payment.amount),
-                 currency: payment.currency, planName: await planNameOf(payment.plan_code, requestLanguage(req.headers["accept-language"])) };
+    /** The language of a page: the one of the person who pays (the language of the app, not of the browser); without a payment, the browser's. */
+    private async languageOf(req: Request, payment: Payment | null): Promise<Language> {
+        return payment?.user_id ? languageOfUser(payment.user_id) : requestLanguage(req.headers["accept-language"]);
+    }
+
+    /** What the page of [payment] shows, in [language]. */
+    private async dataOf(payment: Payment, language: Language): Promise<CheckoutPageData> {
+        const credits = Number(parseMetadata(payment.metadata).credits);
+        return { language, providerPaymentId: String(payment.provider_payment_id), reference: payment.reference, amount: Number(payment.amount),
+                 currency: payment.currency, planName: await planNameOf(payment.plan_code, language),
+                 credits: payment.purpose === "credit_pack" && credits > 0 ? credits : null };
     }
 
     /** GET of one of the three pages. */
@@ -119,9 +129,10 @@ export default class FakeCheckoutController {
         const settings = fakeSettings();
         const payment = settings === null ? null : await this.find(String(req.query?.payment ?? ""), view);
         pageSecurity(res, view === "embedded", randomBytes(16).toString("base64"), await returnDomainOf(payment));
-        if (settings === null) return send(res, 404, messagePage("Not found", "The test provider is off."));
-        if (!payment) return send(res, 404, messagePage("Not found", "There is no test payment with that id."));
-        const data = await this.dataOf(req, payment);
+        const language = await this.languageOf(req, payment);
+        if (settings === null) return send(res, 404, messagePage(language, "off"));
+        if (!payment) return send(res, 404, messagePage(language, "notFound"));
+        const data = await this.dataOf(payment, language);
         if (payment.status !== payableStatus(view)) return send(res, 200, closedPage(data, payment.status));
         return send(res, 200, checkoutPage(view, data, checkoutToken(settings.secret, data.providerPaymentId)));
     }
@@ -136,14 +147,15 @@ export default class FakeCheckoutController {
         const payment = settings === null ? null : await this.find(String(req.params?.payment ?? ""), view);
         const domain = await returnDomainOf(payment);
         pageSecurity(res, view === "embedded", nonce, domain);
-        if (settings === null) return send(res, 404, messagePage("Not found", "The test provider is off."));
-        if (!payment) return send(res, 404, messagePage("Not found", "There is no test payment with that id."));
-        const data = await this.dataOf(req, payment);
+        const language = await this.languageOf(req, payment);
+        if (settings === null) return send(res, 404, messagePage(language, "off"));
+        if (!payment) return send(res, 404, messagePage(language, "notFound"));
+        const data = await this.dataOf(payment, language);
         if (!checkoutTokenMatches(settings.secret, data.providerPaymentId, body.token)) {
-            return send(res, 403, messagePage("Not allowed", "This page does not belong to this payment or has expired. Open the checkout again."));
+            return send(res, 403, messagePage(language, "expired"));
         }
         const result = CHECKOUT_RESULTS[view].find(item => item === req.params?.result) as CheckoutResult | undefined;
-        if (result === undefined) return send(res, 400, messagePage("Not valid", "That button does not exist on this page."));
+        if (result === undefined) return send(res, 400, messagePage(language, "invalid"));
         if (payment.status !== payableStatus(view)) return send(res, 409, closedPage(data, payment.status));
 
         // The webhook a real provider would send, signed and received like any other (a second click is a duplicate event)
@@ -153,7 +165,10 @@ export default class FakeCheckoutController {
             try {
                 await paymentServices().webhooks.receive("fake", { rawBody: Buffer.from(signed.body), headers: signed.headers });
             } catch (error) {
-                if (error instanceof PaymentError) return send(res, 400, messagePage("Not accepted", error.message));
+                if (error instanceof PaymentError) {
+                    await insertLogBackend("press", "FakeCheckoutController", `The webhook of the test payment was refused: ${error.message}`, 400, "WARN", null, null);
+                    return send(res, 400, messagePage(language, "refused"));
+                }
                 throw error;
             }
         }
@@ -161,8 +176,8 @@ export default class FakeCheckoutController {
         if (view === "embedded") return send(res, 200, sentPage(data, result, originOf(domain !== null ? `https://${domain}` : config.COMPANY?.FRONT_END_HOST), nonce));
         const urls = returnUrlsOf(domain, payment.reference);
         const back = result === "cancel" ? urls.cancelUrl : urls.returnUrl;
-        if (back === "") return send(res, 200, messagePage(result === "cancel" ? "Payment canceled" : "Payment sent", "You can go back to the application."));
+        if (back === "") return send(res, 200, donePage(language, result, false));
         res.setHeader("Location", back);
-        return send(res, 303, messagePage("Redirecting", "Going back to the application."));
+        return send(res, 303, donePage(language, result, true));
     }
 }

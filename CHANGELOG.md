@@ -11,6 +11,23 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
 
 ### Added
 
+- **What a plan can include, by name.** ([Billing](docs/en/modules/billing.md#316-what-a-plan-can-include-by-name))
+  - `defineModule` takes `planFeatures`, `planLimits` and `creditTypes` (code, group, name and line in each language, when it counts); every module of Tenshi declares its own. New `GET /plan/options` answers the list in the language of the request, with the flags of `FEATURE_FLAGS` and the codes only a saved plan has (`declared: false`), so nobody types a code to make a plan.
+  - `GET /plans`, `GET /me/subscription` and `GET /me/usage` carry those names (`feature_names`, `name` in each limit and credit).
+  - `PUT /plan/edit` with `limits` as the list `GET /plan/get` answers now says which shape it wants.
+
+- **The platform chooses instead of typing codes.** ([Credits](docs/en/modules/credits.md), [Payments](docs/en/modules/payments.md))
+  - New `GET /ai_credit_rate/options`: the providers Tenshi knows and the models the AI profiles use or a rate names, for the editor of the rates.
+  - `GET /payments?payer=` finds the payments by the name or the email of who paid, or by the name of the company; `GET /payments` and `GET /payments/:id` carry `plan_name`.
+  - `GET /subscriptions` and `GET /subscriptions/metrics` name the plans in the language of the request (they were always in the original language).
+
+- **The credits of the clients of an agency, of the free plan, and the notice that few are left.** ([Credits](docs/en/modules/credits.md#the-clients-of-an-agency))
+  - New `TENANCY.SUB_ACCOUNT_CREDITS` (`shared` by default, or `own`): the AI a client uses is paid with the wallet of the agency that pays its plan. New `GET /me/credits/clients` (what each client used this month), `used_by` in the history, `paid_by_agency` in `GET /me/credits` and in the `402`; the packs, the automatic payment and the caps answer `409 credits_paid_by_agency` in the space of that client. Migration `1797600000000-CreditAgencyClients`.
+  - The credits of the free plan are given each month, counted from the day the company (or the person) was created: once, without piling up, and not in a month a paid plan already gave credits. Before, the plan announced them and nobody received them.
+  - New notice `CREDITS_LOW` and event `credits.low` at `CREDITS.LOW_NOTICE_PERCENT` (80) of the credits; `GET /me/credits` answers `low`. `GET /me/credits/history?holds=false` leaves out what was held and came back.
+
+- **The payment page of the test provider speaks the language of the person** (five languages, the one of the account), says first that it is a test and that no money moves, and shows what is paid.
+
 - **The chat for the customer of your customer (step 10).** ([Customer chat](docs/en/modules/customer-chat.md))
   - New module `customer_chat`, off by default: a chat for the visitors of the website of each company. It answers only from the files the company chooses and its rules, paid with its credits; it never uses tools, reports or the memory. When the AI cannot answer, the visitor may leave an email: a notice to the company and the event `customer_chat.message_left` (without the email).
   - Company endpoints `GET/PUT /customer-chat`, `POST /customer-chat/key`, `GET /customer-chat/conversations`, `GET/DELETE /customer-chat/conversations/:id`; permission `ai.customer_chat`. Public endpoints `/customer-chat/public/:key` (`/messages`, `/email`), with no JWT and no API key: a public key the company rotates, its allowed websites and limits per visitor, per address and per month.
@@ -237,6 +254,14 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - The requests of an agent that uses tools are bound by the window of its model, no longer by `AI.LIMITS.MAX_INPUT_CHARS`: two long answers of its tools stopped the run.
   - Migrations `ReportDashboards` (the table `report_dashboards`) and `AiMessageCards` (the column `ai_messages.cards`); they delete nothing.
 - **The instructions of the chat (3.1.17).** `GET` and `PUT /ai/instructions`: those of the space (a company, an agency or a client workspace; permission `ai.instructions`, audited as `ai_instructions.updated`) and those of each person, empty by default and sent with every question after the prompt of the chat, each in its own block that the text cannot close. An agency may share its own with its client workspaces. Capped by `AI.INSTRUCTIONS.SPACE_MAX_CHARS` and `PERSON_MAX_CHARS`, and the view says about how many tokens they add to each message. New piece `instructions` of `AI.FEATURES` (and of `AI.PLAN_FEATURES`). Table `ai_instructions` (migration `AiInstructions`); the export has your own, erasing the account deletes them. The list of the sources (`GET /rag/documents`) also says `uploaded_by_name`, the name of who added each one. `POST /extractions` and `POST /imports` take the id tus gave the upload as `upload_id` too, not only its row id ([uploads](docs/en/modules/uploads.md)). ([AI and agents](docs/en/modules/ai-and-agents.md))
+
+### Fixed
+
+- **A coupon typed again after a card that was declined.** The payment failed, the coupon stayed with the owner, and writing it again to pay once more answered "You already redeemed this coupon" (the quote too). Now it is that same coupon, counted once. ([Billing](docs/en/modules/billing.md))
+
+### Security
+
+- **The payments of a company are read in its space.** `GET /me/payments` and `/me/payments/:id` in multi-tenant mode reach only the payments of the active company: whoever has `organization.billing` reads all of them (as its receipts), anybody else only their own. Before, a person read the payments they made for every company from any of them, and an admin with `organization.billing` did not see the ones the owner made. ([Payments](docs/en/modules/payments.md))
 
 ## [2.1.0] - 2026-11-30
 

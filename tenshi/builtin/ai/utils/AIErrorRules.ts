@@ -83,7 +83,9 @@ async function answerAIProviderError(error: AIError, httpExec: HttpAction, conte
                     (error.detail ? ` | ${error.detail}` : "");
     await insertLogBackend(context.method ?? "", context.controller ?? "", maskSecretsForLog(logText), getStatus(status)?.httpStatus ?? 502,
                            ConstStatusJson.ERROR, context.userId ?? null, error.message);
-    const data = error instanceof AICreditsError && error.cap !== null ? creditCapData(error.cap) : { reason: reasonOfAIError(error.code) };
+    const data = error instanceof AICreditsError && error.cap !== null ? creditCapData(error.cap)
+        : error instanceof AICreditsError && error.agency !== null ? insufficientCreditsData({ paid_by_agency: error.agency })
+        : { reason: reasonOfAIError(error.code) };
     return httpExec.dynamicErrorMessageDirectly(status, error.message, data);
 }
 

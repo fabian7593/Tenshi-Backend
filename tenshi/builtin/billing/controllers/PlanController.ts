@@ -7,6 +7,8 @@ import { memoryListOf } from "@TenshiJS/helpers/RequestParams";
 import { PLAN_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { planCatalog, planToResponse } from "@TenshiJS/billing/Plans";
+import { planOptions } from "@TenshiJS/billing/PlanOptions";
+import { requestLanguage } from "@TenshiJS/i18n/ActiveLanguages";
 import { CatalogPlan, CatalogPrice } from "@TenshiJS/billing/PlanCatalog";
 import { toDecimalString } from "@TenshiJS/payments/Money";
 import { editableTranslations } from "@TenshiJS/i18n/Translations";
@@ -66,6 +68,12 @@ export default class PlanController extends ActionController {
             const { rows, pagination } = memoryListOf(reqHandler.getRequest(), (await planCatalog()).plans.map(adminPlan), PLAN_LIST);
             return httpExec.successAction(await this.withSubscribers(rows), ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
         });
+    }
+
+    /** GET /plan/options: what a plan can include, by name, in the language of the request (tenshi/billing/PlanOptions.ts). */
+    async options(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) =>
+            httpExec.successAction(await planOptions(requestLanguage(reqHandler.getRequest().headers["accept-language"])), ConstHTTPRequest.GET_ALL_SUCCESS));
     }
 
     /** GET /plan/get?id= */

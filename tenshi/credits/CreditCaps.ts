@@ -22,6 +22,9 @@ import { insertLogBackend } from "tenshi/utils/logsUtils";
     The roles and the exceptions are for the wallets of an organization (its members); the wallet of a
     person only has the cap of the wallet (a person who limits itself).
 
+    The client workspaces an agency pays for use the wallet of the agency (CreditPayer.ts): the cap of the wallet counts them too, and a person
+    of the agency has its cap also inside a client. The people of a client have no role in the agency, so they have no cap of their own.
+
     How "used" is measured: the reservations of the month (credit_reservations.created_date): what the
     settled ones charged, plus what the active ones hold. A call that failed (released) or never ended
     (expired) used nothing. The person of each reservation is credit_reservations.user_id.
@@ -123,7 +126,7 @@ export class CreditCapService {
     }
 
     /** Throws CreditError "cap_reached" when [state] would pass a cap of its wallet. */
-    async checkReservation(state: Pick<ReservationState, "owner" | "walletId" | "amount" | "userId">, now: Date = new Date()): Promise<void> {
+    async checkReservation(state: Pick<ReservationState, "owner" | "walletId" | "amount" | "userId" | "usedBy">, now: Date = new Date()): Promise<void> {
         if (!capsEnabled()) return;
         const manager = await this.repository.getEntityManager();
         const rows = await this.rowsOf(manager, state.walletId);
@@ -136,7 +139,7 @@ export class CreditCapService {
      * A call that costs 0 credits holds nothing, so only a cap of 0 refuses it ("no AI": the role, the person or the
      * whole wallet). Reads without a lock: 0 credits can never pass any other cap.
      */
-    async assertSomeCredits(owner: CreditOwner, userId: string | null, now: Date = new Date()): Promise<void> {
+    async assertSomeCredits(owner: CreditOwner, userId: string | null, now: Date = new Date(), usedBy: string | null = null): Promise<void> {
         if (!capsEnabled()) return;
         const wallet = await this.repository.findWallet(owner);
         if (wallet === null) return;
@@ -144,7 +147,7 @@ export class CreditCapService {
         const rows = (await this.rowsOf(manager, wallet.id)).filter(row => Number(row.monthly_credits) === 0);
         if (rows.length === 0) return;
         const refusal = await this.refusalOf(manager, owner, wallet.id, rows, userId, 0, now);
-        if (refusal !== null) this.refuse({ owner, walletId: wallet.id, userId }, refusal, now);
+        if (refusal !== null) this.refuse({ owner, walletId: wallet.id, userId, usedBy }, refusal, now);
     }
 
     /** The caps of the wallet [walletId]. */
@@ -235,7 +238,7 @@ export class CreditCapService {
     }
 
     /** Tells it (once a month per cap and person, outside the transaction that rolls back) and throws. */
-    private refuse(state: Pick<ReservationState, "owner" | "walletId" | "userId">, refusal: CapRefusal, now: Date): never {
+    private refuse(state: Pick<ReservationState, "owner" | "walletId" | "userId" | "usedBy">, refusal: CapRefusal, now: Date): never {
         const month = now.toISOString().slice(0, 7);
         const key = `${month}:${state.walletId}:${refusal.cap}:${refusal.cap === "person" ? state.userId ?? "" : ""}`;
         if (!this.told.has(key)) {
@@ -243,7 +246,7 @@ export class CreditCapService {
             this.told.add(key);
             const payload = {
                 walletId: state.walletId, ownerType: state.owner.type, ownerId: state.owner.id,
-                organizationId: state.owner.type === "organization" ? state.owner.id : null, userId: state.userId,
+                organizationId: state.owner.type === "organization" ? state.owner.id : null, userId: state.userId, usedBy: state.usedBy ?? null,
                 cap: refusal.cap, source: refusal.source, limit: refusal.limit, used: refusal.used, month,
                 resetsAt: refusal.resetsAt.toISOString(), context: systemContext(),
             };

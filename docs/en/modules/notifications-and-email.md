@@ -382,6 +382,7 @@ How to read the tables:
 | When | Who gets it | Email | In the app | Code | Setting | Your text |
 |---|---|---|---|---|---|---|
 | the credits of the **company** ran out: once, until more come in. Without companies there is no notice: the person sees it on the screen | who pays (the person who was using them sees it on the screen) | yes | yes | `CREDITS_EXHAUSTED` | always | yes |
+| most of the credits are used: once, until there are enough again | who pays | yes | yes | `CREDITS_LOW` | `CREDITS.LOW_NOTICE_PERCENT` (80; `0` = off) | yes |
 | credits that were **bought** expire soon: once for each pack | who pays | yes | yes | `CREDITS_EXPIRING` | `CREDITS.EXPIRY_NOTICE_DAYS` (30; `0` = off) | yes |
 | somebody reached the limit their company set | that person (the limit of the whole company: also who pays) | yes | yes | `CREDITS_CAP_REACHED` | `CREDITS.CAPS.ENABLED` | yes |
 | the automatic purchase of credits failed | who turned it on, and who pays | yes | yes | `CREDITS_AUTO_PAY_FAILED` | `CREDITS.AUTO_TOP_UP.ENABLED`, `CREDITS.OVERAGE.ENABLED` | yes |

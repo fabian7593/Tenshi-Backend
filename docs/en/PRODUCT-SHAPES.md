@@ -142,6 +142,7 @@ All of them live under `TENANCY` in `tenshi-config.json`. They apply only in `mu
 | `CUSTOM_DOMAINS` | `false` | A company with white label opens the app on a domain of its own (`app.agency.com`). Needs `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q). |
 | `SUB_ACCOUNTS` | `false` | The agency shape: client workspaces under a company. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (the agency pays) or `each` (each workspace pays). Only read with `SUB_ACCOUNTS` on. |
+| `SUB_ACCOUNT_CREDITS` | `"shared"` | `shared` (the credits of the agency pay the AI of the clients it covers) or `own` (each client buys its own). |
 | `AGENCY_OWNER_ACCESS` | `"all"` | `all`: the first workspace gives the owner role of the agency the admin role in every workspace (an editable rule); `none`: no rule until someone writes one. Only read with `SUB_ACCOUNTS` on. |
 
 The full table, with the type and whether each key is live, is in [Configuration](CONFIGURATION.md#tenancy). A switch turned off never deletes data: turn it on again and everything is back.

@@ -300,7 +300,7 @@ curl -X POST http://localhost:3000/plan_price/add ... \
 5. In a free trial it changes without money.
 6. One change per request: a row in `subscription_changes` with the unique key `<owner>:<Idempotency-Key>`, the subscription locked (`FOR UPDATE`) and the key checked again under the lock. Ten identical requests make 1 change and 1 payment.
 
-**Coupons** (`CouponService`): redeeming locks the coupon row (`SELECT ... FOR UPDATE`) and checks the total limit and the per-owner limit **inside the same lock**, so the quota is exact under concurrency. A coupon lowers the **next** charge (signup or renewal); the use is counted when the payment succeeds. A coupon does not discount a prorated charge of a plan change (kept simple on purpose). On a price per seat it is taken off the total once, never once per seat.
+**Coupons** (`CouponService`): redeeming locks the coupon row (`SELECT ... FOR UPDATE`) and checks the total limit and the per-owner limit **inside the same lock**, so the quota is exact under concurrency. A coupon lowers the **next** charge (signup or renewal); the use is counted when the payment succeeds. So a payment that fails leaves the coupon to the owner: typed again when it pays again, it is that same coupon (the quote and the purchase have it, and it is counted once), not "already redeemed". A coupon does not discount a prorated charge of a plan change (kept simple on purpose). On a price per seat it is taken off the total once, never once per seat.
 
 **A coupon and a provider that renews by itself** (Stripe, PayPal "automatic"). That provider charges **its** price in full and does not know the coupon, so it only holds a subscription whose next charge is the full price. With a coupon **Tenshi renews instead**, for the discounted amount: a purchase with a coupon is one payment; a coupon redeemed later (`POST /me/coupons/redeem`) ends the subscription at the provider, charges nothing and keeps the dates. From then on `renews_automatically` is `false`, `next_charge` says the discounted total and the owner gets the notice to pay. Nobody is charged more than what the screen said; the cost is that the owner pays each renewal by hand. If the provider does not answer at that moment, Tenshi renews all the same and the job asks it again until it ends its own ([3.15](#315-the-money-always-adds-up-21v)); a charge it makes meanwhile is credit of the owner.
 
@@ -1030,6 +1030,51 @@ Migration `MoneyRules`: the tables `period_payments`, `payment_credits` and `pro
 | `test/e2e/MoneyRenewals.e2e.test.ts` | the period and its payment together, canceling a payment that was charged, the renewals of the provider, its dates, the late notice of a failure |
 | `test/unit/PaidPeriods.test.ts` | what was paid for a period and what is left of it |
 | `test/unit/PaymentEffect.test.ts` | what a payment does when it arrives: it starts, renews or replaces the subscription, or it is credit |
+
+### 3.16 What a plan can include, by name
+
+Nobody has to know a code by heart to make a plan. **Each module declares what it asks a plan for**, with its name and one line in every language, and the editor of plans of the platform shows the list: features as switches by group, limits as numbers that say what an empty field means, and the kinds of credits.
+
+| Where it comes from | What it is |
+|---|---|
+| `planFeatures`, `planLimits`, `creditTypes` of `defineModule` | What the modules that are on declare. Tenshi's own ones write their texts in `tenshi/data/json/i18n/plans.<language>.json`. |
+| `FEATURE_FLAGS` of the configuration | A plan may include a flag too: it appears under "Of your app" with its `DESCRIPTION`. |
+| The plans that exist | A code a plan already has and nobody declares is **never lost**: it is listed with `declared: false`, apart. |
+
+`GET /plan/options` (permission `plan.get_all`, texts by `Accept-Language`) answers it:
+
+```json
+{
+  "groups": [{ "key": "company", "name": "The company and its brand" }],
+  "features": [{ "code": "branding", "name": "Its logo and its colors", "description": "…", "group": "company", "declared": true, "available": true }],
+  "limits": [{ "metric": "uploads.max_file_mb", "period": "lifetime", "name": "Largest file, in MB", "when_empty": "default", "default_value": 25, "max": null, "…": "…" }],
+  "credit_types": [{ "type": "ai", "name": "AI credits", "…": "…" }]
+}
+```
+
+`available: false` means the configuration of the project does not use it now (custom domains are off, webhooks are open to every plan…), so it changes nothing in a plan: the editor offers it only in a plan that already has it. `when_empty` says what a plan **without** that limit means: `unlimited`, `none` (it is not included) or `default` (the value of the configuration).
+
+**Your application declares its own** in its module, and everything else follows: the editor lists it, and the price page, the usage page and the notices use its name in the language of who reads.
+
+```ts
+export const matchesModule = defineModule({
+    name: "matches", version: "1.0.0", description: "…",
+    planFeatures: [{
+        code: "priority_matching",                       // what requireFeature("priority_matching") asks for
+        texts: { en: { name: "Priority matching", description: "First in the line." }, es: { name: "Prioridad en las partidas" } },
+    }],
+    planLimits: [{
+        metric: "matches_per_week",                      // what requireQuota("matches_per_week") counts; the end says the period
+        texts: { en: { name: "Matches" } },
+        // whenEmpty: "unlimited" (the default), "none" or "default" with defaultValue: () => number
+    }],
+    creditTypes: [{ type: "sms", texts: { en: { name: "Text messages" } } }],
+});
+```
+
+English is required and is what a language without its text reads. `group` puts it under another heading (`company`, `connections`, `files`, `ai`, `app`, or one of yours), and `available: () => boolean` says when it counts. A wrong declaration stops the start with the name of the module. `GET /plans`, `GET /me/subscription` and `GET /me/usage` carry the same names (`feature_names`, and `name` in each limit and credit).
+
+> **Which one do I choose?** A **feature** when a plan has it or does not have it (reports, your own domain). A **limit** when every plan has it and the big ones have more (people, exports). A **kind of credits** when each use costs you money and you want to sell more of it (AI, SMS).
 
 ## 4. Why it was built this way
 

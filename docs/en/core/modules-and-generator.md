@@ -84,6 +84,8 @@ export const docsDemoModule = defineModule({
 });
 ```
 
+If the module opens something only some plans have, limits it by plan or spends its own credits, it says so with `planFeatures`, `planLimits` and `creditTypes`: the editor of plans lists them by name ([Billing, 3.16](../modules/billing.md#316-what-a-plan-can-include-by-name)).
+
 Turn modules on and off from the CLI. Real messages, from `automation/ModuleCatalog.ts`:
 
 ```bash
