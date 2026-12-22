@@ -224,6 +224,7 @@ sequenceDiagram
 |---|---|
 | Profile (`users`) | Row kept, anonymized (name, email, phone, address, 2FA, picture removed; unknown password; account `closed`). |
 | Consents, documents, received notifications, preferences, the proofs of manual payments | Deleted (files after the commit). |
+| Uploads (`uploads`, imports, extractions) | Deleted; after the commit every file the person uploaded goes from the storage too, finished or not (a file its document already removed is skipped). |
 | Sessions | Open ones are ended; the rows are kept with the anonymous id, no IP and no device. |
 | Logs and audit | **Kept** but anonymized: the user id becomes the random `anonymousId`, the IP is removed, and the user id is replaced inside `changes`. |
 | Payments and subscriptions | Kept, anonymized (the accounting of a business usually has to be kept); the saved payment method is forgotten. A card that a provider keeps for Tenshi (the Tilopay token, saved as `<token>|<email>`) is also removed **at the provider** after the commit (`card-remove`), and when a subscription ends; a failure there is logged and never stops the erase. Only the brand and the last 4 digits of a card are ever kept in Tenshi. |

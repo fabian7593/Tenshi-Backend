@@ -481,6 +481,8 @@ describeWithDb('e2e D: large files (local folder)', () => {
     it('exports and erases what the module keeps about a user (privacy)', async () => {
         const ds = await Database.getInstance();
         const doneId = await uploadWhole('bob', Buffer.from('bob file'), { filename: 'bob.txt' });
+        const done = path.resolve(__dirname, '../..', STORAGE_DIR, (await rowOf(doneId)).storage_key);
+        expect(fs.existsSync(done)).toBe(true);
         const openId = idOf((await create('bob', 40, { filename: 'bob-open.bin' })).headers.location);
         await patch('bob', openId, 0, Buffer.alloc(10));
         const open = await rowOf(openId);
@@ -495,9 +497,10 @@ describeWithDb('e2e D: large files (local folder)', () => {
         const afterCommit: Array<() => Promise<void>> = [];
         await ds.transaction(manager => uploadPrivacyHandler.erase!({ userId: ids.bob, manager, anonymousId: 'x', afterCommit: task => { afterCommit.push(task); } }));
         expect(await ds.getRepository(Upload).countBy({ user_id: ids.bob })).toBe(0);
-        // The pieces of what was never finished go after the commit; a failure is logged, never thrown
+        // The files go after the commit: the finished one too, not only the pieces of what was never finished; a failure is logged, never thrown
         for (const task of afterCommit) await task();
         expect(fs.existsSync(absolute)).toBe(false);
+        expect(fs.existsSync(done)).toBe(false);
         const failing = jest.spyOn(require('@TenshiJS/uploads/TusServer'), 'deleteTusFile').mockRejectedValueOnce(new Error('storage down'));
         const again: Array<() => Promise<void>> = [];
         await ds.getRepository(Upload).save(Object.assign(new Upload(), { ...open, id: undefined, upload_id: 'f'.repeat(32), status: 'active' }));

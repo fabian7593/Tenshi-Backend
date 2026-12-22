@@ -225,6 +225,7 @@ sequenceDiagram
 |---|---|
 | Perfil (`users`) | La fila se conserva, anonimizada (se quitan nombre, email, teléfono, dirección, 2FA y foto; contraseña desconocida; cuenta `closed`). |
 | Consentimientos, documentos, notificaciones recibidas, preferencias, los comprobantes de pagos manuales | Se borran (los archivos después del commit). |
+| Subidas (`uploads`, importaciones, extracciones) | Se borran; después del commit también sale del almacenamiento cada archivo que la persona subió, terminado o no (uno que su documento ya quitó se salta). |
 | Sesiones | Las abiertas se terminan; las filas se conservan con el id anónimo, sin IP y sin dispositivo. |
 | Logs y auditoría | Se **conservan** pero anonimizados: el id del usuario pasa a ser el `anonymousId` aleatorio, se quita la IP, y el id del usuario se reemplaza dentro de `changes`. |
 | Pagos y suscripciones | Se conservan, anonimizados (la contabilidad de un negocio normalmente debe guardarse); el método de pago guardado se olvida. Una tarjeta que un proveedor guarda para Tenshi (el token de Tilopay, guardado como `<token>|<correo>`) también se quita **en el proveedor** después del commit (`card-remove`), y cuando una suscripción termina; un fallo ahí se registra y nunca detiene el borrado. En Tenshi solo se guardan la marca y los últimos 4 dígitos de una tarjeta. |
