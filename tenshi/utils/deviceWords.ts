@@ -28,6 +28,16 @@ const SYSTEMS: ReadonlyArray<[RegExp, string]> = [
 const nameIn = (list: ReadonlyArray<[RegExp, string]>, userAgent: string): string | null =>
     list.find(([pattern]) => pattern.test(userAgent))?.[1] ?? null;
 
+/**
+ * What makes two logins the same device for the alert of a new device: the browser family and the system, never their
+ * versions (a browser that updates itself is not a new device). A client none of them names is compared whole.
+ */
+export function deviceKeyOf(userAgent: string): string {
+    const browser = nameIn(BROWSERS, userAgent);
+    const system = nameIn(SYSTEMS, userAgent);
+    return browser === null && system === null ? `agent:${userAgent}` : `${browser ?? "?"}|${system ?? "?"}`;
+}
+
 /** "Chrome · Windows", only the part that is known, or null (a script, an unknown client). */
 export function deviceWords(userAgent: string | null | undefined): string | null {
     if (!userAgent) return null;

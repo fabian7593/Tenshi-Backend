@@ -5,7 +5,7 @@ import { SessionEndReason, SessionMethod, UserSession } from "@TenshiJS/entity/U
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import DeviceInfo from "@TenshiJS/objects/DeviceInfo";
 import { clientIpAddress } from "@TenshiJS/utils/trustedClientIp";
-import { deviceWords } from "@TenshiJS/utils/deviceWords";
+import { deviceKeyOf, deviceWords } from "@TenshiJS/utils/deviceWords";
 import { convertToSeconds, markSessionsEnded, tokenHash } from "@TenshiJS/utils/nodeCacheUtils";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { SecretBox } from "@TenshiJS/security/SecretBox";
@@ -89,8 +89,9 @@ export class UserSessionService {
     }
 
     /**
-     * EMAIL.NEW_DEVICE_ALERT: a login is from a new device when the user has had sessions before, none with the same
-     * user agent. The very first login of an account never alerts (everything is new then).
+     * EMAIL.NEW_DEVICE_ALERT: a login is from a new device when the user has had sessions before, none from the same
+     * browser family and system (deviceKeyOf: versions do not count, a browser that updates is not new). The very first
+     * login of an account never alerts (everything is new then).
      */
     private async isNewDevice(userId: string, userAgent: string | null): Promise<boolean> {
         if (userAgent === null) return false;
@@ -98,7 +99,12 @@ export class UserSessionService {
         const repository = this.sessions.getRepository();
         const before = await repository.count({ where: { user_id: userId } });
         if (before === 0) return false;
-        return await repository.count({ where: { user_id: userId, user_agent: userAgent } }) === 0;
+        const rows: Array<{ agent: string | null }> = await repository.createQueryBuilder("session")
+            .select("DISTINCT session.user_agent", "agent")
+            .where("session.user_id = :userId", { userId })
+            .getRawMany();
+        const key = deviceKeyOf(userAgent);
+        return !rows.some(row => row.agent !== null && deviceKeyOf(row.agent) === key);
     }
 
     /**

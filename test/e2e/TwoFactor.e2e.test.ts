@@ -201,9 +201,15 @@ describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge
             expect((await loginWith('Agent-C')).status).toBe(200);
             expect(mailsOf('device', 'newDeviceLoginEmail')).toHaveLength(1);
             expect(mailsOf('device', 'newDeviceLoginEmail')[0].message).toContain('Agent-C');
+            // The browser updated itself (another version, the same family and system): the same device
+            const chrome = (version: string) => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`;
+            expect((await loginWith(chrome('143.0.0.0'))).status).toBe(200);
+            expect(mailsOf('device', 'newDeviceLoginEmail')).toHaveLength(2);
+            expect((await loginWith(chrome('144.0.7000.12'))).status).toBe(200);
+            expect(mailsOf('device', 'newDeviceLoginEmail')).toHaveLength(2);
             // No user agent: nothing to compare, nothing is sent
             expect((await api().post('/auth/login').set('x-api-key', apiKey).set('user-agent', '').send({ email: emailOf('device'), password: PASSWORD })).status).toBe(200);
-            expect(mailsOf('device', 'newDeviceLoginEmail')).toHaveLength(1);
+            expect(mailsOf('device', 'newDeviceLoginEmail')).toHaveLength(2);
             // The first login of an account never alerts
             await createUser('devicefirst');
             const first = await api().post('/auth/login').set('x-api-key', apiKey).set('user-agent', 'Agent-Z').send({ email: emailOf('devicefirst'), password: PASSWORD });

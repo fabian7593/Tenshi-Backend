@@ -10,7 +10,7 @@ import { OAuthProviderFactory } from '@TenshiJS/oauth/OAuthProviderFactory';
 import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { getFileStorage, refreshFileStorageFromConfig, setFileStorage } from '@TenshiJS/services/FileStorage/FileStorageFactory';
 import { auditFilters } from '@TenshiJS/builtin/audit/validations/AuditFilters';
-import { deviceWords } from '@TenshiJS/utils/deviceWords';
+import { deviceKeyOf, deviceWords } from '@TenshiJS/utils/deviceWords';
 import { plainIp } from '@TenshiJS/utils/httpUtils';
 import AuditLogDTO from '@TenshiJS/builtin/audit/dtos/AuditLogDTO';
 import UserNotificationDTO from '@TenshiJS/builtin/notification/dtos/UserNotificationDTO';
@@ -188,6 +188,21 @@ describe('sample module helpers', () => {
         expect(deviceWords(null)).toBeNull();
         expect(plainIp('::ffff:203.0.113.9')).toBe('203.0.113.9');
         expect(plainIp('2001:db8::1')).toBe('2001:db8::1');
+    });
+
+    it('the alert of a new device compares the browser family and the system, never their versions', () => {
+        const chrome143 = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+        const chrome144 = chrome143.replace('Chrome/143.0.0.0', 'Chrome/144.0.7000.12');
+        const onMac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+        const firefox = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:135.0) Gecko/20100101 Firefox/135.0';
+        // A browser that updated itself is the same device
+        expect(deviceKeyOf(chrome144)).toBe(deviceKeyOf(chrome143));
+        // Another system or another browser is a new one
+        expect(deviceKeyOf(onMac)).not.toBe(deviceKeyOf(chrome143));
+        expect(deviceKeyOf(firefox)).not.toBe(deviceKeyOf(chrome143));
+        // A client no rule names is compared whole
+        expect(deviceKeyOf('Agent-A')).toBe(deviceKeyOf('Agent-A'));
+        expect(deviceKeyOf('Agent-A')).not.toBe(deviceKeyOf('Agent-B'));
     });
 
     it('AuditLogDTO parses the changes and survives a text that is not JSON', () => {

@@ -221,7 +221,7 @@ El catálogo (`tenshi/services/EmailServices/EmailCatalog.ts`) lista los correos
 | Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | los tres pasos de `POST /me/email`; el último también cuando un admin cambia el correo, a la dirección que tenía la cuenta (3.1.27) |
 | Seguridad | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA activado y desactivado |
 | Seguridad | `accountLockedEmail` | el intento fallido que llega a `SERVER.FAIL_LOGIN_MAX_NUMBER` |
-| Seguridad | `newDeviceLoginEmail` | un inicio de sesión desde un user agent no visto antes (`EMAIL.NEW_DEVICE_ALERT`, apagado por defecto) |
+| Seguridad | `newDeviceLoginEmail` | un inicio de sesión desde un dispositivo no visto antes: otra familia de navegador u otro sistema, no otra versión (`EMAIL.NEW_DEVICE_ALERT`, apagado por defecto) |
 | Seguridad | `oauthLinkedEmail` | se vinculó un proveedor de inicio de sesión (Google, GitHub...) a una cuenta que ya existía; siempre activo |
 | Seguridad | `recoveryCodesRegeneratedEmail` | para tu código: Tenshi aún no tiene una ruta que regenere los códigos |
 | Privacidad | `accountDeletedEmail` | `DELETE /privacy/account` (a la dirección que tenía la cuenta) |

@@ -220,7 +220,7 @@ The catalog (`tenshi/services/EmailServices/EmailCatalog.ts`) lists the emails. 
 | Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | the three steps of `POST /me/email`; the last one also when an admin changes the email, to the address the account had (3.1.27) |
 | Security | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA on and off |
 | Security | `accountLockedEmail` | the failed attempt that reaches `SERVER.FAIL_LOGIN_MAX_NUMBER` |
-| Security | `newDeviceLoginEmail` | a login from a user agent not seen before (`EMAIL.NEW_DEVICE_ALERT`, off by default) |
+| Security | `newDeviceLoginEmail` | a login from a device not seen before: another browser family or system, not another version (`EMAIL.NEW_DEVICE_ALERT`, off by default) |
 | Security | `oauthLinkedEmail` | a login provider (Google, GitHub...) was linked to an account that already existed; always on |
 | Security | `recoveryCodesRegeneratedEmail` | for your code: Tenshi has no route that regenerates the codes yet |
 | Privacy | `accountDeletedEmail` | `DELETE /privacy/account` (to the address the account had) |
