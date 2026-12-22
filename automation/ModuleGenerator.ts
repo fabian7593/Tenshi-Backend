@@ -1144,7 +1144,8 @@ describeWithDb("${spec.name} endpoints (generated)", () => {
     it("refuses a request with an invalid token or without one", async () => {
         const invalid = await api().get("/${lower}/get_all").set({ authorization: "Bearer not-a-token", "x-api-key": config.SERVER.SECRET_API_KEY });
         expect(invalid.status).toBe(401);
-        expect((await api().get("/${lower}/get_all").set("x-api-key", config.SERVER.SECRET_API_KEY)).status).toBe(400);
+        // Without a session it is 401 too: sign in first
+        expect((await api().get("/${lower}/get_all").set("x-api-key", config.SERVER.SECRET_API_KEY)).status).toBe(401);
     });
 
     // tenshi:e2e-tests
