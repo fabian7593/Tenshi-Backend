@@ -235,8 +235,8 @@ describeWithDb('e2e: the RAG (documents by the queue, keyword search, answers wi
         expect((await api().get('/rag/documents').set(as('ana')).query({ status: 'lost' })).status).toBe(400);
         expect((await api().get('/rag/documents/abc').set(as('ana'))).status).toBe(400);
         expect((await api().delete('/rag/documents/abc').set(as('ana'))).status).toBe(400);
-        // Without a token the middleware refuses the request (400, the header is missing); a bad token is 401
-        expect((await api().post('/rag/search').set('x-api-key', apiKey).send({ query: 'x' })).status).toBe(400);
+        // Without a token, or with a bad one, the middleware refuses the request: 401, no session
+        expect((await api().post('/rag/search').set('x-api-key', apiKey).send({ query: 'x' })).status).toBe(401);
         expect((await api().post('/rag/search').set({ authorization: 'Bearer not-a-token', 'x-api-key': apiKey }).send({ query: 'x' })).status).toBe(401);
         // A role without the permissions of the module RAG
         expect((await api().post('/rag/search').set(as('analyst')).send({ query: 'refund' })).status).toBe(403);

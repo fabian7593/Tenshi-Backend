@@ -34,7 +34,9 @@ export type RoleRuleCode =
     // An organization would stay without an active owner; a role an organization cannot give
     | "last_owner" | "not_assignable"
     // Roles per company: a platform permission given to a company's role; a template a company may not edit
-    | "platform_permission" | "not_editable";
+    | "platform_permission" | "not_editable"
+    // Multi-tenant: a role made for the people of a company, given to an account of the platform (it would open nothing)
+    | "company_role";
 
 /** A rule of the roles that refuses the change. The message is safe to show. */
 export class RoleRuleError extends RuleError<RoleRuleCode> {}
@@ -81,6 +83,35 @@ export function assertCanManageLevel(actor: RoleActor, level: number, what: "rol
 }
 
 /**
+ * Multi-tenant: whether [role] is only for the people INSIDE a company (its admin, its owner). On the platform it opens nothing, so
+ * nobody gives it to an account there: it is given in the company, with an invitation or in its members.
+ */
+export function isCompanyRole(role: Pick<RoleInfo, "systemKey">): boolean {
+    return isMultiTenant() && (role.systemKey === "admin" || role.systemKey === "owner");
+}
+
+/** Refuses (RoleRuleError "company_role") to give to an account of the platform a role that opens nothing there. */
+export function assertOpensThePlatform(role: RoleInfo): void {
+    if (isCompanyRole(role)) {
+        throw new RoleRuleError("company_role", getMessage(ConstMessagesJson.ROLE_ONLY_INSIDE_A_COMPANY));
+    }
+}
+
+/**
+ * Whether [actor] may give [role] to an account of the platform, with the same rules that refuse it (the level, the permissions it
+ * holds, a role of a company): a screen offers only these.
+ */
+export function canGiveOnPlatform(actor: RoleActor, role: RoleInfo, held: ReadonlyMap<string, PermissionScope>): boolean {
+    if (isCompanyRole(role) || !canManageLevel(actor, role.level)) return false;
+    try {
+        assertHoldsPermissionsOf(actor, role, held);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Rules 1, 2 and 3 for giving [role] to the user [targetUserId] (whose role has [targetLevel] now).
  * [held] are the permissions of the effective role of the actor (permissionsHeldBy): giving a role
  * is giving its permissions, so the role cannot have one the actor lacks.
@@ -105,9 +136,11 @@ export async function permissionsHeldBy(actor: RoleActor, service: PermissionSer
 /**
  * Rule 2 for a whole role: [role] has no permission that [actor] lacks ([held]), nor one with
  * a wider scope ("all" when the actor has it only for its own rows). The super admin has everything.
+ * The default role of new accounts is the exception: anybody gets it by signing up, so giving it opens nothing new and
+ * whoever may create accounts or give roles gives it (its level must still be below theirs: rule 1).
  */
 export function assertHoldsPermissionsOf(actor: RoleActor, role: RoleInfo, held: ReadonlyMap<string, PermissionScope>): void {
-    if (actor.isSuperAdmin) return;
+    if (actor.isSuperAdmin || role.isDefault === true) return;
     for (const [key, scope] of role.permissions) {
         const mine = held.get(key);
         if (mine === undefined) {

@@ -259,6 +259,20 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
 
 - **A coupon typed again after a card that was declined.** The payment failed, the coupon stayed with the owner, and writing it again to pay once more answered "You already redeemed this coupon" (the quote too). Now it is that same coupon, counted once. ([Billing](docs/en/modules/billing.md))
 
+- **Accounts and roles.** ([Roles and permissions](docs/en/modules/roles-and-permissions.md))
+  - **Security:** a member of a company could read the documents of every person of the platform: the role of a company with a `platform` permission and the scope `all` now reaches only the rows of that person.
+  - **Security:** suspending or closing an account, or setting another password for it, ends its open sessions at once (before, they went on until the token expired).
+  - In multi-tenant, `admin` and the owner role are refused on the platform (`403 company_role`): they opened nothing there and left the person without any screen.
+  - `role.manage`, `role.assign` and `user.create` include reading the roles; `GET /roles` answers `can_assign`; `GET /user/get_all` and `GET /user/get` answer `role_name` and `can_manage`.
+  - The bell (`/usernotification/mine`, `unread_count`, `mark_read`, `read_all`) asks only for a session: a person with a custom role got 403.
+  - `POST /user/add` works without a password: the person chooses it with the link of the email, which now lasts one day (it lasted 15 minutes) and confirms the address.
+  - A required field sent empty or with only spaces is refused (`400 required`), also when editing (`requiredOnEdit` for the routes that edit).
+  - `GET /audit` answers who, on whom, which role and which company by name (`actor`, `about`, `role`, `company`) and filters by `person` and `topic`; a day in `to` counts whole. ([Audit and logs](docs/en/modules/audit-and-logs.md))
+  - The `401` of a session closed on purpose says why in `data.reason` (`session_closed`, `session_closed_by_admin`, `password_changed`, `account_suspended`), so the sign-in page can tell the person.
+  - An id that is not a UUID answers `404` in the generic routes of an entity with UUID ids (it was a `500`).
+  - The super admin is not asked to accept the terms of their own platform (`consents_missing` is always `[]` for them).
+  - A session without the header `device-info` says its device in words (`Chrome · Windows`), and an IPv4 written inside an IPv6 is shown plain.
+
 ### Security
 
 - **The payments of a company are read in its space.** `GET /me/payments` and `/me/payments/:id` in multi-tenant mode reach only the payments of the active company: whoever has `organization.billing` reads all of them (as its receipts), anybody else only their own. Before, a person read the payments they made for every company from any of them, and an admin with `organization.billing` did not see the ones the owner made. ([Payments](docs/en/modules/payments.md))

@@ -6,7 +6,8 @@ import { RoleRuleError } from "@TenshiJS/rbac/RoleGuard";
     The statuses of the rules of the roles (tenshi/rbac/RoleGuard.ts), the same for every route:
 
       forbidden_level, self_change, permission_not_held,
-      scope_not_held, system_role, not_assignable         403  (the user is known, the rule says no)
+      scope_not_held, system_role, not_assignable,
+      company_role                                        403  (the user is known, the rule says no)
       last_super_admin, last_owner, role_in_use,
       code_taken                                          409  (the state of the data does not allow it)
       not_found                                           404
@@ -30,6 +31,7 @@ export const ROLE_RULES: RuleTable = {
         not_assignable: withReason(ConstStatusJson.FORBIDDEN),
         platform_permission: withReason(ConstStatusJson.FORBIDDEN),
         not_editable: withReason(ConstStatusJson.FORBIDDEN),
+        company_role: withReason(ConstStatusJson.FORBIDDEN),
         last_super_admin: withReason(ConstStatusJson.CONFLICT),
         last_owner: withReason(ConstStatusJson.CONFLICT),
         role_in_use: withReason(ConstStatusJson.CONFLICT),

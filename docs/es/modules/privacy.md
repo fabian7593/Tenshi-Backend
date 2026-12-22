@@ -225,6 +225,7 @@ sequenceDiagram
 |---|---|
 | Perfil (`users`) | La fila se conserva, anonimizada (se quitan nombre, email, teléfono, dirección, 2FA y foto; contraseña desconocida; cuenta `closed`). |
 | Consentimientos, documentos, notificaciones recibidas, preferencias, los comprobantes de pagos manuales | Se borran (los archivos después del commit). |
+| Subidas (`uploads`, importaciones, extracciones) | Se borran; después del commit también sale del almacenamiento cada archivo que la persona subió, terminado o no (uno que su documento ya quitó se salta). |
 | Sesiones | Las abiertas se terminan; las filas se conservan con el id anónimo, sin IP y sin dispositivo. |
 | Logs y auditoría | Se **conservan** pero anonimizados: el id del usuario pasa a ser el `anonymousId` aleatorio, se quita la IP, y el id del usuario se reemplaza dentro de `changes`. |
 | Pagos y suscripciones | Se conservan, anonimizados (la contabilidad de un negocio normalmente debe guardarse); el método de pago guardado se olvida. Una tarjeta que un proveedor guarda para Tenshi (el token de Tilopay, guardado como `<token>|<correo>`) también se quita **en el proveedor** después del commit (`card-remove`), y cuando una suscripción termina; un fallo ahí se registra y nunca detiene el borrado. En Tenshi solo se guardan la marca y los últimos 4 dígitos de una tarjeta. |
@@ -242,7 +243,7 @@ sequenceDiagram
 |-------|----------|
 | `GET /app/capabilities` (público) | `required_consents`: lo que el formulario de registro debe pedir. |
 | `POST /auth/register` | `400 consents_required` con `data.missing` cuando falta un consentimiento requerido o tiene otra versión. No se crea nada. |
-| `GET /me/context` | `consents_missing`: lo que esta cuenta no ha aceptado en la versión **actual** (cuenta el último permiso de cada tipo que no fue revocado). `[]` si todo está aceptado o nada se exige. |
+| `GET /me/context` | `consents_missing`: lo que esta cuenta no ha aceptado en la versión **actual** (cuenta el último permiso de cada tipo que no fue revocado). `[]` si todo está aceptado o nada se exige, y siempre para el super admin: dirige la plataforma y escribe esos textos, así que no acepta sus propios términos. |
 | `POST /privacy/consents` | Acepta uno (`{ type, version }`). |
 | `POST /privacy/consents/batch` | Acepta varios en una transacción: `{ "consents": [{ "type": "terms", "version": "2026-01" }, ...] }`, hasta 20, **todos o ninguno** (`400` si uno no es válido o la lista está vacía). Un evento `consent.granted` por consentimiento. |
 

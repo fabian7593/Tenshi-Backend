@@ -112,8 +112,8 @@ describeWithDb('e2e: review of every module route (right role, role without perm
         // A role that is not public cannot register: 403
         expect((await api().post('/auth/register').set(key).send({ first_name: 'A', last_name: 'E', email: emailOf('adm'), password: PASSWORD, role_code: ANALYST, consents: requiredConsents() })).status).toBe(403);
         expect((await api().post('/auth/login').set(key).send({ email: emailOf('customer') })).status).toBe(400);
-        expect((await api().post('/auth/logout').set(key)).status).toBe(400);
-        expect((await api().post('/auth/logout_all').set(key)).status).toBe(400);
+        expect((await api().post('/auth/logout').set(key)).status).toBe(401);
+        expect((await api().post('/auth/logout_all').set(key)).status).toBe(401);
         expect((await api().post('/auth/recover_user').set(key).send({})).status).toBe(400);
         expect((await api().post('/auth/refresh_token').set(key).send({})).status).toBe(400);
         // The 1.x route is off by default (AUTH.LEGACY_GET_REFRESH): it does not exist

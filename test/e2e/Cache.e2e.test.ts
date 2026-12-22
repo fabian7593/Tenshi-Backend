@@ -78,7 +78,7 @@ describeWithDb('e2e C: cache admin, UDC lists, ETag and Cache-Control', () => {
 
     it('the admin sees the counters of every namespace; a client and a visitor cannot', async () => {
         // Without a token the request is refused before it reaches the route
-        expect((await api().get('/cache/stats').set('x-api-key', apiKey)).status).toBe(400);
+        expect((await api().get('/cache/stats').set('x-api-key', apiKey)).status).toBe(401);
         expect((await api().get('/cache/stats').set(as('client'))).status).toBe(403);
         const answer = await api().get('/cache/stats').set(as('admin'));
         expect(answer.status).toBe(200);

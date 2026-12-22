@@ -226,6 +226,12 @@ const REVIEWED: Record<string, Record<string, string>> = {
         'where': '2.1p: fixed conditions of this file with ? (the search, the kind, the state) plus the WHERE of listSql, whose column names come from the list spec; every value goes as a parameter',
         'order': '2.1p: the ORDER BY of listSql (column names from the list spec, asc or desc) or a fixed order of this file',
     },
+    'tenshi/builtin/audit/validations/AuditFilters.ts': {
+        'column': 'the alias of the column that TypeORM gives to Raw (the person that was written goes as a parameter)',
+    },
+    'tenshi/builtin/audit/validations/AuditTopics.ts': {
+        'anyStart(column)': 'the alias of the column that TypeORM gives to Raw and :topic0, :topic1... (the fixed list of the file goes as parameters)',
+    },
     'tenshi/builtin/role/repositories/RoleDbRepository.ts': {
         'placeholders': 'only "(?, ?, ?)" groups, one per row (the values go as parameters)',
     },

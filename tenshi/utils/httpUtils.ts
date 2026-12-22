@@ -32,7 +32,16 @@ export function getIpAddress(req: Request): string {
                       req.socket?.remoteAddress || // Use the IP address from the socket object
                       "unknown_ip"; // Use a default value if all above are not available
 
-    return ipAddress;
+    return plainIp(ipAddress);
+}
+
+/**
+ * An IPv4 address the way a person knows it: a server that listens on IPv6 gives it as "::ffff:203.0.113.7". Anything
+ * else is returned as it came.
+ */
+export function plainIp(ip: string): string {
+    const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+    return mapped ? mapped[1] : ip;
 }
 
 

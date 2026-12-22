@@ -153,7 +153,7 @@ describeWithDb('e2e: billing details and receipts', () => {
             expect.objectContaining({ field: 'legal_name', code: 'too_long' }), expect.objectContaining({ field: 'tax_id', code: 'invalid' }),
         ]));
         expect((await api().get('/me/billing_details').set(as('buyer'))).body.data.city).toBe('Sevilla');
-        expect((await api().put('/me/billing_details').set('x-api-key', apiKey).send({ city: 'x' })).status).toBe(400);
+        expect((await api().put('/me/billing_details').set('x-api-key', apiKey).send({ city: 'x' })).status).toBe(401);
     });
 
     it('billing details: every change is audited with the names of the fields, never their values', async () => {

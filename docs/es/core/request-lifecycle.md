@@ -82,7 +82,9 @@ Respuesta real (HTTP 200):
 | Petición | HTTP | `status` | `info` |
 |---|---|---|---|
 | `POST /udc/add` sin `name` ni `value1` | 400 | `{ "id": 6, "message": "Validations Error", "http_code": 400 }` | `Missed Required Fields` |
-| Cualquier ruta privada sin el encabezado `Authorization` (o sin `x-api-key`) | 400 | `{ "id": 6, "message": "Validations Error", "http_code": 400 }` | `Missed Required Header` |
+| Una ruta pública sin `x-api-key` (una privada revisa primero la sesión) | 400 | `{ "id": 6, "message": "Validations Error", "http_code": 400 }` | `Missed Required Header` |
+| Una ruta privada sin el encabezado `Authorization` (sin sesión) | 401 | `{ "id": 4, "message": "Unauthorized", "http_code": 401 }` | `You are not signed in: sign in and send the access token in the Authorization header` |
+| Una ruta privada con un token que no es válido o que venció | 401 | `{ "id": 4, "message": "Unauthorized", "http_code": 401 }` | `Your session is not valid or has expired: sign in again, or renew it with the refresh token` |
 | `GET /udc/get?id=999999999` | 404 | `{ "id": 8, "message": "Not Found", "http_code": 404 }` | `Entry doesn't exists` |
 | `POST /udc/add` hecho por un `CUSTOMER` (sin permiso) | 403 | `{ "id": 9, "message": "Forbidden", "http_code": 403 }` | `This user is not authorized to perform this function` |
 
@@ -211,8 +213,8 @@ La alternativa descartada fue un controller por entidad con revisiones escritas 
 **P:** ¿Dónde empiezan las transacciones en una petición?
 **R:** Una ruta que llama a `.transactional()` queda envuelta por el controller en una transacción de base de datos. Cualquier repositorio usado durante el trabajo se une a ella. Los errores (HTTP 400 o más, o una excepción) hacen rollback; los eventos esperan al commit.
 
-**P:** ¿Por qué un encabezado faltante responde 400 y no 401?
-**R:** En Tenshi un encabezado obligatorio que falta es un problema de validación (`Missed Required Header`); un token inválido o revocado es un problema de autenticación. Debes saber cuál ve tu cliente.
+**P:** ¿Por qué una petición sin sesión responde 401, y una sin la clave de la API 400?
+**R:** Sin sesión, con una vencida o con una cerrada es el mismo problema para un cliente: debe entrar (o renovar la sesión con el refresh token), así que todas son un `401` que lo dice. Un `x-api-key` que falta es un error del propio cliente, un problema de validación (`400 Missed Required Header`).
 
 ## 8. Pruébalo tú
 

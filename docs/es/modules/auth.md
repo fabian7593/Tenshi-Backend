@@ -140,9 +140,9 @@ curl http://localhost:3000/me/sessions \
 |-------|---------|
 | `method` / `provider` | Cómo empezó la sesión: `password`, `oauth` (con `provider`), o `switch` (un cambio de organización). |
 | `two_factor` | `true` cuando el inicio de sesión usó el segundo paso ([guía de 2FA](two-factor.md)). |
-| `device`, `user_agent`, `ip_address` | De dónde vino (`device` viene del encabezado `device-info`). |
+| `device`, `user_agent`, `ip_address` | De dónde vino (`device` viene del encabezado `device-info`; sin él, se lee del navegador en palabras, como `Chrome · Windows`). |
 | `expires_at` | Cuándo muere el token de refresco de esta sesión. |
-| `ended_at`, `end_reason` | Se llenan cuando la sesión se cerró (`logout`, `revoked`, `organization_switched`...). |
+| `ended_at`, `end_reason` | Se llenan cuando la sesión se cerró (`logout`, `revoked`, `organization_switched`...). Cuando un administrador suspende o cierra la cuenta (`PUT /user/edit`), todas las sesiones terminan al momento, con `account_suspended` o `account_closed`; cuando le pone otra contraseña, con `password_changed`. |
 | `current` | `true` para la sesión del token que está preguntando. |
 
 ```bash
@@ -158,8 +158,19 @@ curl -X POST http://localhost:3000/auth/logout \
 Justo después, el mismo token de acceso está muerto (no espera a su `exp`):
 
 ```json
-{ "status": { "id": 4, "message": "Unauthorized", "http_code": 401 }, "data": null, "info": "Invalid JWT" }
+{ "status": { "id": 4, "message": "Unauthorized", "http_code": 401 }, "data": null, "info": "Your session is not valid or has expired: sign in again, or renew it with the refresh token" }
 ```
+
+Cuando la sesión se cerró **a propósito**, el mismo `401` dice por qué en `data.reason`, para que la página de entrar se lo diga a la persona (quien tiene el token estaba en esa sesión, así que no le dice nada a un extraño):
+
+| `data.reason` | La sesión terminó porque |
+|---|---|
+| `session_closed` | la persona la cerró desde otro dispositivo (`revoked_by_user`, `logout_all`) |
+| `session_closed_by_admin` | un administrador la cerró (`revoked_by_admin`) |
+| `password_changed` | la contraseña cambió o se restableció |
+| `account_suspended` | un administrador suspendió la cuenta |
+
+Cualquier otro final (salir en este dispositivo, cambiar de empresa, un token vencido) responde `"data": null`.
 
 ### Inicio de sesión social (OAuth)
 
@@ -626,7 +637,7 @@ Inicia la app (`npm run dev`, con la base de datos de [Primeros pasos](../GETTIN
 1. El registro necesita un proveedor de correo real (el proveedor `log` no envía nada y nunca escribe el enlace), así que para el ejercicio inicia sesión con el super admin de ejemplo de `tenshi-config.json` (`SUPER_ADMIN.USER_EMAIL` y `SUPER_ADMIN.PASSWORD`, valores solo para desarrollo) con el `curl` del paso 2.
 2. Decodifica la parte del medio de `access_token` (pégala en cualquier decodificador base64url) y encuentra `sid`.
 3. Llama a `GET /me/sessions` y mira tu sesión con `current: true`.
-4. `POST /auth/logout`, y luego llama a `GET /me/sessions` con el mismo token. Debes recibir `401 Invalid JWT`.
+4. `POST /auth/logout`, y luego llama a `GET /me/sessions` con el mismo token. Debes recibir `401` ("Your session is not valid or has expired").
 
 Para ver el inicio de sesión social sin ninguna cuenta en un proveedor, ejecuta la prueba e2e que levanta el proveedor falso (necesita la base de datos de pruebas de [TESTING.md](../TESTING.md)):
 

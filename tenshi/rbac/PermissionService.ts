@@ -75,6 +75,18 @@ interface Snapshot {
 }
 
 const DENIED: PermissionDecision = Object.freeze({ allowed: false, scope: null });
+/**
+ * What a permission needs to be of any use, held by whoever has it: nobody can change or give roles (creating an account gives one) without seeing them. It is worked
+ * out when the permission is checked, never written in the role.
+ */
+const COMES_WITH: Readonly<Record<string, readonly string[]>> = Object.freeze({ "role.get_all": ["role.manage", "role.assign", "user.create"] });
+
+/** The permissions of a role plus the ones that come with them. */
+function withWhatComes(permissions: ReadonlyMap<string, PermissionScope>): ReadonlyMap<string, PermissionScope> {
+    const missing = Object.entries(COMES_WITH).filter(([key, holders]) => !permissions.has(key) && holders.some(holder => permissions.has(holder)));
+    return missing.length === 0 ? permissions : new Map([...permissions, ...missing.map(([key]) => [key, "all"] as [string, PermissionScope])]);
+}
+
 const EVERYTHING: PermissionDecision = Object.freeze({ allowed: true, scope: "all" as PermissionScope });
 
 /**
@@ -297,8 +309,21 @@ export class PermissionService {
     async check(code: string | null | undefined, key: string, organizationId: string | null = null): Promise<PermissionDecision> {
         if (typeof code !== "string" || code === "") return DENIED;
         if (await this.isSuperAdmin(code)) return EVERYTHING;
-        const scope = (await this.effectiveRole(code, organizationId))?.permissions.get(key);
+        const role = await this.effectiveRole(code, organizationId);
+        const scope = role === null ? undefined : withWhatComes(role.permissions).get(key);
         return scope ? { allowed: true, scope } : DENIED;
+    }
+
+    /**
+     * Multi-tenant: whether [code] holds [key] as a role of a company (any role inside one, or the client, the admin or the owner) while the
+     * permission reaches the whole platform (scope "platform"). The rows behind it belong to people of every company, so a route that
+     * knows who owns its rows gives such a role only its own (GenericValidation).
+     */
+    async isPlatformPermissionOfCompanyRole(code: string | null | undefined, key: string, organizationId: string | null = null): Promise<boolean> {
+        if (!isMultiTenant() || await this.isSuperAdmin(code)) return false;
+        const systemKey = (await this.roleOf(code, organizationId))?.systemKey ?? null;
+        if (organizationId === null && systemKey !== "client" && systemKey !== "admin" && systemKey !== "owner") return false;
+        return (await this.current()).catalog.find(permission => permission.key === key)?.scope !== "organization";
     }
 
     /** The role [code], or null when it does not exist (or was deleted). */
@@ -319,7 +344,7 @@ export class PermissionService {
             return (await this.current()).catalog.map(permission => ({ key: permission.key, scope: "all" as PermissionScope }));
         }
         const role = await this.effectiveRole(code, organizationId);
-        return [...(role?.permissions ?? new Map<string, PermissionScope>()).entries()]
+        return [...withWhatComes(role?.permissions ?? new Map<string, PermissionScope>()).entries()]
             .map(([key, scope]) => ({ key, scope }))
             .sort((a, b) => a.key.localeCompare(b.key));
     }

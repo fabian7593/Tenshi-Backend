@@ -30,6 +30,33 @@ export function touchSessionActivity(sessionId: unknown, now: Date = new Date())
     return true;
 }
 
+/**
+ * What a person is told when the token of a session that was closed on purpose comes back: their sign-in page says
+ * why (`data.reason` of the 401). The holder of the token was in that session, so it tells nothing to a stranger.
+ */
+const NOTICE_OF_END: Readonly<Record<string, string>> = Object.freeze({
+    revoked_by_user: "session_closed",
+    logout_all: "session_closed",
+    revoked_by_admin: "session_closed_by_admin",
+    password_changed: "password_changed",
+    password_reset: "password_changed",
+    account_suspended: "account_suspended",
+});
+
+/** The notice of an end reason of user_sessions, or null when the person is not told one. */
+export function sessionEndNotice(endReason: string | null): string | null {
+    return endReason !== null && Object.prototype.hasOwnProperty.call(NOTICE_OF_END, endReason) ? NOTICE_OF_END[endReason] : null;
+}
+
+/** Why the session [sessionId] of [userId] ended, as the notice of the sign-in page (null: not closed, or nothing to tell). */
+export async function closedSessionNotice(sessionId: unknown, userId: unknown): Promise<string | null> {
+    const dataSource = Database.current();
+    if (typeof sessionId !== "string" || sessionId === "" || userId === undefined || userId === null || dataSource === null) return null;
+    const rows = await dataSource.query("SELECT end_reason FROM user_sessions WHERE id = ? AND user_id = ? AND ended_at IS NOT NULL LIMIT 1",
+        [sessionId, String(userId)]).catch(() => []);
+    return sessionEndNotice(rows.length > 0 && typeof rows[0].end_reason === "string" ? rows[0].end_reason : null);
+}
+
 /** Tests only: forget which sessions were written. */
 export function clearSessionActivityForTests(): void {
     recentlyWritten.flushAll();

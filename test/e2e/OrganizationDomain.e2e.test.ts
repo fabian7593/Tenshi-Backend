@@ -454,7 +454,7 @@ describeWithDb('e2e: the custom domain of a company', () => {
         expect(ok(await mineAt('ownerB', A_DOMAIN))).toEqual([]);
         // Without a token it is refused like the list without a host, and a host that opens nothing is the same 404 for everybody
         const stranger = await api().get(`/me/organizations/by-domain?host=${A_DOMAIN}`).set('x-api-key', apiKey);
-        expect(stranger.status).toBe(400);
+        expect(stranger.status).toBe(401);
         expect(stranger.body).toEqual((await api().get('/me/organizations').set('x-api-key', apiKey)).body);
         for (const host of [`app.unknown-${zone}`, '']) await closedDoor('memberA', host);
 

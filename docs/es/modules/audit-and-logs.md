@@ -82,7 +82,10 @@ curl "http://localhost:3000/audit?action=entity.updated&entity=UnitDynamicCentra
 |---|---|
 | `action` | El nombre del evento, siempre con el estilo `module.action`: `entity.updated`, `user.logged_in`, `payment.refunded`. |
 | `actor_id`, `actor_role` | Quién lo hizo: el id del usuario y el código del rol del token. `null` si fue el sistema (un job). |
+| `actor` | Quién lo hizo, en palabras: `{ "id", "name", "email" }`. `null` cuando fue el sistema o cuando la cuenta ya no existe. |
 | `entity`, `entity_id` | Sobre qué se hizo. |
+| `about` | La persona o la cosa sobre la que se hizo, en palabras, cuando tiene nombre: `{ "kind", "name", "email" }` (`kind` es `person`, `company`, `role`, `plan` u `other`). |
+| `company`, `role` | El nombre de la empresa y el nombre del rol de los que habla la fila, o `null`. |
 | `is_security` | `true` para los eventos que no se pueden apagar (mira más abajo). |
 | `changes` | Qué cambió, como `{ "from", "to" }` por campo. Los campos sensibles aparecen como `"***"`. |
 | `ip_address` | La IP de la petición. |
@@ -197,7 +200,21 @@ La lista de seguridad incluye los inicios de sesión (buenos y malos), los cierr
 
 | Ruta | Permiso | Notas |
 |---|---|---|
-| `GET /audit` | `audit.get_all` (solo administrador) | Filtros: `user_id`, `actor_id`, `action`, `entity`, `entity_id`, `request_id`, `security=true\|false`, `from`, `to` (ISO 8601; una fecha inválida da 400), `page`, `size`. Lo más nuevo primero. |
+| `GET /audit` | `audit.get_all` (solo administrador) | Filtros: `user_id`, `actor_id`, `action`, `entity`, `entity_id`, `request_id`, `security=true\|false`, `person` (parte de un nombre o de un correo: lo que hizo y lo que se le hizo a su cuenta), `topic` (`access`, `accounts`, `roles`, `companies`, `money`, `ai`, `platform`, `data`; otro da 400), `from`, `to` (un día como `2026-12-20`, que como `to` cuenta entero, o ISO 8601; una fecha inválida da 400), `page`, `size`. Lo más nuevo primero. |
+
+**Ejemplo.** Alguien escribe a soporte: «ayer todavía veía los usuarios y hoy no». Pide lo que pasó con esa persona y los roles, sin saber el nombre de ningún evento:
+
+```bash
+curl "http://localhost:3000/audit?person=ana@example.com&topic=roles&from=2026-12-19&to=2026-12-20" \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}"
+```
+
+La fila dice quién lo cambió (`actor.name`), de quién era el rol (`about.name`) y qué rol tiene ahora (`role`).
+
+**Las otras rutas de este módulo**
+
+| Ruta | Permiso | Notas |
+|---|---|---|
 | `POST /log/add` | módulo de rol `LOG` | Obligatorios: `method`, `class`, `message`. |
 | `GET /log/get_by_filters` | módulo de rol `LOG` | Filtros: `environment`, `user_id`, `type`, `page`, `size`. |
 | `GET /logs` | `log.get_all` (de la plataforma: nunca el admin de una empresa) | Para la pantalla de Logs del super admin. Filtros: `from`, `to` (un día como `2026-12-20` es el día entero, o ISO 8601), `level` (`error`, `warning`, `info`), `q` (un texto del mensaje, el método, la clase o la acción), `starts` (junto con `q`: comienzos de mensajes que también cuentan como encontrados, uno por línea; la web dice los mensajes de todos los días en el idioma de la persona y manda cuáles tienen las palabras buscadas), `person` (un email o un nombre, o parte de ellos, o un id de usuario), `routine` (`true` trae también las tareas automáticas que terminaron bien, que quedan fuera porque corren cada minuto; una que falló siempre está), `page`, `size`. Lo más nuevo primero, con `pagination`. Cada fila: el nivel, el mensaje, la persona de la que trata (nombre y email) y sus detalles técnicos aparte. Una fecha o un nivel mal escritos dan 400 con `reason`. |

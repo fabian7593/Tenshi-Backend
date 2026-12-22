@@ -53,6 +53,8 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         tokens[who] = pair.access;
         refresh[who] = pair.refresh;
     }
+    /** A token is refused when it was signed in the same second its account was shut */
+    const waitForNextSecond = () => new Promise(resolve => setTimeout(resolve, 1100));
     const sidOf = (token: string) => (jsonwebtoken.decode(token) as any).sid as string;
 
     beforeAll(async () => {
@@ -213,6 +215,37 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         expect(me?.bio).toBe('Mine');
     });
 
+    it('the role of new accounts is given by whoever creates users or gives roles, without holding its permissions; only below the own level', async () => {
+        const ds = await Database.getInstance();
+        const customer = await getPermissionService().roleOf('CUSTOMER');
+        expect(customer).toEqual(expect.objectContaining({ isDefault: true }));
+        // A role of the platform that creates people and gives roles, and lacks the permissions of the ordinary accounts
+        const OPS = `${run}-ops`;
+        const LOW = `${run}-low`;
+        for (const [code, level] of [[OPS, 50], [LOW, customer!.level]] as const) {
+            expect((await api().post('/roles').set(as('root')).send({ code, name: code, level })).status).toBe(200);
+            expect((await api().put(`/roles/${code}/permissions`).set(as('root')).send({ permissions: ['user.create', 'role.assign', 'user.get_all'] })).status).toBe(200);
+        }
+        expect([...customer!.permissions.keys()].some(key => !['user.create', 'role.assign', 'user.get_all'].includes(key))).toBe(true);
+        for (const [who, role] of [['ops', OPS], ['low', LOW]]) {
+            await ds.getRepository(User).save(Object.assign(new User(), {
+                email: emailOf(who), first_name: 'Pablo', last_name: who, password: await hashPassword(PASSWORD),
+                role_code: role, account_status: 'active', is_active_from_email: true,
+            }));
+            await loginAs(who);
+        }
+        // The list says it may be given, and it is: creating an account and changing the role of one
+        const listed = await api().get('/roles').set(as('ops'));
+        expect(listed.body.data.find((role: any) => role.code === 'CUSTOMER')).toEqual(expect.objectContaining({ can_assign: true }));
+        const added = await api().post('/user/add').set(as('ops')).send({ first_name: 'Nueva', last_name: 'Cuenta', email: emailOf('by-ops'), role_code: 'CUSTOMER' });
+        expect(added.status).toBe(200);
+        expect((await api().put(`/users/${ids.target}/role`).set(as('ops')).send({ role_code: 'CUSTOMER' })).status).toBe(200);
+        // Everything else of the rule stays: a role with a permission it lacks is never given, nor one at its own level
+        expect((await api().put(`/users/${ids.target}/role`).set(as('ops')).send({ role_code: JUNIOR })).status).toBe(403);
+        expect((await api().post('/user/add').set(as('low')).send({ first_name: 'Otra', last_name: 'Cuenta', email: emailOf('by-low'), role_code: 'CUSTOMER' })).status).toBe(403);
+        expect((await api().get('/roles').set(as('low'))).body.data.some((role: any) => role.code === 'CUSTOMER' && role.can_assign)).toBe(false);
+    });
+
     it('the system roles: the super admin role keeps its level, a system role is never deleted, a role with users neither', async () => {
         expect((await api().put(`/roles/${SUPER}`).set(as('root')).send({ level: 50 })).status).toBe(403);
         expect((await api().put(`/roles/${SUPER}/permissions`).set(as('root')).send({ permissions: [] })).status).toBe(403);
@@ -265,6 +298,56 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
     //*************************************** */
     //   Sessions
     //*************************************** */
+    it('an account an administrator suspends, or whose password somebody else changes, is out at once; an edit never leaves a name empty', async () => {
+        const inside = async () => (await api().get('/me/permissions').set(as('target'))).status;
+        await loginAs('target');
+        expect(await inside()).toBe(200);
+        const edit = (body: object) => api().put('/user/edit').query({ id: ids.target }).set(as('root')).send(body);
+        expect((await edit({ account_status: 'suspended' })).status).toBe(200);
+        expect(await inside()).toBe(401);
+        expect((await api().post('/auth/refresh_token').set('x-api-key', apiKey).send({ refresh_token: refresh.target })).status).not.toBe(200);
+        expect((await edit({ account_status: 'active' })).status).toBe(200);
+        await waitForNextSecond();
+        await loginAs('target');
+        // An edit that touches neither the status, the role nor the password closes nothing
+        expect((await edit({ first_name: 'Berta' })).status).toBe(200);
+        expect(await inside()).toBe(200);
+        expect((await edit({ password: PASSWORD })).status).toBe(200);
+        expect(await inside()).toBe(401);
+        for (const body of [{ first_name: '' }, { last_name: '   ' }, { email: '' }]) expect((await edit(body)).status).toBe(400);
+        await waitForNextSecond();
+        await loginAs('target');
+    });
+
+    it('the accounts say the name of their role in the language of the request, and whether the caller may change them', async () => {
+        const seen = async (who: string, id: string) => {
+            const res = await api().get('/user/get').query({ id }).set(as(who)).set('Accept-Language', 'es');
+            return { name: res.body.data.role_name, can: res.body.data.can_manage };
+        };
+        expect((await seen('root', ids.customer)).can).toBe(true);
+        expect((await seen('root', ids.root)).can).toBe(false);
+        expect(await seen('admin', ids.root)).toEqual({ name: expect.stringMatching(/\D{4,}/), can: false });
+        const list = await api().get('/user/get_all').query({ q: emailOf('customer') }).set(as('admin'));
+        expect(list.body.data[0]).toEqual(expect.objectContaining({ role: 'CUSTOMER', role_name: expect.any(String), can_manage: true }));
+    });
+
+    it('an administrator creates an account without a password: nobody knows one, and the link of the email (not a short one) sets it', async () => {
+        const email = emailOf('invited');
+        const added = await api().post('/user/add').set(as('root')).send({ first_name: 'Ana', last_name: 'Ejemplo', email, role_code: 'CUSTOMER', account_status: 'active', is_active_from_email: true });
+        expect(added.status).toBe(200);
+        const users = (await Database.getInstance()).getRepository(User);
+        const stored = await users.findOneByOrFail({ email });
+        expect(Boolean(stored.has_password)).toBe(false);
+        const link = jsonwebtoken.decode(stored.forgot_password_token as string) as any;
+        expect(link.exp - link.iat).toBeGreaterThan(3600);
+        expect((await api().post(`/reset_password/${stored.forgot_password_token}`).set('x-api-key', apiKey).send({ password: PASSWORD })).status).toBe(200);
+        const after = await users.findOneByOrFail({ email });
+        expect(Boolean(after.has_password)).toBe(true);
+        expect(after.verified_at).not.toBeNull();
+        await login(email);
+        expect((await api().post('/user/add').set(as('root')).send({ first_name: ' ', last_name: 'Ejemplo', email: emailOf('blank'), role_code: 'CUSTOMER' })).status).toBe(400);
+    });
+
     it('the sessions of a user: listed, one closed alone (its token and refresh stop at once), refresh and logout', async () => {
         const other = await login(emailOf('customer'));
         const mine = await api().get('/me/sessions').set(as('customer'));
@@ -274,7 +357,10 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         expect(mine.body.data.map((session: any) => session.id)).toContain(sidOf(other.access));
 
         expect((await api().delete(`/me/sessions/${sidOf(other.access)}`).set(as('customer'))).status).toBe(200);
-        expect((await api().get('/me/sessions').set(withToken(other.access))).status).toBe(401);
+        const closed = await api().get('/me/sessions').set(withToken(other.access));
+        expect(closed.status).toBe(401);
+        // Its sign-in page says why: it was closed from another device
+        expect(closed.body.data).toEqual({ reason: 'session_closed' });
         expect((await api().post('/auth/refresh_token').set('x-api-key', apiKey).send({ refresh_token: other.refresh })).status).toBe(401);
         expect((await api().get('/me/sessions').set(as('customer'))).status).toBe(200);
         expect((await api().delete('/me/sessions/not-a-uuid').set(as('customer'))).status).toBe(400);
@@ -303,7 +389,9 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         await loginAs('target');
         const one = await api().delete(`/users/${ids.target}/sessions/${sidOf(tokens.target)}`).set(as('admin'));
         expect(one.status).toBe(200);
-        expect((await api().get('/me/permissions').set(as('target'))).status).toBe(401);
+        const refused = await api().get('/me/permissions').set(as('target'));
+        expect(refused.status).toBe(401);
+        expect(refused.body.data).toEqual({ reason: 'session_closed_by_admin' });
         expect((await api().delete(`/users/${ids.target}/sessions/not-a-uuid`).set(as('admin'))).status).toBe(400);
         expect((await api().delete(`/users/${ids.target}/sessions/${MISSING_UUID}`).set(as('admin'))).status).toBe(404);
 
@@ -362,6 +450,20 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         expect(security.body.data.length).toBeGreaterThanOrEqual(1);
         expect(security.body.data.every((row: any) => row.is_security === true && row.actor_id === ids.customer)).toBe(true);
         expect((await api().get('/audit').query({ security: 'maybe' }).set(as('admin'))).status).toBe(400);
+
+        // By person and by topic, with the names already read: nobody has to know an id or the name of an event
+        const today = new Date().toISOString().slice(0, 10);
+        const of = await api().get('/audit').query({ person: `${run}-customer`, topic: 'access', to: today, size: '5' }).set(as('admin'));
+        expect(of.status).toBe(200);
+        expect(of.body.data.length).toBeGreaterThanOrEqual(1);
+        expect(of.body.data.every((row: any) => /^(user\.|session\.)/.test(row.action))).toBe(true);
+        expect(of.body.data.some((row: any) => row.actor?.id === ids.customer && row.actor.email.includes(`${run}-customer`))).toBe(true);
+        expect((await api().get('/audit').query({ topic: 'nope' }).set(as('admin'))).status).toBe(400);
+        // An id that is not a UUID is nobody's: 404, never a failure of the database
+        expect((await api().get('/User/get').query({ id: '999999999' }).set(as('admin'))).status).toBe(404);
+        expect((await api().put('/User/edit').query({ id: '999999999' }).set(as('admin')).send({ first_name: 'Nobody' })).status).toBe(404);
+        expect((await api().delete('/User/delete').query({ id: '999999999' }).set(as('admin'))).status).toBe(404);
+        expect((await api().get('/audit').query({ person: `${run}-nobody-has-this` }).set(as('admin'))).body.data).toEqual([]);
         expect((await api().get('/audit').set(as('customer'))).status).toBe(403);
     });
 });

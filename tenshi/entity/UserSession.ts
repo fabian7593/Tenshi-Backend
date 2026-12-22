@@ -7,7 +7,7 @@ export type SessionMethod = "password" | "oauth" | "switch" | "support";
 /** Why a session ended. */
 export type SessionEndReason =
   | "logout" | "logout_all" | "revoked_by_user" | "revoked_by_admin"
-  | "password_reset" | "password_changed" | "role_changed" | "account_deleted" | "account_closed"
+  | "password_reset" | "password_changed" | "role_changed" | "account_deleted" | "account_closed" | "account_suspended"
   // A refresh token that was already rotated came back: the session is closed (2.1)
   | "refresh_token_reused"
   // AUTH.SESSIONS.MAX_PER_USER: a new login closed the oldest sessions (2.1)

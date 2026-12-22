@@ -13,7 +13,7 @@ export { default as UserDTO } from "@TenshiJS/builtin/user/dtos/UserDTO";
 export { default as UserRepository } from "@TenshiJS/builtin/user/repositories/UserRepository";
 
 //validations
-export { regexValidationList, regexValidationLoginList, requiredBodyList,
+export { regexValidationList, regexValidationLoginList, requiredBodyAddList, requiredBodyList,
         regexValidationRecoverUserAndPassList, 
         requiredBodyRecoverUserAndPassList } from "@TenshiJS/builtin/user/validations/UserValidations";
 

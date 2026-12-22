@@ -12,10 +12,11 @@ import { AUDIT_LIST } from "@TenshiJS/generics/CoreListSpecs";
 export const AUDIT_READ_PERMISSION = "audit.get_all";
 
 /**
- * GET /audit?user_id=&actor_id=&action=&entity=&entity_id=&request_id=&security=&from=&to=&page=&size=
+ * GET /audit?person=&topic=&user_id=&actor_id=&action=&entity=&entity_id=&request_id=&security=&from=&to=&page=&size=
  *
  * The audit trail, the newest first, paginated like every get_all (HTTP_REQUEST.PAGE_SIZE,
- * SERVER.MAX_PAGE_SIZE). Needs the permission audit.get_all (requirePermission).
+ * SERVER.MAX_PAGE_SIZE). Needs the permission audit.get_all (requirePermission). Each row says who and on what with
+ * their names (AuditNames.ts); ?person= is a part of a name or of an email: what that person did, or was done to their account.
  */
 class AuditRoutes extends GenericRoutes {
     constructor() {

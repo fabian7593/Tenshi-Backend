@@ -356,7 +356,8 @@ El arranque y `npm run setup` explican en una línea qué falló. Estos son los 
 | `Give the migration a name that starts with a letter` | `npm run migration:generate` sin un nombre. | `npm run migration:generate -- AddTasks` (fíjate en el `--`). |
 | `Another process is running the migrations` | Dos procesos migrando a la vez. | Espera y ejecuta otra vez (un lock te protege). |
 | `EMAIL.PROVIDER is "smtp" but EMAIL.HOST is empty` (aviso) | No hay proveedor de correo configurado. | No se envía nada (el transporte de log toma su lugar). Configura el [correo](modules/notifications-and-email.md) cuando lo necesites. |
-| `400 Missed Required Header` en cada petición | Falta `x-api-key` o `Authorization`. | Envía los dos encabezados; revisa `SERVER.SECRET_API_KEY`. |
+| `400 Missed Required Header` en cada petición | Falta `x-api-key`. | Envíalo; revisa `SERVER.SECRET_API_KEY`. |
+| `401 You are not signed in` | Falta `Authorization` en una ruta privada. | Inicia sesión y envía el token de acceso. |
 | `403` con un token válido | El rol no tiene el permiso del módulo (`GET /me/permissions`), o la fila pertenece a otro usuario. | Dale el permiso al rol con `/roles` (mira [usuarios y roles](modules/roles-and-permissions.md)). |
 | `404 "AI is turned off"` (o OAuth, pagos, webhooks) | El «feature flag» (interruptor de función) está apagado. | Pon `MODULES.ai` (`MODULES.oauth`, `MODULES.payments`, `MODULES.webhooks`) en `true`: se aplica en vivo. |
 

@@ -148,7 +148,7 @@ describeWithDb('e2e: Tenshi as an MCP server (single mode) and the allowlist of 
         expect(other.status).toBe(404);
         expect(other.body.info).toBe('MCP token not found');
         // Without a JWT (the header is missing: 400, as on every route)
-        expect((await api().get('/mcp/tokens').set('x-api-key', apiKey)).status).toBe(400);
+        expect((await api().get('/mcp/tokens').set('x-api-key', apiKey)).status).toBe(401);
         expect((await auditOf('mcp.token_created')).length).toBe(4);
     });
 

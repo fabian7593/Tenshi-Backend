@@ -224,6 +224,7 @@ sequenceDiagram
 |---|---|
 | Profile (`users`) | Row kept, anonymized (name, email, phone, address, 2FA, picture removed; unknown password; account `closed`). |
 | Consents, documents, received notifications, preferences, the proofs of manual payments | Deleted (files after the commit). |
+| Uploads (`uploads`, imports, extractions) | Deleted; after the commit every file the person uploaded goes from the storage too, finished or not (a file its document already removed is skipped). |
 | Sessions | Open ones are ended; the rows are kept with the anonymous id, no IP and no device. |
 | Logs and audit | **Kept** but anonymized: the user id becomes the random `anonymousId`, the IP is removed, and the user id is replaced inside `changes`. |
 | Payments and subscriptions | Kept, anonymized (the accounting of a business usually has to be kept); the saved payment method is forgotten. A card that a provider keeps for Tenshi (the Tilopay token, saved as `<token>|<email>`) is also removed **at the provider** after the commit (`card-remove`), and when a subscription ends; a failure there is logged and never stops the erase. Only the brand and the last 4 digits of a card are ever kept in Tenshi. |
@@ -241,7 +242,7 @@ sequenceDiagram
 |-------|--------------|
 | `GET /app/capabilities` (public) | `required_consents`: what the sign-up form must ask. |
 | `POST /auth/register` | `400 consents_required` with `data.missing` when a required consent is missing or has another version. Nothing is created. |
-| `GET /me/context` | `consents_missing`: what this account has not accepted at the **current** version (the newest grant of each type that was not revoked counts). `[]` when all is accepted or nothing is required. |
+| `GET /me/context` | `consents_missing`: what this account has not accepted at the **current** version (the newest grant of each type that was not revoked counts). `[]` when all is accepted or nothing is required, and always for the super admin: they run the platform and write those texts, so they do not accept their own terms. |
 | `POST /privacy/consents` | Accepts one (`{ type, version }`). |
 | `POST /privacy/consents/batch` | Accepts several in one transaction: `{ "consents": [{ "type": "terms", "version": "2026-01" }, ...] }`, up to 20, **all or none** (`400` if one is not valid or the list is empty). One `consent.granted` event per consent. |
 

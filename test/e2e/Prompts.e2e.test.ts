@@ -90,8 +90,8 @@ describeWithDb('e2e: the registry of prompts and the guardrails of the AI routes
     it('an admin creates a prompt and its draft, publishes it, and a published version is never edited', async () => {
         expect((await api().post('/prompts').set(as('ana')).send({ key })).status).toBe(403);
         expect((await api().get('/prompts').set(as('ana'))).status).toBe(403);
-        // Without a token (the security middleware answers 400, like every route)
-        expect((await api().get('/prompts').set('x-api-key', apiKey)).status).toBe(400);
+        // Without a token (the security middleware answers 401, like every route)
+        expect((await api().get('/prompts').set('x-api-key', apiKey)).status).toBe(401);
 
         const created = await api().post('/prompts').set(as('boss')).send({ key, description: 'The e2e prompt' });
         expect(created.status).toBe(200);

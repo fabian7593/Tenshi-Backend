@@ -226,7 +226,7 @@ describeWithDb('e2e: audit trail, events between modules, consents, data export 
 
         const list = await api().get('/privacy/consents').set(bearer(token));
         expect(list.body.data).toEqual([expect.objectContaining({ type: 'marketing', version: 'v1', active: false })]);
-        expect((await api().get('/privacy/consents').set('x-api-key', apiKey)).status).toBe(400);
+        expect((await api().get('/privacy/consents').set('x-api-key', apiKey)).status).toBe(401);
     });
 
     //*************************************** */

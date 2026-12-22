@@ -130,6 +130,11 @@ curl -X PUT http://localhost:3000/roles/junior/permissions ... -d '{ "permission
   "info": "You cannot give the permission \"payment.update\": you do not have it" }
 ```
 
+**El rol de las cuentas nuevas es la excepción.** El rol por defecto (`is_default`, el que recibe un registro, como
+`CUSTOMER`) lo da quien puede crear usuarios o dar roles **sin tener sus permisos**: cualquiera lo recibe al registrarse,
+así que darlo no abre nada nuevo. Su nivel debe seguir debajo del de quien lo da (`403 forbidden_level`), y todos los
+demás roles siguen la regla. `GET /roles` lo marca `can_assign: true` para esas personas.
+
 ## 3. Cómo funciona por dentro
 
 **Las tablas** (migración `tenshi/migrations/1795478401300-RolesAndPermissions.ts`, idempotente):
@@ -181,6 +186,8 @@ flowchart TD
 
 **Scope `own`.** El método del builder `.setOwnerField("user_id")` dice qué columna guarda al dueño. Con `own`, el listado, la lectura por id y la creación se limitan a las filas donde esa columna es el usuario. Si la ruta no tiene campo de dueño, la respuesta es `403`: la comprobación **falla cerrado** («fail closed»; es mejor negar que abrirlo todo).
 
+**Un rol de una empresa nunca alcanza las filas de todos.** Algunas tablas de la plataforma tienen dueño pero no empresa (`document`, `user_notification`). Cuando el rol que alguien tiene **dentro de una empresa** lleva un permiso `platform` de una de ellas con el scope `all` (el rol cliente tiene `document.get_all`), Tenshi lo limita a las filas de esa persona, y una ruta sin campo de dueño lo rechaza. Solo un rol de la plataforma alcanza las filas de todos.
+
 **Las reglas de los niveles** (`tenshi/rbac/RoleGuard.ts`, comprobadas dentro de la transacción del cambio):
 
 1. Nadie gestiona un rol, ni un usuario cuyo rol sea, de su **mismo nivel o mayor**. El super admin es la excepción.
@@ -188,6 +195,7 @@ flowchart TD
 3. Nadie cambia su propio rol, y solo un super admin da el rol de super admin.
 4. Siempre hay **un super admin activo**: el cambio bloquea las filas de los super admins activos (`SELECT ... FOR UPDATE`), así que dos degradaciones al mismo tiempo no pueden dejar cero (`409 LAST_SUPER_ADMIN`). La misma regla cubre suspender, cerrar o borrar esa cuenta, incluido `DELETE /privacy/account`.
 5. En [multi-tenant](multi-tenant.md), una organización mantiene un owner activo, y las reglas anteriores usan el rol que el actor tiene **dentro** de esa organización.
+6. En multi-tenant, los roles `admin` y dueño son de las personas **de una empresa**: en la plataforma no abren nada, así que nadie los da ahí. `PUT /users/:id/role`, `/user/add` y `/user/edit` responden `403 company_role`; se dan dentro de la empresa, con una membresía o una invitación.
 
 **La caché.** `PermissionService` guarda los roles en memoria. Cuando se hace un cambio, el proceso llama a `invalidate()` y mueve el sello `permissions`; los demás procesos comparan el sello cada `ROLES.CACHE_CHECK_SECONDS` (1 s) y en la práctica en cada petición autenticada ([ADR 0015](../adr/0015-cross-process-invalidation-stamps.md)).
 
@@ -196,11 +204,11 @@ flowchart TD
 | Ruta | Permiso |
 |-------|------------|
 | `GET /me/permissions` | cualquier JWT |
-| `GET /roles`, `GET /roles/:code`, `GET /permissions` | `role.get_all` |
+| `GET /roles`, `GET /roles/:code`, `GET /permissions` | `role.get_all`. Viene con `role.manage`, `role.assign` y `user.create`: nadie puede elegir un rol sin ver la lista |
 | `POST /roles`, `PUT /roles/:code`, `DELETE /roles/:code`, `PUT /roles/:code/permissions` | `role.manage` |
 | `PUT /users/:id/role` | `role.assign` |
 
-**Quién ve qué rol (2.1n.3).** `GET /roles` lista solo los roles globales de un nivel **menor que el de quien pide**, y `GET /roles/:code` de un rol del nivel de quien pide o más alto responde `404`, como si no existiera (el super admin ve todos). El dueño de una empresa (nivel 70) no ve `super_admin`, el rol admin ni su propio rol; el admin de plataforma ve los roles bajo su nivel. Es la misma regla que la de los roles de una empresa (`organization_role`) y la que decide quién gestiona un rol. Un front end que pone nombre a los roles con esta lista muestra el **código** de un rol que no sale. El viejo `GET /role/get_all` de Tenshi 1.x sigue funcionando y sigue la misma regla.
+**Quién ve qué rol (2.1n.3).** `GET /roles` lista solo los roles globales de un nivel **menor que el de quien pide**, y `GET /roles/:code` de un rol del nivel de quien pide o más alto responde `404`, como si no existiera (el super admin ve todos). El dueño de una empresa (nivel 70) no ve `super_admin`, el rol admin ni su propio rol; el admin de plataforma ve los roles bajo su nivel. Es la misma regla que la de los roles de una empresa (`organization_role`) y la que decide quién gestiona un rol. Cada rol de la lista dice `can_assign`: si quien pide puede darlo a una cuenta de la plataforma (reglas 1 a 3 y 6), para que una pantalla ofrezca solo lo que va a funcionar. Un front end no necesita esta lista para nombrar el rol de un usuario: `GET /user/get_all` y `GET /user/get` responden `role_name` (en el idioma de `Accept-Language`) y `can_manage` (si quien pide puede cambiar esa cuenta). El viejo `GET /role/get_all` de Tenshi 1.x sigue funcionando y sigue la misma regla.
 
 **Config.** `ROLES.ADMIN_ROLE` (`admin`), `ROLES.CLIENT_ROLE` (`client`; el archivo de ejemplo usa `CUSTOMER`) y `ROLES.CACHE_CHECK_SECONDS` (`1`); todas en vivo. Define `ROLES.CLIENT_ROLE` **antes del primer arranque** si ya tienes un rol público. Ver [la referencia de configuración](../CONFIGURATION.md).
 

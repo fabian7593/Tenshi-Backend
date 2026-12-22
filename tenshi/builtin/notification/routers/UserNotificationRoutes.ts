@@ -14,7 +14,7 @@ export const USER_NOTIFICATION_MODULE = "USER_NOTIFICATION";
  */
 const withRelations = (): FindManyOptions => ({ relations: { user_receive: true, user_send: true, notification: true } });
 
-/** A CUSTOMER only reaches the notifications it received. */
+/** Who owns a notification: a CUSTOMER, and every role of a company, only reach the ones they received. */
 const ownerOfNotification: Array<[string, string]> = [["CUSTOMER", "user_receive.id"]];
 
 class UserNotificationRoutes extends GenericRoutes {
@@ -55,13 +55,13 @@ class UserNotificationRoutes extends GenericRoutes {
           this.getController().getAll(requestHandler);
         });
 
-        // The bell of the front end: only the notifications of the user who calls (an admin too), never another user's
+        // The bell of the front end (these four routes): only the notifications of the user who calls (an admin too), never another user's.
+        // They ask for no permission: they are of the person, whatever role a company gives them
         this.router.get(`${this.getRouterName()}/mine`, async (req: Request, res: Response) => {
             const requestHandler : RequestHandler =
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new UserNotificationDTO(req))
                                     .setMethod("getMyUserNotifications")
-                                    .isValidateRole(USER_NOTIFICATION_MODULE)
                                     .isLogicalDelete()
                                     .build();
 
@@ -74,7 +74,6 @@ class UserNotificationRoutes extends GenericRoutes {
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new UserNotificationDTO(req))
                                     .setMethod("countMyUnreadUserNotifications")
-                                    .isValidateRole(USER_NOTIFICATION_MODULE)
                                     .isLogicalDelete()
                                     .build();
 
@@ -86,7 +85,6 @@ class UserNotificationRoutes extends GenericRoutes {
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new UserNotificationDTO(req))
                                     .setMethod("markMyUserNotificationRead")
-                                    .isValidateRole(USER_NOTIFICATION_MODULE)
                                     .isLogicalDelete()
                                     .build();
 
@@ -98,7 +96,6 @@ class UserNotificationRoutes extends GenericRoutes {
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new UserNotificationDTO(req))
                                     .setMethod("markAllMyUserNotificationsRead")
-                                    .isValidateRole(USER_NOTIFICATION_MODULE)
                                     .isRequireIdFromQueryParams(false)
                                     .build();
 

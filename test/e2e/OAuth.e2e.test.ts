@@ -448,7 +448,7 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         const code = await linkCode(attackerToken, 'google', person('victim-google'));
 
         // Without a session (no token) the confirmation is refused
-        expect((await api().post('/auth/oauth/link/confirm').set('x-api-key', apiKey).send({ code })).status).toBe(400);
+        expect((await api().post('/auth/oauth/link/confirm').set('x-api-key', apiKey).send({ code })).status).toBe(401);
         // The session of the victim (the browser that opened the link) is not the one that started it
         const refused = await confirmLink(victimToken, code);
         expect(refused.status).toBe(403);

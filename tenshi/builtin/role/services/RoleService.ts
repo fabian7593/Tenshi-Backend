@@ -9,7 +9,7 @@ import { bumpStamp } from "@TenshiJS/cache/VersionStamps";
 import { closeSessionsSignedBefore, markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { PermissionService, RoleInfo, getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import {
-    PermissionGrant, RoleActor, RoleRuleError, assertCanAssignRole, assertCanGrant, assertCanManageLevel, canManageLevel,
+    PermissionGrant, RoleActor, RoleRuleError, assertCanAssignRole, assertOpensThePlatform, canGiveOnPlatform, assertCanGrant, assertCanManageLevel, canManageLevel,
     assertKeepsAnActiveSuperAdmin, permissionsHeldBy,
 } from "@TenshiJS/rbac/RoleGuard";
 import { holdClientPermissions } from "@TenshiJS/rbac/RbacSeeder";
@@ -62,6 +62,12 @@ export class RoleService {
      */
     async visibleRoles(actor: RoleActor): Promise<RoleInfo[]> {
         return (await this.permissions.roles()).filter(role => canManageLevel(actor, role.level));
+    }
+
+    /** The codes of [roles] that [actor] may give to an account of the platform (what a select of roles offers). */
+    async givableCodes(actor: RoleActor, roles: readonly RoleInfo[]): Promise<Set<string>> {
+        const held = await permissionsHeldBy(actor, this.permissions);
+        return new Set(roles.filter(role => canGiveOnPlatform(actor, role, held)).map(role => role.code));
     }
 
     /** The role [code] for [actor]: one of its level or higher is 404, like a role that does not exist (it does not even say it is there). */
@@ -244,6 +250,7 @@ export class RoleService {
         if (role === null) {
             throw new RoleRuleError("unknown_role", "Unknown role code: use one of the codes of GET /roles");
         }
+        assertOpensThePlatform(role);
         assertCanAssignRole(actor, String(user.id), await this.permissions.levelOf(user.role_code), role, await permissionsHeldBy(actor, this.permissions));
         if (user.role_code === roleCode) return user;
 

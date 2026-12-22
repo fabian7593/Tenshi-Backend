@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import { FindManyOptions } from "typeorm";
 import { User } from "@TenshiJS/entity/User";
 import { RuleError } from "@TenshiJS/errors/RuleError";
@@ -11,9 +12,11 @@ import JWTObject from "@TenshiJS/objects/JWTObject";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { closeSessionsSignedBefore, markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { hashPassword } from "@TenshiJS/utils/encryptionUtils";
+import { SessionEndReason } from "@TenshiJS/entity/UserSession";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import {
-    RoleActor, actorOf, assertCanAssignRole, assertCanManageLevel, assertHoldsPermissionsOf, assertKeepsAnActiveSuperAdmin, permissionsHeldBy,
+    RoleActor, actorOf, assertCanAssignRole, assertCanManageLevel, assertHoldsPermissionsOf, assertKeepsAnActiveSuperAdmin,
+    assertOpensThePlatform, permissionsHeldBy,
 } from "@TenshiJS/rbac/RoleGuard";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
@@ -71,6 +74,15 @@ function activeAfter(body: any): boolean | undefined {
     return undefined;
 }
 
+/** Why the sessions of an account end after an administrator changed it (null: they stay open). */
+function sessionsEndReason(before: User, after: User, passwordChangedByOther: boolean): SessionEndReason | null {
+    if (before.account_status !== after.account_status && after.account_status !== "active") {
+        return after.account_status === "suspended" ? "account_suspended" : "account_closed";
+    }
+    if (before.role_code !== after.role_code) return "role_changed";
+    return passwordChangedByOther ? "password_changed" : null;
+}
+
 /** The account a PUT /user/edit changes: ?id= when it is given, else the user of the JWT. */
 function targetIdOf(rawId: unknown, actor: JWTObject): number | string {
     if (typeof rawId === 'string' && rawId !== '') {
@@ -95,7 +107,8 @@ export class UserService {
      * id of another account, the actor needs a level above the role of that account.
      *
      * A change of role closes the sessions of that user in the same transaction: the role travels in
-     * the JWT, so the old tokens would keep the old permissions until they expire.
+     * the JWT, so the old tokens would keep the old permissions until they expire. The same happens when another
+     * person suspends or closes the account, or changes its password: whoever was inside is out at once.
      */
     async update(reqHandler: RequestHandler, jwtData: JWTObject | null, rawTargetId: unknown, userBody: any, scope: UserScope): Promise<User> {
         if (jwtData == null) {
@@ -124,6 +137,7 @@ export class UserService {
                 if (role === null) {
                     throw new UserRuleError("unknown_role", "The role does not exist");
                 }
+                assertOpensThePlatform(role);
                 assertCanAssignRole(actor, String(target.id), targetLevel, role, await permissionsHeldBy(actor));
             }
         }
@@ -135,7 +149,7 @@ export class UserService {
         }
 
         // Inside the scope of the route filters, in one transaction with the guard of the last super
-        // admin and the closing of the sessions when the role changes
+        // admin and the closing of the sessions when the role, the status or the password change
         const sessionsFrom = Math.floor(Date.now() / 1000);
         let endedSessions: string[] = [];
         const changed = await withTransaction(async (manager) => {
@@ -143,9 +157,10 @@ export class UserService {
                 await assertKeepsAnActiveSuperAdmin(manager, target.id, { roleCode: userBody.role_code, active: activeAfter(userBody) });
             }
             const result = await this.users.withManager(manager).updateWithChanges(targetId, userBody, scope.logicalDelete, scope.filters);
-            if (result && result.before.role_code !== result.after.role_code) {
+            const reason = result ? sessionsEndReason(result.before, result.after, passwordChanged && !isSelf) : null;
+            if (result && reason !== null) {
                 await this.users.withManager(manager).markSessionsValidAfter(result.after.id, sessionsFrom);
-                endedSessions = await this.sessions.withManager(manager).endAllOf(String(result.after.id), "role_changed", String(jwtData.id));
+                endedSessions = await this.sessions.withManager(manager).endAllOf(String(result.after.id), reason, String(jwtData.id));
             }
             return result;
         });
@@ -159,9 +174,11 @@ export class UserService {
         // After the commit: the events (the audit writes them) and the sessions cache of this process
         const context = eventContextOf(reqHandler.getResponse());
         await this.notifier.notifyUpdated?.(reqHandler, user.id, changed.before, user);
-        if (changed.before.role_code !== user.role_code) {
+        if (sessionsEndReason(changed.before, user, passwordChanged && !isSelf) !== null) {
             await closeSessionsSignedBefore(user.id, sessionsFrom);
             await markSessionsEnded(endedSessions);
+        }
+        if (changed.before.role_code !== user.role_code) {
             await eventBus.publish("user.role_changed", { userId: String(user.id), from: changed.before.role_code ?? null, to: user.role_code, context });
         }
         if (passwordChanged) {
@@ -171,7 +188,10 @@ export class UserService {
         return user;
     }
 
-    /** POST /user/add: the new account gets a role below the level of the actor (the super admin: any). */
+    /**
+     * POST /user/add: the new account gets a role below the level of the actor (the super admin: any). Without a password nobody knows
+     * one: the person chooses it with the link of the email (a password that no one ever saw is stored until then).
+     */
     async create(reqHandler: RequestHandler, jwtData: JWTObject, userBody: any): Promise<User> {
         const role = await getPermissionService().roleOf(userBody.role_code);
         if (role === null) {
@@ -181,10 +201,12 @@ export class UserService {
         if (!actor.isSuperAdmin && (role.systemKey === "super_admin" || role.level >= actor.level)) {
             throw new UserRuleError("role_forbidden", "The role is not below the level of the actor");
         }
+        assertOpensThePlatform(role);
         // Giving a role is giving its permissions (none the actor lacks)
         assertHoldsPermissionsOf(actor, role, await permissionsHeldBy(actor));
-        userBody.password = await hashPassword(userBody.password);
-        userBody.has_password = true;
+        const withPassword = typeof userBody.password === "string" && userBody.password !== "";
+        userBody.password = await hashPassword(withPassword ? userBody.password : randomBytes(48).toString("base64url"));
+        userBody.has_password = withPassword;
         userBody.language = pickLanguage(userBody.language);
         const user: User = await this.users.add(userBody);
         await this.notifier.notifyCreated?.(reqHandler, user);
@@ -209,7 +231,7 @@ export class UserService {
     private async noticeCreatedByAdmin(user: User): Promise<void> {
         try {
             if (!user.email) return;
-            const token = JWTService.generateForgotPasswordToken(user.email);
+            const token = JWTService.generateFirstPasswordToken(user.email);
             // Stored so the link works once, like the one of "forgot password"
             await this.users.update(user.id, { forgot_password_token: token }, false);
             await sendAccountEmail(user, ConstTemplate.ACCOUNT_CREATED_BY_ADMIN_EMAIL, { token });

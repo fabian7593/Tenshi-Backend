@@ -2,11 +2,11 @@ import { Request } from 'express';
 import JWTObject  from 'tenshi/objects/JWTObject';
 import HttpAction from 'tenshi/helpers/HttpAction';
 import { isAccessTokenRevoked, normalizeToken } from "tenshi/utils/nodeCacheUtils";
-import { touchSessionActivity } from "tenshi/security/SessionActivity";
+import { closedSessionNotice, touchSessionActivity } from "tenshi/security/SessionActivity";
 import { apiKeyMatch } from "tenshi/utils/apiKeyUtils";
 
 import ConfigManager  from "tenshi/config/ConfigManager";
-import { getRegex } from "tenshi/utils/jsonUtils";
+import { getMessage, getRegex } from "tenshi/utils/jsonUtils";
 import RegexObject, { toRegExp } from "tenshi/objects/RegexObject";
 import {  ConstStatusJson, ConstGeneral, ConstMessagesJson, ConstRegex } from "tenshi/consts/Const";
 import { ServerResponse } from 'http';
@@ -49,8 +49,8 @@ export default class Validations{
         if (listRequiredFields != null) {
             // Iterate over each required field
             listRequiredFields.forEach((requiredField, index) => {
-                // If any of the required fields are undefined, set haveAllRequiredFields to false
-                if (requiredField == undefined) {
+                // A required field that is missing, or empty (a name of only spaces is no name)
+                if (requiredField == undefined || (typeof requiredField === "string" && requiredField.trim() === "")) {
                     haveAllRequiredFields = false;
                     missing.push(fieldNames?.[index] || "body");
                 }
@@ -194,14 +194,14 @@ public validateMultipleRegexPerItem(
             } else {
                 // Validate authorization
                 if (!this.req.headers[ConstGeneral.HEADER_AUTH]) {
-                    // If the authorization header is incomplete, return an error
-                    this.httpAction.validationError(ConstMessagesJson.INCOMPLETE_HEADER_REQUEST);
+                    // No session at all: an authentication problem (401), the same answer a client gets for an expired one
+                    this.httpAction.unauthorizedError(ConstMessagesJson.SESSION_REQUIRED);
                 } else {
                     const jwtAuth = this.req.headers[ConstGeneral.HEADER_AUTH];
 
                     if (typeof jwtAuth !== 'string') {
                         // If the token is invalid, return an unauthorized error
-                        this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
+                        this.httpAction.unauthorizedError(ConstMessagesJson.SESSION_INVALID);
                     } else {
                         // "Bearer <token>" and "<token>" are the same token (the blacklist too)
                         const token = normalizeToken(jwtAuth);
@@ -211,8 +211,11 @@ public validateMultipleRegexPerItem(
                         const decoded = token === "" ? null : JWTService.verifyAccessToken(token);
 
                         if (decoded === null || await isAccessTokenRevoked(token, decoded.id, decoded.iat, decoded.sid)) {
-                            // Invalid, expired, logged out, its session closed, or signed before the sessions of the user were closed
-                            this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
+                            // Invalid, expired, logged out, its session closed, or signed before the sessions of the user were closed.
+                            // A session closed on purpose (from another device, by an administrator...) says why: the sign-in page tells it
+                            const why = decoded === null ? null : await closedSessionNotice(decoded.sid, decoded.id);
+                            if (why === null) this.httpAction.unauthorizedError(ConstMessagesJson.SESSION_INVALID);
+                            else this.httpAction.dynamicErrorMessageDirectly(ConstStatusJson.UNAUTHORIZED, getMessage(ConstMessagesJson.SESSION_INVALID), { reason: why });
                         } else {
                             // In multi-tenant mode the role of the request is the one in its organization
                             returnJwt = requestIdentityOf(decoded);

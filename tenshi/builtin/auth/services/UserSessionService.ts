@@ -5,6 +5,7 @@ import { SessionEndReason, SessionMethod, UserSession } from "@TenshiJS/entity/U
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import DeviceInfo from "@TenshiJS/objects/DeviceInfo";
 import { clientIpAddress } from "@TenshiJS/utils/trustedClientIp";
+import { deviceKeyOf, deviceWords } from "@TenshiJS/utils/deviceWords";
 import { convertToSeconds, markSessionsEnded, tokenHash } from "@TenshiJS/utils/nodeCacheUtils";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { SecretBox } from "@TenshiJS/security/SecretBox";
@@ -55,7 +56,8 @@ export class UserSessionService {
         const now = new Date();
         const id = randomUUID();
         const userAgent = cut(req.headers?.["user-agent"], 500);
-        const device = deviceOf(reqHandler.getResponse().locals?.deviceInfo);
+        // What the client says about itself, else the browser and the system read from the user agent
+        const device = deviceOf(reqHandler.getResponse().locals?.deviceInfo) ?? deviceWords(userAgent);
         // Read before the new session is written, or every device would look known
         const newDevice = config.EMAIL.NEW_DEVICE_ALERT === true && await this.isNewDevice(String(user.id), userAgent);
         await this.sessions.add({
@@ -87,8 +89,9 @@ export class UserSessionService {
     }
 
     /**
-     * EMAIL.NEW_DEVICE_ALERT: a login is from a new device when the user has had sessions before, none with the same
-     * user agent. The very first login of an account never alerts (everything is new then).
+     * EMAIL.NEW_DEVICE_ALERT: a login is from a new device when the user has had sessions before, none from the same
+     * browser family and system (deviceKeyOf: versions do not count, a browser that updates is not new). The very first
+     * login of an account never alerts (everything is new then).
      */
     private async isNewDevice(userId: string, userAgent: string | null): Promise<boolean> {
         if (userAgent === null) return false;
@@ -96,7 +99,12 @@ export class UserSessionService {
         const repository = this.sessions.getRepository();
         const before = await repository.count({ where: { user_id: userId } });
         if (before === 0) return false;
-        return await repository.count({ where: { user_id: userId, user_agent: userAgent } }) === 0;
+        const rows: Array<{ agent: string | null }> = await repository.createQueryBuilder("session")
+            .select("DISTINCT session.user_agent", "agent")
+            .where("session.user_id = :userId", { userId })
+            .getRawMany();
+        const key = deviceKeyOf(userAgent);
+        return !rows.some(row => row.agent !== null && deviceKeyOf(row.agent) === key);
     }
 
     /**

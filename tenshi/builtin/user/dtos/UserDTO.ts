@@ -8,6 +8,12 @@ import { normalizeEmailOfBody } from "@TenshiJS/helpers/CredentialRules";
 
 export default  class UserDTO implements IAdapterFromBody{
     req: Request;
+    /** What the person who asks sees of each account (UserController): the name of its role, and whether they may change it */
+    private seenBy: { roleNames: ReadonlyMap<string, string>; canManage: (user: User) => boolean } | null = null;
+
+    setSeenBy(seenBy: { roleNames: ReadonlyMap<string, string>; canManage: (user: User) => boolean }): void {
+        this.seenBy = seenBy;
+    }
 
     constructor(req: Request) {
         this.req = req;
@@ -86,6 +92,7 @@ export default  class UserDTO implements IAdapterFromBody{
             gender: user.gender,
             birth_date: user.birth_date,
             role: user.role_code,
+            ...(this.seenBy === null ? {} : { role_name: this.seenBy.roleNames.get(user.role_code) ?? null, can_manage: this.seenBy.canManage(user) }),
             language: user.language,
             profile_picture_url: user.profile_picture_url,
             account_status: user.account_status

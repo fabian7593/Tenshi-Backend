@@ -612,7 +612,9 @@ export class AuthService {
             has_password: true,
             forgot_password_token: null,
             fail_login_number: 0,
-            locked_until: null
+            locked_until: null,
+            // The link was only in the mailbox: whoever opened it proved the address (an account an admin created proves it here)
+            ...(user.verified_at === null || user.verified_at === undefined ? { verified_at: new Date() } : {})
         }, false);
 
         // Tokens signed before this second stop working, in every process (JWT.REVOCATION_STORE)
