@@ -25,6 +25,7 @@ import { requestHash, requireIdempotencyKey } from "@TenshiJS/payments/PaymentSe
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { coveringAgencyOf } from "@TenshiJS/tenancy/AgencyAccess";
+import { agencyNameOf } from "@TenshiJS/credits/CreditPayer";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { SubscriptionPaymentMethod, changeToResponse, currentSubscriptionToResponse, ownerCreditToResponse, purchaseQuoteToResponse, quoteToResponse, redemptionToResponse, subscriptionRowsToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
 import { SubscriptionError, paidPeriodOf } from "@TenshiJS/billing/SubscriptionService";
@@ -159,7 +160,9 @@ export default class BillingController extends ActionController {
                 return httpExec.successAction({ plan: covered ? planToResponse(covered, language) : null, subscription: null, seats: await seatUseOf(jwt.org as string, inForce),
                                                 // What this workspace paid by itself before is still its own
                                                 trial_available: false, owner_credit: ownerCreditToResponse(await this.services.subscriptions.credit.all(billingOwnerOf(viewer.userId))),
-                                                complimentary: Boolean(agencyPlan?.complimentary), covered_by_agency: true },
+                                                complimentary: Boolean(agencyPlan?.complimentary), covered_by_agency: true,
+                                                // Who pays, by name, as GET /me/credits says it ("The credits are paid by ...")
+                                                agency_name: await agencyNameOf(agency) },
                 ConstHTTPRequest.GET_BY_ID_SUCCESS);
             }
             const subscription = await this.services.subscriptions.current(viewer.userId);

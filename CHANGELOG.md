@@ -257,6 +257,8 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
 
 ### Fixed
 
+- **A workspace its agency pays for says who.** `GET /me/subscription` answers `agency_name` with `covered_by_agency`, as `GET /me/credits` already named the agency that pays the credits. ([Billing](docs/en/modules/billing.md))
+
 - **A new coupon that already ended.** `POST /coupon/add` with an `expires_at` in the past answers `400 out_of_range` on `expires_at`: nobody could have redeemed it. ([Billing](docs/en/modules/billing.md))
 
 - **A coupon typed again after a card that was declined.** The payment failed, the coupon stayed with the owner, and writing it again to pay once more answered "You already redeemed this coupon" (the quote too). Now it is that same coupon, counted once. ([Billing](docs/en/modules/billing.md))

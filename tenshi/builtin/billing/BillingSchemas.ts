@@ -331,6 +331,7 @@ export const MY_SUBSCRIPTION = namedSchema("MySubscription", {
         },
         complimentary: { type: "boolean", description: "true: the plan was given by the platform (subscription.complimentary; in a client workspace covered by its agency, the plan of the agency is). The web shows \"Complimentary plan\" and subscription.ends_at. Added in 2.1p.2" },
         covered_by_agency: { type: "boolean", description: "Only present (true) in a client workspace whose subscription is paid by its agency (TENANCY.SUB_ACCOUNT_BILLING = parent): plan is the plan of the agency, subscription is null and nothing can be bought here. It never shows anything of the payment of the agency" },
+        agency_name: { type: "string", description: "With covered_by_agency: the name of the agency that pays, which the people of the workspace read (\"Covered by ...\"), as in paid_by_agency of GET /me/credits. Added in 2.1.0" },
     },
 });
 

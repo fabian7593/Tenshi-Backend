@@ -576,7 +576,7 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         expect(covered.status).toBe(200);
         // The plan of the agency was given by the platform (givePlan): complimentary since 2.1p.2, and the workspace says so
         expect(covered.body.data).toEqual({ plan: expect.objectContaining({ code: PLAN_AG }), subscription: null, trial_available: false, owner_credit: [], complimentary: true, covered_by_agency: true,
-                                              seats: { per_seat: false, quantity: null, limit: 7, used: 0, available: 7 } });
+                                              agency_name: `Agencia A ${run}`, seats: { per_seat: false, quantity: null, limit: 7, used: 0, available: 7 } });
         fits(covered.body, '/me/subscription', 'get');
         const buy = await api().post('/me/subscription').set(as('agOwner')).send({ plan_code: PLAN_AG });
         expect(buy.status).toBe(409);
