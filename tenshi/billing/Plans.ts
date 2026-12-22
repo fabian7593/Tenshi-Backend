@@ -104,7 +104,7 @@ export function planToResponse(plan: CatalogPlan, language: Language | null): Re
     const names = language ?? defaultLanguage();
     const prices = activePrices(plan);
     const main = purchasePrice(plan) ?? prices[0] ?? null;
-    const currency = main?.currency ?? ConfigManager.getInstance().getConfig().PAYMENTS.DEFAULT_CURRENCY;
+    const currency = main?.currency ?? ConfigManager.getInstance().getConfig().PAYMENTS.CURRENCY;
     return {
         id: plan.id,
         code: plan.code,

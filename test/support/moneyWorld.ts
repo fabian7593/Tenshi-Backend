@@ -157,13 +157,26 @@ export async function createMoneyWorld(run: string, people: string[]) {
         planIds.push(id);
         return id;
     };
+    /**
+     * Runs [make] while the project charges in [currency]. The API makes prices, packs and coupons only in the currency of the project
+     * (PAYMENTS.CURRENCY): one in another currency is what a project sold before it changed its currency.
+     */
+    const inCurrency = async <T>(currency: string, make: () => Promise<T>): Promise<T> => {
+        const saved = config.PAYMENTS.CURRENCY;
+        config.PAYMENTS.CURRENCY = currency;
+        try {
+            return await make();
+        } finally {
+            config.PAYMENTS.CURRENCY = saved;
+        }
+    };
     const addPrice = async (planId: number, body: Record<string, unknown>): Promise<number> =>
-        (await api().post('/plan_price/add').set(as('root')).send({ plan_id: planId, type: 'recurring', currency: 'USD', interval: 'month', ...body })).body.data.id;
+        (await api().post('/plan_price/add').set(as('root')).send({ plan_id: planId, type: 'recurring', interval: 'month', ...body })).body.data.id;
     prices.month = await addPrice(planIds[0], { amount: 700, per_seat: true, provider_price_ids: { stripe: `price_team_${run}` } });
     prices.year = await addPrice(planIds[0], { amount: 7000, per_seat: true, interval: 'year' });
     prices.big = await addPrice(planIds[1], { amount: 9000 });
     prices.bigStripe = await addPrice(planIds[1], { amount: 9000, provider_price_ids: { stripe: `price_big_${run}` } });
-    prices.bigEuro = await addPrice(planIds[1], { amount: 8000, currency: 'EUR' });
+    prices.bigEuro = await inCurrency('EUR', () => addPrice(planIds[1], { amount: 8000, currency: 'EUR' }));
 
     const subscriptionOf = async (who: string) => (await sql('SELECT * FROM subscriptions WHERE current_owner = ?', [orgs[who]]))[0];
     const lastSubscriptionOf = async (who: string) => (await sql('SELECT * FROM subscriptions WHERE tenant_id = ? ORDER BY id DESC LIMIT 1', [orgs[who]]))[0];
@@ -274,7 +287,7 @@ export async function createMoneyWorld(run: string, people: string[]) {
         jest.restoreAllMocks();
     };
 
-    return { api, as, post, buy, newKey, sql, age, plans, prices, planIds, couponIds, ids, orgs, startedAt, stripe, stripeSays, fakeSays, renewedByStripe, emailOf, enter, addPlan, addPrice, paymentOf, review, refund, byHand,
+    return { api, as, post, buy, newKey, sql, age, plans, prices, planIds, couponIds, ids, orgs, startedAt, stripe, stripeSays, fakeSays, renewedByStripe, emailOf, enter, addPlan, addPrice, inCurrency, paymentOf, review, refund, byHand,
              subscriptionOf, lastSubscriptionOf, creditOf, paymentsOf, receiptsOf, errorsWith, close,
              maintenance: runSubscriptionMaintenance, reconciliation: runPaymentReconciliation };
 }

@@ -1136,7 +1136,7 @@ Los nombres de los proveedores van en mayúsculas (`stripe` se convierte en `STR
 
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
 |-------|------|-------------|----------|----------|----------|
-| `PAYMENTS.DEFAULT_CURRENCY` | texto (ISO 4217) | `"USD"` | live | — | Moneda de los montos que no dicen una (en mayúsculas). |
+| `PAYMENTS.CURRENCY` | texto (ISO 4217) | `"USD"` | live | — | La única moneda del proyecto (en mayúsculas): cada precio de un plan, paquete de créditos y cupón con monto está en ella, y la web la muestra. Lo vendido antes de un cambio conserva su moneda. Ver [Una sola moneda para todo el proyecto](modules/billing.md#317-una-sola-moneda-para-todo-el-proyecto). |
 | `PAYMENTS.DEFAULT_PROVIDER` | texto | `""` | live | — | Proveedor que se usa cuando una petición no nombra ninguno (`fake`, `stripe`, `paypal`, `tilopay`, `manual`; en minúsculas). |
 | `PAYMENTS.RETURN_URL` | texto (URL) | `""` | live | — | Página de tu front end a la que un checkout alojado devuelve al cliente (se agrega `?payment=<reference>`). https en producción. El valor de `tenshi-config.json` es `http://localhost:3001/billing/return`, la ruta de Tenshi Web en desarrollo. |
 | `PAYMENTS.CANCEL_URL` | texto (URL) | `""` | live | — | Página para un checkout cancelado (`tenshi-config.json` trae `http://localhost:3001/billing/plans?canceled=1`: la página de planes de Tenshi Web, que muestra el aviso). |

@@ -1134,7 +1134,7 @@ Provider names are upper-cased (`stripe` becomes `STRIPE`).
 
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|
-| `PAYMENTS.DEFAULT_CURRENCY` | string (ISO 4217) | `"USD"` | live | — | Currency of amounts that do not say one (upper-cased). |
+| `PAYMENTS.CURRENCY` | string (ISO 4217) | `"USD"` | live | — | The one currency of the project (upper-cased): every plan price, pack of credits and amount coupon is in it, and the web shows it. A sale made before a change keeps its currency. See [One currency for the whole project](modules/billing.md#317-one-currency-for-the-whole-project). |
 | `PAYMENTS.DEFAULT_PROVIDER` | string | `""` | live | — | Provider used when a request names none (`fake`, `stripe`, `paypal`, `tilopay`, `manual`; lower-cased). |
 | `PAYMENTS.RETURN_URL` | string (URL) | `""` | live | — | Page of your front end where a hosted checkout sends the customer back (`?payment=<reference>` is added). https in production. The value of `tenshi-config.json` is `http://localhost:3001/billing/return`, the route of Tenshi Web in development. |
 | `PAYMENTS.CANCEL_URL` | string (URL) | `""` | live | — | Page for a canceled checkout (`tenshi-config.json` has `http://localhost:3001/billing/plans?canceled=1`: the plans page of Tenshi Web, which shows the notice). |

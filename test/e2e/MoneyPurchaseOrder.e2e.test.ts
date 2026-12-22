@@ -25,7 +25,7 @@ describeWithDb('e2e: the purchase that stays', () => {
         prices.bigYear = await world.addPrice(big, { amount: 90000, interval: 'year' });
         prices.life = await world.addPrice(big, { type: 'lifetime', amount: 50000, interval: undefined });
         prices.teamTrial = await world.addPrice(team, { amount: 700, per_seat: true, trial_days: 14 });
-        prices.teamYenYear = await world.addPrice(team, { amount: 9000, currency: 'JPY', per_seat: true, interval: 'year' });
+        prices.teamYenYear = await world.inCurrency('JPY', () => world.addPrice(team, { amount: 9000, currency: 'JPY', per_seat: true, interval: 'year' }));
         const coupon = await world.api().post('/coupon/add').set(world.as('root')).send({ code, name: 'All', discount_type: 'percent', percent_off: 100, duration: 'once' });
         expect(coupon.status).toBe(200);
         world.couponIds.push(coupon.body.data.id);

@@ -45,7 +45,9 @@ class CreditPackRoutes extends GenericRoutes {
         this.describe("get", `${base}/get`, { summary: "One pack of credits (admin)", response: CREDIT_PACK_ADMIN, responseExample: PACK_EXAMPLE });
         this.describe("post", `${base}/add`, {
             summary: "Create a pack of credits for sale", body: CREDIT_PACK_CREATE_BODY,
-            example: { name: "500 credits", translations: PACK_EXAMPLE.translations, credits: 500, price: 1500, currency: "USD", is_active: true, sort_order: 1 },
+            description: "The price is in the currency of the project (PAYMENTS.CURRENCY, billing.currency of GET /app/capabilities): currency may be left out, " +
+                "and another one answers 400 with data.errors (currency, invalid, params.currency).",
+            example: { name: "500 credits", translations: PACK_EXAMPLE.translations, credits: 500, price: 1500, is_active: true, sort_order: 1 },
             response: CREDIT_PACK_ADMIN, responseExample: PACK_EXAMPLE,
         });
         this.describe("put", `${base}/edit`, {

@@ -880,7 +880,7 @@ The quote and the change run the same function, so the screen shows what is char
 - **When it covers the whole period, the plan renews by itself**, paid by hand or with a saved card (see "Nothing to pay" below).
 - **It pays once.** Two transfers of 2.00 opened with the same credit of 5.00 (the plan costs 7.00): the first one approved renews the plan; the second one, without that credit, does not pay another month, so its 2.00 are credit again.
 - **It moves with the owner**: another plan, a plan that ended and is bought again months later, a complimentary plan.
-- **Two currencies are never added up.** The credit in another currency stays with the owner and comes back when it buys in that currency.
+- **Two currencies are never added up.** The credit in another currency (from before the project changed `PAYMENTS.CURRENCY`, see [3.17](#317-one-currency-for-the-whole-project)) stays with the owner and comes back when it buys in that currency.
 - The time left of a plan that another **purchase** replaces becomes credit for the next charge. To use it in the same charge, change the plan (`POST /me/subscription/change`).
 - With credit (as with a coupon) **Tenshi renews, not the provider**: the subscription of Stripe or PayPal always charges its full price.
 
@@ -1077,6 +1077,23 @@ export const matchesModule = defineModule({
 English is required and is what a language without its text reads. `group` puts it under another heading (`company`, `connections`, `files`, `ai`, `app`, or one of yours), and `available: () => boolean` says when it counts. A wrong declaration stops the start with the name of the module. `GET /plans`, `GET /me/subscription` and `GET /me/usage` carry the same names (`feature_names`, and `name` in each limit and credit).
 
 > **Which one do I choose?** A **feature** when a plan has it or does not have it (reports, your own domain). A **limit** when every plan has it and the big ones have more (people, exports). A **kind of credits** when each use costs you money and you want to sell more of it (AI, SMS).
+
+### 3.17 One currency for the whole project
+
+Every plan price, pack of credits and coupon with an amount is in **one currency**, the one of the project: `PAYMENTS.CURRENCY`, US dollars (`USD`) by default. The forms of the platform show it as a text and never offer another one: `GET /app/capabilities` tells the web which one it is (`billing.currency`).
+
+- **A customer pays with any card.** A customer in Costa Rica has a card in colones: the provider charges 7.00 US dollars and the bank of the customer turns them into colones on its statement. It is the usual way of a SaaS that sells in many countries: GitHub, for example, charges in US dollars everywhere.
+- **Prices in the money of each customer are a setting of the provider, not of Tenshi.** Some providers can show the price in the local money and convert it underneath, for example the [Adaptive Pricing](https://docs.stripe.com/payments/checkout/adaptive-pricing) of Stripe. Turn it on at the provider: Tenshi keeps charging and counting in its one currency.
+- **The API.** `currency` may be left out of `POST /plan_price/add`, `PUT /plan_price/edit`, `POST /credit_pack/add` and `POST /coupon/add` (an amount coupon): it is the one of the project. The same code in any case is accepted. Another one is refused with `400`, a message that says why, and `data.errors` `[{ "field": "currency", "code": "invalid", "params": { "currency": "USD" } }]`. The answers keep their `currency`.
+- **Changing it.** `PAYMENTS.CURRENCY` is read live. What was sold before stays in its currency (nothing is converted): its subscriptions renew in it, and the credit of an owner in each currency is kept apart ([3.15](#315-the-money-always-adds-up-21v)). New prices, packs and coupons are in the new one, so choose it before you sell.
+
+```bash
+curl -X POST http://localhost:3000/plan_price/add -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -d '{ "plan_id": 140, "amount": 700, "interval": "month" }'
+# "currency": "USD" in the answer: 700 = 7.00 US dollars a month
+```
+
+> **Which one do I choose?** Keep `USD` when your customers are in several countries, or when you do not know yet: it is what they already pay for other software. Choose your local currency (`CRC`, `MXN`, `EUR`…) only when every customer pays in it, for example a SaaS for the shops of one country with a provider of that country.
 
 ## 4. Why it was built this way
 

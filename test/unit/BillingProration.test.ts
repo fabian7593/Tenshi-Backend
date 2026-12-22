@@ -166,11 +166,14 @@ describe('The bodies of the admin routes', () => {
             .toEqual(expect.objectContaining({ planId: 2, type: 'recurring', amount: 700, currency: 'USD', interval: 'month', intervalCount: 3, trialDays: 7,
                                                providerPriceIds: { STRIPE: 'price_1' } }));
         expect(parsePriceBody({ type: 'lifetime', amount: 9900, currency: 'USD', interval: 'month' }, false)).toEqual(expect.objectContaining({ interval: null, intervalCount: 1 }));
-        expect(parsePriceBody({ type: 'prepaid', amount: 9900, currency: 'CRC', interval: 'month', period_count: 6 }, false)).toEqual(expect.objectContaining({ periodCount: 6 }));
+        // One currency for the whole project (PAYMENTS.CURRENCY, USD in the test file): left out it is that one, another one is refused
+        expect(parsePriceBody({ type: 'prepaid', amount: 9900, interval: 'month', period_count: 6 }, false)).toEqual(expect.objectContaining({ periodCount: 6, currency: 'USD' }));
+        expect(() => parsePriceBody({ amount: 9900, currency: 'crc', interval: 'month' }, false))
+            .toThrow(expect.objectContaining({ code: 'invalid', fieldErrors: [{ field: 'currency', code: 'invalid', params: { currency: 'USD' } }] }));
         fails(() => parsePriceBody({ type: 'weekly', amount: 1, currency: 'USD' }, false), /type must be/);
         fails(() => parsePriceBody({ amount: 6.99, currency: 'USD', interval: 'month' }, false), /never a decimal/);
         fails(() => parsePriceBody({ amount: 0, currency: 'USD', interval: 'month' }, false), /positive/);
-        fails(() => parsePriceBody({ amount: 1, currency: 'dollars', interval: 'month' }, false), /ISO 4217/);
+        fails(() => parsePriceBody({ amount: 1, currency: 'dollars', interval: 'month' }, false), /currency must be USD/);
         fails(() => parsePriceBody({ amount: 1, currency: 'USD', interval: 'fortnight' }, false), /interval must be/);
         fails(() => parsePriceBody({ type: 'prepaid', amount: 1, currency: 'USD', interval: 'month' }, false), /period_count is required/);
         fails(() => parsePriceBody({ amount: 1, currency: 'USD', interval: 'month', provider_price_ids: ['x'] }, false), /provider_price_ids/);
@@ -192,7 +195,9 @@ describe('The bodies of the admin routes', () => {
         fails(() => parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'gift' }, true), /discount_type/);
         fails(() => parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'percent' }, true), /percent_off is required/);
         fails(() => parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'amount', amount_off: 1.5 }, true), /amount_off/);
-        fails(() => parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'amount', amount_off: 5 }, true), /currency is required/);
+        expect(parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'amount', amount_off: 5 }, true)).toEqual(expect.objectContaining({ amount_off: 5, currency: 'USD' }));
+        expect(() => parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'amount', amount_off: 5, currency: 'EUR' }, true))
+            .toThrow(expect.objectContaining({ fieldErrors: [{ field: 'currency', code: 'invalid', params: { currency: 'USD' } }] }));
         fails(() => parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'percent', percent_off: 5, duration: 'weekly' }, true), /duration must be/);
         fails(() => parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'percent', percent_off: 5, duration: 'repeating' }, true), /duration_periods/);
         fails(() => parseCouponBody({ percent_off: 20 }, false), /is set when the coupon is created/);

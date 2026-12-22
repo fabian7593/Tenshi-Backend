@@ -6,7 +6,7 @@ import { PlanPrice } from "tenshi/entity/PlanPrice";
 import { PlanLimit } from "tenshi/entity/PlanLimit";
 import { PlanFeature } from "tenshi/entity/PlanFeature";
 import { bumpStamp } from "tenshi/cache/VersionStamps";
-import { isCurrencyCode, isMinorAmount } from "tenshi/payments/Money";
+import { isMinorAmount, projectCurrency } from "tenshi/payments/Money";
 import { getPlanCatalog } from "tenshi/billing/PlanCatalog";
 import { PLAN_CODE } from "tenshi/billing/Plans";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
@@ -60,12 +60,12 @@ export interface SamplePlanOptions {
 /**
  * The sample plans of a new database: neutral examples a project renames or replaces (exports_per_month is a sample quota, see
  * POST /examples/quota/export), with their texts in the five languages (the name "Pro" is the same word in all of them). The members limit
- * (the seats) only in multi-tenant mode; the plan "agency" only with the agency shape.
+ * (the seats) only in multi-tenant mode; the plan "agency" only with the agency shape. Their prices are in the currency of the project.
  */
 export function samplePlans(options: SamplePlanOptions): Record<string, SamplePlan> {
     const seats = (members: number): Record<string, number> => (options.multiTenant ? { members } : {});
     const plans: Record<string, SamplePlan> = {
-        free: { NAME: "Free", DESCRIPTION: "Try it for free", PRICE: 0, CURRENCY: "USD", INTERVAL: "month",
+        free: { NAME: "Free", DESCRIPTION: "Try it for free", PRICE: 0, INTERVAL: "month",
                 LIMITS: { ...seats(2), exports_per_month: 5 },
                 TRANSLATIONS: {
                     es: { name: "Gratis", description: "Pruébalo sin pagar" },
@@ -73,7 +73,7 @@ export function samplePlans(options: SamplePlanOptions): Record<string, SamplePl
                     "zh-CN": { name: "免费版", description: "免费试用，无需付款" },
                     ja: { name: "無料", description: "無料でお試しください" },
                 } },
-        pro: { NAME: "Pro", DESCRIPTION: "For a growing team, with your brand", PRICE: 700, CURRENCY: "USD", INTERVAL: "month",
+        pro: { NAME: "Pro", DESCRIPTION: "For a growing team, with your brand", PRICE: 700, INTERVAL: "month",
                FEATURES: ["branding"], LIMITS: { ...seats(10), exports_per_month: 100 },
                TRANSLATIONS: {
                    es: { description: "Para un equipo que crece, con tu marca" },
@@ -83,7 +83,7 @@ export function samplePlans(options: SamplePlanOptions): Record<string, SamplePl
                } },
     };
     if (options.multiTenant && options.subAccounts) {
-        plans.agency = { NAME: "Agency", DESCRIPTION: "Client workspaces under your own brand", PRICE: 2900, CURRENCY: "USD", INTERVAL: "month",
+        plans.agency = { NAME: "Agency", DESCRIPTION: "Client workspaces under your own brand", PRICE: 2900, INTERVAL: "month",
                          FEATURES: ["branding", "white_label"], LIMITS: { members: 10, client_workspaces: 3, exports_per_month: 500 },
                          TRANSLATIONS: {
                              es: { name: "Agencia", description: "Espacios de cliente con tu propia marca" },
@@ -107,7 +107,10 @@ export function problemsOfLegacyPlan(code: string, plan: LegacyPlan): string[] {
     const problems: string[] = [];
     if (!PLAN_CODE.test(code)) problems.push(`${where}: the code must be lower case letters, digits, "_" or "-" (at most 50)`);
     if (!isMinorAmount(plan.PRICE ?? 0)) problems.push(`${where}.PRICE must be a whole number of minor units (700 = 7.00)`);
-    if (!isCurrencyCode(String(plan.CURRENCY ?? "USD").toUpperCase())) problems.push(`${where}.CURRENCY must be an ISO 4217 code such as USD`);
+    const currency = projectCurrency();
+    if (plan.CURRENCY !== undefined && String(plan.CURRENCY).toUpperCase() !== currency) {
+        problems.push(`${where}.CURRENCY must be ${currency}, the currency of the whole project (PAYMENTS.CURRENCY), or be left out`);
+    }
     const interval = String(plan.INTERVAL ?? "month").toLowerCase();
     if (interval !== "month" && interval !== "year") problems.push(`${where}.INTERVAL must be "month" or "year"`);
     const trial = Number(plan.TRIAL_DAYS ?? 0);
@@ -142,7 +145,7 @@ async function insertPlan(manager: EntityManager, code: string, plan: LegacyPlan
         const priceIds = Object.fromEntries(Object.entries(objectOf(plan.PROVIDER_PRICE_IDS))
             .filter(([, id]) => typeof id === "string" && id !== "").map(([provider, id]) => [provider.toUpperCase(), id]));
         await manager.save(PlanPrice, Object.assign(new PlanPrice(), {
-            plan_id: saved.id, type: "recurring", amount, currency: String(plan.CURRENCY ?? "USD").toUpperCase(),
+            plan_id: saved.id, type: "recurring", amount, currency: projectCurrency(),
             interval: String(plan.INTERVAL ?? "month").toLowerCase(), interval_count: 1, period_count: null,
             trial_days: Number(plan.TRIAL_DAYS ?? 0), provider_price_ids: Object.keys(priceIds).length > 0 ? JSON.stringify(priceIds) : null,
             status: "active", sort_order: 0,

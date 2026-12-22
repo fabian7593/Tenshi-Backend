@@ -826,8 +826,8 @@ export interface PaymentProviderConfig {
 
 /** Payments (see tenshi/payments). Every key is read live. */
 export interface PaymentsConfig {
-    /** ISO 4217 currency of the amounts that do not say one */
-    DEFAULT_CURRENCY: string;
+    /** The one currency of the project (ISO 4217): every plan price, pack of credits and amount coupon is in it, and a body that does not say one gets it */
+    CURRENCY: string;
     /** Provider used when a request does not name one */
     DEFAULT_PROVIDER: string;
     /** Page of the front end where the customer comes back after a hosted checkout */
@@ -3271,7 +3271,7 @@ export function normalizePaymentsConfig(raw: unknown): PaymentsConfig {
         if (name.toUpperCase() === "STRIPE") providers.STRIPE.WALLETS = flag(provider.WALLETS, true);
     }
     return {
-        DEFAULT_CURRENCY: String(payments.DEFAULT_CURRENCY ?? "USD").trim().toUpperCase() || "USD",
+        CURRENCY: String(payments.CURRENCY ?? "USD").trim().toUpperCase() || "USD",
         DEFAULT_PROVIDER: String(payments.DEFAULT_PROVIDER ?? "").trim().toLowerCase(),
         RETURN_URL: String(payments.RETURN_URL ?? ""),
         CANCEL_URL: String(payments.CANCEL_URL ?? ""),

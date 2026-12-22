@@ -49,11 +49,11 @@ class PlanPriceRoutes extends GenericRoutes {
 
         this.describe("post", `${base}/add`, { summary: "Create a price of a plan (amounts in minor units)", body: PRICE_CREATE_BODY,
                                                description: "per_seat: true makes the amount the price of ONE person each period: the company buys a number of seats and pays amount x seats (2.1r). It needs multi-tenant mode " +
-                                                   "with TENANCY.SEATS on, is never a lifetime price, and answers 400 with data.errors (per_seat) otherwise. With it, the limit members of the plan is the number of seats bought.",
-                                               example: { plan_id: 3, type: "recurring", amount: 700, currency: "USD", interval: "month", interval_count: 1, trial_days: 7 },
+                                                   "with TENANCY.SEATS on, is never a lifetime price, and answers 400 with data.errors (per_seat) otherwise. With it, the limit members of the plan is the number of seats bought. The amount is in the currency of the project (PAYMENTS.CURRENCY, billing.currency of GET /app/capabilities): currency may be left out, and another one answers 400 with data.errors (currency, invalid, params.currency).",
+                                               example: { plan_id: 3, type: "recurring", amount: 700, interval: "month", interval_count: 1, trial_days: 7 },
                                                response: PLAN_PRICE_ADMIN, responseExample: PRICE });
         this.describe("put", `${base}/edit`, { summary: "Edit a price nobody used yet (409 otherwise: archive it and create another)", body: PRICE_EDIT_BODY,
-                                              example: { type: "recurring", amount: 800, currency: "USD", interval: "month" }, response: PLAN_PRICE_ADMIN, responseExample: PRICE });
+                                              example: { type: "recurring", amount: 800, interval: "month" }, response: PLAN_PRICE_ADMIN, responseExample: PRICE });
         this.describe("post", `${base}/archive`, { noBody: true, summary: "Stop selling a price (its subscriptions keep it)", response: PLAN_PRICE_ADMIN, responseExample: { ...PRICE, status: "archived" } });
         this.describe("delete", `${base}/delete`, { summary: "Delete a price nobody used (409 otherwise: archive it)", response: DELETED, responseExample: { id: 12, deleted: true } });
     }

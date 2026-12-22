@@ -91,12 +91,16 @@ describe('The arithmetic of the credits', () => {
 });
 
 describe('The bodies of the routes of the credits', () => {
-    it('a pack needs name, credits, price and currency; what it sells never changes after', () => {
+    it('a pack needs name, credits and price, in the one currency of the project; what it sells never changes after', () => {
         expect(parsePackBody({ name: 'Small', credits: 500, price: 700, currency: 'USD' }, true)).toEqual({ name: 'Small', credits: 500, price: 700, currency: 'USD' });
+        expect(parsePackBody({ name: 'Small', credits: 500, price: 700 }, true)).toEqual({ name: 'Small', credits: 500, price: 700, currency: 'USD' });
+        expect(parsePackBody({ name: 'Small', credits: 500, price: 700, currency: 'usd' }, true)).toEqual(expect.objectContaining({ currency: 'USD' }));
+        expect(() => parsePackBody({ name: 'x', credits: 5, price: 700, currency: 'EUR' }, true))
+            .toThrow(expect.objectContaining({ code: 'invalid', fieldErrors: [{ field: 'currency', code: 'invalid', params: { currency: 'USD' } }] }));
         expect(() => parsePackBody(null, true)).toThrow(/name must be/);
         expect(() => parsePackBody({ name: 'x', credits: 0, price: 700, currency: 'USD' }, true)).toThrow(/credits must be/);
         expect(() => parsePackBody({ name: 'x', credits: 5, price: 7.5, currency: 'USD' }, true)).toThrow(/price must be/);
-        expect(() => parsePackBody({ name: 'x', credits: 5, price: 700, currency: 'usd' }, true)).toThrow(/currency must be/);
+        expect(() => parsePackBody({ name: 'x', credits: 5, price: 700, currency: 'dollars' }, true)).toThrow(/currency must be USD/);
         expect(parsePackBody({ name: 'Renamed', is_active: false, sort_order: 2 }, false)).toEqual({ name: 'Renamed', is_active: false, sort_order: 2 });
         expect(parsePackBody({}, false)).toEqual({});
         expect(() => parsePackBody({ price: 1 }, false)).toThrow(expect.objectContaining({ code: 'in_use' }));

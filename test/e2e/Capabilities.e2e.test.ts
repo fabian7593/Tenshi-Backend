@@ -104,7 +104,7 @@ describeWithDb('e2e: GET /app/capabilities', () => {
         const saved = config.PLANS.TRIAL_PAYMENT_METHOD;
         try {
             expect((await get()).body.data.billing).toEqual({
-                timezone: config.PLANS.TIMEZONE, trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: ['too_expensive', 'missing_features', 'not_using', 'switching', 'other'],
+                currency: 'USD', timezone: config.PLANS.TIMEZONE, trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: ['too_expensive', 'missing_features', 'not_using', 'switching', 'other'],
                 proof_max_bytes: config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024, proof_types: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
                 payment_methods: true, wallets: [],
             });
@@ -154,6 +154,18 @@ describeWithDb('e2e: GET /app/capabilities', () => {
             }
         } finally {
             config.PLANS.TIMEZONE = saved;
+            resetCapabilitiesCacheForTests();
+        }
+    });
+
+    it('billing gives the one currency of the project (PAYMENTS.CURRENCY, live): the forms of the admin show it', async () => {
+        const saved = config.PAYMENTS.CURRENCY;
+        try {
+            config.PAYMENTS.CURRENCY = 'CRC';
+            resetCapabilitiesCacheForTests();
+            expect((await get()).body.data.billing.currency).toBe('CRC');
+        } finally {
+            config.PAYMENTS.CURRENCY = saved;
             resetCapabilitiesCacheForTests();
         }
     });

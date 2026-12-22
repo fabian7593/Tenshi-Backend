@@ -122,7 +122,14 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         smallPrice = monthly.body.data.id;
         const big = await post('/plan/add', 'admin', { code: `business-${run}`, name: 'Business' });
         created.plans.push(big.body.data.id);
-        bigPrice = (await post('/plan_price/add', 'admin', { plan_id: big.body.data.id, amount: 3000, currency: 'USD', interval: 'month' })).body.data.id;
+        // One currency for the whole project (PAYMENTS.CURRENCY): left out it is that one; another one is refused, and the answer says which one
+        const business = await post('/plan_price/add', 'admin', { plan_id: big.body.data.id, amount: 3000, interval: 'month' });
+        expect([business.status, business.body.data.currency]).toEqual([200, config.PAYMENTS.CURRENCY]);
+        bigPrice = business.body.data.id;
+        const euros = await post('/plan_price/add', 'admin', { plan_id: big.body.data.id, amount: 3000, currency: 'eur', interval: 'month' });
+        expect(euros.status).toBe(400);
+        expect(euros.body.data.errors).toEqual([{ field: 'currency', code: 'invalid', params: { currency: config.PAYMENTS.CURRENCY } }]);
+        expect(euros.body.info).toContain('one currency');
         expect((await post('/plan_price/add', 'admin', { plan_id: starter.id, amount: 1.5, currency: 'USD', interval: 'month' })).status).toBe(400);
         expect((await api().get(`/plan/get?id=${starter.id}`).set(as('admin'))).body.data.prices.map((price: any) => price.amount)).toEqual([1000]);
         // The public list shows it, without the ids of the providers

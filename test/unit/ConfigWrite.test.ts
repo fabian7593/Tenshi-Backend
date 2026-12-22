@@ -181,7 +181,7 @@ describe('config get', () => {
         const group = get(['DB', 'PAYMENTS', 'JWT', 'CACHE']);
         expect(JSON.stringify(group)).not.toContain(SECRET);
         expect(group.filter(item => isSecretPath(item.key)).map(item => typeof item.value).filter(type => type !== 'number' && type !== 'boolean')).toEqual([]);
-        expect(group.map(item => item.key)).toEqual(expect.arrayContaining(['DB.HOST', 'PAYMENTS.DEFAULT_CURRENCY']));
+        expect(group.map(item => item.key)).toEqual(expect.arrayContaining(['DB.HOST', 'PAYMENTS.CURRENCY']));
         expect(refusal(() => get(['DB.PASSWORD']))).toContain('never reads or writes one');
         expect(refusal(() => get(['NOTHING']))).toContain('the sections are');
     });

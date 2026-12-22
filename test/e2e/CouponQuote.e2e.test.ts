@@ -153,7 +153,17 @@ describeWithDb('e2e: coupon quote (reasons, no side effect, packs, rate limit)',
         expect((await quote('quoter', `code=${code('forever')}&price_id=${otherPriceId}`)).body.data).toEqual(expect.objectContaining({
             price: 2000, discount_amount: 200, total: 1800, discount: expect.objectContaining({ duration: 'forever', charges: null }),
         }));
-        await addCoupon('euros', { discount_type: 'amount', percent_off: undefined, amount_off: 500, currency: 'EUR' });
+        // The API makes an amount coupon only in the currency of the project: one in euros is from before the project changed its currency
+        const refused = await api().post('/coupon/add').set(as('admin')).send({ code: code('refused'), name: 'refused', discount_type: 'amount', amount_off: 500, currency: 'EUR' });
+        expect([refused.status, refused.body.data.errors]).toEqual([400, [{ field: 'currency', code: 'invalid', params: { currency: 'USD' } }]]);
+        expect((await addCoupon('dollars', { discount_type: 'amount', percent_off: undefined, amount_off: 300 })).currency).toBe('USD');
+        const saved = config.PAYMENTS.CURRENCY;
+        config.PAYMENTS.CURRENCY = 'EUR';
+        try {
+            await addCoupon('euros', { discount_type: 'amount', percent_off: undefined, amount_off: 500, currency: 'EUR' });
+        } finally {
+            config.PAYMENTS.CURRENCY = saved;
+        }
         const other = await quote('quoter', `code=${code('euros')}&price_id=${priceId}`);
         expect(other.status).toBe(409);
         expect(other.body.data).toEqual({ reason: 'not_applicable' });

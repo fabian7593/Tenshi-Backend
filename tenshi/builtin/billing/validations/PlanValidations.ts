@@ -1,6 +1,6 @@
 import { Request } from "@TenshiJS/modules/index";
 import { PRICE_INTERVALS, PRICE_TYPES } from "@TenshiJS/entity/PlanPrice";
-import { isCurrencyCode, isMinorAmount } from "@TenshiJS/payments/Money";
+import { isMinorAmount, sentCurrency } from "@TenshiJS/payments/Money";
 import { PLAN_CODE } from "@TenshiJS/billing/Plans";
 import { MAX_SEAT_AMOUNT, seatPricingAvailable } from "@TenshiJS/billing/SeatPricing";
 import { RuleError } from "@TenshiJS/errors/RuleError";
@@ -154,7 +154,7 @@ export interface PriceInput {
 
 /**
  * POST /plan_price/add and PUT /plan_price/edit (of a price nobody used yet). The amount is a whole
- * number of minor units (never a decimal number); a recurring or prepaid price has an interval and
+ * number of minor units (never a decimal number) of the currency of the project (currency may be left out); a recurring or prepaid price has an interval and
  * how many of them make a period; a prepaid one also how many periods one payment covers. per_seat (2.1r): the amount is of one
  * person; only where seats exist (see SeatPricing.ts) and never for a lifetime price.
  */
@@ -171,9 +171,7 @@ export function parsePriceBody(body: any, creating: boolean): PriceInput {
         if (type === "lifetime") throw invalid("per_seat", "invalid", "A lifetime price cannot be per seat: the seats are paid each period");
         if (body.amount > MAX_SEAT_AMOUNT) throw invalid("amount", "out_of_range", `amount of one seat must be at most ${MAX_SEAT_AMOUNT}`, { min: 1, max: MAX_SEAT_AMOUNT });
     }
-    const currency = typeof body?.currency === "string" ? body.currency.trim().toUpperCase() : "";
-    if (currency === "") throw invalid("currency", "required", "currency must be an ISO 4217 code such as USD or CRC");
-    if (!isCurrencyCode(currency)) throw invalid("currency", "format", "currency must be an ISO 4217 code such as USD or CRC");
+    const currency = sentCurrency(body?.currency, (code, message, params) => invalid("currency", code, message, params));
     let interval: string | null = null;
     let intervalCount = 1;
     let periodCount: number | null = null;

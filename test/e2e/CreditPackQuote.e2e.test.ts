@@ -38,7 +38,7 @@ describeWithDb('e2e: the total of a pack of credits before paying', () => {
     beforeAll(async () => {
         world = await createMoneyWorld(run, PEOPLE);
         dollars = await pack('Dollars', 1999, 'USD');
-        yen = await pack('Yen', 999, 'JPY');
+        yen = await world.inCurrency('JPY', () => pack('Yen', 999, 'JPY'));
         await coupon('H50', { discount_type: 'percent', percent_off: 50 });
         await coupon('HPLANS', { discount_type: 'percent', percent_off: 50, applies_to_plans: [world.plans.team] });
         await coupon('HPRICES', { discount_type: 'percent', percent_off: 50, applies_to_prices: [world.prices.big] });
@@ -70,6 +70,15 @@ describeWithDb('e2e: the total of a pack of credits before paying', () => {
         expect(Number((await world.paymentsOf(who)).slice(-1)[0].discount_amount)).toBe(discount);
         return said.body.data;
     };
+
+    it('a pack is in the one currency of the project: left out it is that one, another one is refused and the answer says which one', async () => {
+        const added = await world.api().post('/credit_pack/add').set(world.as('root')).send({ name: `Plain ${run}`, credits: 500, price: 900 });
+        expect([added.status, added.body.data.currency]).toEqual([200, 'USD']);
+        const euros = await world.api().post('/credit_pack/add').set(world.as('root')).send({ name: `Euros ${run}`, credits: 500, price: 900, currency: 'EUR' });
+        expect(euros.status).toBe(400);
+        expect(euros.body.data.errors).toEqual([{ field: 'currency', code: 'invalid', params: { currency: 'USD' } }]);
+        expect(euros.body.info).toContain('one currency');
+    });
 
     it('without a coupon: its price', async () => {
         const said = await same('none', dollars, { currency: 'USD', price: 1999, discount: 0, coupon_code: null, total: 1999 });

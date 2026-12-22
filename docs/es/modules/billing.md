@@ -881,7 +881,7 @@ La cotización y el cambio corren la misma función, así que la pantalla muestr
 - **Nunca deja menos de lo que acepta un proveedor.** Un plan de 10.00 con 9.80 de saldo dejaría 0.20, que ningún proveedor de tarjetas acepta: se usan 9.50, se cobran **0.50** y quedan 0.30 (`PLANS.MIN_PRORATED_CHARGE`).
 - **Paga una sola vez.** Dos transferencias de 2.00 abiertas con el mismo saldo de 5.00 (el plan cuesta 7.00): la primera que se aprueba renueva el plan; la segunda, sin ese saldo, no paga otro mes, así que sus 2.00 vuelven a ser saldo.
 - **Va con el dueño**: otro plan, un plan que terminó y se compra otra vez meses después, un plan de regalo.
-- **Dos monedas nunca se suman.** El saldo en otra moneda sigue siendo del dueño y vuelve cuando compra en esa moneda.
+- **Dos monedas nunca se suman.** El saldo en otra moneda (de antes de que el proyecto cambiara `PAYMENTS.CURRENCY`, ver [3.17](#317-una-sola-moneda-para-todo-el-proyecto)) sigue siendo del dueño y vuelve cuando compra en esa moneda.
 - Lo que queda de un plan que otra **compra** reemplaza pasa a saldo para el siguiente cobro. Para usarlo en el mismo cobro, cambia el plan (`POST /me/subscription/change`).
 - Con saldo (igual que con un cupón) **renueva Tenshi, no el proveedor**: la suscripción de Stripe o PayPal siempre cobra su precio completo.
 
@@ -1078,6 +1078,23 @@ export const matchesModule = defineModule({
 El inglés es obligatorio y es lo que lee un idioma sin su texto. `group` lo pone en otro grupo (`company`, `connections`, `files`, `ai`, `app`, o uno tuyo) y `available: () => boolean` dice cuándo cuenta. Una declaración mal hecha detiene el arranque y dice el nombre del módulo. `GET /plans`, `GET /me/subscription` y `GET /me/usage` traen los mismos nombres (`feature_names`, y `name` en cada límite y crédito).
 
 > **¿Cuál elijo?** Una **función** cuando un plan la tiene o no la tiene (reportes, tu propio dominio). Un **límite** cuando todos los planes lo tienen y los grandes tienen más (personas, exportaciones). Un **tipo de créditos** cuando cada uso te cuesta plata y quieres vender más (IA, SMS).
+
+### 3.17 Una sola moneda para todo el proyecto
+
+Cada precio de un plan, paquete de créditos y cupón con monto está en **una sola moneda**, la del proyecto: `PAYMENTS.CURRENCY`, dólares estadounidenses (`USD`) por defecto. Los formularios de la plataforma la muestran como texto y nunca ofrecen otra: `GET /app/capabilities` le dice a la web cuál es (`billing.currency`).
+
+- **Un cliente paga con cualquier tarjeta.** Un cliente en Costa Rica tiene una tarjeta en colones: el proveedor cobra 7,00 dólares y el banco del cliente los pasa a colones en su estado de cuenta. Es la forma de cobrar de un SaaS que vende en muchos países: GitHub, por ejemplo, cobra en dólares en todas partes.
+- **Los precios en la plata de cada cliente son un ajuste del proveedor, no de Tenshi.** Algunos proveedores pueden mostrar el precio en la moneda local y convertir por debajo, por ejemplo el [Adaptive Pricing](https://docs.stripe.com/payments/checkout/adaptive-pricing) de Stripe. Lo activas en el proveedor: Tenshi sigue cobrando y contando en su única moneda.
+- **La API.** `currency` puede faltar en `POST /plan_price/add`, `PUT /plan_price/edit`, `POST /credit_pack/add` y `POST /coupon/add` (un cupón de monto): es la del proyecto. El mismo código en mayúsculas o minúsculas se acepta. Otra se rechaza con `400`, un mensaje que dice por qué y `data.errors` `[{ "field": "currency", "code": "invalid", "params": { "currency": "USD" } }]`. Las respuestas siguen trayendo su `currency`.
+- **Cambiarla.** `PAYMENTS.CURRENCY` se lee en vivo. Lo que se vendió antes sigue en su moneda (nada se convierte): sus suscripciones se renuevan en ella y el saldo de un dueño en cada moneda queda aparte ([3.15](#315-el-dinero-cuadra-siempre-21v)). Los precios, paquetes y cupones nuevos van en la nueva, así que elígela antes de vender.
+
+```bash
+curl -X POST http://localhost:3000/plan_price/add -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -d '{ "plan_id": 140, "amount": 700, "interval": "month" }'
+# "currency": "USD" en la respuesta: 700 = 7,00 dólares al mes
+```
+
+> **¿Cuál elijo?** Deja `USD` cuando tus clientes están en varios países, o cuando todavía no lo sabes: es lo que ya pagan por otros programas. Elige tu moneda local (`CRC`, `MXN`, `EUR`…) solo cuando todos tus clientes pagan en ella, por ejemplo un SaaS para los comercios de un país con un proveedor de ese país.
 
 ## 4. Por qué se hizo así
 

@@ -31,7 +31,8 @@ file, `plans.json`. The guide is section 4 of `docs/en/SAAS-MODELS.md`; a comple
    - **The card at the end or at the start of the trial?** `end` while the product is new; `start` when a trial costs you money
      (`PLANS.TRIAL_PAYMENT_METHOD`).
    - **How many plans, the price and the currency?** One free and one paid by month are enough to start; a yearly price at ten
-     months is the usual discount.
+     months is the usual discount. The whole project charges in one currency (`PAYMENTS.CURRENCY`, `USD` by default): keep `USD`
+     when the customers are in several countries (their bank converts it); a local currency only when every customer pays in it.
    - **Does something cost you money each time** (AI, SMS, a data search)? Then credits, as Midjourney: the module `credits`,
      `credits` in the plans, `credit_packs` and `credit_actions`. If not, a limit of the plan is simpler.
    - **A discount?** A coupon for a campaign. A plan given for free to a partner is a **complimentary plan**: the platform gives it

@@ -254,7 +254,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
                 config.PLANS.TRIAL_PAYMENT_METHOD = mode;
                 resetCapabilitiesCacheForTests();
                 const caps = await api().get('/app/capabilities').set('x-api-key', apiKey);
-                expect(caps.body.data.billing).toEqual({ timezone: config.PLANS.TIMEZONE, trial_payment_method: mode, renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: [...CANCEL_REASONS],
+                expect(caps.body.data.billing).toEqual({ currency: config.PAYMENTS.CURRENCY, timezone: config.PLANS.TIMEZONE, trial_payment_method: mode, renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: [...CANCEL_REASONS],
                     proof_max_bytes: Math.round(config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024), proof_types: [...PROOF_CONTENT_TYPES], payment_methods: true, wallets: [] });
                 fits(caps.body, '/app/capabilities', 'get');
                 const who = mode === 'end' ? 'trialend' : 'trialstart';

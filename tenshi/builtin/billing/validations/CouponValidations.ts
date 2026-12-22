@@ -1,4 +1,4 @@
-import { isCurrencyCode, isMinorAmount } from "@TenshiJS/payments/Money";
+import { isMinorAmount, sentCurrency } from "@TenshiJS/payments/Money";
 import { PLAN_CODE } from "@TenshiJS/billing/Plans";
 import { BillingRuleError } from "@TenshiJS/builtin/billing/validations/PlanValidations";
 import { invalidFactory } from "@TenshiJS/errors/FieldErrors";
@@ -60,9 +60,8 @@ export function parseCouponBody(body: any, creating: boolean): CouponInput {
         } else {
             if (body?.amount_off === undefined || body?.amount_off === null) throw invalid("amount_off", "required", "amount_off is required: a positive whole number of minor units (500 = 5.00)");
             if (!isMinorAmount(body?.amount_off) || body.amount_off <= 0) throw invalid("amount_off", "invalid", "amount_off is required: a positive whole number of minor units (500 = 5.00)");
-            const currency = typeof body?.currency === "string" ? body.currency.trim().toUpperCase() : "";
-            if (currency === "") throw invalid("currency", "required", "currency is required for an amount coupon (ISO 4217, such as USD)");
-            if (!isCurrencyCode(currency)) throw invalid("currency", "format", "currency is required for an amount coupon (ISO 4217, such as USD)");
+            // The amount is of the currency of the project (currency may be left out)
+            const currency = sentCurrency(body?.currency, (code, message, params) => invalid("currency", code, message, params));
             Object.assign(input, { amount_off: body.amount_off, currency, percent_off: null });
         }
         const duration = body?.duration ?? "once";

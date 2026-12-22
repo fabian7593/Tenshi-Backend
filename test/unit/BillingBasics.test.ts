@@ -141,13 +141,18 @@ describe('plans of the database (B1, through the catalog)', () => {
     it('an old PLANS.CATALOG: names every mistake of a plan before importing it', () => {
         expect(problemsOfLegacyPlan('Bad Code', { PRICE: 6.99, CURRENCY: 'dollars', INTERVAL: 'week', TRIAL_DAYS: -1, LIMITS: { a: 1.5 } })).toHaveLength(6);
         for (const [code, plan] of Object.entries(samplePlans({ multiTenant: true, subAccounts: true }))) expect(problemsOfLegacyPlan(code, plan)).toEqual([]);
+        // One currency for the whole project (PAYMENTS.CURRENCY, USD in the test file): the same in any case, or none, is fine
+        expect(problemsOfLegacyPlan('pro', { PRICE: 700, CURRENCY: 'usd' })).toEqual([]);
+        expect(problemsOfLegacyPlan('pro', { PRICE: 700, CURRENCY: 'EUR' })).toEqual(['PLANS.CATALOG.pro.CURRENCY must be USD, the currency of the whole project (PAYMENTS.CURRENCY), or be left out']);
     });
 
     it('the sample plans: neutral metrics, seats only in multi-tenant mode and the plan agency only with the agency shape', () => {
         const single = samplePlans({ multiTenant: false, subAccounts: false });
         expect(Object.keys(single)).toEqual(['free', 'pro']);
         expect(single.free.LIMITS).toEqual({ exports_per_month: 5 });
-        expect(single.pro).toEqual(expect.objectContaining({ PRICE: 700, CURRENCY: 'USD', INTERVAL: 'month', FEATURES: ['branding'], LIMITS: { exports_per_month: 100 } }));
+        expect(single.pro).toEqual(expect.objectContaining({ PRICE: 700, INTERVAL: 'month', FEATURES: ['branding'], LIMITS: { exports_per_month: 100 } }));
+        // Their prices take the currency of the project when they are written
+        expect(single.pro).not.toHaveProperty('CURRENCY');
         const multi = samplePlans({ multiTenant: true, subAccounts: false });
         expect(Object.keys(multi)).toEqual(['free', 'pro']);
         expect(multi.free.LIMITS).toEqual({ members: 2, exports_per_month: 5 });

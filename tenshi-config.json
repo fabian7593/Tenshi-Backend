@@ -482,7 +482,7 @@
         "MIN_PRORATED_CHARGE": { "DEFAULT": 50 }
     },
     "PAYMENTS": {
-        "DEFAULT_CURRENCY": "USD",
+        "CURRENCY": "USD",
         "DEFAULT_PROVIDER": "fake",
         "RETURN_URL": "http://localhost:3001/billing/return",
         "CANCEL_URL": "http://localhost:3001/billing/plans?canceled=1",

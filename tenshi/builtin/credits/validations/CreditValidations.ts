@@ -5,7 +5,8 @@ import type { AutoPayMode } from "@TenshiJS/entity/CreditAutoPay";
 import { CreditOwner, organizationOwner, userOwner } from "@TenshiJS/credits/CreditOwner";
 import { CREDIT_ACTION_TEXTS } from "@TenshiJS/credits/CreditActions";
 import { TranslatedField, TranslationsChange, translationsChange, translationsMessage } from "@TenshiJS/i18n/Translations";
-import { isCurrencyCode, isMinorAmount } from "@TenshiJS/payments/Money";
+import { isMinorAmount, sentCurrency } from "@TenshiJS/payments/Money";
+import { fieldError } from "@TenshiJS/errors/FieldErrors";
 
 /*
     The bodies of the routes of the credits, checked field by field: a wrong field is a
@@ -66,7 +67,8 @@ function bodyOf(body: unknown): Record<string, unknown> {
 }
 
 /**
- * The body of a pack. Creating: name, credits, price (minor units) and currency are required.
+ * The body of a pack. Creating: name, credits and price (minor units) are required; currency may be left out (a pack is always in the
+ * currency of the project).
  * Editing: name, translations, is_active and sort_order only; what was sold (credits, price, currency) never
  * changes (in_use: deactivate the pack and create another one).
  */
@@ -81,7 +83,7 @@ export function parsePackBody(body: unknown, creating: boolean): PackInput {
         translations: translationsOf(source, CREDIT_PACK_TEXTS),
         credits: field(source, "credits", isPositive, "a positive whole number", creating),
         price: field(source, "price", isPositive, "a positive whole number of minor units (700 = 7.00)", creating),
-        currency: field(source, "currency", isCurrencyCode, "an ISO 4217 code such as USD", creating),
+        currency: creating ? sentCurrency(source.currency, (code, message, params) => new CreditError("invalid", message).withFields(fieldError("currency", code, params))) : undefined,
         is_active: field(source, "is_active", (value) => typeof value === "boolean", "true or false", false),
         sort_order: field(source, "sort_order", Number.isInteger, "a whole number", false),
     });

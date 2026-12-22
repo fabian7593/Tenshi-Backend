@@ -61,7 +61,8 @@ export interface Capabilities {
         sub_account_billing: "parent" | "each";
     };
     /**
-     * What a web needs to build the billing screens (null when the module billing is off): timezone is the live PLANS.TIMEZONE, the one the
+     * What a web needs to build the billing screens (null when the module billing is off): currency is the live PAYMENTS.CURRENCY, the one
+     * currency of every plan price, pack of credits and amount coupon; timezone is the live PLANS.TIMEZONE, the one the
      * emails and the receipts write their dates with; trial_payment_method is the live
      * PLANS.TRIAL_PAYMENT_METHOD, "end" (the trial starts with no card) or "start" (the checkout saves a card first); renewal_notice_days is
      * PLANS.RENEWAL_NOTICE_DAYS (0 = no notice to pay the next period); paypal_renewal is PAYMENTS.PROVIDERS.PAYPAL.RENEWAL ("manual" or
@@ -70,6 +71,8 @@ export interface Capabilities {
  * the receipt of a manual payment (PAYMENTS.PROOF_MAX_MB, live), so the web checks the file before it uploads it.
      */
     billing: {
+        /** The one currency of the project (PAYMENTS.CURRENCY, ISO 4217): the forms of the admin show it and never offer another one */
+        currency: string;
         /** The time zone of the billing dates (PLANS.TIMEZONE, an IANA name): a web writes them with it, not with the one of its server */
         timezone: string;
         trial_payment_method: "end" | "start"; renewal_notice_days: number; paypal_renewal: "manual" | "automatic" | null; cancel_reasons: string[];
@@ -145,6 +148,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             sub_account_billing: config.TENANCY.SUB_ACCOUNT_BILLING === "each" ? "each" : "parent",
         },
         billing: isModuleActive("billing") ? {
+            currency: config.PAYMENTS.CURRENCY,
             timezone: config.PLANS.TIMEZONE,
             trial_payment_method: config.PLANS.TRIAL_PAYMENT_METHOD,
             renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS,

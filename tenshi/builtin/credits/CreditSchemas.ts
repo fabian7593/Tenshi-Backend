@@ -241,13 +241,13 @@ const PACK_FIELDS = {
     translations: translationsBody(CREDIT_PACK_TEXTS),
     credits: { type: "integer", minimum: 1, description: "How many credits the pack gives" },
     price: { type: "integer", minimum: 1, description: "Minor units of the currency (700 = 7.00), never a decimal number" },
-    currency: { type: "string", pattern: "^[A-Za-z]{3}$", description: "ISO 4217 such as USD (any case; kept upper case)" },
+    currency: { type: "string", pattern: "^[A-Za-z]{3}$", description: "Optional: the currency of the project (PAYMENTS.CURRENCY) when left out. Any case; another currency is refused with 400" },
     is_active: { type: "boolean", default: true, description: "false takes it off sale without deleting it" },
     sort_order: { type: "integer", description: "Smaller numbers show first" },
 };
 
 /** POST /credit_pack/add (admin). */
-export const CREDIT_PACK_CREATE_BODY = { type: "object", required: ["name", "credits", "price", "currency"], properties: PACK_FIELDS };
+export const CREDIT_PACK_CREATE_BODY = { type: "object", required: ["name", "credits", "price"], properties: PACK_FIELDS };
 
 /** PUT /credit_pack/edit (admin): what it sells (credits, price, currency) never changes: a pack may be sold already. */
 export const CREDIT_PACK_EDIT_BODY = {

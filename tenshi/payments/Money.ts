@@ -1,3 +1,4 @@
+import ConfigManager from "tenshi/config/ConfigManager";
 import { PaymentError } from "tenshi/payments/PaymentErrors";
 
 /*
@@ -64,4 +65,27 @@ export function fromDecimalString(value: string, currency: string): number {
 /** A text for people: "7.00 USD". */
 export function formatAmount(amount: number, currency: string): string {
     return `${toDecimalString(amount, currency)} ${currency}`;
+}
+
+/** The one currency of the project (PAYMENTS.CURRENCY, read live): every plan price, pack of credits and amount coupon is in it. */
+export function projectCurrency(): string {
+    return ConfigManager.getInstance().getConfig().PAYMENTS.CURRENCY;
+}
+
+/** Why sentCurrency refused a currency: "format" (not a code of three letters) or "invalid" (another currency than the one of the project). */
+export type CurrencyRefusal = (code: "format" | "invalid", message: string, params: { currency: string }) => Error;
+
+/**
+ * The currency of a plan price, a pack of credits or an amount coupon from a body. Not sent (or empty) is the currency of the project; a code
+ * in any case is kept upper case. Another currency is refused with [refuse] (the error of the module), whose params say the one of the project.
+ */
+export function sentCurrency(value: unknown, refuse: CurrencyRefusal): string {
+    const currency = projectCurrency();
+    if (value === undefined || value === null || (typeof value === "string" && value.trim() === "")) return currency;
+    const sent = typeof value === "string" ? value.trim().toUpperCase() : "";
+    if (!isCurrencyCode(sent)) throw refuse("format", `currency must be ${currency}, the currency of the whole project (or leave it out)`, { currency });
+    if (sent !== currency) {
+        throw refuse("invalid", `currency must be ${currency}: the whole project charges in one currency (PAYMENTS.CURRENCY), so leave it out or send ${currency}`, { currency });
+    }
+    return sent;
 }

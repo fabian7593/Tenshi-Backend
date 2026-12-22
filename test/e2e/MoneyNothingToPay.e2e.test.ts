@@ -24,7 +24,7 @@ describeWithDb('e2e: nothing to pay for the next period', () => {
     beforeAll(async () => {
         world = await createMoneyWorld(run, PEOPLE);
         prices.huge = await world.addPrice(await world.addPlan(`money-huge-${run}`, 'Huge'), { amount: 20000 });
-        prices.teamYen = await world.addPrice(world.planIds[0], { amount: 900, currency: 'JPY', per_seat: true });
+        prices.teamYen = await world.inCurrency('JPY', () => world.addPrice(world.planIds[0], { amount: 900, currency: 'JPY', per_seat: true }));
         prices.bigTrial = await world.addPrice(world.planIds[1], { amount: 9000, trial_days: 14 });
         const coupon = await world.api().post('/coupon/add').set(world.as('root')).send({ code, name: 'Always free', discount_type: 'percent', percent_off: 100, duration: 'forever' });
         expect(coupon.status).toBe(200);

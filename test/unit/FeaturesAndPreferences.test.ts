@@ -163,7 +163,7 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(DEFAULT_MIN_PRORATED_CHARGE).toEqual(expect.objectContaining({ DEFAULT: 50, MXN: 1000, AED: 200 }));
         // Not on the page of Stripe: 300 colones and 2,000 pesos, about half a dollar (2.1r.2)
         expect(DEFAULT_MIN_PRORATED_CHARGE).toEqual(expect.objectContaining({ CRC: 30000, COP: 200000 }));
-        expect(old.PAYMENTS).toEqual(expect.objectContaining({ PROVIDERS: {}, DEFAULT_CURRENCY: 'USD', ALLOW_TEST_MODE: false }));
+        expect(old.PAYMENTS).toEqual(expect.objectContaining({ PROVIDERS: {}, CURRENCY: 'USD', ALLOW_TEST_MODE: false }));
         expect(old.HTTP_REQUEST.REQUEST_WITHOUT_JWT).toEqual(expect.arrayContaining(['/plans', '/payments/webhooks/:provider']));
         expect(old.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY).toContain('/payments/webhooks/:provider');
     });
@@ -177,7 +177,7 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
             PREFERENCES: { LANGUAGES: [], THEMES: [] },
             PLANS: { CATALOG: { pro: { PRICE: '700' } }, GRACE_DAYS: '5', DOWNGRADE_AT_PERIOD_END: 'false', TIMEZONE: 'Mars/Olympus',
                      MIN_PRORATED_CHARGE: { default: 0, crc: '45000', MXN: -5, dollars: 10, GBP: 30.9 } },
-            MODULES: { payments: true }, PAYMENTS: { DEFAULT_PROVIDER: ' FAKE ', DEFAULT_CURRENCY: 'crc', PROVIDERS: { stripe: { ENABLED: 1, SECRET_KEY: 'k' } } },
+            MODULES: { payments: true }, PAYMENTS: { DEFAULT_PROVIDER: ' FAKE ', CURRENCY: 'crc', PROVIDERS: { stripe: { ENABLED: 1, SECRET_KEY: 'k' } } },
         });
         expect(config2.QUEUE).toEqual(expect.objectContaining({ CONCURRENCY: 50, POLL_INTERVAL_MS: 50, LEASE_SECONDS: 5 }));
         expect(config2.WEBHOOKS.BLOCK_PRIVATE_NETWORKS).toBe(false);
@@ -193,7 +193,7 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(config2.PLANS).toEqual({ GRACE_DAYS: 5, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: false, EXPIRY_NOTICE_DAYS: 7, AUTO_RENEWAL_NOTICE_DAYS: 15, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7,
             // What the project says goes over the built-in minimums; what is not a currency or an amount is left out
             MIN_PRORATED_CHARGE: { ...DEFAULT_MIN_PRORATED_CHARGE, DEFAULT: 0, CRC: 45000, GBP: 30 } });
-        expect(config2.PAYMENTS).toEqual(expect.objectContaining({ DEFAULT_PROVIDER: 'fake', DEFAULT_CURRENCY: 'CRC' }));
+        expect(config2.PAYMENTS).toEqual(expect.objectContaining({ DEFAULT_PROVIDER: 'fake', CURRENCY: 'CRC' }));
         expect(config2.MODULES.payments).toBe(true);
         expect(config2.PAYMENTS).not.toHaveProperty('ENABLED');
         expect(config2.PAYMENTS.PROVIDERS.STRIPE.ENABLED).toBe(true);

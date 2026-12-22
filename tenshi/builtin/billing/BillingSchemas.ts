@@ -145,7 +145,7 @@ const PRICE_BODY_FIELDS = {
     type: { type: "string", enum: PRICE_TYPES, default: "recurring", description: "recurring renews each period; prepaid pays period_count periods at once; lifetime is one payment" },
     amount: { type: "integer", minimum: 1, description: `Minor units of the currency (700 = 7.00), never a decimal number. With per_seat true: of one person, at most ${MAX_SEAT_AMOUNT}` },
     per_seat: { type: "boolean", default: false, description: "true: the amount is per person and period (amount x seats is charged). Only in multi-tenant mode with TENANCY.SEATS on, and never for a lifetime price. Added in 2.1r" },
-    currency: text("ISO 4217 such as USD or CRC (any case; kept upper case)"),
+    currency: text("Optional: the currency of the project (PAYMENTS.CURRENCY, in GET /app/capabilities as billing.currency) when left out. Any case; another currency is refused with 400"),
     interval: { type: "string", enum: INTERVALS, description: "Required for recurring and prepaid; a lifetime price has none" },
     interval_count: { type: "integer", minimum: 1, maximum: 366, default: 1, description: "Every how many intervals it renews" },
     period_count: { type: "integer", minimum: 1, maximum: 1200, description: "Required for a prepaid price: how many periods one payment covers" },
@@ -156,12 +156,12 @@ const PRICE_BODY_FIELDS = {
 
 /** The body of POST /plan_price/add (admin). */
 export const PRICE_CREATE_BODY = {
-    type: "object", required: ["plan_id", "amount", "currency"],
+    type: "object", required: ["plan_id", "amount"],
     properties: { plan_id: integer("The plan of the price"), ...PRICE_BODY_FIELDS },
 };
 
-/** The body of PUT /plan_price/edit (admin; only a price nobody used yet). Every field the route reads is checked again, so send amount and currency too. */
-export const PRICE_EDIT_BODY = { type: "object", required: ["amount", "currency"], properties: PRICE_BODY_FIELDS };
+/** The body of PUT /plan_price/edit (admin; only a price nobody used yet). Every field the route reads is checked again, so send the amount too. */
+export const PRICE_EDIT_BODY = { type: "object", required: ["amount"], properties: PRICE_BODY_FIELDS };
 
 const COUPON_BODY_FIELDS = {
     name: { type: "string", minLength: 1, maxLength: 150, description: "The name the admin sees" },
@@ -180,7 +180,7 @@ export const COUPON_CREATE_BODY = {
         discount_type: { type: "string", enum: ["percent", "amount"] },
         percent_off: { type: "integer", minimum: 1, maximum: 100, description: "Required for a percent coupon" },
         amount_off: { type: "integer", minimum: 1, description: "Required for an amount coupon: minor units of currency (500 = 5.00)" },
-        currency: text("Required for an amount coupon: ISO 4217 such as USD"),
+        currency: text("Optional for an amount coupon: the currency of the project (PAYMENTS.CURRENCY) when left out; another currency is refused with 400"),
         duration: { type: "string", enum: ["once", "repeating", "forever"], default: "once", description: "For how many charges it discounts" },
         duration_periods: { type: "integer", minimum: 1, maximum: 1200, description: "Required when duration is repeating: how many charges" },
         ...COUPON_BODY_FIELDS,
