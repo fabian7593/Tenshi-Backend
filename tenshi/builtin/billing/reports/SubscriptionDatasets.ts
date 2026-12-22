@@ -1,4 +1,5 @@
 import type { DatasetDefinition } from "@TenshiJS/reports/DatasetDefinition";
+import { planChoices } from "@TenshiJS/reports/ReportChoices";
 import { User } from "@TenshiJS/entity/User";
 import { Organization } from "@TenshiJS/entity/Organization";
 import { Subscription } from "@TenshiJS/entity/Subscription";
@@ -10,7 +11,7 @@ export const SUBSCRIPTION_DATASETS: DatasetDefinition[] = [
         label: "Subscriptions", description: "Who has or had each plan, its state, and when it began and ended", date: "created",
         relations: [{ name: "user", entity: User, on: "user_id" }, { name: "company", entity: Organization, on: "tenant_id" }],
         fields: [
-            { name: "plan", label: "Plan", type: "text", column: "plan_code" },
+            { name: "plan", label: "Plan", type: "choice", column: "plan_code", choices: planChoices },
             {
                 name: "status", label: "Status", type: "choice", column: "status",
                 choices: [

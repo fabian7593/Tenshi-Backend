@@ -93,7 +93,7 @@ rutas responden `404`. Los módulos del núcleo están siempre encendidos, diga 
 | `MODULES.embeddings` | Búsqueda por significado | Plataforma › IA › Búsqueda | backend |
 | `MODULES.vector` | Bibliotecas grandes de búsqueda | En ninguna parte (almacenamiento) | backend |
 | `MODULES.semantic` | Respuestas de la IA reutilizadas | En ninguna parte (ahorra créditos) | backend |
-| `MODULES.reports` | Tableros | Espacio de trabajo › Tableros | «reports off» |
+| `MODULES.reports` | Reportes | Espacio de trabajo › Reportes | «reports off» |
 | `MODULES.schedules` | Trabajo que la IA hace sola | Espacio de trabajo › Programado | «schedules off» |
 | `MODULES.uploads` | Subidas e importaciones | La bandeja de subidas; Importar en las listas; Plataforma › Operaciones › Archivos | backend y web |
 | `MODULES.mcp` | Conecta tu IA (Claude Desktop, Cursor…) y las herramientas de IA de los agentes | Cuenta › Conecta tu IA; Empresa › Conecta tu IA (su interruptor); Plataforma › Integraciones › Herramientas de IA | backend y web |

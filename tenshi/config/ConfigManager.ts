@@ -1204,7 +1204,8 @@ export interface AIConfig {
      * Retrieval-augmented generation (module rag): the size of the chunks, how many chunks answer, and
      * the k of the Reciprocal Rank Fusion that merges the keyword and the vector rankings (with the
      * module embeddings on; bigger k = the top positions weigh less). MIN_SIMILARITY (3.1.19, 0 to 1): a hit of the
-     * chat found by meaning needs at least this similarity, so a question about something else reads no sources
+     * chat found by meaning needs at least this similarity, or half of the words of the question in it, so a question
+     * about something else reads no sources
      */
     RAG: { CHUNK_SIZE: number; CHUNK_OVERLAP: number; TOP_K: number; RRF_K: number; REQUIRE_CITATIONS: boolean; MIN_SIMILARITY: number };
     /** The registry of versioned prompts (tenshi/ai/prompts, module prompts) */

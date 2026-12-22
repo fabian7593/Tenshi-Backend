@@ -13,6 +13,7 @@ import { csvFile, sheetNames, xlsxFile } from '@TenshiJS/reports/files/Spreadshe
 import { pptxFile } from '@TenshiJS/reports/files/SlidesFile';
 import { pdfFile } from '@TenshiJS/reports/files/PdfFile';
 import { blocksOf, brandOf, commonRange, rowsFor } from '@TenshiJS/reports/files/ReportDocument';
+import { countryChoices, languageChoices } from '@TenshiJS/reports/ReportChoices';
 import { User } from '@TenshiJS/entity/User';
 import '@TenshiJS/config/ConfigManager';
 
@@ -178,6 +179,30 @@ describe('a query of the reports', () => {
         expect(validateJsonSchema({ dataset: 'users' }, tool)).not.toEqual([]);
         expect(JSON.stringify(tool).length).toBeLessThan(2600);
         expect(describeDatasets([orders])).toContain('state: State (choice; values: paid = Paid, open = Not paid yet)');
+    });
+});
+
+describe('a column that keeps a code people know by a name', () => {
+    const person = (language: 'es' | 'en') => ({ userId: 'u', role: null, isAdmin: true, organizationId: null, language });
+
+    it('is a list of names: the countries, in the language of the person', async () => {
+        const list = await countryChoices(person('es'));
+        expect(list).toHaveLength(250);
+        expect(list).toContainEqual({ value: 'DE', label: 'Alemania' });
+        expect(list.some(choice => ['EU', 'XX', 'SU', 'ZZ'].includes(choice.value) || choice.label === choice.value)).toBe(false);
+        expect((await languageChoices()).map(choice => choice.label)).toContain('Español');
+    });
+
+    it('is found by its name or its code, is not written whole to a model, and a word of the question is not a country', async () => {
+        const country = { name: 'country', label: 'País', type: 'choice', choices: await countryChoices(person('es')), sensitive: false, definition: {} as any } as DatasetView['fields'][number];
+        const accounts = { ...orders, name: 'accounts', label: 'Cuentas', fields: [...orders.fields, country] };
+        for (const value of ['Costa Rica', 'costa rica', 'CR']) {
+            expect(readReportQuery({ dataset: 'accounts', measures: ['count'], filters: [{ field: 'country', op: 'is', value }] }, [accounts], 1000).filters[0].value).toBe('CR');
+        }
+        expect(JSON.stringify(reportQuerySchema([accounts]))).not.toContain('country:');
+        expect(describeDatasets([accounts])).toContain('country: País (choice; values: the name or the code, like AF = Afganistán)');
+        expect(valuesNamed('¿Cuál es el país de cada cuenta?', [accounts])).toEqual([]);
+        expect(valuesNamed('Cuentas de Costa Rica', [accounts])).toEqual(['accounts has "country:CR" (Costa Rica)']);
     });
 });
 
@@ -373,6 +398,16 @@ describe('the files of the reports', () => {
                 }
             }
         }
+    });
+
+    it('draw one date alone as a column: a line needs two', () => {
+        const box = { x: 50, y: 100, w: 495, h: 190 };
+        const alone = { ...byMonth, rows: byMonth.rows.slice(0, 1) };
+        const color = mainColor(null);
+        const drawn = (result: ReportResult) => (chartShapes(result, box, (row, index) => valueText(result, row, index, 'en'), 'en', null) ?? []).filter(shape => shape.kind === 'rect' && shape.color === color);
+        expect(alone.chart).toBe('line');
+        expect(drawn(alone)).toHaveLength(1);
+        expect(drawn(byMonth)).toHaveLength(0);
     });
 
     it('keep the last rows of a long period, and the first ones of anything else', () => {

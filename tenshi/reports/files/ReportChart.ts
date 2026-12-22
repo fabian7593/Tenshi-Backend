@@ -212,7 +212,8 @@ function timeShapes(result: ReportResult, box: Box, write: ValueWriter, language
         const x = Math.min(Math.max(box.x, xOf(index) - width / 2), box.x + box.w - width);
         shapes.push({ kind: "text", x, y: plot.y + plot.h + 4, w: width, text: labels[index], size: 8, color: MUTED, align: "center" });
     }
-    if (result.chart === "bar") {
+    // One date alone has no line: a dot in the air says nothing, a column does (the same choice as the page)
+    if (result.chart === "bar" || (dates.length === 1 && shown.length === 1)) {
         const thick = Math.min(22, Math.max(1, slot - 2));
         dates.forEach((date, index) => {
             const value = shown[0][1].values.get(date) ?? 0;

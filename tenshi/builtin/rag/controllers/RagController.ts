@@ -10,6 +10,7 @@ import { sendFileOf, textViewOf } from "@TenshiJS/ai/rag/RagFiles";
 import { RagError, ragService } from "@TenshiJS/ai/rag/RagService";
 import { assertManagesSources, canDownloadSources, sharingAgencyOfRequest, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess";
 import { assertSourceRoom, sourceLimitsOf } from "@TenshiJS/ai/rag/RagLimits";
+import { languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { RAG_RULES } from "@TenshiJS/builtin/rag/utils/RagErrorRules";
@@ -222,7 +223,7 @@ export default class RagController extends ActionController {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ viewer, httpExec }) => {
             const input = readQueryInput(reqHandler.getRequest().body, "question", config.AI);
             const answer = await ragService().ask({ space: spaceOf(viewer), collection: input.collection }, input.text,
-                { purpose: "rag:ask", userId: viewer.userId }, input.k ?? config.AI.RAG.TOP_K, await agencyOfRequest());
+                { purpose: "rag:ask", userId: viewer.userId, language: await languageOfUser(viewer.userId) }, input.k ?? config.AI.RAG.TOP_K, await agencyOfRequest());
             return httpExec.successAction(answerToResponse(answer), ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }

@@ -6,7 +6,7 @@ import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
 import { resetAI } from '@TenshiJS/ai/AI';
 import { AiUsage } from '@TenshiJS/ai/entities';
 import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
-import { NOTHING_FOUND_ANSWER, RAG_INGEST_JOB, RagService, registerRagIngestJob } from '@TenshiJS/ai/rag/RagService';
+import { RAG_INGEST_JOB, RagService, registerRagIngestJob } from '@TenshiJS/ai/rag/RagService';
 import { RAG_CHUNK_SOURCE, ragChunkSource, RagDocumentRepository } from '@TenshiJS/ai/rag/RagRepository';
 import { ragFulltextHealth, rebuildRagFulltext } from '@TenshiJS/ai/rag/RagMaintenance';
 import { RagDocument } from '@TenshiJS/entity/RagDocument';
@@ -189,6 +189,8 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
             expect(found.hits.every(hit => !hit.source.includes('bob'))).toBe(true);
             expect((await rag.search(alice, 'courier zx9000', 3, context)).hits.map(hit => hit.source)).toEqual(['shipping']);
             expect((await rag.search(bob, 'refund', 3, context)).hits.map(hit => hit.source)).toEqual(['refunds-of-bob']);
+            // The singular finds the plural, and the plural the singular: "customer" is in "Customers", "offices" in "Office"
+            expect((await rag.search(alice, 'customer offices', 3, context)).hits.map(hit => hit.source).sort()).toEqual(['office', 'refunds']);
             // No search terms (only stopwords and short words): nothing, without a query
             expect((await rag.search(alice, 'the and of', 3, context)).hits).toEqual([]);
 
@@ -199,7 +201,7 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
             expect(answer.citations).toEqual([expect.objectContaining({ n: 1, source: 'refunds', documentId: queued.document.id, chunkIndex: 0 })]);
             expect(answer.citations[0].excerpt).toContain('Refund policy');
             const nothing = await rag.ask(alice, 'parking lot', context);
-            expect(nothing).toEqual(expect.objectContaining({ answer: NOTHING_FOUND_ANSWER, grounded: false, hits: [], model: '' }));
+            expect(nothing).toEqual(expect.objectContaining({ answer: 'I could not find anything about that in the documents.', grounded: false, hits: [], model: '' }));
         } finally {
             config.MODULES.embeddings = true;
         }
@@ -234,6 +236,8 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
         const deleted = await documentOf(first.document.id);
         expect(Boolean(deleted.is_deleted)).toBe(true);
         expect(deleted.chunk_count).toBe(0);
+        // "It cannot be undone": its text does not stay behind
+        expect(deleted.content).toBe('');
         expect(await chunksOf(first.document.id)).toEqual([]);
         await expect(rag.remove(bob.space, first.document.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
         await expect(rag.get(alice.space, first.document.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });

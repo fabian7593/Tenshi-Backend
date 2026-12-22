@@ -35,7 +35,7 @@ export { useCreditMeter, currentCreditMeter, worstCaseInputTokens } from "tenshi
 export type { IAICreditMeter, AICreditHold, AICallEstimate, AICallOutcome, AICreditBalance } from "tenshi/ai/usage/CreditMeter";
 
 export { chunkText } from "tenshi/ai/rag/TextChunker";
-export { RagService, ragService, RagError, NOTHING_FOUND_ANSWER, UNCONFIRMED_ANSWER } from "tenshi/ai/rag/RagService";
+export { RagService, ragService, RagError } from "tenshi/ai/rag/RagService";
 export type { RagAnswer, RagCitation, RagSearchResult, IngestInput, IngestResult } from "tenshi/ai/rag/RagService";
 export type { RagHit, RagScope, RagSearchMode } from "tenshi/ai/rag/RagTypes";
 export { reciprocalRankFusion, keywordTerms, cosineSimilarity } from "tenshi/ai/rag/Retrieval";

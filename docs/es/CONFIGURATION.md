@@ -739,7 +739,7 @@ Por ejemplo, el tope de créditos de un agente es `"AI": { "AGENTS": { "DEFAULT_
 | `AI.RAG.TOP_K` | entero | `4` | live | — | Fragmentos que se usan para responder. |
 | `AI.RAG.RRF_K` | número | `60` | live | — | La `k` de Reciprocal Rank Fusion, que mezcla los rankings por palabras clave y por vectores (una `k` mayor = las primeras posiciones pesan menos). Se usa cuando `MODULES.embeddings` está encendido. |
 | `AI.RAG.REQUIRE_CITATIONS` | booleano | `true` | live | — | Una respuesta sin cita no se da como un hecho. |
-| `AI.RAG.MIN_SIMILARITY` | número 0–1 | `0.35` | live | — | 3.1.19: en el chat, un fragmento encontrado por significado necesita al menos esta similitud, así una pregunta sobre otra cosa no lee fuentes ni suma tokens. Una búsqueda solo por palabras (sin el módulo `embeddings`) se queda con lo que encuentra. `0` se queda con todo. |
+| `AI.RAG.MIN_SIMILARITY` | número 0–1 | `0.35` | live | — | 3.1.19: en el chat, un fragmento encontrado por significado necesita al menos esta similitud, o tener al menos la mitad de las palabras de la pregunta, así una pregunta sobre otra cosa no lee fuentes ni suma tokens. Una búsqueda solo por palabras (sin el módulo `embeddings`) se queda con lo que encuentra. `0` se queda con todo. |
 
 `AI.RAG.HYBRID` se eliminó: la búsqueda es híbrida siempre que el módulo `embeddings` esté encendido, y por palabras clave
 en caso contrario (mira [Embeddings, RAG y coincidencia semántica](modules/embeddings-and-rag.md)).
@@ -1201,7 +1201,7 @@ Los nombres de los proveedores van en mayúsculas (`stripe` se convierte en `STR
 
 ### REPORTS
 
-Mira [Reportes y tableros](modules/reports.md). El módulo `reports` está apagado si el archivo no lo nombra.
+Mira [Reportes](modules/reports.md). El módulo `reports` está apagado si el archivo no lo nombra.
 
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
 |-------|------|-------------|----------|----------|----------|
@@ -1209,9 +1209,9 @@ Mira [Reportes y tableros](modules/reports.md). El módulo `reports` está apaga
 | `REPORTS.MAX_ROWS` | número | `1000` | live | — | Cuántas filas trae como máximo una respuesta en la pantalla (5000 como tope). Una con más dice `truncated`. |
 | `REPORTS.MAX_EXPORT_ROWS` | número | `10000` | live | — | Cuántas filas trae como máximo un archivo (nunca menos que `MAX_ROWS`, 100000 como tope). |
 | `REPORTS.TIMEOUT_MS` | número | `8000` | live | — | Pasado este tiempo la base de datos detiene la consulta y la ruta responde `503` (`report_too_slow`). De 500 a 60000. |
-| `REPORTS.MAX_WIDGETS` | número | `20` | live | — | Cuántos gráficos tiene como máximo un tablero (50 como tope). |
-| `REPORTS.MAX_PERSON`, `REPORTS.MAX_COMPANY` | número | `30`, `50` | live | — | Cuántos tableros guardan como máximo una persona y una empresa; uno más responde `409` (`too_many_dashboards`). |
-| `REPORTS.TEMPLATES` | lista | `["team", "ai-usage", "platform"]` | live | — | Los tableros de Tenshi que están encendidos. `[]`: solo los de tu aplicación (`registerDashboard`). |
+| `REPORTS.MAX_WIDGETS` | número | `20` | live | — | Cuántos gráficos tiene como máximo un reporte (50 como tope). |
+| `REPORTS.MAX_PERSON`, `REPORTS.MAX_COMPANY` | número | `30`, `50` | live | — | Cuántos reportes guardan como máximo una persona y una empresa; uno más responde `409` (`too_many_dashboards`). |
+| `REPORTS.TEMPLATES` | lista | `["team", "ai-usage", "platform"]` | live | — | Los reportes de Tenshi que están encendidos. `[]`: solo los de tu aplicación (`registerDashboard`). |
 | `REPORTS.RATE_LIMIT.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS` | true / false, número | `true`, `120`, `60` | live | — | Las peticiones a los datos que puede hacer una persona en ese tiempo. |
 
 Las preguntas en palabras son una pieza de la IA: `AI.FEATURES.REPORTS` y, por plan, `AI.PLAN_FEATURES` (`"reports"`).
@@ -1225,7 +1225,7 @@ Mira [Programados](modules/schedules.md). El módulo `schedules` está apagado s
 | `SCHEDULES.MAX_PERSON` | número | `20` | live | — | 3.1.26: cuántos programados tiene como máximo una persona en una empresa (200 como tope); uno más responde `409` (`too_many_schedules`). |
 | `SCHEDULES.LATE_HOURS` | número | `12` | live | — | Una hora que pasó con el servidor detenido corre cuando vuelve, solo dentro de estas horas; pasadas, se salta (`late`). |
 | `SCHEDULES.MAX_FAILURES` | número | `3` | live | — | Después de tantas fallas seguidas el programado se apaga solo y la persona recibe un aviso. |
-| `SCHEDULES.EMAIL_FILES` | true / false | `true` | live | — | Si un tablero puede ir como archivo en el correo. `false`: el correo solo trae su enlace. |
+| `SCHEDULES.EMAIL_FILES` | true / false | `true` | live | — | Si un reporte puede ir como archivo en el correo. `false`: el correo solo trae su enlace. |
 | `SCHEDULES.HISTORY_DAYS` | número | `90` | live | — | Los días que se queda el historial; el trabajo diario `tenshi:purge-schedule-runs` borra las filas más viejas. `0`: siempre. |
 | `SCHEDULES.RATE_LIMIT.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS` | true / false, número | `true`, `10`, `60` | live | — | Cuántas veces puede tocar una persona «correr ahora» en ese tiempo. |
 

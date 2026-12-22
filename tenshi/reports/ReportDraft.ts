@@ -105,7 +105,8 @@ export function valuesNamed(question: string, datasets: DatasetView[]): string[]
         // "payments by plan" names the field Plan, not the value "A plan" of another one
         const isField = (text: string) => dataset.fields.some(field => wordsOf(text).join(" ") === wordsOf(field.label).join(" "));
         return dataset.fields.flatMap(field => (field.choices ?? [])
-            .filter(choice => names(choice.value) || (names(choice.label) && !isField(choice.label)))
+            // A code of two letters (a country, a language) is a word of the question: "¿cuál es…?" does not ask about Spain
+            .filter(choice => (choice.value.length > 2 && names(choice.value)) || (names(choice.label) && !isField(choice.label)))
             .map(choice => `${dataset.name} has "${field.name}:${choice.value}" (${choice.label})`));
     }).slice(0, 12);
 }

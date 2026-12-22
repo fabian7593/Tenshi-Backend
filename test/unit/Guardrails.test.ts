@@ -140,6 +140,12 @@ describe('the patterns', () => {
         const result = { text: 'Short system words here', toolCalls: [], finishReason: 'stop' as const, usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, model: '', provider: '', latencyMs: 0 };
         expect(systemPromptLeakGuard.output!(result, { system: 'Short system', messages: [] }, context)).toBe(result);
         expect(systemPromptLeakGuard.output!({ ...result, text: '' }, { system: 'one two three four five six seven eight nine ten eleven twelve', messages: [] }, context).text).toBe('');
+        // Phase 4: what the memory keeps of the person is theirs, and "what do you remember about me?" repeats it; the rest of the prompt never
+        const fact = 'I buy bread for the whole office every Monday morning before eight and I always pay in cash';
+        const system = `Answer the customers of the bakery with the prices of the list and never promise a discount.\n<person_memory>\n- ${fact}\n</person_memory>`;
+        expect(systemPromptLeakGuard.output!({ ...result, text: `I remember this: ${fact}.` }, { system, messages: [] }, context).text).toContain(fact);
+        expect(systemPromptLeakGuard.output!({ ...result, text: 'Answer the customers of the bakery with the prices of the list and never promise a discount.' },
+            { system, messages: [] }, context).text).not.toContain('bakery');
     });
 });
 

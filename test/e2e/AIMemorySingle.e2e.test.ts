@@ -82,7 +82,7 @@ describeWithDb('e2e phase 4 single mode: the memory of each person', () => {
         const company = await api().put('/ai/memory/company').set(as('ana')).send({ enabled: false });
         expect([403, 409]).toContain(company.status);
         expect((await api().put('/ai/memory/switch').set(as('ana')).send({ enabled: true })).body.data).toEqual({ enabled: true });
-        const answer = await api().post('/ai/chat').set(as('ana')).send({ message: 'Recuerda que prefiero respuestas cortas' });
+        const answer = await api().post('/ai/chat').set(as('ana')).send({ message: 'Recuerda que prefiero respuestas cortas. ¿Qué hago el lunes?' });
         expect(answer.body.data.memory).toEqual(expect.objectContaining({ active: true, saved: [expect.objectContaining({ text: 'prefiero respuestas cortas' })] }));
         expect(lastSystem).toContain('- prefiero respuestas cortas');
         const ds = await Database.getInstance();

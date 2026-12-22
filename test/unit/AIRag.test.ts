@@ -1,8 +1,10 @@
 import { chunkText } from '@TenshiJS/ai/rag/TextChunker';
 import { extractCitations, GROUNDED_ANSWER_PROMPT, groundedQuestion, withoutMisplacedCitations } from '@TenshiJS/ai/rag/GroundedPrompt';
 import { prompts } from '@TenshiJS/ai/prompts/PromptRegistry';
-import { cosineSimilarity, keywordTerms, reciprocalRankFusion, termCoverage, wordsOf } from '@TenshiJS/ai/rag/Retrieval';
+import { cosineSimilarity, fulltextQuery, hasTheWords, keywordTerms, reciprocalRankFusion, termCoverage, wordsOf } from '@TenshiJS/ai/rag/Retrieval';
 import { RagHit, scopeKeyOf } from '@TenshiJS/ai/rag/RagTypes';
+import { RagService } from '@TenshiJS/ai/rag/RagService';
+import * as EmbedderFactory from '@TenshiJS/embeddings/EmbedderFactory';
 
 /*
     The pure parts of the RAG: the chunker, the search terms, the Reciprocal Rank Fusion and the grounded
@@ -45,8 +47,50 @@ describe('retrieval helpers', () => {
         expect(keywordTerms('What is the refund policy of the shop?')).toEqual(['refund', 'policy', 'shop']);
         expect(keywordTerms('one two three four five', 2)).toEqual(['one', 'two']);
         expect(termCoverage(['refund', 'policy', 'shop'], 'The Refund policy lasts 30 days')).toBeCloseTo(2 / 3);
+        // A long word is also the beginning of another, and its plural is its singular: the FULLTEXT index has no stems
+        expect(fulltextQuery(['pedido', 'entregas', 'hoy', 'pan', 'zx9000'])).toBe('pedido* entrega* hoy pan zx9000*');
         expect(termCoverage([], 'anything')).toBe(0);
         expect(wordsOf(null as any)).toEqual([]);
+    });
+
+    it('tells that a passage has the words of a question: at least half, accents and plurals aside', () => {
+        const prices = 'Pan integral: 1 200 colones. Pan baguette: 900 colones. Queque de chocolate: 8 500 colones.';
+        const opening = 'Horario: lunes a sábado de 6:00 a 18:00; domingo de 7:00 a 12:00.';
+        expect(hasTheWords('¿Cuánto cuesta el pan integral?', prices)).toBe(true);
+        expect(hasTheWords('cuanto cuesta el queque de chocolate', prices)).toBe(true);
+        expect(hasTheWords('¿A qué hora abren los domingos?', opening)).toBe(true);
+        expect(hasTheWords('¿Abren el sabado?', opening)).toBe(true);
+        expect(hasTheWords('How much is the whole bread?', 'Whole bread: 2.40')).toBe(true);
+        // About something else, although a word is there
+        expect(hasTheWords('¿Cómo hago pan en casa con masa madre?', prices)).toBe(false);
+        expect(hasTheWords('¿Quién ganó el partido de ayer?', opening)).toBe(false);
+        // Nothing to look for
+        expect(hasTheWords('¿Cuánto?', prices)).toBe(false);
+        expect(hasTheWords('', prices)).toBe(false);
+    });
+
+    it('a hybrid search keeps what the vectors found similar, and what has the words of the question', async () => {
+        const passage = (chunkId: number, content: string, matchedBy: RagHit['matchedBy'], similarity?: number): RagHit =>
+            ({ ...hit(chunkId, matchedBy, 1 / chunkId), content, ...(similarity === undefined ? {} : { similarity }) });
+        const found = [
+            passage(1, 'Pan integral: 1 200 colones', ['vectors', 'keywords'], 0.21),
+            passage(2, 'Pan integral de centeno: 1 500 colones', ['keywords']),
+            passage(3, 'Nuestra historia empezó en 1998', ['vectors'], 0.3),
+            passage(4, 'El pan se hornea cada mañana', ['keywords']),
+            passage(5, 'Los precios incluyen impuestos', ['vectors'], 0.52),
+        ];
+        const service = new RagService({} as any, {} as any, {} as any, { enqueue: jest.fn() } as any);
+        jest.spyOn(EmbedderFactory, 'isEmbeddingsActive').mockReturnValue(true);
+        jest.spyOn(EmbedderFactory, 'activeEmbedder').mockReturnValue({ modelKey: 'm', embed: async () => [[1, 0]] } as any);
+        jest.spyOn(service as any, 'rank').mockResolvedValue(found);
+        const search = async (minSimilarity: number) => (await service.searchParts([{ scope: { space: 'u-1', collection: 'default' } }], '¿Cuánto cuesta el pan integral?', 10,
+            { purpose: 'test', userId: 'u-1' }, { minSimilarity })).hits.map(item => item.chunkId);
+        try {
+            expect(await search(0.35)).toEqual([1, 2, 5]);
+            expect(await search(0)).toEqual([1, 2, 3, 4, 5]);
+        } finally {
+            jest.restoreAllMocks();
+        }
     });
 
     it('fuses rankings with Reciprocal Rank Fusion: found by both = first, and it says by which searches', () => {

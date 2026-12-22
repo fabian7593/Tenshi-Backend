@@ -1,4 +1,4 @@
-# Programados: tareas y tableros que corren solos
+# Programados: tareas y reportes que corren solos
 
 > **Módulos cubiertos:** `schedules`
 > **Nivel:** intermedio  ·  **Tiempo de lectura:** 10 min
@@ -17,14 +17,14 @@
 
 ## 1. Qué es y para qué sirve
 
-«Todos los días a las 6 p. m., resume lo que está pendiente.» «Los lunes, mándame el tablero del equipo.» La persona ya tiene la tarea y el tablero; el módulo `schedules` (3.1.26) los abre a la hora que diga.
+«Todos los días a las 6 p. m., resume lo que está pendiente.» «Los lunes, mándame el reporte del equipo.» La persona ya tiene la tarea y el reporte; el módulo `schedules` (3.1.26) los abre a la hora que diga.
 
 Hace **lo mismo que haría la persona al tocar la tarjeta en ese momento**, y nada más:
 
 | Qué se programa | Qué pasa a su hora | Dónde queda el resultado |
 |---|---|---|
 | Una **tarea de la IA** ([Tareas en tarjetas](ai-and-agents.md)) | La pregunta va al chat con los espacios que llenó la persona | Una conversación, como cualquier otra |
-| Un **tablero** ([Reportes](reports.md)) | Se pregunta otra vez, con los datos de hoy | Un aviso con su enlace; también un archivo de Excel, PDF o PowerPoint por correo |
+| Un **reporte** ([Reportes](reports.md)) | Se pregunta otra vez, con los datos de hoy | Un aviso con su enlace; también un archivo de Excel, PDF o PowerPoint por correo |
 
 Cada persona programa **para sí misma**. Lo programado es de una persona en una empresa, y nadie más lo ve, ni siquiera el dueño.
 
@@ -59,8 +59,8 @@ Las partes de lo programado:
 
 | Parte | Qué dice | Ejemplo |
 |---|---|---|
-| `kind`, `target_id` | Qué corre: `task` con el id de la tarea, `dashboard` con el id del tablero | `"dashboard"`, `"7"` |
-| `options` | De una tarea: `values` (sus espacios) y `tier`. De un tablero: `period` (o `from` y `to`) y `file` (`xlsx`, `pdf`, `pptx`) | `{ "period": "last_45_days", "file": "pdf" }` |
+| `kind`, `target_id` | Qué corre: `task` con el id de la tarea, `dashboard` con el id del reporte | `"dashboard"`, `"7"` |
+| `options` | De una tarea: `values` (sus espacios) y `tier`. De un reporte: `period` (o `from` y `to`) y `file` (`xlsx`, `pdf`, `pptx`) | `{ "period": "last_45_days", "file": "pdf" }` |
 | `frequency`, `days` | `daily`; `weekly` con uno o más días, del 1 (lunes) al 7 (domingo); `monthly` con un día, del 1 al 31 | `"monthly"`, `[31]` |
 | `time`, `time_zone` | La hora en el reloj de ese lugar | `"18:00"`, `"America/Costa_Rica"` |
 | `max_credits` | Cuántos créditos puede usar como máximo **cada vez**. Solo para lo que gasta | `40` |
@@ -82,7 +82,7 @@ flowchart LR
     P --> S[El tope de créditos]
     S --> K{Tipo}
     K -->|tarea| T[El chat]
-    K -->|tablero| D[Los datos y el archivo]
+    K -->|reporte| D[Los datos y el archivo]
     T --> N[Un aviso, con el enlace]
     D --> N
 ```
@@ -127,7 +127,7 @@ El admin de una empresa, que dirige su equipo, programa «resume lo que está pe
 | `no_credits` | Se acabaron los créditos | Comprar más, o esperar al próximo mes |
 | `rules` | Las reglas de la IA de la empresa detuvieron la pregunta | Cambiar la tarea |
 | `no_sources` | Los archivos no dicen nada sobre eso | Agregar el archivo |
-| `not_available` | La tarea o el tablero ya no está, o ahora no puede usarlo | Elegir otro |
+| `not_available` | La tarea o el reporte ya no está, o ahora no puede usarlo | Elegir otro |
 | `values` | La tarea ahora pide otros espacios | Abrirla y llenarlos |
 | `no_access` | Ya no puede programar aquí | Pedírselo a su administrador |
 | `failed` | Otra cosa; está en el registro del servidor | Nada: lo intenta otra vez a su próxima hora |
@@ -177,8 +177,8 @@ Las horas, la cola, los reintentos, los avisos, el historial y el tope ya están
 
 | Quieres | Pon | Ejemplo |
 |---|---|---|
-| Tareas y tableros que corran solos | `MODULES.schedules: true` | Un SaaS con IA y reportes |
-| Solo tableros, sin IA | `MODULES.schedules: true`, `MODULES.ai: false` | Un producto que todavía no vende IA |
+| Tareas y reportes que corran solos | `MODULES.schedules: true` | Un SaaS con IA y reportes |
+| Solo reportes, sin IA | `MODULES.schedules: true`, `MODULES.ai: false` | Un producto que todavía no vende IA |
 | Que los datos nunca salgan en un correo | `SCHEDULES.EMAIL_FILES: false` | Clínicas, bancos: el correo solo trae el enlace |
 | Un tope más bajo para todos | `AI.AGENTS.MAX_CREDITS` y `AI.AGENTS.DEFAULT_MAX_CREDITS` | Nadie puede darle más de 200 créditos a lo programado |
 | Solo para algunos roles | Quítales a los demás el permiso `schedule.use` | Solo los gerentes |
@@ -208,7 +208,7 @@ Necesita el módulo `queue`, y los trabajos encendidos (`JOBS.ENABLED`). Todas l
 | Prueba | Qué muestra |
 |---|---|
 | `test/unit/Schedules.test.ts` | La próxima hora con un cambio de reloj y con meses cortos, lo que puede decir un cuerpo, el tope de créditos, los textos en cinco idiomas |
-| `test/e2e/Schedules.e2e.test.ts` | Una tarea a su hora; un cambio que espera su aprobación; el tope; las fallas seguidas; un proveedor caído; el archivo de un tablero; quien salió de la empresa; nadie ve lo de otra persona |
+| `test/e2e/Schedules.e2e.test.ts` | Una tarea a su hora; un cambio que espera su aprobación; el tope; las fallas seguidas; un proveedor caído; el archivo de un reporte; quien salió de la empresa; nadie ve lo de otra persona |
 
 ## 7. Para entrevistas
 
@@ -227,4 +227,4 @@ Necesita el módulo `queue`, y los trabajos encendidos (`JOBS.ENABLED`). Todas l
 
 ---
 
-**Anterior:** [Reportes y tableros](reports.md) · **Siguiente:** [El chat para los clientes de tu cliente](customer-chat.md) · **Índice:** [Índice de la documentación](../README.md)
+**Anterior:** [Reportes](reports.md) · **Siguiente:** [El chat para los clientes de tu cliente](customer-chat.md) · **Índice:** [Índice de la documentación](../README.md)

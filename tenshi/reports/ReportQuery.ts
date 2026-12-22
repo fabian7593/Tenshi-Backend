@@ -21,6 +21,9 @@ export type ReportFilterOp = typeof REPORT_FILTERS[number];
 export const REPORT_CHARTS = ["auto", "number", "line", "bar", "table"] as const;
 export type ReportChart = typeof REPORT_CHARTS[number];
 
+/** The values of a longer list (the countries) are not written one by one to a model: it writes the name, and the code finds it. */
+const CLOSED_LIST = 40;
+
 export const QUERY_LIMITS = { measures: 4, groups: 2, columns: 12, filters: 8, values: 50, title: 120, value: 200 } as const;
 
 export interface ReportFilter {
@@ -276,7 +279,7 @@ export function reportQuerySchema(datasets: DatasetView[], periods: readonly Rep
     for (const dataset of datasets) {
         for (const field of dataset.fields) {
             fields.add(field.name);
-            field.choices?.forEach(choice => values.add(`${field.name}:${choice.value}`));
+            if ((field.choices?.length ?? 0) <= CLOSED_LIST) field.choices?.forEach(choice => values.add(`${field.name}:${choice.value}`));
             for (const operation of OPERATIONS_OF[field.type]) measures.add(`${operation}:${field.name}`);
             if (field.type === "date") REPORT_GRAINS.forEach(grain => groups.add(`${field.name}:${grain}`));
             else if (field.type !== "money") groups.add(field.name);
@@ -348,6 +351,7 @@ export function describeDatasets(datasets: DatasetView[]): string {
         `- ${dataset.name} (${dataset.label}): ${dataset.description}${dataset.reach === "own" ? " Only the rows of this person" : ""}`,
         ...dataset.fields.map(field => {
             const values = field.choices === null || field.choices.length === 0 ? ""
+                : field.choices.length > CLOSED_LIST ? `; values: the name or the code, like ${field.choices[0].value} = ${field.choices[0].label}`
                 : `; values: ${field.choices.slice(0, 25).map(choice => (choice.label === choice.value ? choice.value : `${choice.value} = ${choice.label}`)).join(", ")}`;
             return `    ${field.name}: ${field.label} (${field.type}${values})`;
         }),

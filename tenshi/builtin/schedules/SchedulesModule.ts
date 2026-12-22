@@ -32,7 +32,7 @@ export const schedulesModule = defineModule({
     ],
     privacy: [schedulePrivacyHandler],
     permissions: [
-        { key: SCHEDULE_USE_PERMISSION, scope: "organization", grantTo: ["admin", "client"], description: "Schedule what one may already use (tasks of the AI, dashboards) to run by itself, for oneself" },
+        { key: SCHEDULE_USE_PERMISSION, scope: "organization", grantTo: ["admin", "client"], description: "Make a task of the AI or a report they already use run by itself, for themselves" },
     ],
     auditedActions: ["schedule.created", "schedule.updated", "schedule.deleted"],
 });

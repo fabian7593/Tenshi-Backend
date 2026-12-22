@@ -4,6 +4,7 @@ import { RagDocument, RagDocumentStatus } from "tenshi/entity/RagDocument";
 import { RagChunk } from "tenshi/entity/RagChunk";
 import { RagDocumentVersion } from "tenshi/entity/RagDocumentVersion";
 import { RagHit } from "tenshi/ai/rag/RagTypes";
+import { fulltextQuery } from "tenshi/ai/rag/Retrieval";
 import type { EmbeddingSource, EmbeddingSourceItem } from "tenshi/embeddings/EmbeddingSources";
 
 /*
@@ -12,13 +13,14 @@ import type { EmbeddingSource, EmbeddingSourceItem } from "tenshi/embeddings/Emb
     collection, the scope_key of the chunks) and skips the deleted documents. [sharedOnly] keeps to the documents
     an agency shares with its client workspaces (3.1.8: read inside the organization of the agency).
 
-    The keyword search is the FULLTEXT index of rag_chunks.content (MATCH ... AGAINST in natural
-    language mode): it ranks by relevance, it works in any MariaDB/MySQL and needs no vectors.
+    The keyword search is the FULLTEXT index of rag_chunks.content (MATCH ... AGAINST in boolean mode, without operators):
+    it ranks by relevance, it works in any MariaDB/MySQL and needs no vectors. A long word of the question is also the
+    beginning of another (fulltextQuery): "pedido" finds "pedidos", that the index alone does not.
 */
 
 /** The FULLTEXT relevance of a chunk for the terms of the search. */
-const RELEVANCE_SQL = "MATCH(chunk.content) AGAINST (:terms IN NATURAL LANGUAGE MODE)";
-const MATCHES_SQL = "MATCH(chunk.content) AGAINST (:terms IN NATURAL LANGUAGE MODE) > 0";
+const RELEVANCE_SQL = "MATCH(chunk.content) AGAINST (:terms IN BOOLEAN MODE)";
+const MATCHES_SQL = "MATCH(chunk.content) AGAINST (:terms IN BOOLEAN MODE) > 0";
 /** The document of a chunk, when it is not deleted. */
 const LIVE_DOCUMENT_SQL = "document.id = chunk.document_id AND document.is_deleted = 0";
 /** ... and shared by an agency with its client workspaces. */
@@ -194,7 +196,7 @@ export class RagChunkRepository extends GenericRepository {
             .orderBy(RELEVANCE_SQL, "DESC")
             .addOrderBy("chunk.id", "ASC")
             .limit(limit)
-            .setParameter("terms", terms.join(" "))
+            .setParameter("terms", fulltextQuery(terms))
             .getRawMany();
         return rows.map(row => hitOf(row, Number(row.relevance), ["keywords"]));
     }

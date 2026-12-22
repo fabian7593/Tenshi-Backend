@@ -143,10 +143,14 @@ function wordsOf(text: string): string[] {
     return String(text ?? "").toLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
+/** The facts the memory adds to the system prompt (AIMemoryText.memoryBlock; a fact cannot close the block). */
+const PERSON_MEMORY = /<person_memory>[\s\S]*?<\/person_memory>/g;
+
 /**
  * LLM08, system prompt leakage: an answer that repeats MIN_WORDS words in a row of the system prompt
  * (its own notice aside) is replaced by the refusal in the language of the call (3.1.21). Keep secrets out of prompts anyway: the
- * registry refuses a template that holds one.
+ * registry refuses a template that holds one. Phase 4: what the memory keeps of the person goes in the system prompt too, and it is
+ * theirs: "what do you remember about me?" is answered with its own words.
  */
 export const systemPromptLeakGuard: Guardrail = {
     name: "system_prompt_leak",
@@ -154,7 +158,7 @@ export const systemPromptLeakGuard: Guardrail = {
     isOn: (settings) => settings.SYSTEM_PROMPT_LEAK.ENABLED,
     output(result, request, context) {
         const size = context.settings.SYSTEM_PROMPT_LEAK.MIN_WORDS;
-        const system = wordsOf((request.system ?? "").replace(UNTRUSTED_NOTICE, " "));
+        const system = wordsOf((request.system ?? "").replace(UNTRUSTED_NOTICE, " ").replace(PERSON_MEMORY, " "));
         if (system.length < size || result.text === "") return result;
         const windows = new Set<string>();
         for (let i = 0; i + size <= system.length; i++) windows.add(system.slice(i, i + size).join(" "));

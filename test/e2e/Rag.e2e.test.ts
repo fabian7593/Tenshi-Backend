@@ -182,6 +182,20 @@ describeWithDb('e2e: the RAG (documents by the queue, keyword search, answers wi
         // Another person: neither the text nor the file
         expect((await api().get(`${path}/text`).set(as('bob'))).status).toBe(404);
         expect((await api().get(`${path}/file`).set(as('bob'))).status).toBe(404);
+        // Removed, "it cannot be undone": the text read from its file goes with it
+        const old = await extraction(ids.ana, { source_name: 'old-invoice.pdf', text: 'An older invoice of ten euros.' });
+        const added = await ingest('ana', { extraction_id: old.id });
+        expect((await api().delete(`/rag/documents/${added.body.data.id}`).set(as('ana'))).status).toBe(200);
+        expect((await ds.getRepository(TextExtraction).findOneByOrFail({ id: old.id })).text).toBeNull();
+        expect((await ds.getRepository(TextExtraction).findOneByOrFail({ id: done.id })).text).toBe(done.text);
+        // Its upload is still read by "Invoice": the file stays
+        expect(await getFileStorage().exists(`uploads/${run}`)).toBe(true);
+        // A file no other source reads goes with its source
+        await getFileStorage().save(`uploads/${run}-alone`, Buffer.from('%PDF-alone'));
+        const alone = await extraction(ids.ana, { source_name: 'alone.pdf', source_key: `uploads/${run}-alone`, text: 'A lone file about the parking.' });
+        const single = await ingest('ana', { extraction_id: alone.id });
+        expect((await api().delete(`/rag/documents/${single.body.data.id}`).set(as('ana'))).status).toBe(200);
+        expect(await getFileStorage().exists(`uploads/${run}-alone`)).toBe(false);
 
         const ofBob = await extraction(ids.bob, {});
         expect((await ingest('ana', { extraction_id: ofBob.id })).status).toBe(404);

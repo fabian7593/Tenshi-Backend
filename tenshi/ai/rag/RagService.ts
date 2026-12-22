@@ -8,9 +8,11 @@ import { chunkText } from "tenshi/ai/rag/TextChunker";
 import { extractCitations, GROUNDED_ANSWER_PROMPT, groundedQuestion } from "tenshi/ai/rag/GroundedPrompt";
 import { prompts } from "tenshi/ai/prompts/PromptRegistry";
 import { RagHit, RagScope, RagSearchMode, scopeKeyOf } from "tenshi/ai/rag/RagTypes";
-import { keywordTerms, reciprocalRankFusion } from "tenshi/ai/rag/Retrieval";
+import { hasTheWords, keywordTerms, reciprocalRankFusion } from "tenshi/ai/rag/Retrieval";
 import { RAG_CHUNK_SOURCE, RagChunkRepository, RagDocumentRepository, RagDocumentVersionRepository } from "tenshi/ai/rag/RagRepository";
 import { defaultUploaderOf, documentKeyOf, ORGANIZATION_SPACE_PREFIX } from "tenshi/ai/rag/RagSpace";
+import { isSupportedLanguage } from "tenshi/i18n/Languages";
+import { translate } from "tenshi/i18n/Texts";
 import { RagDocument } from "tenshi/entity/RagDocument";
 import { RagDocumentVersion } from "tenshi/entity/RagDocumentVersion";
 import { TextExtraction } from "tenshi/entity/TextExtraction";
@@ -20,6 +22,8 @@ import { EmbeddingVectorRepository } from "tenshi/embeddings/EmbeddingVectorRepo
 import { OwnedTaskRepository } from "tenshi/uploads/OwnedTaskRepository";
 import { isModuleActive, isModuleLoaded } from "tenshi/modules/ModuleRegistry";
 import { withTransaction } from "tenshi/persistance/Transaction";
+import { getFileStorage } from "tenshi/services/FileStorage/FileStorageFactory";
+import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { jobQueue, JobContext, JobQueue } from "tenshi/queue/JobQueue";
 import { errorText, isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
@@ -40,7 +44,7 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
                is found the model is not called at all: no cost, and no invented answer. Only this
                step needs the module ai (the module rag depends on the queue alone). The
                instructions are the prompt "rag.answer" of the registry, every source goes fenced as
-               data, and an answer without a citation becomes UNCONFIRMED_ANSWER (AI.RAG.REQUIRE_CITATIONS).
+               data, and an answer without a citation becomes "I could not confirm that" (AI.RAG.REQUIRE_CITATIONS).
 
     Every row belongs to the scope (space + collection) and, multi-tenant, to the organization of the
     request: a search never reaches the chunks of another one. 3.1.8: the space is the owner of the wallet
@@ -51,11 +55,10 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 
 export const RAG_INGEST_JOB = "rag.ingest";
 
-/** Answer when no chunk matches (the model is not called). */
-export const NOTHING_FOUND_ANSWER = "I could not find anything about that in the documents.";
-
-/** The answer when the model cited no source (AI.RAG.REQUIRE_CITATIONS: nothing unconfirmed is given as a fact). */
-export const UNCONFIRMED_ANSWER = "I could not confirm that in the documents.";
+/** What the service answers by itself, in the language of the call: nothing was found, or the answer cites no source. */
+function ownAnswer(which: "rag.nothingFound" | "rag.unconfirmed", language: string | null | undefined): string {
+    return translate(isSupportedLanguage(language) ? language : "en", "ai", which);
+}
 
 /** Candidates each half of a hybrid search reads per wanted hit (the fusion keeps the best). */
 const CANDIDATES_PER_HIT = 4;
@@ -289,15 +292,47 @@ export class RagService {
         await this.chunks.removeOf(documentId);
     }
 
-    /** Deletes a document of [space] (null = any of the organization): it is marked deleted and its chunks and vectors go. */
+    /**
+     * Deletes a document of [space] (null = any of the organization): it is marked deleted (its row keeps its key and its
+     * revisions), and its text, chunks and vectors go, with the text read from its file (the extraction of the module
+     * uploads) and the file itself, once no other document reads it. The person was told it cannot be undone: nothing of
+     * what it said is kept.
+     */
     async remove(space: string | null, id: number): Promise<RagDocument> {
-        return withTransaction(async () => {
-            const document = await this.documents.findVisible(id, space);
-            if (document === null) throw new RagError("NOT_FOUND", "Document not found");
-            await this.removeChunks(document.id);
-            await this.documents.patch(document.id, { is_deleted: true, chunk_count: 0 });
-            return document;
+        const { document, fileKey } = await withTransaction(async (manager) => {
+            const found = await this.documents.findVisible(id, space);
+            if (found === null) throw new RagError("NOT_FOUND", "Document not found");
+            await this.removeChunks(found.id);
+            await this.documents.patch(found.id, { is_deleted: true, chunk_count: 0, content: "" });
+            if (found.extraction_id === null || !isModuleLoaded("uploads")) return { document: found, fileKey: null };
+            await manager.query("UPDATE text_extractions SET text = NULL WHERE id = ?", [found.extraction_id]);
+            const key = await this.unusedFileOf(manager, found.extraction_id);
+            if (key !== null) await manager.query("DELETE FROM uploads WHERE storage_key = ?", [key]);
+            return { document: found, fileKey: key };
         });
+        // The bytes go once the rows are gone: a storage that fails leaves a file nobody reaches, never a source without its file
+        if (fileKey !== null) await this.deleteFile(fileKey, document.id);
+        return document;
+    }
+
+    /**
+     * The key of the uploaded file [extractionId] was read from, when no document still reads it (an attachment moved
+     * to the sources keeps its file, and so does a second source made from the same upload); else null.
+     */
+    private async unusedFileOf(manager: EntityManager, extractionId: number): Promise<string | null> {
+        const [extraction] = await manager.query("SELECT source_key FROM text_extractions WHERE id = ?", [extractionId]) as { source_key: string }[];
+        if (extraction === undefined) return null;
+        const [users] = await manager.query(
+            "SELECT COUNT(*) AS n FROM rag_documents d JOIN text_extractions e ON e.id = d.extraction_id WHERE e.source_key = ? AND d.is_deleted = 0",
+            [extraction.source_key]) as { n: number | string }[];
+        return Number(users?.n ?? 0) === 0 ? extraction.source_key : null;
+    }
+
+    /** Deletes the bytes of a removed source; a failure is logged (the document is already gone for the person). */
+    private async deleteFile(key: string, documentId: number): Promise<void> {
+        await getFileStorage().delete(key).catch((error: unknown) => insertLogBackend("remove", "RagService",
+            `The file of the removed source ${documentId} could not be deleted: ${error instanceof Error ? error.message : String(error)}`,
+            null, "ERROR", null, null).catch(() => undefined));
     }
 
     /** 3.1.9: deletes for good every document of [space] (the attachments of a conversation), with their chunks, vectors and versions. */
@@ -415,8 +450,9 @@ export class RagService {
     /**
      * 3.1.9: the [k] chunks most related to [query] among [parts] (the sources of the request, the ones an agency shares,
      * the attachments of a conversation), each part ranked the same way, so their scores compare. 3.1.19: with
-     * [minSimilarity], a search by meaning keeps only the chunks the vectors found that similar (a search by words alone
-     * has no similarity, and keeps every chunk it finds).
+     * [minSimilarity], a hybrid search keeps only the chunks the vectors found that similar, and the ones found by words that have
+     * at least half of the words of the question (hasTheWords): a price list says little to the vectors, and its words are exact. A
+     * search by words alone has no similarity, and keeps every chunk it finds.
      */
     async searchParts(parts: RagSearchPart[], query: string, k: number, context: AICallContext,
                       options: { minSimilarity?: number } = {}): Promise<RagSearchResult> {
@@ -442,7 +478,8 @@ export class RagService {
         }
         // The same ranking in every part (FULLTEXT relevance, or RRF): the scores compare (a stable sort keeps the order of ties)
         const min = options.minSimilarity ?? 0;
-        const kept = mode === "hybrid" && min > 0 ? hits.filter(hit => (hit.similarity ?? 0) >= min) : hits;
+        const kept = mode === "hybrid" && min > 0
+            ? hits.filter(hit => (hit.similarity ?? 0) >= min || (hit.matchedBy.includes("keywords") && hasTheWords(query, hit.content))) : hits;
         return { hits: kept.sort((a, b) => b.score - a.score).slice(0, k), mode };
     }
 
@@ -451,7 +488,9 @@ export class RagService {
                        sharedOnly: boolean): Promise<RagHit[]> {
         const byKeywords = await this.chunks.keyword(scopeKey, wanted.terms, wanted.candidates, sharedOnly);
         if (wanted.embedder === null || wanted.vector === null) return byKeywords;
-        const nearest = await this.vectors.nearest(RAG_CHUNK_SOURCE, scopeKey, wanted.embedder.modelKey, wanted.vector, wanted.candidates);
+        // What the agency does not share is taken out after the search: more candidates, or its own files leave no place for the shared ones
+        const nearest = await this.vectors.nearest(RAG_CHUNK_SOURCE, scopeKey, wanted.embedder.modelKey, wanted.vector,
+            sharedOnly ? MAX_CANDIDATES : wanted.candidates);
         const found = await this.chunks.inScope(scopeKey, nearest.map(neighbour => Number(neighbour.sourceId)), sharedOnly);
         const byVectors = nearest
             .filter(neighbour => found.has(Number(neighbour.sourceId)))
@@ -469,7 +508,7 @@ export class RagService {
         const found = await this.search(scope, question, k, context, agencyId);
         const chat = this.chatClient();
         if (found.hits.length === 0) {
-            return { answer: NOTHING_FOUND_ANSWER, citations: [], grounded: false, hits: [], mode: found.mode, usage: emptyUsage(),
+            return { answer: ownAnswer("rag.nothingFound", context.language), citations: [], grounded: false, hits: [], mode: found.mode, usage: emptyUsage(),
                      model: "", provider: chat.provider.name };
         }
 
@@ -478,7 +517,7 @@ export class RagService {
         const result = await chat.chat(prompt.toRequest(groundedQuestion(question, found.hits), { temperature: 0 }), prompt.context(context));
         const cited = extractCitations(result.text, found.hits.length);
         // OWASP LLM07: an answer that cites no source is not given as a fact (AI.RAG.REQUIRE_CITATIONS)
-        const answer = cited.length === 0 && this.settings().REQUIRE_CITATIONS ? UNCONFIRMED_ANSWER : result.text;
+        const answer = cited.length === 0 && this.settings().REQUIRE_CITATIONS ? ownAnswer("rag.unconfirmed", context.language) : result.text;
         return {
             answer,
             citations: cited.map(n => citationOf(n, found.hits[n - 1])),
