@@ -136,9 +136,11 @@ export async function permissionsHeldBy(actor: RoleActor, service: PermissionSer
 /**
  * Rule 2 for a whole role: [role] has no permission that [actor] lacks ([held]), nor one with
  * a wider scope ("all" when the actor has it only for its own rows). The super admin has everything.
+ * The default role of new accounts is the exception: anybody gets it by signing up, so giving it opens nothing new and
+ * whoever may create accounts or give roles gives it (its level must still be below theirs: rule 1).
  */
 export function assertHoldsPermissionsOf(actor: RoleActor, role: RoleInfo, held: ReadonlyMap<string, PermissionScope>): void {
-    if (actor.isSuperAdmin) return;
+    if (actor.isSuperAdmin || role.isDefault === true) return;
     for (const [key, scope] of role.permissions) {
         const mine = held.get(key);
         if (mine === undefined) {

@@ -130,6 +130,11 @@ curl -X PUT http://localhost:3000/roles/junior/permissions ... -d '{ "permission
   "info": "You cannot give the permission \"payment.update\": you do not have it" }
 ```
 
+**El rol de las cuentas nuevas es la excepción.** El rol por defecto (`is_default`, el que recibe un registro, como
+`CUSTOMER`) lo da quien puede crear usuarios o dar roles **sin tener sus permisos**: cualquiera lo recibe al registrarse,
+así que darlo no abre nada nuevo. Su nivel debe seguir debajo del de quien lo da (`403 forbidden_level`), y todos los
+demás roles siguen la regla. `GET /roles` lo marca `can_assign: true` para esas personas.
+
 ## 3. Cómo funciona por dentro
 
 **Las tablas** (migración `tenshi/migrations/1795478401300-RolesAndPermissions.ts`, idempotente):

@@ -129,6 +129,11 @@ curl -X PUT http://localhost:3000/roles/junior/permissions ... -d '{ "permission
   "info": "You cannot give the permission \"payment.update\": you do not have it" }
 ```
 
+**The role of new accounts is the exception.** The default role (`is_default`, the one a registration gets, such as
+`CUSTOMER`) is given by whoever may create users or give roles **without holding its permissions**: anybody gets it by
+signing up, so giving it opens nothing new. Its level must still be below the actor's (`403 forbidden_level`), and every
+other role keeps the rule. `GET /roles` marks it `can_assign: true` for them.
+
 ## 3. How it works inside
 
 **The tables** (migration `tenshi/migrations/1795478401300-RolesAndPermissions.ts`, idempotent):

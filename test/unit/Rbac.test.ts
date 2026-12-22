@@ -12,7 +12,7 @@ import {
 } from '@TenshiJS/rbac/PermissionCatalog';
 import { PermissionService, getPermissionService, systemKeyOfCode, systemRoleLevel } from '@TenshiJS/rbac/PermissionService';
 import {
-    RoleActor, RoleRuleError, actorOf, assertCanAssignRole, assertCanGrant, assertCanManageLevel, assertKeepsAnActiveSuperAdmin, assertOpensThePlatform,
+    RoleActor, RoleRuleError, actorOf, assertCanAssignRole, assertCanGrant, assertCanManageLevel, assertHoldsPermissionsOf, assertKeepsAnActiveSuperAdmin, assertOpensThePlatform,
     canGiveOnPlatform, canManageLevel,
 } from '@TenshiJS/rbac/RoleGuard';
 import { desiredRoles } from '@TenshiJS/rbac/RbacSeeder';
@@ -367,6 +367,13 @@ describe('requirePermission and the scope "own"', () => {
             // A level that is not below, or a permission it does not hold
             expect(canGiveOnPlatform(boss, info('peer', 80, null), held)).toBe(false);
             expect(canGiveOnPlatform(boss, info('payer', 40, null, ['payment.update']), held)).toBe(false);
+            // The default role of new accounts: given without holding its permissions, but only below the own level
+            const client = { ...info('CUSTOMER', 10, 'client', ['payment.update', 'document.get_all']), isDefault: true };
+            expect(canGiveOnPlatform(boss, client, held)).toBe(true);
+            expect(() => assertCanAssignRole(boss, 'other', 10, client, held)).not.toThrow();
+            expect(() => assertHoldsPermissionsOf(boss, client, held)).not.toThrow();
+            expect(canGiveOnPlatform(actor(10), client, held)).toBe(false);
+            expect(() => assertCanAssignRole(actor(10), 'other', 5, client, held)).toThrow(expect.objectContaining({ code: 'forbidden_level' }));
         } finally {
             setTenancyModeForTests(null);
         }

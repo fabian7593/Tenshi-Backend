@@ -215,6 +215,37 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         expect(me?.bio).toBe('Mine');
     });
 
+    it('the role of new accounts is given by whoever creates users or gives roles, without holding its permissions; only below the own level', async () => {
+        const ds = await Database.getInstance();
+        const customer = await getPermissionService().roleOf('CUSTOMER');
+        expect(customer).toEqual(expect.objectContaining({ isDefault: true }));
+        // A role of the platform that creates people and gives roles, and lacks the permissions of the ordinary accounts
+        const OPS = `${run}-ops`;
+        const LOW = `${run}-low`;
+        for (const [code, level] of [[OPS, 50], [LOW, customer!.level]] as const) {
+            expect((await api().post('/roles').set(as('root')).send({ code, name: code, level })).status).toBe(200);
+            expect((await api().put(`/roles/${code}/permissions`).set(as('root')).send({ permissions: ['user.create', 'role.assign', 'user.get_all'] })).status).toBe(200);
+        }
+        expect([...customer!.permissions.keys()].some(key => !['user.create', 'role.assign', 'user.get_all'].includes(key))).toBe(true);
+        for (const [who, role] of [['ops', OPS], ['low', LOW]]) {
+            await ds.getRepository(User).save(Object.assign(new User(), {
+                email: emailOf(who), first_name: 'Pablo', last_name: who, password: await hashPassword(PASSWORD),
+                role_code: role, account_status: 'active', is_active_from_email: true,
+            }));
+            await loginAs(who);
+        }
+        // The list says it may be given, and it is: creating an account and changing the role of one
+        const listed = await api().get('/roles').set(as('ops'));
+        expect(listed.body.data.find((role: any) => role.code === 'CUSTOMER')).toEqual(expect.objectContaining({ can_assign: true }));
+        const added = await api().post('/user/add').set(as('ops')).send({ first_name: 'Nueva', last_name: 'Cuenta', email: emailOf('by-ops'), role_code: 'CUSTOMER' });
+        expect(added.status).toBe(200);
+        expect((await api().put(`/users/${ids.target}/role`).set(as('ops')).send({ role_code: 'CUSTOMER' })).status).toBe(200);
+        // Everything else of the rule stays: a role with a permission it lacks is never given, nor one at its own level
+        expect((await api().put(`/users/${ids.target}/role`).set(as('ops')).send({ role_code: JUNIOR })).status).toBe(403);
+        expect((await api().post('/user/add').set(as('low')).send({ first_name: 'Otra', last_name: 'Cuenta', email: emailOf('by-low'), role_code: 'CUSTOMER' })).status).toBe(403);
+        expect((await api().get('/roles').set(as('low'))).body.data.some((role: any) => role.code === 'CUSTOMER' && role.can_assign)).toBe(false);
+    });
+
     it('the system roles: the super admin role keeps its level, a system role is never deleted, a role with users neither', async () => {
         expect((await api().put(`/roles/${SUPER}`).set(as('root')).send({ level: 50 })).status).toBe(403);
         expect((await api().put(`/roles/${SUPER}/permissions`).set(as('root')).send({ permissions: [] })).status).toBe(403);
