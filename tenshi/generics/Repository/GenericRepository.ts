@@ -12,6 +12,11 @@ import { isMultiTenant } from 'tenshi/tenancy/Tenancy';
 import { requiredTenant } from 'tenshi/tenancy/TenantContext';
 import { entityNameOf, tenantColumnOf } from 'tenshi/tenancy/TenantEntities';
 
+/*
+    The repository every module uses: find, save, count and delete one entity, inside the transaction of the request and only in
+    the company of the token (multi-tenant). An id that is not a UUID, where the ids are UUIDs, is "not found", never a database error.
+*/
+
 const UUID_SHAPE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const NO_ROW_UUID = "00000000-0000-0000-0000-000000000000";
 
