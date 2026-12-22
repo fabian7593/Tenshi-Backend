@@ -262,6 +262,12 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
 
 - **A new coupon that already ended.** `POST /coupon/add` with an `expires_at` in the past answers `400 out_of_range` on `expires_at`: nobody could have redeemed it. ([Billing](docs/en/modules/billing.md))
 
+- **Erasing an account keeps what belongs to the company.** The finished files the person sent inside a company (a source of its AI, its logo, an import) stay; their personal files and the pieces of unfinished uploads go. ([Privacy](docs/en/modules/privacy.md))
+- **A paused run of an agent with no credits left** answers `no_credits` with `balance`, `reserved` and `available` only, as documented.
+- **The history of credits filtered by type** (`type=reserve` with `holds=false`) finds the holds again: a filter by type drops the exclusion of the holds. ([Credits](docs/en/modules/credits.md))
+- **Saving or removing the own domain of a company** (`PUT` and `DELETE /organization/branding/domain`) answers `plan_name`, as the contract says.
+- **The tests of a generated module** expect `401` without a session (they expected `400`, so every new module started with a failing test).
+
 - **A coupon typed again after a card that was declined.** The payment failed, the coupon stayed with the owner, and writing it again to pay once more answered "You already redeemed this coupon" (the quote too). Now it is that same coupon, counted once. ([Billing](docs/en/modules/billing.md))
 
 - **Accounts and roles.** ([Roles and permissions](docs/en/modules/roles-and-permissions.md))
