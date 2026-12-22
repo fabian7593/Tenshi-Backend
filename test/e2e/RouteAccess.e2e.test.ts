@@ -66,6 +66,7 @@ const PUBLIC_ROUTES: Record<string, string> = {
     'GET /customer-chat/public/{key}/messages': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
     'POST /customer-chat/public/{key}/messages': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
     'POST /customer-chat/public/{key}/email': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
+    'POST /public/invitation': 'what the link of an invitation says before the sign-in: the token of the link is the proof, and nobody joins with it',
 };
 
 /** The routes any signed-in person may call, each with the reason. Every route under /me/ is the same case. */
@@ -103,6 +104,10 @@ const LOGIN_ONLY: Record<string, string> = {
     'PATCH /uploads/files/{id}': 'the resumable upload (tus): the rows belong to the user and the company of the token',
     'HEAD /uploads/files/{id}': 'the resumable upload (tus): the rows belong to the user and the company of the token',
     'DELETE /uploads/files/{id}': 'the resumable upload (tus): the rows belong to the user and the company of the token',
+    'GET /usernotification/mine': 'the bell of the person: only the notifications they received, whatever role a company gives them',
+    'GET /usernotification/unread_count': 'the bell of the person: only the notifications they received, whatever role a company gives them',
+    'PUT /usernotification/mark_read': 'the bell of the person: only the notifications they received (another one is a 404)',
+    'PUT /usernotification/read_all': 'the bell of the person: only the notifications they received, whatever role a company gives them',
 };
 
 /**

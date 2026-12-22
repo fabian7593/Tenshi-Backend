@@ -144,8 +144,8 @@ export default class CustomerChatRoutes extends GenericRoutes {
         this.describe("post", `${base}/public/:key/opened`, {
             summary: "The web says on which website the line of a company was opened (public)",
             description: "Only with the API key of the web: without it nothing is noted. The answer is always the same, also for a key that does not exist, so it tells nothing about the companies. " +
-                "The company reads it in seen (GET /customer-chat): its line is on the website, or the address is missing in its list.",
-            headers: EMBED_HEADER, errors: [429], responseExample: { received: true },
+                "The company reads it in seen (GET /customer-chat): its line is on the website, or the address is missing in its list. It reads no body: the website is the header.",
+            headers: EMBED_HEADER, noBody: true, errors: [429], responseExample: { received: true },
         });
 
         this.router.get(`${base}/public/:key/messages`, perAddress, (req: Request, res: Response) => controller().publicHistory(this.handler(req, res, "getCustomerChatPublicMessages")));
