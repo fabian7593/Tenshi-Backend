@@ -152,7 +152,7 @@ describeWithDb('e2e D: large files (local folder)', () => {
     });
 
     it('needs a token and the permission upload.create', async () => {
-        expect((await api().post('/uploads/files').set('x-api-key', apiKey).set(TUS)).status).toBe(400);
+        expect((await api().post('/uploads/files').set('x-api-key', apiKey).set(TUS)).status).toBe(401);
         expect((await create('analyst', 10)).status).toBe(403);
         expect((await api().get('/uploads').set(as('analyst'))).status).toBe(403);
         expect((await create('ana', 10)).status).toBe(201);

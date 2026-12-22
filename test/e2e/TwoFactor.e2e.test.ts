@@ -294,7 +294,7 @@ describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge
             config.TWO_FACTOR.ENCRYPTION_KEY = key;
         }
         expect((await api().post('/auth/2fa/confirm').set(bearer(token)).send({ code: '123456' })).status).toBe(409);
-        expect((await api().post('/auth/2fa/setup')).status).toBe(400);
+        expect((await api().post('/auth/2fa/setup')).status).toBe(401);
     });
 
     it('the audit has the 2FA changes and the failed codes; the secret is never in it', async () => {

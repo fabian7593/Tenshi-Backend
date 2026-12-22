@@ -231,7 +231,7 @@ describeWithDb('e2e E: the contract of the API (OpenAPI, Swagger UI, Postman, Ty
     it('production, protected: it needs a token, the API key and the permission openapi.read', async () => {
         config.SERVER.IS_DEBUGGING = false;
         config.OPENAPI.PRODUCTION = 'protected';
-        expect((await api().get('/openapi.json')).status).toBe(400);
+        expect((await api().get('/openapi.json')).status).toBe(401);
         expect((await api().get('/openapi.json').set('authorization', `Bearer ${tokens.admin}`)).status).toBeGreaterThanOrEqual(400);
         expect((await api().get('/openapi.json').set(as('client'))).status).toBe(403);
         const allowed = await api().get('/openapi.json').set(as('admin'));

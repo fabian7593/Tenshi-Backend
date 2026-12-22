@@ -537,8 +537,8 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
 
     it('a route that contains "/login" is not public any more', async () => {
         const res = await api().get('/auth/login_history').set('x-api-key', apiKey);
-        expect(res.status).toBe(400); // missing Authorization header
-        expect(res.body.info).toBe('Missed Required Header');
+        expect(res.status).toBe(401); // missing Authorization header: no session
+        expect(res.body.info).toMatch(/^You are not signed in/);
     });
 
     it('a public route that validates roles refuses requests without JWT', async () => {

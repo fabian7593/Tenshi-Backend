@@ -115,10 +115,10 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
     //   Authentication and roles
     //*************************************** */
     it('needs a JWT, a role with the AI module and the required fields', async () => {
-        // No Authorization header (400, like every protected route), and a token that is not valid (401)
+        // No Authorization header and a token that is not valid: both 401 (no session), like every protected route
         const noJwt = await api().post('/ai/chat').set('x-api-key', apiKey).send({ message: 'hi' });
-        expect(noJwt.status).toBe(400);
-        expect(noJwt.body.info).toBe('Missed Required Header');
+        expect(noJwt.status).toBe(401);
+        expect(noJwt.body.info).toMatch(/^You are not signed in/);
         expect((await api().post('/ai/chat').set({ authorization: 'Bearer not-a-token', 'x-api-key': apiKey }).send({ message: 'hi' })).status).toBe(401);
         const analyst = await api().post('/ai/chat').set(auth('analyst')).send({ message: 'hi' });
         // A role without the AI module: 403 since 2.0 (before, 401)

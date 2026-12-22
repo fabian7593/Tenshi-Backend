@@ -76,6 +76,8 @@ export class ConstMessagesJson {
     public static readonly REGISTER_EMAIL_SENT: string = "REGISTER_EMAIL_SENT";
     public static readonly ACCOUNT_LOCKED: string = "ACCOUNT_LOCKED";
     public static readonly SESSIONS_CLOSED: string = "SESSIONS_CLOSED";
+    public static readonly SESSION_REQUIRED: string = "SESSION_REQUIRED";
+    public static readonly SESSION_INVALID: string = "SESSION_INVALID";
     public static readonly FILE_NOT_FOUND: string = "FILE_NOT_FOUND";
     public static readonly INVALID_VECTOR: string = "INVALID_VECTOR";
 

@@ -157,7 +157,7 @@ curl -X POST http://localhost:3000/auth/logout \
 Right after, the same access token is dead (it does not wait for its `exp`):
 
 ```json
-{ "status": { "id": 4, "message": "Unauthorized", "http_code": 401 }, "data": null, "info": "Invalid JWT" }
+{ "status": { "id": 4, "message": "Unauthorized", "http_code": 401 }, "data": null, "info": "Your session is not valid or has expired: sign in again, or renew it with the refresh token" }
 ```
 
 When the session was closed **on purpose**, the same `401` says why in `data.reason`, so the sign-in page can tell the person (the holder of the token was in that session, so it tells nothing to a stranger):
@@ -636,7 +636,7 @@ Start the app (`npm run dev`, with the database of [Getting started](../GETTING-
 1. Registration needs a real email provider (the `log` provider sends nothing and never writes the link), so for the exercise log in with the sample super admin of `tenshi-config.json` (`SUPER_ADMIN.USER_EMAIL` and `SUPER_ADMIN.PASSWORD`, values for development only) with the `curl` of step 2.
 2. Decode the middle part of `access_token` (paste it in any base64url decoder) and find `sid`.
 3. Call `GET /me/sessions` and see your session with `current: true`.
-4. `POST /auth/logout`, then call `GET /me/sessions` with the same token. You must get `401 Invalid JWT`.
+4. `POST /auth/logout`, then call `GET /me/sessions` with the same token. You must get `401` ("Your session is not valid or has expired").
 
 To see the social login without any account at a provider, run the e2e test that starts the fake provider (it needs the test database of [TESTING.md](../TESTING.md)):
 

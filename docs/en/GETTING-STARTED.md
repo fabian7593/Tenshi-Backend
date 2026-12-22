@@ -356,7 +356,8 @@ The start and `npm run setup` explain what failed in one line. These are the mes
 | `Give the migration a name that starts with a letter` | `npm run migration:generate` without a name. | `npm run migration:generate -- AddTasks` (note the `--`). |
 | `Another process is running the migrations` | Two processes migrating at once. | Wait and run again (a lock protects you). |
 | `EMAIL.PROVIDER is "smtp" but EMAIL.HOST is empty` (warning) | No email provider configured. | Nothing is sent (the log transporter takes its place). Configure [email](modules/notifications-and-email.md) when you need it. |
-| `400 Missed Required Header` on every request | Missing `x-api-key` or `Authorization`. | Send both headers; check `SERVER.SECRET_API_KEY`. |
+| `400 Missed Required Header` on every request | Missing `x-api-key`. | Send it; check `SERVER.SECRET_API_KEY`. |
+| `401 You are not signed in` | Missing `Authorization` on a private route. | Log in and send the access token. |
 | `403` with a valid token | The role lacks the permission of the module (`GET /me/permissions`), or the row belongs to another user. | Give the permission to the role with `/roles` (see [users and roles](modules/roles-and-permissions.md)). |
 | `404 "AI is turned off"` (or OAuth, payments, webhooks) | The feature flag is off. | Set `MODULES.ai` (`MODULES.oauth`, `MODULES.payments`, `MODULES.webhooks`) to `true`: applied live. |
 

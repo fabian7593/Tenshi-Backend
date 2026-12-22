@@ -194,14 +194,14 @@ public validateMultipleRegexPerItem(
             } else {
                 // Validate authorization
                 if (!this.req.headers[ConstGeneral.HEADER_AUTH]) {
-                    // If the authorization header is incomplete, return an error
-                    this.httpAction.validationError(ConstMessagesJson.INCOMPLETE_HEADER_REQUEST);
+                    // No session at all: an authentication problem (401), the same answer a client gets for an expired one
+                    this.httpAction.unauthorizedError(ConstMessagesJson.SESSION_REQUIRED);
                 } else {
                     const jwtAuth = this.req.headers[ConstGeneral.HEADER_AUTH];
 
                     if (typeof jwtAuth !== 'string') {
                         // If the token is invalid, return an unauthorized error
-                        this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
+                        this.httpAction.unauthorizedError(ConstMessagesJson.SESSION_INVALID);
                     } else {
                         // "Bearer <token>" and "<token>" are the same token (the blacklist too)
                         const token = normalizeToken(jwtAuth);
@@ -214,8 +214,8 @@ public validateMultipleRegexPerItem(
                             // Invalid, expired, logged out, its session closed, or signed before the sessions of the user were closed.
                             // A session closed on purpose (from another device, by an administrator...) says why: the sign-in page tells it
                             const why = decoded === null ? null : await closedSessionNotice(decoded.sid, decoded.id);
-                            if (why === null) this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
-                            else this.httpAction.dynamicErrorMessageDirectly(ConstStatusJson.UNAUTHORIZED, getMessage(ConstMessagesJson.INVALID_TOKEN), { reason: why });
+                            if (why === null) this.httpAction.unauthorizedError(ConstMessagesJson.SESSION_INVALID);
+                            else this.httpAction.dynamicErrorMessageDirectly(ConstStatusJson.UNAUTHORIZED, getMessage(ConstMessagesJson.SESSION_INVALID), { reason: why });
                         } else {
                             // In multi-tenant mode the role of the request is the one in its organization
                             returnJwt = requestIdentityOf(decoded);

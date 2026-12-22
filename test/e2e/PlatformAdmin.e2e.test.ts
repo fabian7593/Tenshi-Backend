@@ -147,8 +147,8 @@ describeWithDb('e2e: queue admin, preferences, feature flags, and the privacy of
         expect((await api().get('/me/preferences').set(as('customer'))).body.data.preferences.theme).toBe('dark');
         const reset = await api().put('/me/preferences').set(as('customer')).send({ theme: null });
         expect(reset.body.data.preferences.theme).toBe('system');
-        expect((await api().get('/me/preferences')).status).toBe(400);
-        expect((await api().get('/me/preferences').set('x-api-key', apiKey)).status).toBe(400);
+        expect((await api().get('/me/preferences')).status).toBe(401);
+        expect((await api().get('/me/preferences').set('x-api-key', apiKey)).status).toBe(401);
     });
 
     it('GET /features: the flags of the user (roles, users, percentage) and the features of its plan', async () => {

@@ -47,6 +47,8 @@
     "TOO_MANY_SESSIONS": "You have too many open sessions: close one on another device and try again",
     "CONFIRMATION_EMAIL_SENT": "If the account exists and is not confirmed yet, a new confirmation email was sent",
     "SESSIONS_CLOSED": "Every session of the account was closed",
+    "SESSION_REQUIRED": "You are not signed in: sign in and send the access token in the Authorization header",
+    "SESSION_INVALID": "Your session is not valid or has expired: sign in again, or renew it with the refresh token",
     "FILE_NOT_FOUND": "File not found",
     "INVALID_VECTOR": "Invalid vector",
     "TWO_FACTOR_REQUIRED": "Enter the code of your authenticator app: POST /auth/2fa/verify with the challenge and the code",

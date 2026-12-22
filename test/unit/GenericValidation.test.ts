@@ -112,6 +112,19 @@ describe('GenericValidation', () => {
             expect(jwtData).toEqual(null);
         });
 
+        it('a request without a session, or with one that is not valid or expired, is a 401 that says to sign in', async () => {
+            const answerOf = async (headers: Record<string, string>) => {
+                const reply = { json: jest.fn(), status: jest.fn().mockReturnThis(), locals: {} } as unknown as Response;
+                expect(await new Validations({ headers } as unknown as Request, new HttpAction(reply)).validateRequireJWT()).toBeNull();
+                return { status: (reply.status as jest.Mock).mock.calls[0][0], info: (reply.json as jest.Mock).mock.calls[0][0].info };
+            };
+            const expired = signAccessToken({ id: 'a1b2c3', email: 'tester@example.com', role: 'CUSTOMER' }, { expiresIn: -60 });
+            expect(await answerOf({})).toEqual({ status: 401, info: expect.stringMatching(/^You are not signed in: sign in/) });
+            for (const authorization of [expired, 'Bearer not-a-token']) {
+                expect(await answerOf({ authorization })).toEqual({ status: 401, info: expect.stringMatching(/not valid or has expired: sign in again/) });
+            }
+        });
+
         it('Should FAIL Validate a blocked JWT, with or without the Bearer prefix', async () => {
             await blockToken(jwt);
             for (const header of [jwt, `Bearer ${jwt}`, `bearer  ${jwt}`]) {

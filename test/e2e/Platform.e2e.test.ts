@@ -245,7 +245,7 @@ describeWithDb('e2e: readiness, cluster-safe sessions, lockout, uniform register
         expect(own.text).toBe('hello file');
 
         expect((await api().get('/document/file').query({ id: doc.id }).set(auth('other'))).status).not.toBe(200);
-        expect((await api().get('/document/file').query({ id: doc.id }).set('x-api-key', apiKey)).status).toBe(400);
+        expect((await api().get('/document/file').query({ id: doc.id }).set('x-api-key', apiKey)).status).toBe(401);
         expect((await api().get('/document/file').query({ id: doc.id }).set(auth('admin'))).text).toBe('hello file');
     });
 

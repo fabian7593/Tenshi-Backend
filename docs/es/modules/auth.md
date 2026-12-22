@@ -158,7 +158,7 @@ curl -X POST http://localhost:3000/auth/logout \
 Justo después, el mismo token de acceso está muerto (no espera a su `exp`):
 
 ```json
-{ "status": { "id": 4, "message": "Unauthorized", "http_code": 401 }, "data": null, "info": "Invalid JWT" }
+{ "status": { "id": 4, "message": "Unauthorized", "http_code": 401 }, "data": null, "info": "Your session is not valid or has expired: sign in again, or renew it with the refresh token" }
 ```
 
 Cuando la sesión se cerró **a propósito**, el mismo `401` dice por qué en `data.reason`, para que la página de entrar se lo diga a la persona (quien tiene el token estaba en esa sesión, así que no le dice nada a un extraño):
@@ -637,7 +637,7 @@ Inicia la app (`npm run dev`, con la base de datos de [Primeros pasos](../GETTIN
 1. El registro necesita un proveedor de correo real (el proveedor `log` no envía nada y nunca escribe el enlace), así que para el ejercicio inicia sesión con el super admin de ejemplo de `tenshi-config.json` (`SUPER_ADMIN.USER_EMAIL` y `SUPER_ADMIN.PASSWORD`, valores solo para desarrollo) con el `curl` del paso 2.
 2. Decodifica la parte del medio de `access_token` (pégala en cualquier decodificador base64url) y encuentra `sid`.
 3. Llama a `GET /me/sessions` y mira tu sesión con `current: true`.
-4. `POST /auth/logout`, y luego llama a `GET /me/sessions` con el mismo token. Debes recibir `401 Invalid JWT`.
+4. `POST /auth/logout`, y luego llama a `GET /me/sessions` con el mismo token. Debes recibir `401` ("Your session is not valid or has expired").
 
 Para ver el inicio de sesión social sin ninguna cuenta en un proveedor, ejecuta la prueba e2e que levanta el proveedor falso (necesita la base de datos de pruebas de [TESTING.md](../TESTING.md)):
 

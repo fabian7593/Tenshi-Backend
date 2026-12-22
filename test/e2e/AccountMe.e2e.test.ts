@@ -92,7 +92,7 @@ describeWithDb('e2e: /me/profile and /me/password', () => {
         });
 
         it('needs a JWT', async () => {
-            expect((await api().get('/me/profile').set('x-api-key', apiKey)).status).toBe(400);
+            expect((await api().get('/me/profile').set('x-api-key', apiKey)).status).toBe(401);
             expect((await api().get('/me/profile').set({ authorization: 'Bearer garbage', 'x-api-key': apiKey })).status).toBe(401);
             expect((await api().put('/me/profile').set({ authorization: 'Bearer garbage', 'x-api-key': apiKey }).send({ first_name: 'x' })).status).toBe(401);
         });
@@ -171,7 +171,7 @@ describeWithDb('e2e: /me/profile and /me/password', () => {
 
         it('needs a JWT and both passwords', async () => {
             const { access } = await openSession('swap');
-            expect((await api().post('/me/password').set('x-api-key', apiKey).send({ current_password: PASSWORD, new_password: NEXT_PASSWORD })).status).toBe(400);
+            expect((await api().post('/me/password').set('x-api-key', apiKey).send({ current_password: PASSWORD, new_password: NEXT_PASSWORD })).status).toBe(401);
             expect((await api().post('/me/password').set({ authorization: 'Bearer garbage', 'x-api-key': apiKey }).send({})).status).toBe(401);
             for (const body of [{}, { current_password: PASSWORD }, { new_password: NEXT_PASSWORD }, { current_password: '', new_password: NEXT_PASSWORD }]) {
                 expect((await change(access, body)).status).toBe(400);

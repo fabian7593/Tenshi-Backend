@@ -81,7 +81,9 @@ Real response (HTTP 200):
 | Request | HTTP | `status` | `info` |
 |---|---|---|---|
 | `POST /udc/add` without `name` and `value1` | 400 | `{ "id": 6, "message": "Validations Error", "http_code": 400 }` | `Missed Required Fields` |
-| Any private route without the `Authorization` header (or without `x-api-key`) | 400 | `{ "id": 6, "message": "Validations Error", "http_code": 400 }` | `Missed Required Header` |
+| A public route without `x-api-key` (a private one checks the session first) | 400 | `{ "id": 6, "message": "Validations Error", "http_code": 400 }` | `Missed Required Header` |
+| A private route without the `Authorization` header (no session) | 401 | `{ "id": 4, "message": "Unauthorized", "http_code": 401 }` | `You are not signed in: sign in and send the access token in the Authorization header` |
+| A private route with a token that is not valid or has expired | 401 | `{ "id": 4, "message": "Unauthorized", "http_code": 401 }` | `Your session is not valid or has expired: sign in again, or renew it with the refresh token` |
 | `GET /udc/get?id=999999999` | 404 | `{ "id": 8, "message": "Not Found", "http_code": 404 }` | `Entry doesn't exists` |
 | `POST /udc/add` by a `CUSTOMER` (no permission) | 403 | `{ "id": 9, "message": "Forbidden", "http_code": 403 }` | `This user is not authorized to perform this function` |
 
@@ -210,8 +212,8 @@ The discarded alternative was one controller per entity with hand-written checks
 **Q:** Where do transactions start in a request?
 **A:** A route that calls `.transactional()` is wrapped in one database transaction by the controller. Any repository used during the work joins it. Errors (HTTP 400 or more, or an exception) roll back; events wait for the commit.
 
-**Q:** Why does a missing header answer 400 and not 401?
-**A:** In Tenshi a missing required header is a validation problem (`Missed Required Header`); an invalid or revoked token is an authentication problem. Know which one your client sees.
+**Q:** Why does a request without a session answer 401, and one without the API key 400?
+**A:** No session, an expired one or a revoked one is the same problem for a client: it must sign in (or renew the session with the refresh token), so all of them are a `401` that says so. A missing `x-api-key` is a mistake of the client itself, a validation problem (`400 Missed Required Header`).
 
 ## 8. Try it yourself
 

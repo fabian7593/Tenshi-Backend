@@ -16,7 +16,7 @@ import { responseProblems } from '../support/schemaCheck';
 
 /*
     GET /app/modules end to end (spec 130 of the web, step 1): the super admin sees every module with its state, read
-    only; a client gets 403, and a request without a token 400 (refused before the route, as everywhere). It only removes the rows it created.
+    only; a client gets 403, and a request without a token 401 (refused before the route, as everywhere). It only removes the rows it created.
 */
 
 const config = ConfigManager.getInstance().getConfig();
@@ -76,6 +76,6 @@ describeWithDb('e2e: the modules of the application, read only', () => {
 
     it('a client cannot see it, and a request without a token is refused before the route', async () => {
         expect((await api().get('/app/modules').set(as('client'))).status).toBe(403);
-        expect((await api().get('/app/modules').set('x-api-key', apiKey)).status).toBe(400);
+        expect((await api().get('/app/modules').set('x-api-key', apiKey)).status).toBe(401);
     });
 });

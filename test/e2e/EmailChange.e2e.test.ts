@@ -75,7 +75,7 @@ describeWithDb('e2e: change of email with confirmation', () => {
 
     it('refuses what it must, with a stable data.reason', async () => {
         const token = await open('ana');
-        expect((await api().post('/me/email').set('x-api-key', apiKey).send({})).status).toBe(400);
+        expect((await api().post('/me/email').set('x-api-key', apiKey).send({})).status).toBe(401);
         expect((await ask(token, {})).status).toBe(400);
         expect((await ask(token, { new_email: emailOf('x') })).status).toBe(400);
 
@@ -197,7 +197,7 @@ describeWithDb('e2e: change of email with confirmation', () => {
         expect(nothing.status).toBe(200);
         expect(nothing.body.data).toEqual({ pending_email: null });
         // It needs a JWT
-        expect((await api().delete('/me/email').set('x-api-key', apiKey)).status).toBe(400);
+        expect((await api().delete('/me/email').set('x-api-key', apiKey)).status).toBe(401);
 
         expect((await ask(token, { new_email: emailOf('cancel-new'), current_password: PASSWORD })).status).toBe(200);
         const link = tokenSentTo(emailOf('cancel-new'));
