@@ -10,6 +10,9 @@
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/fabian7593/Tenshi-Backend)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/website-docs%20and%20course-1f6feb)](https://fabian7593.github.io/Tenshi-Website/)
+
+**Website:** every guide of the backend and the front end, and the course, in English and Spanish, with search: [fabian7593.github.io/Tenshi-Website](https://fabian7593.github.io/Tenshi-Website/)
 
 ## What is Tenshi
 Tenshi is an open-source backend framework for **TypeScript, Express and TypeORM**. It gives you a layered architecture and the parts every serious API needs (auth, roles, billing, AI, files, queue), so you write only your business rules.
@@ -83,6 +86,7 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 | --- | --- |
 | [Tenshi-Backend](https://github.com/fabian7593/Tenshi-Backend) | This repository: the API, the modules, the generator and the skills |
 | [Tenshi-Frontend](https://github.com/fabian7593/Tenshi-Frontend) | The app: Next.js, React and Tailwind, every screen, in five languages |
+| [Tenshi-Website](https://github.com/fabian7593/Tenshi-Website) | The website: the docs of both repositories and the course, at [fabian7593.github.io/Tenshi-Website](https://fabian7593.github.io/Tenshi-Website/) |
 
 ## License
 [Apache-2.0](LICENSE). Contributions are welcome: see [CONTRIBUTING](CONTRIBUTING.md) (commits are signed off with the DCO, no CLA) and the [Code of Conduct](CODE_OF_CONDUCT.md). To report a vulnerability, privately through GitHub: [SECURITY](SECURITY.md).

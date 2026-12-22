@@ -1,6 +1,6 @@
 # Documentation index
 
-> Español: [docs/es/README.md](../es/README.md) · [Project README](../../README.md)
+> Español: [docs/es/README.md](../es/README.md) · [Project README](../../README.md) · [Website, with search](https://fabian7593.github.io/Tenshi-Website/)
 
 Every guide has the same shape: what it is, a small real example, how it works, why it was built that way, what it protects, the tests to study, interview questions and an exercise.
 
