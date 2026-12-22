@@ -86,6 +86,10 @@ export function parseCouponBody(body: any, creating: boolean): CouponInput {
     if (body?.expires_at !== undefined) {
         const date = body.expires_at === null ? null : new Date(String(body.expires_at));
         if (date !== null && Number.isNaN(date.getTime())) throw invalid("expires_at", "format", "expires_at must be an ISO 8601 date (or null)");
+        // A coupon that already ended could never be redeemed: a new one must end in the future (an edit may still end one now)
+        if (creating && date !== null && date.getTime() <= Date.now()) {
+            throw invalid("expires_at", "out_of_range", "expires_at must be in the future: a coupon that already ended cannot be redeemed", { min: new Date().toISOString() });
+        }
         input.expires_at = date;
     }
     if (body?.applies_to_plans !== undefined) {

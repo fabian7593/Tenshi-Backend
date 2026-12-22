@@ -232,6 +232,8 @@ curl -X POST http://localhost:3000/me/subscription/change ... -H "Idempotency-Ke
 }
 ```
 
+A new coupon whose `expires_at` has already passed is refused (`400`, `out_of_range` on `expires_at`, with `params.min`, the moment it must come after): nobody could ever redeem it. An edit may still set a past date, to end a coupon now.
+
 A customer redeems it (`POST /me/coupons/redeem`, header `Idempotency-Key`, body `{ "code": "TENOFF" }`):
 
 ```json

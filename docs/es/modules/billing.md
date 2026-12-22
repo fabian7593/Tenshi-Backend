@@ -234,6 +234,8 @@ curl -X POST http://localhost:3000/me/subscription/change ... -H "Idempotency-Ke
 }
 ```
 
+Un cupón nuevo cuyo `expires_at` ya pasó se rechaza (`400`, `out_of_range` en `expires_at`, con `params.min`, el momento después del que debe estar): nadie podría canjearlo nunca. Al editar se puede poner una fecha pasada, para terminar un cupón ya.
+
 Un cliente lo canjea (`POST /me/coupons/redeem`, encabezado `Idempotency-Key`, cuerpo `{ "code": "TENOFF" }`):
 
 ```json

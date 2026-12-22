@@ -196,6 +196,9 @@ describe('The bodies of the admin routes', () => {
         fails(() => parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'percent', percent_off: 5, duration: 'weekly' }, true), /duration must be/);
         fails(() => parseCouponBody({ code: 'OK1', name: 'n', discount_type: 'percent', percent_off: 5, duration: 'repeating' }, true), /duration_periods/);
         fails(() => parseCouponBody({ percent_off: 20 }, false), /is set when the coupon is created/);
+        // A new coupon that already ended is refused; an edit may still end one now
+        fails(() => parseCouponBody({ code: 'OLD1', name: 'Old', discount_type: 'percent', percent_off: 5, expires_at: '2020-01-01T00:00:00Z' }, true), /expires_at must be in the future/);
+        expect(parseCouponBody({ expires_at: '2020-01-01T00:00:00Z' }, false).expires_at).toEqual(new Date('2020-01-01T00:00:00Z'));
         fails(() => parseCouponBody({ name: '' }, false), /name is required/);
         fails(() => parseCouponBody({ expires_at: 'soon' }, false), /expires_at/);
         fails(() => parseCouponBody({ applies_to_plans: ['Bad Code'] }, false), /applies_to_plans/);
