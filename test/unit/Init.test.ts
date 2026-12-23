@@ -4,7 +4,7 @@ import path from 'path';
 import { PassThrough } from 'stream';
 import {
     InitAnswers, InitError, INIT_HELP, PLACEHOLDER, SECRET_CONFIG_PATHS, SETUP_SCRIPT, askAnswers, buildConfig, buildEnvEntries, defaultAnswers, shapeSwitches, finalModules, formatEnv,
-    mergeAnswers, mergeEnv, parseInitArgs, randomKey, readAnswersFile, runInit, validateAnswers,
+    mergeAnswers, mergeEnv, parseInitArgs, randomKey, readAnswersFile, runInit, validateAnswers, webOrigin,
 } from '../../automation/Init';
 import { ModuleInfo, loadModuleCatalog } from '../../automation/ModuleCatalog';
 import { createPrompter } from '../../automation/Prompter';
@@ -142,11 +142,11 @@ describe('the answers file', () => {
         const answers = mergeAnswers(defaultAnswers(), { name: 'from-file', db: { host: 'filehost', port: 3307 } as any, ai: { provider: 'openai' } as any, modules: ['uploads'] }, {
             'db-host': 'flaghost', 'db-type': 'mysql', 'db-name': 'n', 'db-user': 'u', 'modules': 'queue, mcp', 'tenancy': 'multi', 'payments': 'fake,manual',
             'ai-provider': 'anthropic', 'credits': 'yes', 'credits-pause': '80', 'embeddings': 'ai', 'cache-driver': 'redis', 'file-storage': 's3', 'email-provider': 'smtp',
-            'super-admin-email': 'root@example.com', 'description': 'D', 'db-port': '3308', 'name': 'flag-name',
+            'super-admin-email': 'root@example.com', 'description': 'D', 'db-port': '3308', 'name': 'flag-name', 'port': '3372', 'web-url': 'http://localhost:3371/', 'timezone': 'America/Bogota',
         });
         expect(answers).toEqual({
             preset: 'custom', environments: [],
-            name: 'flag-name', description: 'D', db: { type: 'mysql', host: 'flaghost', port: 3308, name: 'n', user: 'u' }, modules: ['queue', 'mcp'], tenancy: 'multi', shape: 'team', customRoles: false, directAdd: false, supportAccess: 'read', trialPaymentMethod: 'end', paypalRenewal: 'manual',
+            name: 'flag-name', description: 'D', port: 3372, webUrl: 'http://localhost:3371/', timeZone: 'America/Bogota', db: { type: 'mysql', host: 'flaghost', port: 3308, name: 'n', user: 'u' }, modules: ['queue', 'mcp'], tenancy: 'multi', shape: 'team', customRoles: false, directAdd: false, supportAccess: 'read', trialPaymentMethod: 'end', paypalRenewal: 'manual',
             payments: ['fake', 'manual'], ai: { provider: 'anthropic', model: 'claude-haiku-4-5', credits: true, pausePercent: 80, embeddings: 'ai' },
             cache: 'redis', files: 's3', email: 'smtp', superAdminEmail: 'root@example.com',
         });
@@ -162,11 +162,12 @@ describe('validateAnswers and the modules', () => {
         expect(validateAnswers(defaultAnswers(), CATALOG)).toEqual([]);
         const bad: any = {
             preset: 'custom', environments: [],
-            name: ' ', description: 5, db: { type: 'oracle', host: 'bad host', port: 70000, name: 'a-b', user: 'x y' }, modules: ['nope', 'config', 3], tenancy: 'many',
+            name: ' ', description: 5, port: 70000, webUrl: 'http://localhost:3001/app', timeZone: 'Costa Rica', db: { type: 'oracle', host: 'bad host', port: 70000, name: 'a-b', user: 'x y' }, modules: ['nope', 'config', 3], tenancy: 'many',
             payments: ['paypal', 'cash'], ai: { provider: 'x', model: 'a b', credits: 'yes', pausePercent: 0, embeddings: 'cloud' }, cache: 'disk', files: 'ftp', email: 'pigeon', superAdminEmail: 'nobody',
         };
         expect(validateAnswers(bad, CATALOG)).toEqual([
-            'name must be a text of 1 to 100 characters', 'description must be a text of up to 300 characters', 'db.type must be one of mariadb, mysql',
+            'name must be a text of 1 to 100 characters', 'description must be a text of up to 300 characters',
+            'port must be a whole number from 1 to 65535', 'webUrl must be the address of the web, like http://localhost:3001 (http or https, no path)', 'timeZone must be the name of a time zone, like America/Costa_Rica or UTC', 'db.type must be one of mariadb, mysql',
             'db.host must be a host name or an address (letters, digits, . - : only)', 'db.port must be a whole number from 1 to 65535',
             'db.name must be 1 to 64 letters, digits, _ or $', 'db.user must be 1 to 80 letters, digits or _ . @ -', 'modules must be a list of module names', 'tenancy must be "single" or "multi"',
             expect.stringContaining('shape must be one of'), 'customRoles must be true or false', 'directAdd must be true or false',
@@ -272,6 +273,32 @@ describe('the files', () => {
         modules: ['payments', 'embeddings'], payments: ['stripe', 'manual', 'paypal', 'tilopay', 'fake'], tenancy: 'multi',
         ai: { provider: 'openai', model: 'gpt-x', credits: true, pausePercent: 75, embeddings: 'ai' }, cache: 'redis', files: 's3', email: 'smtp', superAdminEmail: 'boss@example.com',
     };
+
+    it('another port or another web changes every address that names it, and the logo of Tenshi never stays', () => {
+        const template = {
+            ...TEMPLATE,
+            COMPANY: { NAME: 'Tenshi', LOGO: 'https://raw.githubusercontent.com/fabian7593/Tenshi-Backend/main/logo.png', BACKEND_HOST: 'http://localhost:3000/', FRONT_END_HOST: 'http://localhost:3001/', LOGIN_URL: 'http://localhost:3001/' },
+            SERVER: { ...TEMPLATE.SERVER, PORT: 3000, CORS: { ALLOWED_ORIGINS: ['http://localhost:3001', 'https://admin.example.com'] } },
+            PAYMENTS: { ...TEMPLATE.PAYMENTS, RETURN_URL: 'http://localhost:3001/billing/return', CANCEL_URL: 'http://localhost:3001/billing/plans?canceled=1' },
+        };
+        const moved = buildConfig(template, { ...answers, port: 3372, webUrl: 'http://localhost:3371' }, CATALOG);
+        expect(moved.SERVER).toMatchObject({ PORT: 3372, CORS: { ALLOWED_ORIGINS: ['http://localhost:3371', 'https://admin.example.com'] } });
+        expect(moved.COMPANY).toMatchObject({ LOGO: '', BACKEND_HOST: 'http://localhost:3372/', FRONT_END_HOST: 'http://localhost:3371/', LOGIN_URL: 'http://localhost:3371/' });
+        expect(moved.PAYMENTS).toMatchObject({ RETURN_URL: 'http://localhost:3371/billing/return', CANCEL_URL: 'http://localhost:3371/billing/plans?canceled=1' });
+        expect(JSON.stringify(moved)).not.toMatch(/localhost:300[01]/);
+        // Not asked: the addresses of the file stay, and so does a logo of the project
+        const own = { ...template, COMPANY: { ...template.COMPANY, LOGO: 'https://shop.example.com/logo.png' } };
+        expect(buildConfig(own, answers, CATALOG)).toMatchObject({ SERVER: { PORT: 3000 }, COMPANY: { LOGO: 'https://shop.example.com/logo.png', FRONT_END_HOST: 'http://localhost:3001/' } });
+        for (const address of ['localhost:3001', 'ftp://a.com', 'http://a.com/app', 'http://user@a.com', 'http://a.com/?x=1', 5, null]) expect(webOrigin(address)).toBeNull();
+        expect(webOrigin('https://app.example.com/')).toBe('https://app.example.com');
+    });
+
+    it('the time zone is the clock of every date, also in a project without billing', () => {
+        const withoutBilling = { ...answers, modules: [], payments: [], timeZone: 'America/Costa_Rica' };
+        expect(buildConfig(TEMPLATE, withoutBilling, CATALOG).PLANS).toEqual({ TIMEZONE: 'America/Costa_Rica' });
+        expect(buildConfig(TEMPLATE, { ...withoutBilling, timeZone: null }, CATALOG).PLANS).toBeUndefined();
+        expect(buildConfig(TEMPLATE, { ...withoutBilling, modules: ['billing'] }, CATALOG).PLANS).toMatchObject({ TIMEZONE: 'America/Costa_Rica' });
+    });
 
     it('buildConfig writes the answers, one switch per optional module, and no secret', () => {
         const built = buildConfig(TEMPLATE, answers, CATALOG);
@@ -516,7 +543,7 @@ describe('runInit with questions (simulated input)', () => {
     it('asks step by step, hides the passwords, and writes what was answered', async () => {
         const { prompter, text } = prompterFor([
             '',                                            // the shortcut: choose one by one (custom)
-            'Shop', 'An online shop',                      // identity
+            'Shop', 'An online shop', 'America/Costa_Rica', // identity and the clock of the dates
             '2', 'db.example.com', '3307', 'shop_db', 'shop', SECRET,   // database + hidden password
             'webhooks, payments, ai',                      // modules (webhooks needs queue, payments needs billing)
             '2', 'y', 'n', '2',                            // the shape: team (tenancy multi), custom roles, no direct add, support access write
@@ -553,7 +580,7 @@ describe('runInit with questions (simulated input)', () => {
 
     it('takes the secrets from the environment without asking, keeps the defaults on Enter and leaves the config alone on "no"', async () => {
         const before = read('tenshi-config.json');
-        const { prompter, text } = prompterFor([...Array(15).fill(''), 'n']);
+        const { prompter, text } = prompterFor([...Array(16).fill(''), 'n']);
         await expect(runInit([], io({ prompter, env: { TENSHI_DB_PASSWORD: SECRET, TENSHI_SUPER_ADMIN_PASSWORD: ADMIN_SECRET } as any }))).rejects.toThrow('already exists and is different');
         prompter.close();
         expect(read('tenshi-config.json')).toBe(before);
@@ -564,7 +591,7 @@ describe('runInit with questions (simulated input)', () => {
 
     it('askAnswers asks about embeddings and the model only when the modules are on, and the model of the provider is the default', async () => {
         const { prompter, text } = prompterFor([
-            ...Array(9).fill(''), 'ai, embeddings', '', '2', 'gpt-4o-mini', 'n', '2', '', '', '', '', 'a@example.com', '',
+            ...Array(10).fill(''), 'ai, embeddings', '', '2', 'gpt-4o-mini', 'n', '2', '', '', '', '', 'a@example.com', '',
         ]);
         const asked = await askAnswers(prompter, { ...defaultAnswers(), ai: { ...defaultAnswers().ai, provider: 'ollama' } }, CATALOG, {});
         prompter.close();
@@ -572,7 +599,7 @@ describe('runInit with questions (simulated input)', () => {
         expect(text()).toContain('SENDS every text to your AI provider');
         expect(asked.secrets).toEqual({ dbPassword: '', superAdminPassword: '' });
         // A project without AI is not asked about it
-        const quiet = prompterFor([...Array(9).fill(''), 'none', '', '', '', '', '', 'a@example.com', '']);
+        const quiet = prompterFor([...Array(10).fill(''), 'none', '', '', '', '', '', 'a@example.com', '']);
         const plain = await askAnswers(quiet.prompter, defaultAnswers(), CATALOG, {});
         quiet.prompter.close();
         expect(plain.answers.modules).toEqual([]);

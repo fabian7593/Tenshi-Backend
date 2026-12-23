@@ -30,6 +30,8 @@ export interface Capabilities {
     /** The social login providers that are on and configured ("google", "github"...) */
     oauth_providers: string[];
     tenancy: "single" | "multi";
+    /** The time zone of the dates people read (PLANS.TIMEZONE, live, an IANA name): also in a project without billing */
+    timezone: string;
     /**
      * What kind of SaaS this backend is and which of its switches are on (spec 110): a web builds its menus and its sign-up from it.
      * shape: personal (single), team (multi), agency (multi with sub-accounts; reserved). The switches are the live ones of TENANCY.
@@ -132,6 +134,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
         two_factor: TwoFactorService.isConfigured(),
         oauth_providers: configuredOAuthProviders(config.OAUTH).sort(),
         tenancy: isMultiTenant() ? "multi" : "single",
+        timezone: config.PLANS.TIMEZONE,
         saas: {
             shape: !isMultiTenant() ? "personal" : config.TENANCY.SUB_ACCOUNTS ? "agency" : "team",
             signup_creates_organization: isMultiTenant() && config.TENANCY.SIGNUP_CREATES_ORGANIZATION,

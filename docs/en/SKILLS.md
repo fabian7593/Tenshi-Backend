@@ -7,6 +7,7 @@ A **skill** is a recipe that an AI agent follows (Claude Code, or any tool that 
 
 ## Contents
 
+- [Install the plugin](#install-the-plugin)
 - [1. Which skill for what](#1-which-skill-for-what)
 - [2. The order in a new project](#2-the-order-in-a-new-project)
 - [3. What each one asks and what it writes](#3-what-each-one-asks-and-what-it-writes)
@@ -15,12 +16,39 @@ A **skill** is a recipe that an AI agent follows (Claude Code, or any tool that 
 - [6. What they never do](#6-what-they-never-do)
 - [7. Where to read more](#7-where-to-read-more)
 
+## Install the plugin
+
+The skills come in a **plugin** of Claude Code, so you can start before you have a project. In an empty folder, open Claude Code and write these two lines:
+
+```text
+/plugin marketplace add fabian7593/Tenshi-Backend
+/plugin install tenshi@tenshi
+```
+
+Then say what you want: **"I want a SaaS for barber shops"**. The skill `tenshi-new` asks what you sell and to whom, the name, the folder, and **whether you want the web of Tenshi too or only the backend**. It downloads both parts, installs them, and stays with you until you sign in.
+
+**With the web or only the backend, which one do I choose?** The web, unless you have a reason. It brings the sign-in, the companies and their teams, the plans and the payments, the AI chat and the admin area already made, in five languages, and a script writes the screens of each new table. Choose only the backend when you already have a web or an app, or your team wants to write its own. Example: a delivery company with a mobile app of its own needs the API and the TypeScript client, not another web. You can add the web later.
+
+If you chose the web, install its plugin too:
+
+```text
+/plugin install tenshi-frontend@tenshi
+```
+
+| Plugin | What it brings |
+|---|---|
+| `tenshi` | The skills of this page: start, configure, build, verify |
+| `tenshi-frontend` | The skills of the web: contract, features, screens, review ([Tenshi Frontend](https://github.com/fabian7593/Tenshi-Frontend)) |
+
+A project downloaded with Git already has its own copy of the skills in `.claude/skills/`. Inside the project use those: they are the ones of your version. The plugin is for starting, and for a session opened in the folder that holds both parts; there its skills have the name of the plugin first (`/tenshi:tenshi-new`). To bring a new version: `/plugin marketplace update tenshi`.
+
 ## 1. Which skill for what
 
 | You want | Skill | What writes it |
 |---|---|---|
 | Know which options fit your case, which plans to offer and how to sell | `tenshi-advisor` | nothing: it recommends and calls the others |
-| Start a project | `tenshi-init` | `npm run tenshi init` |
+| Start from an idea, in an empty folder: with the web or only the backend | `tenshi-new` | Git, and the installers of both parts |
+| Install a project that is already downloaded | `tenshi-init` | `npm run tenshi init` |
 | Decide the model of your SaaS: one person, teams, agencies; the brand of each company | `tenshi-saas-shape` | `npm run tenshi config set` |
 | Plans, prices, trial, coupons, credits, in each language | `tenshi-billing-setup` | `npm run tenshi plans apply` |
 | Charge with Stripe, PayPal, Tilopay or a transfer | `tenshi-payments-setup` | `npm run tenshi config set` |
@@ -36,6 +64,8 @@ You do not have to remember the names. Say "I want to charge per person" or "I w
 **Which one do I choose, a skill or the command?** The skill when you do not know yet what you want: it explains, gives examples of real products and recommends. The command when you do: it is faster ([section 5](#5-the-same-without-an-agent)). Both write the same thing.
 
 ## 2. The order in a new project
+
+If you have nothing yet, start with `tenshi-new`: it downloads the project and calls the ones below.
 
 If you are not sure what you need, start with `tenshi-advisor`: it asks at most four questions, recommends one configuration with its reason, and calls the others in order. It follows the guide [Build your SaaS and sell it](BUILD-AND-SELL.md).
 
@@ -109,7 +139,7 @@ Everything about the first two is in [Configuration](CONFIGURATION.md#change-a-k
 - **They never ask for, read or write a secret.** Passwords and keys are written by you in `.env`. If a file of plans or a key has something that looks like one, the script refuses it and does not repeat it.
 - **They never delete.** A plan that somebody pays is archived and that customer keeps it; a switch that is off keeps its data.
 - **They never write without showing it first** and waiting for your yes.
-- **They never do the work of the web.** Tenshi Frontend has its own skills for the colors, the texts and the home page.
+- **They never do the work of the web.** `tenshi-new` downloads and connects it; for the colors, the texts and the screens Tenshi Frontend has its own skills.
 
 **Is it standard in the industry?** Questions that end in files, yes: `npm init` and the wizards of the cloud providers do it. The difference is who asks, an agent that understands "like Slack", and who writes, a script with tests.
 

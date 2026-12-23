@@ -229,10 +229,10 @@ describe('the questions', () => {
     }
 
     it('the first question is the shortcut, each choice says what it brings, and a shortcut skips the list of modules', async () => {
-        // preset SaaS (2), name, description, database (6 answers + password), shape team (tenancy multi), custom roles, adding
+        // preset SaaS (2), name, description, time zone, database (6 answers + password), shape team (tenancy multi), custom roles, adding
         // without an invitation, support access, the card of a trial (billing is on), payments (Enter keeps fake), infrastructure, environments, administrator
         const { prompter, text } = prompterFor([
-            '2', '', '', '', '', '', '', '', '', '2', '', '', '', '', '', '', '', '', 'dev, staging', 'a@example.com', '',
+            '2', '', '', '', '', '', '', '', '', '', '2', '', '', '', '', '', '', '', '', 'dev, staging', 'a@example.com', '',
         ]);
         const asked = await askAnswers(prompter, defaultAnswers(), catalog, {});
         prompter.close();
@@ -248,7 +248,7 @@ describe('the questions', () => {
     });
 
     it('choosing one by one keeps the list of modules, and Enter on the environments is local and prod', async () => {
-        const { prompter, text } = prompterFor(['4', ...Array(8).fill(''), 'none', ...Array(5).fill(''), 'a@example.com', '']);
+        const { prompter, text } = prompterFor(['4', ...Array(9).fill(''), 'none', ...Array(5).fill(''), 'a@example.com', '']);
         const asked = await askAnswers(prompter, defaultAnswers(), catalog, {});
         prompter.close();
         expect(text()).toContain('Which modules do you want?');

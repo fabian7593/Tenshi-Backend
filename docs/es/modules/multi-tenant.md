@@ -206,6 +206,7 @@ export const ordersModule = defineModule({
 **Qué hace `GenericRepository`** con una entidad de tenant, en modo multi:
 - `findById`, `findAll`, `findByOptions`, `count`, `update`, `logicalRemove`, `remove` y los métodos masivos agregan `column = organization` a la consulta (a cada rama de un `where` de lista). Una fila de otra organización «no se encuentra»: **404, nunca 403**.
 - `add()` escribe la organización de la petición; lo que diga el cuerpo se sobrescribe. `update()` nunca cambia la columna.
+- `add()`, `update()` y los métodos masivos también revisan los **enlaces a otras tablas de tenant**. Una cita que nombra el servicio de otra organización se rechaza con `400`, `invalid_reference`: la misma respuesta que un id que no existe, así nadie averigua qué ids tienen los demás. No escribes nada para eso: bastan el `@ManyToOne` de la entidad y `tenantEntities`.
 - Sin una organización en el contexto lanza `TenantRequiredError`, que se responde como `403 TENANT_REQUIRED` (nunca un 500).
 - `createQueryBuilder()` se **rechaza** en una entidad de tenant (su `where()` reemplazaría el filtro). Para una consulta propia usa `getRepository()` y agrega tú mismo `this.tenantWhere()`.
 

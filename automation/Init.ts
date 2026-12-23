@@ -4,7 +4,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { ENV_FILE_NAME, formatEnvLine, parseEnvText } from '../tenshi/config/EnvFile';
 import { Choice, Prompter } from './Prompter';
-import { ENVIRONMENT_NAME, environmentConfigFile } from '../tenshi/config/ConfigManager';
+import { ENVIRONMENT_NAME, environmentConfigFile, isTimeZone } from '../tenshi/config/ConfigManager';
 import { backupFile } from '../tenshi/config/ConfigFile';
 import { SECRET_NAME, secretKeyIn } from '../tenshi/config/SecretNames';
 import { emailProblem } from '../tenshi/helpers/CredentialRules';
@@ -47,6 +47,12 @@ export interface InitAnswers {
     preset: PresetName;
     name: string;
     description: string;
+    /** The port of the server and its own address (SERVER.PORT, COMPANY.BACKEND_HOST); null leaves the ones of the file (3000) */
+    port: number | null;
+    /** The address of the web: links of the emails, return of the payments, CORS; null leaves the ones of the file (http://localhost:3001) */
+    webUrl: string | null;
+    /** The clock of the dates people read, in the web, the emails and the reports (PLANS.TIMEZONE, an IANA name); null leaves the one of the file (UTC) */
+    timeZone: string | null;
     db: { type: 'mariadb' | 'mysql'; host: string; port: number; name: string; user: string };
     /** The optional modules that are on (what they need is added) */
     modules: string[];
@@ -134,7 +140,7 @@ export const PLACEHOLDER = 'CHANGE_ME';
 export function defaultAnswers(): InitAnswers {
     return {
         preset: 'custom', environments: [],
-        name: 'my-project', description: 'A project made with Tenshi',
+        name: 'my-project', description: 'A project made with Tenshi', port: null, webUrl: null, timeZone: null,
         db: { type: 'mariadb', host: 'localhost', port: 3306, name: 'tenshi', user: 'root' },
         modules: [], tenancy: 'single', shape: 'personal', customRoles: false, directAdd: false, supportAccess: 'read', trialPaymentMethod: 'end', paypalRenewal: 'manual', payments: [],
         ai: { provider: 'ollama', model: AI_DEFAULT_MODELS.ollama, credits: false, pausePercent: 90, embeddings: 'local' },
@@ -158,7 +164,7 @@ export interface InitFlags {
 
 /** The flags that carry a value, and the flags that do not. */
 const VALUE_FLAGS = [
-    'name', 'description', 'db-type', 'db-host', 'db-port', 'db-name', 'db-user', 'modules', 'tenancy', 'shape', 'custom-roles', 'direct-add', 'support-access', 'trial-payment-method', 'paypal-renewal', 'payments',
+    'name', 'description', 'port', 'web-url', 'timezone', 'db-type', 'db-host', 'db-port', 'db-name', 'db-user', 'modules', 'tenancy', 'shape', 'custom-roles', 'direct-add', 'support-access', 'trial-payment-method', 'paypal-renewal', 'payments',
     'ai-provider', 'ai-model', 'credits', 'credits-pause', 'embeddings', 'cache-driver', 'file-storage', 'email-provider', 'super-admin-email', 'answers',
     'preset', 'environments',
 ];
@@ -264,6 +270,9 @@ export function mergeAnswers(base: InitAnswers, file: Partial<InitAnswers>, pres
     const set = (name: string, apply: (value: string) => void) => { if (preset[name] !== undefined) apply(preset[name]); };
     set('name', value => { answers.name = value; });
     set('description', value => { answers.description = value; });
+    set('port', value => { answers.port = Number(value); });
+    set('web-url', value => { answers.webUrl = value; });
+    set('timezone', value => { answers.timeZone = value; });
     set('db-type', value => { answers.db.type = value as InitAnswers['db']['type']; });
     set('db-host', value => { answers.db.host = value; });
     set('db-port', value => { answers.db.port = Number(value); });
@@ -298,6 +307,33 @@ export function mergeAnswers(base: InitAnswers, file: Partial<InitAnswers>, pres
 
 const oneOf = (value: unknown, allowed: readonly string[]) => typeof value === 'string' && allowed.includes(value);
 
+/** The origin of an address of the web (without the final slash), or null when it is not one: another scheme, a path, a user. */
+export function webOrigin(address: unknown): string | null {
+    if (typeof address !== 'string' || !URL.canParse(address)) return null;
+    const url = new URL(address);
+    const plain = /^https?:$/.test(url.protocol) && url.pathname === '/' && url.search === '' && url.hash === '' && url.username === '';
+    return plain ? url.origin : null;
+}
+
+/** The addresses of the server and of the web, in every key that holds one: none is left pointing to the old port. */
+function setAddresses(config: any, answers: InitAnswers, payments: boolean): void {
+    if (answers.port !== null) {
+        setPath(config, 'SERVER.PORT', answers.port);
+        setPath(config, 'COMPANY.BACKEND_HOST', `http://localhost:${answers.port}/`);
+    }
+    const origin = webOrigin(answers.webUrl);
+    if (origin === null) return;
+    const before = webOrigin(config.COMPANY?.FRONT_END_HOST);
+    setPath(config, 'COMPANY.FRONT_END_HOST', `${origin}/`);
+    setPath(config, 'COMPANY.LOGIN_URL', `${origin}/`);
+    if (payments) {
+        setPath(config, 'PAYMENTS.RETURN_URL', `${origin}/billing/return`);
+        setPath(config, 'PAYMENTS.CANCEL_URL', `${origin}/billing/plans?canceled=1`);
+    }
+    const allowed: unknown = config.SERVER?.CORS?.ALLOWED_ORIGINS;
+    if (Array.isArray(allowed)) setPath(config, 'SERVER.CORS.ALLOWED_ORIGINS', [...new Set([origin, ...allowed.filter(item => item !== before)])]);
+}
+
 /** The problems of [answers] (an empty list when they are fine). */
 export function validateAnswers(answers: InitAnswers, catalog: ModuleInfo[]): string[] {
     const problems: string[] = [];
@@ -308,6 +344,9 @@ export function validateAnswers(answers: InitAnswers, catalog: ModuleInfo[]): st
     }
     if (typeof answers.name !== 'string' || answers.name.trim() === '' || answers.name.length > 100) problems.push('name must be a text of 1 to 100 characters');
     if (typeof answers.description !== 'string' || answers.description.length > 300) problems.push('description must be a text of up to 300 characters');
+    if (answers.port !== null && (!Number.isInteger(answers.port) || answers.port < 1 || answers.port > 65535)) problems.push('port must be a whole number from 1 to 65535');
+    if (answers.webUrl !== null && webOrigin(answers.webUrl) === null) problems.push('webUrl must be the address of the web, like http://localhost:3001 (http or https, no path)');
+    if (answers.timeZone !== null && (typeof answers.timeZone !== 'string' || !isTimeZone(answers.timeZone))) problems.push('timeZone must be the name of a time zone, like America/Costa_Rica or UTC');
     if (!oneOf(answers.db?.type, DB_TYPES)) problems.push(`db.type must be one of ${DB_TYPES.join(', ')}`);
     if (typeof answers.db?.host !== 'string' || !/^[A-Za-z0-9._:-]+$/.test(answers.db.host)) problems.push('db.host must be a host name or an address (letters, digits, . - : only)');
     if (!Number.isInteger(answers.db?.port) || answers.db.port < 1 || answers.db.port > 65535) problems.push('db.port must be a whole number from 1 to 65535');
@@ -436,6 +475,11 @@ export function buildConfig(base: any, answers: InitAnswers, catalog: ModuleInfo
     if (!keepFiles) delete config.FILE_STORAGE;
 
     setPath(config, 'COMPANY.NAME', answers.name);
+    // The emails of a new project never carry the logo of Tenshi: without one they show the name
+    if (String(config.COMPANY.LOGO ?? '').includes('/fabian7593/Tenshi')) setPath(config, 'COMPANY.LOGO', '');
+    setAddresses(config, answers, on('payments'));
+    // Also without billing: it is the clock of every date the web shows, not only of the periods of a plan
+    if (answers.timeZone !== null) setPath(config, 'PLANS.TIMEZONE', answers.timeZone);
     setPath(config, 'DB.TYPE', answers.db.type);
     setPath(config, 'DB.HOST', answers.db.host);
     setPath(config, 'DB.PORT', answers.db.port);
@@ -619,6 +663,7 @@ export async function askAnswers(prompter: Prompter, base: InitAnswers, catalog:
     })), answers.preset) as PresetName;
     answers.name = await prompter.text('Name of the project', answers.name);
     answers.description = await prompter.text('What is it? (one line)', answers.description);
+    answers.timeZone = await prompter.text('Time zone of the dates people read (the web, the emails, the reports)', answers.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 
     say('\nDatabase. MariaDB is what Tenshi is tested with; MySQL 8 also works.');
     answers.db.type = await prompter.select('Database engine', [
@@ -760,6 +805,8 @@ export const INIT_HELP = [
     '',
     'Options (every one is optional):',
     '  --name --description                       identity of the project',
+    '  --port=3000 --web-url=http://localhost:3001   where the server and the web run (every address of the file follows them)',
+    '  --timezone=America/Costa_Rica              the clock of the dates people read: the web, the emails, the reports (without it, UTC)',
     '  --db-type=mariadb|mysql --db-host --db-port --db-name --db-user',
     '  --modules=a,b,c                            optional modules that are on (their dependencies are turned on too)',
     '  --tenancy=single|multi                     multi also turns on the module organizations (and what it needs); it stops if the project has no such module',

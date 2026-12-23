@@ -23,6 +23,7 @@ Each line says: what it was, what replaces it, and what you do.
 - [14. Providers up to date with their documentation, and the load test](#14-providers-up-to-date-with-their-documentation-and-the-load-test)
 - [15. One configuration per environment, the small configuration, the map and the community files](#15-one-configuration-per-environment-the-small-configuration-the-map-and-the-community-files)
 - [16. From 2.0 to 2.1](#16-from-20-to-21)
+- [17. A project made from Tenshi: get the next versions](#17-a-project-made-from-tenshi-get-the-next-versions)
 
 ## 0. Recommended order
 1. Update the code and run `npm install` (pm2 is no longer a dependency: see section 11).
@@ -255,3 +256,27 @@ Each line says: what it was, what replaces it, and what you do.
 
 ---
 **Previous:** [Learning path](LEARNING-PATH.md) · **Next:** [Working with Claude](WORKING-WITH-CLAUDE.md) · **Index:** [Documentation index](README.md)
+
+## 17. A project made from Tenshi: get the next versions
+
+Your project keeps the history of Tenshi, so a new version is a merge. `tenshi-new` leaves the remote `tenshi` ready; in a clone made by hand, add it once with `git remote add tenshi https://github.com/fabian7593/Tenshi-Backend.git`.
+
+Commit your work first, and do it on a branch:
+
+```bash
+git fetch tenshi --tags
+git tag --sort=-v:refname        # the newest version is the first one
+git switch -c tenshi-2.2.0
+git merge v2.2.0
+npm ci
+npm run tenshi migrate status    # what the new version adds to the database
+npm run tenshi migrate run
+npm run contract
+npm run typecheck
+npm run test:modules
+```
+
+- **Conflicts are rare if you never edit `tenshi/`:** your code is in `src/`. In `tenshi-config.json` and `package.json` keep your values and add the new keys. `openapi.json`, the Postman collection, the client and `.tenshi/map.md` are generated: take either side and run `npm run contract` and `npm run tenshi map`.
+- **Read the CHANGELOG** of the versions you skip, and make a backup of the database before `migrate run`.
+- **The web goes to the same version**, in its own folder and in the same way (`https://github.com/fabian7593/Tenshi-Frontend.git`). Then bring the contract of your backend with `npx tsx scripts/tf.ts contract sync --from=../backend`.
+- Something fails? `git merge --abort` before the commit, or go back to your branch: nothing changed there.

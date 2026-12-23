@@ -21,7 +21,7 @@ class CapabilitiesRoutes extends GenericRoutes {
             summary: "What the backend offers (before the sign-in)",
             description: "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: " +
                 "registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), " +
-                "two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), " +
+                "two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), timezone (the time zone of the dates people read), " +
                 "billing (null when the module billing is off, otherwise currency: the one currency of every price, pack and amount coupon, timezone: the time zone of the billing dates, trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal, cancel_reasons, proof_max_bytes and proof_types: the limit and the kinds of the receipt of a manual payment), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. " +
                 "It is kept for 5 seconds (Cache-Control: public, max-age=5).",
             response: {
@@ -30,6 +30,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                     registration: { type: "boolean" }, require_email_confirmation: { type: "boolean" }, password_recovery: { type: "boolean" },
                     two_factor: { type: "boolean" }, oauth_providers: { type: "array", items: { type: "string" } },
                     tenancy: { type: "string", enum: ["single", "multi"] },
+                    timezone: { type: "string", description: "The time zone of the dates people read (PLANS.TIMEZONE), an IANA name: a web writes them with it, not with the one of its server" },
                     saas: {
                         type: "object",
                         description: "What kind of SaaS this is and the live switches of TENANCY (spec 110). Turning a switch off keeps the data.",
@@ -88,7 +89,7 @@ class CapabilitiesRoutes extends GenericRoutes {
             },
             responseExample: {
                 registration: true, require_email_confirmation: true, password_recovery: true, two_factor: true,
-                oauth_providers: ["github", "google"], tenancy: "single",
+                oauth_providers: ["github", "google"], tenancy: "single", timezone: "America/Costa_Rica",
                 saas: { shape: "personal", signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: 5, seats: false, org_custom_roles: false, members_direct_add: false, support_access: "off", support_session_minutes: 60, org_branding: "off", custom_domains: false, sub_accounts: false, sub_account_billing: "parent" },
                 billing: { currency: "USD", timezone: "America/Costa_Rica", trial_payment_method: "end", renewal_notice_days: 7, paypal_renewal: "manual", cancel_reasons: ["too_expensive", "missing_features", "not_using", "switching", "other"], proof_max_bytes: 5242880, proof_types: ["image/png", "image/jpeg", "image/webp", "application/pdf"], payment_methods: true, wallets: ["apple_pay", "google_pay"] },
                 required_consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],

@@ -1,0 +1,26 @@
+{
+  "name": "tenshi",
+  "description": "The skills of Tenshi, the AI SaaS framework",
+  "owner": {
+    "name": "Tenshi"
+  },
+  "plugins": [
+    {
+      "name": "tenshi",
+      "source": "./.claude",
+      "description": "Create a SaaS with AI from one sentence, and set its companies, plans, payments, AI and languages",
+      "category": "development"
+    },
+    {
+      "name": "tenshi-frontend",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/fabian7593/Tenshi-Frontend.git",
+        "path": ".claude",
+        "ref": "v2.1.0"
+      },
+      "description": "Build and check the screens of a SaaS made with Tenshi",
+      "category": "development"
+    }
+  ]
+}

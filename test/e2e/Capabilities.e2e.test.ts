@@ -28,7 +28,7 @@ const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
 const config = ConfigManager.getInstance().getConfig();
 const apiKey = config.SERVER.SECRET_API_KEY;
-const KEYS = ['billing', 'languages', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'required_consents', 'saas', 'sessions', 'tenancy', 'two_factor'];
+const KEYS = ['billing', 'languages', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'required_consents', 'saas', 'sessions', 'tenancy', 'timezone', 'two_factor'];
 
 describeWithDb('e2e: GET /app/capabilities', () => {
     let app: Express;
@@ -134,6 +134,20 @@ describeWithDb('e2e: GET /app/capabilities', () => {
         } finally {
             config.PAYMENTS.PROVIDERS.STRIPE = saved;
             PaymentProviderFactory.reset();
+            resetCapabilitiesCacheForTests();
+        }
+    });
+
+    it('timezone is the same live zone, and it is there also without billing', async () => {
+        const saved = config.PLANS.TIMEZONE;
+        try {
+            config.PLANS.TIMEZONE = 'America/Costa_Rica';
+            resetCapabilitiesCacheForTests();
+            const { timezone, billing } = (await get()).body.data;
+            expect(timezone).toBe('America/Costa_Rica');
+            expect(billing.timezone).toBe(timezone);
+        } finally {
+            config.PLANS.TIMEZONE = saved;
             resetCapabilitiesCacheForTests();
         }
     });

@@ -25,6 +25,15 @@ Tenshi is an open-source backend framework for **TypeScript, Express and TypeORM
 - **Easy to learn:** every guide explains what, why, and how, with real responses and interview questions.
 - **Made to grow:** your code lives in `src/`, the framework in `tenshi/`; upgrade without merge pain.
 
+## Quick start with Claude Code
+In an empty folder:
+```text
+/plugin marketplace add fabian7593/Tenshi-Backend
+/plugin install tenshi@tenshi
+```
+
+Then say **"I want a SaaS for ..."**. It asks a few short questions (also whether you want the web of Tenshi, recommended, or only this backend), downloads and installs everything, and you sign in. For the web, also `/plugin install tenshi-frontend@tenshi`. More: [The skills](docs/en/SKILLS.md#install-the-plugin).
+
 ## Quick start (3 steps)
 ```bash
 # 1. Clone

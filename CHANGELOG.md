@@ -4,12 +4,22 @@ All notable changes to Tenshi are listed here. The format follows [Keep a Change
 
 How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md). Configuration keys: [docs/en/CONFIGURATION.md](docs/en/CONFIGURATION.md).
 
-## [Unreleased]
+## [2.1.0] - 2026-12-22
+
+Tenshi 2.1 adds what a web front end needs from the backend. It is a minor version: a 2.0 client keeps working with the default settings. How to move from 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md), section 16.
 
 The operations of the platform (phase 4): what the people who run a SaaS need every day, each part off or on by configuration.
 The AI of the product (phase 3): what a SaaS needs to sell AI without losing money.
 
 ### Added
+
+- **A SaaS from one sentence: the plugin of Claude Code and the skill `tenshi-new`.** ([Skills](docs/en/SKILLS.md#install-the-plugin))
+  - The repository is a marketplace with two plugins, `tenshi` (the skills of the backend) and `tenshi-frontend` (the ones of the web). `/plugin marketplace add fabian7593/Tenshi-Backend`, and then install each one.
+  - `tenshi-new` works before there is a project: it asks what you sell, the name, and whether you want the web of Tenshi (recommended) or only the backend; downloads the newest published version, installs it and goes on with `tenshi-advisor` and `tenshi-init`.
+  - `npm run tenshi init` takes `--port`, `--web-url` and `--timezone` (every address of the configuration follows the first two), and never leaves the logo of Tenshi in the emails of a new project: without a logo they show the name of the company.
+  - `GET /app/capabilities` says `timezone`, the clock of the dates people read (`PLANS.TIMEZONE`), also in a project without billing.
+  - The contract says which table a field points to (`x-relation`) and which text is long (`x-multiline`), so the generator of the web makes a list to choose by name and a box of several lines.
+  - How a project made from Tenshi gets the next versions: [UPGRADING, section 17](docs/en/UPGRADING.md#17-a-project-made-from-tenshi-get-the-next-versions).
 
 - **What a plan can include, by name.** ([Billing](docs/en/modules/billing.md#316-what-a-plan-can-include-by-name))
   - `defineModule` takes `planFeatures`, `planLimits` and `creditTypes` (code, group, name and line in each language, when it counts); every module of Tenshi declares its own. New `GET /plan/options` answers the list in the language of the request, with the flags of `FEATURE_FLAGS` and the codes only a saved plan has (`declared: false`), so nobody types a code to make a plan.
@@ -255,50 +265,6 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - Migrations `ReportDashboards` (the table `report_dashboards`) and `AiMessageCards` (the column `ai_messages.cards`); they delete nothing.
 - **The instructions of the chat (3.1.17).** `GET` and `PUT /ai/instructions`: those of the space (a company, an agency or a client workspace; permission `ai.instructions`, audited as `ai_instructions.updated`) and those of each person, empty by default and sent with every question after the prompt of the chat, each in its own block that the text cannot close. An agency may share its own with its client workspaces. Capped by `AI.INSTRUCTIONS.SPACE_MAX_CHARS` and `PERSON_MAX_CHARS`, and the view says about how many tokens they add to each message. New piece `instructions` of `AI.FEATURES` (and of `AI.PLAN_FEATURES`). Table `ai_instructions` (migration `AiInstructions`); the export has your own, erasing the account deletes them. The list of the sources (`GET /rag/documents`) also says `uploaded_by_name`, the name of who added each one. `POST /extractions` and `POST /imports` take the id tus gave the upload as `upload_id` too, not only its row id ([uploads](docs/en/modules/uploads.md)). ([AI and agents](docs/en/modules/ai-and-agents.md))
 
-### Changed
-
-- **One currency for the whole project.** `PAYMENTS.DEFAULT_CURRENCY` is now `PAYMENTS.CURRENCY` (`USD` by default), the one currency of every plan price, pack of credits and amount coupon. `currency` may be left out of `POST /plan_price/add`, `PUT /plan_price/edit`, `POST /credit_pack/add` and `POST /coupon/add`; another one answers `400` with `data.errors` (`currency`, `invalid`, `params.currency`). `GET /app/capabilities` says it in `billing.currency`, and the sample plans and an old `PLANS.CATALOG` take it. What was sold in another currency stays as it was. ([Billing](docs/en/modules/billing.md#317-one-currency-for-the-whole-project))
-
-### Fixed
-
-- **The OpenAPI document of `PUT /organization/branding` asks for no `id`.** The company is always the one of the token; the document asked for a required `id` in the query that the route never read. ([Multi-tenant](docs/en/modules/multi-tenant.md))
-- **A workspace its agency pays for says who.** `GET /me/subscription` answers `agency_name` with `covered_by_agency`, as `GET /me/credits` already named the agency that pays the credits. ([Billing](docs/en/modules/billing.md))
-
-- **A new coupon that already ended.** `POST /coupon/add` with an `expires_at` in the past answers `400 out_of_range` on `expires_at`: nobody could have redeemed it. ([Billing](docs/en/modules/billing.md))
-
-- **Erasing an account keeps what belongs to the company.** The finished files the person sent inside a company (a source of its AI, its logo, an import) stay; their personal files and the pieces of unfinished uploads go. ([Privacy](docs/en/modules/privacy.md))
-- **A paused run of an agent with no credits left** answers `no_credits` with `balance`, `reserved` and `available` only, as documented.
-- **The history of credits filtered by type** (`type=reserve` with `holds=false`) finds the holds again: a filter by type drops the exclusion of the holds. ([Credits](docs/en/modules/credits.md))
-- **Saving or removing the own domain of a company** (`PUT` and `DELETE /organization/branding/domain`) answers `plan_name`, as the contract says.
-- **The tests of a generated module** expect `401` without a session (they expected `400`, so every new module started with a failing test).
-
-- **A coupon typed again after a card that was declined.** The payment failed, the coupon stayed with the owner, and writing it again to pay once more answered "You already redeemed this coupon" (the quote too). Now it is that same coupon, counted once. ([Billing](docs/en/modules/billing.md))
-
-- **Accounts and roles.** ([Roles and permissions](docs/en/modules/roles-and-permissions.md))
-  - **Security:** a member of a company could read the documents of every person of the platform: the role of a company with a `platform` permission and the scope `all` now reaches only the rows of that person.
-  - **Security:** suspending or closing an account, or setting another password for it, ends its open sessions at once (before, they went on until the token expired).
-  - In multi-tenant, `admin` and the owner role are refused on the platform (`403 company_role`): they opened nothing there and left the person without any screen.
-  - `role.manage`, `role.assign` and `user.create` include reading the roles; `GET /roles` answers `can_assign`; `GET /user/get_all` and `GET /user/get` answer `role_name` and `can_manage`.
-  - The bell (`/usernotification/mine`, `unread_count`, `mark_read`, `read_all`) asks only for a session: a person with a custom role got 403.
-  - `POST /user/add` works without a password: the person chooses it with the link of the email, which now lasts one day (it lasted 15 minutes) and confirms the address.
-  - A required field sent empty or with only spaces is refused (`400 required`), also when editing (`requiredOnEdit` for the routes that edit).
-  - `GET /audit` answers who, on whom, which role and which company by name (`actor`, `about`, `role`, `company`) and filters by `person` and `topic`; a day in `to` counts whole. ([Audit and logs](docs/en/modules/audit-and-logs.md))
-  - The `401` of a session closed on purpose says why in `data.reason` (`session_closed`, `session_closed_by_admin`, `password_changed`, `account_suspended`), so the sign-in page can tell the person.
-  - An id that is not a UUID answers `404` in the generic routes of an entity with UUID ids (it was a `500`).
-  - The super admin is not asked to accept the terms of their own platform (`consents_missing` is always `[]` for them).
-  - A session without the header `device-info` says its device in words (`Chrome · Windows`), and an IPv4 written inside an IPv6 is shown plain.
-
-### Security
-
-- **The payments of a company are read in its space.** `GET /me/payments` and `/me/payments/:id` in multi-tenant mode reach only the payments of the active company: whoever has `organization.billing` reads all of them (as its receipts), anybody else only their own. Before, a person read the payments they made for every company from any of them, and an admin with `organization.billing` did not see the ones the owner made. ([Payments](docs/en/modules/payments.md))
-- **A filter of a list only narrows what the route allows.** `GET /document/get_all?user_id=<somebody else>` answered the documents of that person: the filter of the client took the place of the condition of the owner over the same column. Both conditions hold now, in every list with `setListQuery()`. ([Lists](docs/en/modules/openapi-and-generator.md))
-
-## [2.1.0] - 2026-11-30
-
-Tenshi 2.1 adds what a web front end needs from the backend. It is a minor version: a 2.0 client keeps working with the default settings. How to move from 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md), section 16.
-
-### Added
-
 - **Saved payment methods, the payment of a credit purchase, and Apple Pay / Google Pay (2.1x).** ([payments 3.6 and 3.7](docs/en/modules/payments.md#36-saved-payment-methods-principal-and-backup-21x))
   - **A principal card and a backup.** New `GET/POST /me/payment_methods`, `POST /me/payment_methods/{id}/confirm`, `PATCH` and `DELETE /me/payment_methods/{id}`: the payer adds cards only through the provider (nothing is saved or charged until it is confirmed), picks the principal and one backup, and sees `expired` and `expires_soon`. The first card, and a card a checkout saved, is the principal; the card of a Stripe subscription (and of its renewals) is registered too, the principal only when there is none. The principal in use and the last card of a plan that renews by itself cannot be removed (`409` `principal_in_use`, `last_method_in_use`). Removing one detaches it at the provider.
   - **A declined renewal is paid by the backup**, once: when Tenshi charges (Tilopay, the fake provider) and when Stripe reports `invoice.payment_failed` (it pays the invoice with the backup). The payer gets a notice in their language (`PAYMENT_METHOD_BACKUP_CHARGED`). The principal of a subscription Stripe renews is its `default_payment_method`.
@@ -526,6 +492,8 @@ Tenshi 2.1 adds what a web front end needs from the backend. It is a minor versi
 
 ### Changed
 
+- **One currency for the whole project.** `PAYMENTS.DEFAULT_CURRENCY` is now `PAYMENTS.CURRENCY` (`USD` by default), the one currency of every plan price, pack of credits and amount coupon. `currency` may be left out of `POST /plan_price/add`, `PUT /plan_price/edit`, `POST /credit_pack/add` and `POST /coupon/add`; another one answers `400` with `data.errors` (`currency`, `invalid`, `params.currency`). `GET /app/capabilities` says it in `billing.currency`, and the sample plans and an old `PLANS.CATALOG` take it. What was sold in another currency stays as it was. ([Billing](docs/en/modules/billing.md#317-one-currency-for-the-whole-project))
+
 - **A list in memory sorts dates by their time (2.1w.1).** The lists answered from memory (coupons, plans, roles) compared dates as text, so «Fri Dec 11» came before «Wed Dec 09» and a new coupon could fall off the first page of `GET /coupon/get_all?sort=created_date&order=desc`. Rows with the same value keep the order of their ids.
 - The skill `tenshi-verify` has its rules and steps numbered again and names the codes `401` and `403`: its file was damaged since 2.0.0.
 - **Neutral sample plans (2.1p).** A fresh database gets `free` (`exports_per_month` 5), `pro` (US$7.00 a month, `exports_per_month` 100, feature `branding`) and, with `TENANCY.SUB_ACCOUNTS`, `agency` (US$29.00 a month, `client_workspaces` 3, `exports_per_month` 500, `branding` and `white_label`); in multi mode they also cap `members` (2, 10, 10). The sample quota route is now `POST /examples/quota/export` (`exports_per_month`) instead of `/examples/quota/match`, and the examples no longer say `matches_per_week` or `priority_matching`. A database already seeded keeps its plans.
@@ -555,7 +523,41 @@ Tenshi 2.1 adds what a web front end needs from the backend. It is a minor versi
 
 - `GET /refresh_token/{refreshToken}` (the route of 1.x, the token travels in the URL): `AUTH.LEGACY_GET_REFRESH` is **off by default** and answers `404`; turn it on while your apps of 1.x are updated (it then answers `Deprecation` and `Link` headers). Removed in 3.0.
 
+### Fixed
+
+- **The OpenAPI document of `PUT /organization/branding` asks for no `id`.** The company is always the one of the token; the document asked for a required `id` in the query that the route never read. ([Multi-tenant](docs/en/modules/multi-tenant.md))
+- **A workspace its agency pays for says who.** `GET /me/subscription` answers `agency_name` with `covered_by_agency`, as `GET /me/credits` already named the agency that pays the credits. ([Billing](docs/en/modules/billing.md))
+
+- **A new coupon that already ended.** `POST /coupon/add` with an `expires_at` in the past answers `400 out_of_range` on `expires_at`: nobody could have redeemed it. ([Billing](docs/en/modules/billing.md))
+
+- **Erasing an account keeps what belongs to the company.** The finished files the person sent inside a company (a source of its AI, its logo, an import) stay; their personal files and the pieces of unfinished uploads go. ([Privacy](docs/en/modules/privacy.md))
+- **A paused run of an agent with no credits left** answers `no_credits` with `balance`, `reserved` and `available` only, as documented.
+- **The history of credits filtered by type** (`type=reserve` with `holds=false`) finds the holds again: a filter by type drops the exclusion of the holds. ([Credits](docs/en/modules/credits.md))
+- **Saving or removing the own domain of a company** (`PUT` and `DELETE /organization/branding/domain`) answers `plan_name`, as the contract says.
+- **The tests of a generated module** expect `401` without a session (they expected `400`, so every new module started with a failing test).
+
+- **A coupon typed again after a card that was declined.** The payment failed, the coupon stayed with the owner, and writing it again to pay once more answered "You already redeemed this coupon" (the quote too). Now it is that same coupon, counted once. ([Billing](docs/en/modules/billing.md))
+
+- **Accounts and roles.** ([Roles and permissions](docs/en/modules/roles-and-permissions.md))
+  - **Security:** a member of a company could read the documents of every person of the platform: the role of a company with a `platform` permission and the scope `all` now reaches only the rows of that person.
+  - **Security:** suspending or closing an account, or setting another password for it, ends its open sessions at once (before, they went on until the token expired).
+  - In multi-tenant, `admin` and the owner role are refused on the platform (`403 company_role`): they opened nothing there and left the person without any screen.
+  - `role.manage`, `role.assign` and `user.create` include reading the roles; `GET /roles` answers `can_assign`; `GET /user/get_all` and `GET /user/get` answer `role_name` and `can_manage`.
+  - The bell (`/usernotification/mine`, `unread_count`, `mark_read`, `read_all`) asks only for a session: a person with a custom role got 403.
+  - `POST /user/add` works without a password: the person chooses it with the link of the email, which now lasts one day (it lasted 15 minutes) and confirms the address.
+  - A required field sent empty or with only spaces is refused (`400 required`), also when editing (`requiredOnEdit` for the routes that edit).
+  - `GET /audit` answers who, on whom, which role and which company by name (`actor`, `about`, `role`, `company`) and filters by `person` and `topic`; a day in `to` counts whole. ([Audit and logs](docs/en/modules/audit-and-logs.md))
+  - The `401` of a session closed on purpose says why in `data.reason` (`session_closed`, `session_closed_by_admin`, `password_changed`, `account_suspended`), so the sign-in page can tell the person.
+  - An id that is not a UUID answers `404` in the generic routes of an entity with UUID ids (it was a `500`).
+  - The super admin is not asked to accept the terms of their own platform (`consents_missing` is always `[]` for them).
+  - A session without the header `device-info` says its device in words (`Chrome · Windows`), and an IPv4 written inside an IPv6 is shown plain.
+
 ### Security
+
+- **A row never points to a row of another company.** A foreign key only checks that the id exists, so with the id of somebody else a company could save, for example, an appointment with the service of another one. `GenericRepository` now refuses it in `add`, `update` and the bulk methods with `400`, `invalid_reference`: the answer of an id that does not exist.
+
+- **The payments of a company are read in its space.** `GET /me/payments` and `/me/payments/:id` in multi-tenant mode reach only the payments of the active company: whoever has `organization.billing` reads all of them (as its receipts), anybody else only their own. Before, a person read the payments they made for every company from any of them, and an admin with `organization.billing` did not see the ones the owner made. ([Payments](docs/en/modules/payments.md))
+- **A filter of a list only narrows what the route allows.** `GET /document/get_all?user_id=<somebody else>` answered the documents of that person: the filter of the client took the place of the condition of the owner over the same column. Both conditions hold now, in every list with `setListQuery()`. ([Lists](docs/en/modules/openapi-and-generator.md))
 
 - **Link CSRF closed.** The callback of a provider link used to link at once, so a link sent to another person attached the provider account of that person to the account of the sender. Now it gives a one-time code and only the session that started the link can confirm it. A login can also be tied to the browser that began it, and the owner of an account is told by email when a provider is linked to it.
 - A stolen refresh token stops working after one use, and its reuse closes the session. A key of a mobile app can be revoked without touching the web. The admin of an organization never reaches another organization or the routes of the platform, and cannot touch the owner.

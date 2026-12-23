@@ -1,13 +1,13 @@
 # Tenshi: instructions for AI agents
 
 Tenshi is a TypeScript backend framework (Express + TypeORM). `tenshi/` is the framework (the core, and its modules in `tenshi/builtin`); `src/` is only the application: its modules, entities, migrations, prompts and seeds, `src/appModules.ts` (which modules are on) and `src/server.ts`. Do not edit `tenshi/` to build a feature: make a module in `src/modules`.
-Everything repetitive is done by a script; you decide with the user what to build and write only the business rule.
+Scripts do everything repetitive; you decide with the user what to build and write only the business rule.
 
 **Questions about which options to choose or how to sell: start at `docs/en/BUILD-AND-SELL.md`** (skill `tenshi-advisor`).
 
 ## Rules
 
-0. **Read the map first.** `.tenshi/map.md` (made by `npm run tenshi map`) lists every module with its files, routes (and who may call them), events, tables and tests. Read it before searching the code and open only the files it points to. After you change a module, a route or a table, run it again.
+0. **Read the map first.** `.tenshi/map.md` (made by `npm run tenshi map`) lists every module with its files, routes (and who may call them), events, tables and tests. Read it before searching the code; open only the files it points to. After you change a module, a route or a table, run it again.
 1. **Script first, LLM second.** Do not write by hand what a command generates (modules, entities, migrations, DTOs,
    routes, tests, `openapi.json`, the Postman collection, the TypeScript client).
 2. **Never a secret in a command or in a file that is committed** (passwords, API keys, tokens). The user types them in
@@ -48,6 +48,6 @@ Commits carry `Signed-off-by` (`git commit -s`, the DCO). Code of conduct: `CODE
 
 ## Workflows
 
-Step by step in `.claude/skills/<name>/SKILL.md` (if your tool lacks skills): `tenshi-advisor`, `tenshi-init` (new project),
+Step by step in `.claude/skills/<name>/SKILL.md` (if your tool lacks skills): `tenshi-new` (from zero), `tenshi-advisor`, `tenshi-init`,
 `tenshi-saas-shape` (model, brand), `tenshi-billing-setup` (plans), `tenshi-payments-setup`, `tenshi-ai-setup`, `tenshi-languages`,
 `tenshi-feature`, `tenshi-module`, `tenshi-verify` and `tenshi-upgrade` (from 1.x).

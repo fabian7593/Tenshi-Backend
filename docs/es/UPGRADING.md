@@ -23,6 +23,7 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú.
 - [14. Proveedores al día con su documentación, y la prueba de carga](#14-proveedores-al-día-con-su-documentación-y-la-prueba-de-carga)
 - [15. Una configuración por entorno, la configuración pequeña, el mapa y los archivos de la comunidad](#15-una-configuración-por-entorno-la-configuración-pequeña-el-mapa-y-los-archivos-de-la-comunidad)
 - [16. De 2.0 a 2.1](#16-de-20-a-21)
+- [17. Un proyecto hecho con Tenshi: recibir las versiones nuevas](#17-un-proyecto-hecho-con-tenshi-recibir-las-versiones-nuevas)
 
 ## 0. Orden recomendado
 1. Actualiza el código y ejecuta `npm install` (pm2 ya no es una dependencia: mira la sección 11).
@@ -255,3 +256,27 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú.
 
 ---
 **Anterior:** [Ruta de aprendizaje](LEARNING-PATH.md) · **Siguiente:** [Trabajar con Claude](WORKING-WITH-CLAUDE.md) · **Índice:** [Índice de la documentación](README.md)
+
+## 17. Un proyecto hecho con Tenshi: recibir las versiones nuevas
+
+Tu proyecto conserva la historia de Tenshi, así que una versión nueva es una fusión (merge). `tenshi-new` deja listo el remoto `tenshi`; en un clon hecho a mano, agrégalo una vez con `git remote add tenshi https://github.com/fabian7593/Tenshi-Backend.git`.
+
+Guarda antes tu trabajo en un commit, y hazlo en una rama:
+
+```bash
+git fetch tenshi --tags
+git tag --sort=-v:refname        # la versión más nueva es la primera
+git switch -c tenshi-2.2.0
+git merge v2.2.0
+npm ci
+npm run tenshi migrate status    # lo que la versión nueva agrega a la base de datos
+npm run tenshi migrate run
+npm run contract
+npm run typecheck
+npm run test:modules
+```
+
+- **Casi no hay conflictos si nunca editas `tenshi/`:** tu código está en `src/`. En `tenshi-config.json` y `package.json` conserva tus valores y agrega las claves nuevas. `openapi.json`, la colección de Postman, el cliente y `.tenshi/map.md` se generan: toma cualquiera de los dos lados y ejecuta `npm run contract` y `npm run tenshi map`.
+- **Lee el CHANGELOG** de las versiones que te saltas, y haz una copia de la base de datos antes de `migrate run`.
+- **La web pasa a la misma versión**, en su carpeta y de la misma manera (`https://github.com/fabian7593/Tenshi-Frontend.git`). Después trae el contrato de tu backend con `npx tsx scripts/tf.ts contract sync --from=../backend`.
+- ¿Algo falla? `git merge --abort` antes del commit, o vuelve a tu rama: ahí no cambió nada.

@@ -60,7 +60,7 @@ Each step has a skill that asks and writes for you, and a command that does the 
 
 | Step | What you do | Skill | Command | It is done when |
 |---|---|---|---|---|
-| 1 | Install, and create the super admin | `tenshi-init` | `npm run tenshi init` | `GET /health` answers and you sign in |
+| 1 | Install, and create the super admin | `tenshi-new` (downloads the backend and the web too) or `tenshi-init` (in a clone) | `npm run tenshi init` | `GET /health` answers and you sign in |
 | 2 | Choose the shape (the installer asks it) | `tenshi-saas-shape` | `npm run tenshi config set` | You can say who signs in and who pays |
 | 3 | Build what makes your product different, and charge its limit | `tenshi-feature` | `npm run tenshi generate` | The free plan stops at its limit |
 | 4 | Plans, prices, coupons and packs | `tenshi-billing-setup` | `npm run tenshi plans -- apply --file=plans.json` | The pricing page shows them |

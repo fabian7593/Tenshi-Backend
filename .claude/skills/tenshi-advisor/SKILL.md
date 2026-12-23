@@ -21,7 +21,7 @@ other skills ask the detail and write.
 
 ## Steps
 
-1. **Is there a project already?** Then look first: `npm run tenshi config get -- TENANCY.MODE TENANCY.SUB_ACCOUNTS MODULES PAYMENTS.DEFAULT_PROVIDER`.
+1. **Is there a project already?** If not, `tenshi-new` downloads it (it asks if they want the web too) and comes back here. If there is, look first: `npm run tenshi config get -- TENANCY.MODE TENANCY.SUB_ACCOUNTS MODULES PAYMENTS.DEFAULT_PROVIDER`.
 2. **Ask, at most these four:**
    - **Who buys it?** "One person, like a habit tracker; a company with its team, like Slack; or an agency whose clients also sign in?"
    - **What does a customer have more of when it grows?** Projects, people, clients, invoices a month. That is the limit of the plans.

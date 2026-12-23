@@ -1,0 +1,21 @@
+{
+  "name": "tenshi",
+  "displayName": "Tenshi",
+  "version": "2.1.0",
+  "author": {
+    "name": "Tenshi",
+    "url": "https://github.com/fabian7593/Tenshi-Backend"
+  },
+  "homepage": "https://fabian7593.github.io/Tenshi-Website/",
+  "license": "Apache-2.0",
+  "description": "Create a SaaS with AI from one sentence: Tenshi asks what you want to sell, installs the backend and the web, and sets the companies, the plans, the payments, the AI and the languages.",
+  "repository": "https://github.com/fabian7593/Tenshi-Backend",
+  "keywords": [
+    "saas",
+    "ai",
+    "typescript",
+    "express",
+    "billing",
+    "multi-tenant"
+  ]
+}

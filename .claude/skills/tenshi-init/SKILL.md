@@ -29,7 +29,12 @@ questions, write an answers file, run the commands and keep the secrets out of e
    - **The shortcut (always the first question):** `basic` (the core plus email, notifications and the OpenAPI document),
      `saas` (basic plus billing, payments and organizations), `saas-ai` (saas plus ai, credits, prompts and rag) or `custom`
      (one by one). Recommend the smallest that fits; modules can be turned on later. Multi-tenant stays optional in all of them.
-   - **Identity:** project name and a one-line description.
+   - **Identity:** project name, a one-line description, and the time zone of their customers (`timeZone`, like `America/Costa_Rica`;
+     recommend the one of this computer): the web, the emails and the reports write every date with it.
+   - **The web** (if they have not said it): with the web of Tenshi, which you always recommend (sign-in, companies, plans, payments and
+     the admin area already made, and a script writes the screens of each new table), or only the backend, for who has their own web
+     or app. If they want it and there is no `web` folder next to this project, download it with the steps 3, 4 and 7 of `tenshi-new`,
+     once the backend runs. With only the backend, ask for the address of their web: `--web-url`, because the links of the emails open there.
    - **Database:** engine (recommend `mariadb`: what Tenshi is tested with), host, port, database name, user.
      Do not ask for the password.
    - **The shape** (who signs in, who pays): with the interview of the skill `tenshi-saas-shape` (its steps 2 to 4). It ends in
@@ -54,9 +59,11 @@ questions, write an answers file, run the commands and keep the secrets out of e
    with a key that looks like one.
 4. **Preview:** `npm run tenshi init -- --answers=./answers.json --yes --no-setup --dry-run`. Show the summary to the user
    (modules turned on because another needs them, providers, cache, files, email) and ask for a clear yes.
+   If the ports 3000 (backend) or 3001 (web) are taken, add `--port=<port> --web-url=http://localhost:<port>` here and in step 5.
 5. **Install:** `npm run tenshi init -- --answers=./answers.json --yes --no-setup`. If `tenshi-config.json` already
-   exists and differs, the installer stops: explain that `--force` replaces it keeping a backup
-   (`tenshi-config.json.bak-<time>`), and use it only if the user agrees.
+   exists and differs, the installer stops, also in the preview. In a project just downloaded that file is the sample one: use
+   `--force` in both steps. In any other, explain that `--force` replaces it keeping a backup (`tenshi-config.json.bak-<time>`),
+   and use it only if the user agrees.
 6. **The secrets are the user's.** Tell the user to open `.env` and replace every `CHANGE_ME` themselves: at least
    `TENSHI_DB_PASSWORD` and `TENSHI_SUPER_ADMIN_PASSWORD`, plus the keys of the payment, AI, email, S3 or Redis
    providers they chose. The random keys the installer wrote (tokens, encryption) must stay as they are. Do not read

@@ -78,6 +78,8 @@ Open `http://localhost:3000/docs` in a browser: it is Swagger UI, already pointi
 | `requestBody` | The DTO the route validates, or `describe({ body })`. |
 | `security` | The public lists of the config (`REQUEST_WITHOUT_JWT`, `REQUEST_WITHOUT_API_KEY`) and `SERVER.VALIDATE_API_KEY`. |
 | `x-permission` | The exact permission the route requires (`credits.adjust`). |
+| `x-relation` | On a field of a row or of a body: the table it points to (`BarberService`), from the `@ManyToOne` of the entity. The generator of the web turns it into a list to choose by name. |
+| `x-multiline` | On a text without a short limit (a `text` column): a form shows a box of several lines. |
 | `x-role-module` | When the route only says "role module X" (a custom action), the module is shown instead of guessing an action. |
 | `responses` | The envelope of Tenshi for 200 and the shared errors of `statusResponse.json` (400, 401, 402, 403, 404, 429, 500). |
 

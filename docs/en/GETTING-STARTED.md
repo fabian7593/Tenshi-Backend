@@ -4,6 +4,13 @@
 
 This guide takes you from nothing to a running API, and then to your first feature, step by step. You can do the work **by hand** (with the CLI) or **with an LLM** (Claude Code or similar); both ways use the same generator, so the result is the same.
 
+**The shortest way, with Claude Code:** in an empty folder, write these two lines and then say what you want to build ("I want a SaaS for barber shops"). It asks, downloads and installs everything, with the web of Tenshi or only this backend. See [The skills](SKILLS.md#install-the-plugin).
+
+```text
+/plugin marketplace add fabian7593/Tenshi-Backend
+/plugin install tenshi@tenshi
+```
+
 ## Contents
 - [1. What you need](#1-what-you-need)
 - [2. Install MariaDB (if you do not have it)](#2-install-mariadb-if-you-do-not-have-it)
@@ -127,6 +134,10 @@ npm run tenshi init -- --yes --name=my-app --db-type=mariadb --db-host=localhost
 npm run tenshi init -- --answers=./answers.json --yes     # see automation/specs/init-answers.example.json
 npm run tenshi init -- --help                              # every option
 ```
+
+**Other ports, or a web somewhere else.** `--port=3100` changes the port of the server, and `--web-url=http://localhost:3101` says where the web runs. Every address of the configuration follows them: the links of the emails, the return of the payments and the origins that CORS allows. With only the backend, give the address of your own web or app in `--web-url`: that is where the links of the emails open.
+
+**Your time zone.** `--timezone=America/Costa_Rica` is the clock of every date people read, in the web, the emails and the reports. The run with questions proposes the one of your computer. Without questions and without the option it is UTC, so in America a record saved in the evening shows the next day. To change it later: `PLANS.TIMEZONE` (no restart).
 
 **In a fresh clone**, the repository already has a sample `tenshi-config.json`, so the first run without questions stops and asks for `--force`. Add it that first time: the sample is kept as `tenshi-config.json.bak-<date>`. The run with questions simply asks you.
 

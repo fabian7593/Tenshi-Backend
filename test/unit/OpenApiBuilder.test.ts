@@ -15,7 +15,7 @@ import { documentRoute, pathParamsOf } from '@TenshiJS/openapi/RouteCollector';
 import { normalizeOpenApiConfig } from '@TenshiJS/config/ConfigManager';
 import { TestItem } from '../support/entities/TestItem';
 import OrganizationBrandingRoutes from '@TenshiJS/builtin/organization/routers/OrganizationBrandingRoutes';
-import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 
 /*
     The OpenAPI 3.1 document (tenshi/openapi/OpenApiBuilder.ts) of a few made-up routes that use every
@@ -413,6 +413,16 @@ describe('the columns of an entity', () => {
         @Column() free: string;
     }
 
+    @Entity('openapi_test_grandchildren')
+    class Grandchild {
+        @PrimaryGeneratedColumn({ type: 'int' }) id: number;
+        @Column({ type: 'int' }) child_id: number;
+        @ManyToOne(() => Child) @JoinColumn({ name: 'child_id' }) child?: Child;
+        @Column({ name: 'other_id', type: 'int', nullable: true }) other: number | null;
+        @ManyToOne('Child') @JoinColumn({ name: 'other_id' }) otherChild?: Child;
+        @Column({ type: 'int' }) plain: number;
+    }
+
     it('reads the columns of the class and the classes it extends, with what each one needs', () => {
         const fields = fieldsOf(Child);
         expect([...fields.keys()]).toEqual(['id', 'title', 'price', 'active', 'when', 'free']);
@@ -426,6 +436,13 @@ describe('the columns of an entity', () => {
         expect(fieldsOf(class Nothing {}).size).toBe(0);
     });
 
+    it('says which entity a foreign key points to, so a web shows its name and never asks for an id', () => {
+        const fields = fieldsOf(Grandchild);
+        expect(fields.get('child_id')!.schema).toEqual({ type: 'integer', 'x-relation': 'Child' });
+        expect(fields.get('other')!.schema).toEqual({ type: ['integer', 'null'], 'x-relation': 'Child' });
+        expect(fields.get('plain')!.schema).toEqual({ type: 'integer' });
+    });
+
     it('maps every column type', () => {
         expect(typeSchema('bool', undefined, undefined)).toEqual({ type: 'boolean' });
         expect(typeSchema('tinyint', Boolean, 1)).toEqual({ type: 'boolean' });
@@ -435,7 +452,8 @@ describe('the columns of an entity', () => {
         expect(typeSchema(Number, undefined, undefined)).toEqual({ type: 'number' });
         expect(typeSchema('date', undefined, undefined)).toEqual({ type: 'string', format: 'date' });
         expect(typeSchema('timestamp', undefined, undefined)).toEqual({ type: 'string', format: 'date-time' });
-        expect(typeSchema('text', undefined, undefined)).toEqual({ type: 'string' });
+        expect(typeSchema('text', undefined, undefined)).toEqual({ type: 'string', 'x-multiline': true });
+        expect(typeSchema('varchar', undefined, 80)).toEqual({ type: 'string', maxLength: 80 });
         expect(typeSchema('enum', undefined, 0)).toEqual({ type: 'string' });
         expect(typeSchema('vector', undefined, 3)).toEqual({ type: 'array', items: { type: 'number' } });
         expect(typeSchema('json', undefined, undefined)).toEqual({});

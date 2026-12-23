@@ -60,7 +60,7 @@ Cada paso tiene una skill que pregunta y escribe por ti, y un comando que hace l
 
 | Paso | Qué haces | Skill | Comando | Está listo cuando |
 |---|---|---|---|---|
-| 1 | Instalar, y crear el super admin | `tenshi-init` | `npm run tenshi init` | `GET /health` responde e inicias sesión |
+| 1 | Instalar, y crear el super admin | `tenshi-new` (también descarga el backend y la web) o `tenshi-init` (en un clon) | `npm run tenshi init` | `GET /health` responde e inicias sesión |
 | 2 | Elegir la forma (la pregunta el instalador) | `tenshi-saas-shape` | `npm run tenshi config set` | Puedes decir quién entra y quién paga |
 | 3 | Construir lo que hace distinto a tu producto, y cobrar su límite | `tenshi-feature` | `npm run tenshi generate` | El plan gratis se detiene en su límite |
 | 4 | Planes, precios, cupones y paquetes | `tenshi-billing-setup` | `npm run tenshi plans -- apply --file=plans.json` | La página de precios los muestra |

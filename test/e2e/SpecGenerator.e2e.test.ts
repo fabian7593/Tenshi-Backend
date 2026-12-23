@@ -163,7 +163,7 @@ describe('e2e: a spec with three tables and relations is written as a module tha
         expect(adjust.requestBody.content['application/json'].schema.required).toEqual(['id', 'delta']);
         expect(document.paths['/gencategory/add'].post['x-permission']).toBe('gen_category.create');
         expect(Object.keys(document.paths).filter(route => route.startsWith('/genproduct/'))).toHaveLength(10);
-        expect(document.components.schemas.GenProduct.properties.gen_category_id).toEqual({ type: 'integer' });
+        expect(document.components.schemas.GenProduct.properties.gen_category_id).toEqual({ type: 'integer', 'x-relation': 'GenCategory' });
     });
 
     it('the extra endpoint answers 400 without its fields and a general error while its rule is a TODO', async () => {

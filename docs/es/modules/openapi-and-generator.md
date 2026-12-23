@@ -79,6 +79,8 @@ Abre `http://localhost:3000/docs` en un navegador: es Swagger UI, que ya apunta 
 | `requestBody` | El DTO que la ruta valida, o `describe({ body })`. |
 | `security` | Las listas públicas de la configuración (`REQUEST_WITHOUT_JWT`, `REQUEST_WITHOUT_API_KEY`) y `SERVER.VALIDATE_API_KEY`. |
 | `x-permission` | El permiso exacto que la ruta exige (`credits.adjust`). |
+| `x-relation` | En un campo de una fila o de un cuerpo: la tabla a la que apunta (`BarberService`), tomada del `@ManyToOne` de la entidad. El generador de la web lo convierte en una lista para elegir por nombre. |
+| `x-multiline` | En un texto sin límite corto (una columna `text`): el formulario muestra un cuadro de varias líneas. |
 | `x-role-module` | Cuando la ruta solo dice "módulo de rol X" (una acción personalizada), se muestra el módulo en vez de adivinar una acción. |
 | `responses` | El sobre de Tenshi para el 200 y los errores compartidos de `statusResponse.json` (400, 401, 402, 403, 404, 429, 500). |
 

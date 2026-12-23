@@ -90,6 +90,11 @@ export function getMessageEmail(key: string, language: string, acronymous: strin
 function replaceTemplateText(template: string, messages: { [key: string]: string }, variables: { [key: string]: string }): string {
     let updatedTemplate = template;
     
+    // A company without a logo shows its name, not a broken picture
+    if (!config.COMPANY.LOGO) {
+        updatedTemplate = updatedTemplate.replace(/<img class="logo"[^>]*>/g, '<strong style="font-size: 22px;">{{ companyName }}</strong>');
+    }
+
     // Replace messages placeholders
      updatedTemplate = replaceVariables(updatedTemplate, messages);
 

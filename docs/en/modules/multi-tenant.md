@@ -205,6 +205,7 @@ export const ordersModule = defineModule({
 **What `GenericRepository` does** for a tenant entity, in multi mode:
 - `findById`, `findAll`, `findByOptions`, `count`, `update`, `logicalRemove`, `remove` and the bulk methods add `column = organization` to the query (to every branch of a list `where`). A row of another organization is "not found": **404, never 403**.
 - `add()` writes the organization of the request; whatever the body says is overwritten. `update()` never changes the column.
+- `add()`, `update()` and the bulk methods also check the **links to other tenant tables**. An appointment that names the service of another organization is refused with `400`, `invalid_reference`: the same answer as an id that does not exist, so nobody learns which ids the others have. You write nothing for it: the `@ManyToOne` of the entity and `tenantEntities` are enough.
 - Without an organization in the context it throws `TenantRequiredError`, which is answered as `403 TENANT_REQUIRED` (never a 500).
 - `createQueryBuilder()` is **refused** on a tenant entity (its `where()` would replace the filter). For a custom query use `getRepository()` and add `this.tenantWhere()` yourself.
 

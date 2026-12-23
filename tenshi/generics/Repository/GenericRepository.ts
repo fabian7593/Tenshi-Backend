@@ -11,6 +11,7 @@ import { currentTransaction } from 'tenshi/persistance/TransactionScope';
 import { isMultiTenant } from 'tenshi/tenancy/Tenancy';
 import { requiredTenant } from 'tenshi/tenancy/TenantContext';
 import { entityNameOf, tenantColumnOf } from 'tenshi/tenancy/TenantEntities';
+import { assertOwnReferences } from 'tenshi/tenancy/TenantReferences';
 
 /*
     The repository every module uses: find, save, count and delete one entity, inside the transaction of the request and only in
@@ -63,6 +64,8 @@ export interface NearestResult {
         a row of another organization is "not found" (the routes answer 404, never 403);
       - add() writes the organization itself (a value sent in the body is overwritten) and update()
         never changes it;
+      - a foreign key to another tenant entity must name a row of the same organization: add() and
+        update() refuse any other id as one that does not exist (tenshi/tenancy/TenantReferences.ts);
       - with no organization in the context they throw TenantRequiredError (fail closed);
         withoutTenant() is the only way to reach every organization.
     In single mode, and for the entities shared by every organization, none of this runs. A
@@ -295,6 +298,10 @@ export default  class GenericRepository implements IGenericRepository{
         await this.ready();
         // Save the entity to the database and return the saved entity (multi-tenant: in the
         // organization of the request)
+        const tenant = this.tenantWhere();
+        if (tenant !== null) {
+            await assertOwnReferences(this.activeManager(), this.entityTarget, Array.isArray(entity) ? entity : [entity], Object.values(tenant)[0]);
+        }
         return await this.activeManager().save(this.entityTarget, this.withTenantValue(entity));
     }
 
@@ -346,6 +353,10 @@ export default  class GenericRepository implements IGenericRepository{
         }
 
         if (Object.keys(data).some(key => data[key] !== undefined)) {
+            const tenant = this.tenantWhere();
+            if (tenant !== null) {
+                await assertOwnReferences(this.activeManager(), this.entityTarget, [data], Object.values(tenant)[0]);
+            }
             // Update by the primary key of the row found inside the scope
             await this.activeManager().update(this.entityTarget, existing.id, data);
         }

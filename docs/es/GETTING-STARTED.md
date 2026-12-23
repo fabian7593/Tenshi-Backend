@@ -4,6 +4,13 @@
 
 Esta guía te lleva desde cero hasta una API en marcha, y después a tu primera funcionalidad, paso a paso. Puedes hacer el trabajo **a mano** (con la CLI) o **con un LLM** (Claude Code u otro parecido); las dos formas usan el mismo generador, así que el resultado es el mismo.
 
+**El camino más corto, con Claude Code:** en una carpeta vacía, escribe estas dos líneas y después di qué quieres construir («quiero un SaaS para barberías»). Pregunta, descarga e instala todo, con la web de Tenshi o solo este backend. Mira [Las skills](SKILLS.md#instala-el-plugin).
+
+```text
+/plugin marketplace add fabian7593/Tenshi-Backend
+/plugin install tenshi@tenshi
+```
+
 ## Contenido
 - [1. Qué necesitas](#1-qué-necesitas)
 - [2. Instala MariaDB (si no la tienes)](#2-instala-mariadb-si-no-la-tienes)
@@ -127,6 +134,10 @@ npm run tenshi init -- --yes --name=my-app --db-type=mariadb --db-host=localhost
 npm run tenshi init -- --answers=./answers.json --yes     # mira automation/specs/init-answers.example.json
 npm run tenshi init -- --help                              # todas las opciones
 ```
+
+**Otros puertos, o una web en otro lugar.** `--port=3100` cambia el puerto del servidor, y `--web-url=http://localhost:3101` dice dónde corre la web. Todas las direcciones de la configuración los siguen: los enlaces de los correos, el regreso de los pagos y los orígenes que CORS permite. Con solo el backend, da la dirección de tu propia web o app en `--web-url`: ahí se abren los enlaces de los correos.
+
+**Tu zona horaria.** `--timezone=America/Costa_Rica` es el reloj de todas las fechas que leen las personas, en la web, los correos y los reportes. La instalación con preguntas propone la de tu computadora. Sin preguntas y sin la opción queda en UTC, y en América un registro guardado por la noche aparece con la fecha del día siguiente. Para cambiarla después: `PLANS.TIMEZONE` (sin reiniciar).
 
 **En un clon recién bajado**, el repositorio ya trae un `tenshi-config.json` de ejemplo, así que la primera corrida sin preguntas se detiene y pide `--force`. Agrégalo esa primera vez: el ejemplo queda guardado como `tenshi-config.json.bak-<date>`. La corrida con preguntas simplemente te lo pregunta.
 

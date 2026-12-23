@@ -89,6 +89,8 @@ function withDoc(schema: JsonSchema, doc: FieldApiDoc | undefined): JsonSchema {
 const INTEGER_TYPES =new Set(["int", "integer", "tinyint", "smallint", "mediumint", "bigint", "int2", "int4", "int8"]);
 const NUMBER_TYPES = new Set(["float", "double", "decimal", "real", "numeric", "double precision"]);
 const TEXT_TYPES = new Set(["varchar", "char", "text", "tinytext", "mediumtext", "longtext", "uuid", "string", "character varying", "nvarchar"]);
+/** Text that may take several lines (a description, some notes): "x-multiline" tells a form to give it a big box. */
+const LONG_TEXT_TYPES = new Set(["text", "tinytext", "mediumtext", "longtext"]);
 
 /** The JSON Schema of one column type (the TypeORM name, or the constructor of the TypeScript type). */
 export function typeSchema(columnType: unknown, designType: unknown, length: unknown): JsonSchema {
@@ -101,7 +103,11 @@ export function typeSchema(columnType: unknown, designType: unknown, length: unk
     if (name === "date") return { type: "string", format: "date" };
     if (["datetime", "datetime2", "timestamp", "timestamptz", "time"].includes(name)) return { type: "string", format: "date-time" };
     if (TEXT_TYPES.has(name) || name === "enum" || name === "simple-enum") {
-        return typeof length === "number" && length > 0 ? { type: "string", maxLength: length } : { type: "string" };
+        return {
+            type: "string",
+            ...(typeof length === "number" && length > 0 ? { maxLength: length } : {}),
+            ...(LONG_TEXT_TYPES.has(name) ? { "x-multiline": true } : {}),
+        };
     }
     if (name === "vector") return { type: "array", items: { type: "number" } };
     if (name === "json" || name === "simple-json" || name === "jsonb") return {};
@@ -128,6 +134,23 @@ function chainOf(entity: Function): Function[] {
     return chain;
 }
 
+/**
+ * The entity each foreign key of [owner] points to, by column name: { service_id: "BarberService" }. The contract says it in
+ * "x-relation", so a web shows the name of the other row and lets a person choose it from a list, never type its id.
+ */
+function relationsOf(owner: Function): Map<string, string> {
+    const storage = getMetadataArgsStorage();
+    const found = new Map<string, string>();
+    for (const join of storage.joinColumns.filter(item => item.target === owner && item.name !== undefined)) {
+        const relation = storage.relations.find(item => item.target === owner && item.propertyName === join.propertyName);
+        if (relation === undefined) continue;
+        const target: unknown = typeof relation.type === "function" ? (relation.type as () => unknown)() : relation.type;
+        const name = typeof target === "function" ? target.name : target;
+        if (typeof name === "string") found.set(join.name!, name);
+    }
+    return found;
+}
+
 /** The fields of an entity class by property name (an empty map for anything that is not an entity). */
 export function fieldsOf(entity: Function): Map<string, FieldInfo> {
     const fields = new Map<string, FieldInfo>();
@@ -135,6 +158,7 @@ export function fieldsOf(entity: Function): Map<string, FieldInfo> {
     const storage = getMetadataArgsStorage();
     const generated = new Set(storage.generations.filter(item => chainOf(entity).includes(item.target as Function)).map(item => item.propertyName));
     for (const owner of chainOf(entity).reverse()) {
+        const relations = relationsOf(owner);
         for (const column of storage.columns.filter(item => item.target === owner)) {
             const options: any = column.options ?? {};
             const designType = typeof Reflect !== "undefined" && (Reflect as any).getMetadata
@@ -142,7 +166,8 @@ export function fieldsOf(entity: Function): Map<string, FieldInfo> {
             const nullable = options.nullable === true;
             // "boolean | null" reaches here as Object: the transformer says it is a boolean
             const own = options.transformer === booleanTinyint ? { type: "boolean" } : typeSchema(options.type, designType, options.length);
-            const base = withDoc(own, docs?.fields[column.propertyName]);
+            const relation = relations.get(options.name ?? column.propertyName);
+            const base = withDoc(relation === undefined ? own : { ...own, "x-relation": relation }, docs?.fields[column.propertyName]);
             fields.set(column.propertyName, {
                 schema: nullable ? orNull(base) : base,
                 required: !nullable && options.default === undefined && !generated.has(column.propertyName)

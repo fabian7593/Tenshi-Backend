@@ -7,6 +7,7 @@ Una **skill** es una receta que sigue un agente de IA (Claude Code, o cualquier 
 
 ## Contenido
 
+- [Instala el plugin](#instala-el-plugin)
 - [1. Qué skill para qué](#1-qué-skill-para-qué)
 - [2. El orden en un proyecto nuevo](#2-el-orden-en-un-proyecto-nuevo)
 - [3. Qué pregunta cada una y qué escribe](#3-qué-pregunta-cada-una-y-qué-escribe)
@@ -15,12 +16,39 @@ Una **skill** es una receta que sigue un agente de IA (Claude Code, o cualquier 
 - [6. Lo que nunca hacen](#6-lo-que-nunca-hacen)
 - [7. Dónde leer más](#7-dónde-leer-más)
 
+## Instala el plugin
+
+Las skills vienen en un **plugin** de Claude Code, así que puedes empezar antes de tener un proyecto. En una carpeta vacía, abre Claude Code y escribe estas dos líneas:
+
+```text
+/plugin marketplace add fabian7593/Tenshi-Backend
+/plugin install tenshi@tenshi
+```
+
+Después di qué quieres: **«quiero un SaaS para barberías»**. La skill `tenshi-new` pregunta qué vendes y a quién, el nombre, la carpeta, y **si quieres también la web de Tenshi o solo el backend**. Descarga las dos partes, las instala y te acompaña hasta que inicias sesión.
+
+**¿Con la web o solo el backend, cuál elijo?** La web, salvo que tengas una razón. Ya trae hechos el inicio de sesión, las empresas y sus equipos, los planes y los pagos, el chat de IA y el área de administración, en cinco idiomas, y un script escribe las pantallas de cada tabla nueva. Elige solo el backend cuando ya tienes una web o una app, o tu equipo quiere escribir la suya. Ejemplo: una empresa de entregas con su propia app móvil necesita la API y el cliente de TypeScript, no otra web. La web se puede agregar después.
+
+Si elegiste la web, instala también su plugin:
+
+```text
+/plugin install tenshi-frontend@tenshi
+```
+
+| Plugin | Qué trae |
+|---|---|
+| `tenshi` | Las skills de esta página: empezar, configurar, construir, comprobar |
+| `tenshi-frontend` | Las skills de la web: contrato, funciones, pantallas, revisión ([Tenshi Frontend](https://github.com/fabian7593/Tenshi-Frontend)) |
+
+Un proyecto descargado con Git ya trae su propia copia de las skills en `.claude/skills/`. Dentro del proyecto usa esas: son las de tu versión. El plugin es para empezar, y para una sesión abierta en la carpeta que contiene las dos partes; ahí sus skills llevan primero el nombre del plugin (`/tenshi:tenshi-new`). Para traer una versión nueva: `/plugin marketplace update tenshi`.
+
 ## 1. Qué skill para qué
 
 | Quieres | Skill | Quién lo escribe |
 |---|---|---|
 | Saber qué opciones le sirven a tu caso, qué planes ofrecer y cómo vender | `tenshi-advisor` | nada: recomienda y llama a las demás |
-| Empezar un proyecto | `tenshi-init` | `npm run tenshi init` |
+| Empezar desde una idea, en una carpeta vacía: con la web o solo el backend | `tenshi-new` | Git, y los instaladores de las dos partes |
+| Instalar un proyecto que ya está descargado | `tenshi-init` | `npm run tenshi init` |
 | Decidir el modelo de tu SaaS: una persona, equipos, agencias; la marca de cada empresa | `tenshi-saas-shape` | `npm run tenshi config set` |
 | Planes, precios, prueba, cupones, créditos, en cada idioma | `tenshi-billing-setup` | `npm run tenshi plans apply` |
 | Cobrar con Stripe, PayPal, Tilopay o una transferencia | `tenshi-payments-setup` | `npm run tenshi config set` |
@@ -36,6 +64,8 @@ No tienes que recordar los nombres. Di «quiero cobrar por persona» o «lo quie
 **¿Cuál elijo, una skill o el comando?** La skill cuando todavía no sabes qué quieres: explica, da ejemplos de productos reales y recomienda. El comando cuando ya lo sabes: es más rápido ([sección 5](#5-lo-mismo-sin-un-agente)). Los dos escriben lo mismo.
 
 ## 2. El orden en un proyecto nuevo
+
+Si todavía no tienes nada, empieza con `tenshi-new`: descarga el proyecto y llama a las de abajo.
 
 Si no estás seguro de lo que necesitas, empieza con `tenshi-advisor`: hace cuatro preguntas como mucho, recomienda una configuración con su porqué y llama a las demás en orden. Sigue la guía [Arma tu SaaS y véndelo](BUILD-AND-SELL.md).
 
