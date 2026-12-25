@@ -26,14 +26,29 @@ the generator and write only the business rule.
 1. **Interview, one question at a time.** Recommend an answer and say why.
    - What does the user want to achieve? (one sentence)
    - How many tables, and what does each one hold? For each field: name (`snake_case`), type (`string`, `text`, `int`,
-     `number`, `boolean`, `date`, `json`), required or optional, unique, indexed.
+     `number`, `boolean`, `date`, `datetime`, `json`, `options`, `list`), required or optional, unique, indexed.
+     Every field is required unless it has `?`. `!` is **unique**, not "required": use it only for a value nobody repeats, such as
+     the number of an invoice (inside each company or person; `"unique": "everywhere"` in the spec for a public address).
+   - **A day or a moment?** `date` is a day without an hour (a birthday, a due date): the same one in every country. `datetime` has the
+     hour (an appointment). Choose it yourself from the name of the field and say it back; ask only when both make sense.
+   - **A field with a fixed set of values: who changes the set?** Never leave it as a free `string`. Ask in the words of the user
+     ("if tomorrow you want another kind, do you add it yourself, or does each company have its own?"):
+     - The rule of the program depends on the value (`pending`, `paid`, `shipped`): `"type": "options", "options": ["pending", "paid"]`.
+     - It only classifies, and whoever runs the SaaS adds more: `"type": "list", "list": "PET_KIND"`, with its name and the options it
+       starts with in `lists` of the spec, in every active language. It is edited on Platform › Lists, with no new version.
+     - Each company has its own: another table with `tenant: true`, and a relation to it.
    - How do the tables relate? One-to-many (a list has many tasks: the child gets a foreign key and an `onDelete`:
      `RESTRICT` is the safe default, `CASCADE` removes the children) or many-to-many (a bridge table).
-   - Does each row belong to an organization (`tenant: true`, multi-tenant)? Ask only when `TENANCY.MODE` is `multi`
-     or the user plans it.
+   - **Whose is each row?** Never skip it: without an answer only the administrator reaches the table. Ask in the words of the user
+     ("can one customer see the notes of another one?") and recommend from `TENANCY.MODE` and the shape:
+     - Of the person who creates it: `personal: true`. The default in the shape `personal` (a habit, a note, a deck).
+     - Of the company, and its team shares it: `tenant: true`. The default in `multi` (a patient, an invoice).
+     - Of each member inside the company, and the owner sees all: both (the expenses of each employee).
+     - Of the platform, and everybody reads the same (a catalog): neither, and add `"client"` to the `grantTo` of `GET_ALL` and `GET_BY_ID` later.
+     What points to a table of a person must be of a person too; the generator refuses the rest.
    - What endpoints besides the CRUD (`get`, `get_all`, `add`, `edit`, `delete`, and the bulk ones)? For each: name,
-     method, the fields it receives and returns, who can use it (`grantTo`: `admin`, `client`, `owner`), and whether it
-     must be audited.
+     method, the fields it receives and returns, who can use it (`grantTo`: `admin`, `client`, `owner`; without it,
+     the same people as the table), and whether it must be audited.
    - Does it spend something each time it runs (AI, an export, a message, a data search)? Ask whether it **charges credits** and how
      many (it needs the module `credits`); if it costs you little, a limit of the plan is simpler (`requireQuota`, "100 exports a month").
    - Is it only for some plans, or does each plan allow a different amount? Then the module declares it (`planFeatures`, `planLimits`,
@@ -43,7 +58,7 @@ the generator and write only the business rule.
      (`<module>.<what_happened>`, one dot) and declares it for the webhooks (module `webhooks`; see
      `docs/en/modules/webhooks.md`, section 3.3). Skip it when nobody needs it.
    - Who can do what? The CRUD of a table is for the administrator (and the owner of an organization when the table is
-     of the tenant); say it back and ask if a client role needs some of it.
+     of the tenant, and each client for its own rows when it is `personal`); say it back and ask if a client role needs more.
 2. **Write the spec** as `<name>.spec.json` (JSON Schema: `automation/specs/tenshi-spec.schema.json`; examples:
    `automation/specs/examples/task-list.json` and `catalog.json`). Show it to the user and ask for a clear yes.
    No secrets and no real data in it.
@@ -58,7 +73,8 @@ the generator and write only the business rule.
    `src/appModules.ts`, runs `npm run contract` and the tests it wrote, and prints the result. Fix a failure at its
    cause (read the output); do not skip the tests.
    - To add a table to a module that exists: `npm run tenshi generate entity <module> <Name> --fields=a:string,b:int?
-     --belongs-to=<Parent> --many-to-many=<Other>` (`--belongs-to` makes a required foreign key to the parent).
+     --belongs-to=<Parent> --many-to-many=<Other>` (`--belongs-to` makes a required foreign key to the parent; `--personal` or
+     `--tenant` when the parent is).
    - To add an endpoint: `npm run tenshi generate endpoint <module> <Table> <name> --method=POST --body=a:string?
      --response=b:int --audited`.
 5. **Write the business rule, only now.** Every extra endpoint has a skeleton: the route
@@ -67,6 +83,8 @@ the generator and write only the business rule.
    (`src/modules/<module>/services/<Table>Service.ts`); the controller and the route stay thin. Use the repositories of the
    module, `.transactional()` is already on the routes that write, and call the `notify...` method of an audited
    endpoint when the rule changes something. Keep the types the generator wrote (`...Input`, `...Result`).
+   - **The table is of a person:** when `viewer.scope` is `"own"`, the rule reads and changes only the rows whose `user_id` is
+     `viewer.userId`. Test it with two people: the second one gets nothing of the first.
    - **It charges credits:** declare the action at the top of the routes file, `declareCreditAction({ code: "product_description", credits: 5,
      name: "Write a product description", translations: { es: { name: "Escribir la descripción de un producto" } } })`, and put
      `.spendCredits(PRODUCT_DESCRIPTION.code)` in the `RequestHandlerBuilder` of the route. It answers 402 without credits, and a run that fails costs nothing. The start writes the price

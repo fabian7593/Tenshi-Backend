@@ -11,7 +11,8 @@ import { currentTransaction } from 'tenshi/persistance/TransactionScope';
 import { isMultiTenant } from 'tenshi/tenancy/Tenancy';
 import { requiredTenant } from 'tenshi/tenancy/TenantContext';
 import { entityNameOf, tenantColumnOf } from 'tenshi/tenancy/TenantEntities';
-import { assertOwnReferences } from 'tenshi/tenancy/TenantReferences';
+import { assertOwnReferences, assertPersonReferences } from 'tenshi/tenancy/TenantReferences';
+import { assertFieldValues } from 'tenshi/entity/FieldValues';
 
 /*
     The repository every module uses: find, save, count and delete one entity, inside the transaction of the request and only in
@@ -299,9 +300,13 @@ export default  class GenericRepository implements IGenericRepository{
         // Save the entity to the database and return the saved entity (multi-tenant: in the
         // organization of the request)
         const tenant = this.tenantWhere();
+        const rows = Array.isArray(entity) ? entity : [entity];
+        // A value its field does not accept (an unknown option, a day that does not exist) answers 400 with the field
+        await assertFieldValues(this.activeManager(), this.entityTarget, rows);
         if (tenant !== null) {
-            await assertOwnReferences(this.activeManager(), this.entityTarget, Array.isArray(entity) ? entity : [entity], Object.values(tenant)[0]);
+            await assertOwnReferences(this.activeManager(), this.entityTarget, rows, Object.values(tenant)[0]);
         }
+        await assertPersonReferences(this.activeManager(), this.entityTarget, rows);
         return await this.activeManager().save(this.entityTarget, this.withTenantValue(entity));
     }
 
@@ -354,9 +359,11 @@ export default  class GenericRepository implements IGenericRepository{
 
         if (Object.keys(data).some(key => data[key] !== undefined)) {
             const tenant = this.tenantWhere();
+            await assertFieldValues(this.activeManager(), this.entityTarget, [data], existing);
             if (tenant !== null) {
                 await assertOwnReferences(this.activeManager(), this.entityTarget, [data], Object.values(tenant)[0]);
             }
+            await assertPersonReferences(this.activeManager(), this.entityTarget, [data], existing.user_id);
             // Update by the primary key of the row found inside the scope
             await this.activeManager().update(this.entityTarget, existing.id, data);
         }

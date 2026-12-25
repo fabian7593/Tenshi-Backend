@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { EntityField, generateDtoContent, generateRoutesContent, toModuleName } from './Automation';
 import { LabelsSpec, PermissionTextsSpec, crudTexts, declaredTexts, permissionTextLines, words } from './PermissionTexts';
+import type { Language } from '../tenshi/i18n/Languages';
+import { RowOwner, scopeKeyExpression } from '../tenshi/persistance/MigrationHelpers';
 
 /*
     The module generator. Two commands use it:
@@ -33,13 +35,13 @@ import { LabelsSpec, PermissionTextsSpec, crudTexts, declaredTexts, permissionTe
     TypeScript client have them after npm run contract (the CLI runs it for you). A file that exists is never overwritten.
 
     Fields: name:type with the types string, text, int, number, boolean, date and json; a "?" after the type makes
-    the field optional (nullable) and a "!" makes it unique:  --fields=title:string!,price:number,notes:text?
+    the field optional (nullable) and a "!" makes it unique (inside each organization or person, when the rows have one):  --fields=title:string!,price:number,notes:text?
 
     The generated files have anchors (comments "tenshi:..."): npm run tenshi generate entity / endpoint adds new
     tables and routes to a module that exists by writing next to them.
 */
 
-export const FIELD_TYPES = ['string', 'text', 'int', 'number', 'boolean', 'date', 'json'] as const;
+export const FIELD_TYPES = ['string', 'text', 'int', 'number', 'boolean', 'date', 'datetime', 'options', 'list', 'json'] as const;
 export type FieldType = typeof FIELD_TYPES[number];
 
 /** What happens to the rows of a table when the row they refer to is deleted. */
@@ -61,17 +63,36 @@ export interface FieldSpec {
     name: string;
     type: FieldType;
     nullable: boolean;
+    /** No two rows of the same owner (organization, person) have the same value; a deleted row gives it back */
     unique: boolean;
+    /** With unique: no two rows of the whole application, whoever they belong to and also the deleted ones (a public address) */
+    everywhere?: boolean;
     /** A plain (non unique) index on this column */
     index?: boolean;
     /** Only on an int field: the foreign key */
     references?: ReferenceSpec;
+    /** Only on an options field: the values it accepts, which are part of the code ("pending", "paid") */
+    options?: string[];
+    /** Only on a list field: the list of the UDC with its options, which the platform edits ("PET_KIND") */
+    list?: string;
+}
+
+/** A name by language ({ en: "Dog", es: "Perro" }). */
+export type NamesSpec = Partial<Record<Language, string>>;
+
+/** A list of the UDC the module declares: its name for people and the options it starts with. */
+export interface ListSpec {
+    type: string;
+    names?: NamesSpec;
+    items: NamesSpec[];
 }
 
 /** An index of several columns. */
 export interface IndexSpec {
     fields: string[];
+    /** Inside each owner, like the unique of a field */
     unique: boolean;
+    everywhere?: boolean;
     /** Only for the ones the generator adds itself (the tenant index); the others are named from their columns */
     name?: string;
 }
@@ -105,6 +126,8 @@ export interface ModuleSpec {
     folder: string;
     /** The rows belong to an organization (multi-tenant) */
     tenant: boolean;
+    /** The rows belong to the person who creates them (user_id): a client only reaches its own */
+    personal?: boolean;
     fields: FieldSpec[];
     indexes?: IndexSpec[];
     endpoints?: EndpointSpec[];
@@ -152,6 +175,8 @@ export interface FeatureSpec {
     permissions: PermissionSpec[];
     /** More audited actions the code of the module publishes */
     auditedActions: string[];
+    /** The lists of the UDC its fields use, with their name and first options (a list with none only needs its type) */
+    lists?: ListSpec[];
 }
 
 /** The columns the generator writes itself: a field of the same name would collide with them. */
@@ -160,16 +185,56 @@ export const RESERVED_FIELDS = ['id', 'created_date', 'updated_date', 'is_delete
 /** The functions of the CRUD of a table: the permissions of its routes. */
 export const CRUD_ACTIONS = ['CREATE', 'UPDATE', 'DELETE', 'GET_BY_ID', 'GET_ALL'] as const;
 
-/** "title:string!,price:number,notes:text?" -> the fields. Throws with what is wrong. */
+/** A value of an options field, as the code reads it: "in_progress". */
+const OPTION_VALUE = /^[a-z0-9][a-z0-9_]{0,59}$/;
+export const LIST_TYPE = /^[A-Z][A-Z0-9_]{0,49}$/;
+
+/** What an options field accepts ("pending/paid/cancelled"), or throws with what is wrong. */
+export function optionsProblem(values: unknown): string | null {
+    if (!Array.isArray(values) || values.length < 2 || values.length > 50) return 'needs from 2 to 50 values, for example pending/paid/cancelled';
+    const bad = values.find(value => typeof value !== 'string' || !OPTION_VALUE.test(value));
+    if (bad !== undefined) return `has the value ${JSON.stringify(bad)}: write lowercase letters, digits and _ (in_progress)`;
+    return new Set(values).size === values.length ? null : 'has the same value twice';
+}
+
+export function listProblem(type: unknown): string | null {
+    return typeof type === 'string' && LIST_TYPE.test(type) ? null : 'needs the type of its list in capital letters, for example PET_KIND';
+}
+
+/** What goes after "=" in a field: the values of an options field, the type of a list field, nothing in the others. Throws with what is wrong. */
+export function fieldDetail(name: string, type: FieldType, detail: string | undefined): Pick<FieldSpec, 'options' | 'list'> {
+    if (type !== 'options' && type !== 'list') {
+        if (detail !== undefined) throw new Error(`The field "${name}" has "=${detail}": only options and list have something after the type`);
+        return {};
+    }
+    const value = type === 'options' ? detail?.split('/') ?? [] : detail;
+    const problem = type === 'options' ? optionsProblem(value) : listProblem(value);
+    if (problem !== null) throw new Error(`The field "${name}" ${problem} (${name}:${type === 'options' ? 'options=pending/paid/cancelled' : 'list=PET_KIND'})`);
+    return type === 'options' ? { options: value as string[] } : { list: value as string };
+}
+
+/** Why a field of [type] cannot be unique; null when it can. "!" is easy to take for "required", and a unique state allows one row per state. */
+export function uniqueProblem(name: string, type: FieldType): string | null {
+    const required = 'A field is already required unless it has "?".';
+    if (type === 'options' || type === 'list' || type === 'boolean') {
+        return `The field "${name}" cannot be unique ("!"): there would be only one row with each value. ${required}`;
+    }
+    if (type === 'text' || type === 'json') return `The field "${name}" cannot be unique ("!"): a ${type} is too long for a unique index, use string. ${required}`;
+    return null;
+}
+
+/**
+ * "title:string!,price:number,notes:text?,status:options=pending/paid,kind:list=PET_KIND" -> the fields. Throws with what is wrong.
+ */
 export function parseFields(text: string): FieldSpec[] {
     const fields: FieldSpec[] = [];
     // Commas, or spaces (PowerShell turns a,b into two words and npm joins them with a space)
     for (const raw of text.split(/[,\s]+/).filter(Boolean)) {
-        const match = /^([a-z][a-z0-9_]{0,40}):([a-z]+)([?!]{0,2})$/.exec(raw);
+        const match = /^([a-z][a-z0-9_]{0,40}):([a-z]+)([?!]{0,2})(?:=(.*))?$/.exec(raw);
         if (!match) {
             throw new Error(`The field "${raw}" is not written as name:type (types: ${FIELD_TYPES.join(', ')}; "?" optional, "!" unique)`);
         }
-        const [, name, type, flags] = match;
+        const [, name, type, flags, detail] = match;
         if (!(FIELD_TYPES as readonly string[]).includes(type)) {
             throw new Error(`The field "${name}" has the type "${type}": use one of ${FIELD_TYPES.join(', ')}`);
         }
@@ -182,13 +247,16 @@ export function parseFields(text: string): FieldSpec[] {
         if (fields.some(field => field.name === name)) {
             throw new Error(`The field "${name}" is written twice`);
         }
-        fields.push({ name, type: type as FieldType, nullable: flags.includes('?'), unique: flags.includes('!') });
+        const notUnique = flags.includes('!') ? uniqueProblem(name, type as FieldType) : null;
+        if (notUnique !== null) throw new Error(notUnique);
+        fields.push({ name, type: type as FieldType, nullable: flags.includes('?'), unique: flags.includes('!'), ...fieldDetail(name, type as FieldType, detail) });
     }
     return fields;
 }
 
 export interface ModuleOptions {
     tenant?: boolean;
+    personal?: boolean;
     folder?: string | null;
     fields?: string | null;
 }
@@ -206,7 +274,7 @@ export function moduleSpec(name: string, options: ModuleOptions = {}): ModuleSpe
     if (fields.length === 0) {
         throw new Error('--fields has no field: write at least one (name:string)');
     }
-    return { name, folder, tenant: options.tenant === true, fields };
+    return { name, folder, tenant: options.tenant === true, ...(options.personal === true ? { personal: true } : {}), fields };
 }
 
 /** The module of one table: what `generate module <Name>` writes. */
@@ -389,12 +457,34 @@ function importsOf(feature: FeatureSpec, layout: Layout, fromFile: string): Impo
 //   The entity and the migration
 //*************************************** */
 
-const TS_TYPE: Record<FieldType, string> = { string: 'string', text: 'string', int: 'number', number: 'number', boolean: 'boolean', date: 'Date', json: 'any' };
-const SQL_TYPE: Record<FieldType, string> = { string: 'varchar(255)', text: 'text', int: 'int', number: 'double', boolean: "tinyint NOT NULL DEFAULT '0'", date: 'datetime', json: 'json' };
-const JSON_SCHEMA_TYPE: Record<FieldType, string> = {
-    string: '{ type: "string" }', text: '{ type: "string" }', int: '{ type: "integer" }', number: '{ type: "number" }',
-    boolean: '{ type: "boolean" }', date: '{ type: "string", format: "date-time" }', json: '{}',
+// A day has no time and no time zone: it is a text in the code too ("2026-05-04"), so it is the same day everywhere
+const TS_TYPE: Record<FieldType, string> = {
+    string: 'string', text: 'string', int: 'number', number: 'number', boolean: 'boolean', date: 'string', datetime: 'Date', options: 'string', list: 'string', json: 'any',
 };
+const SQL_TYPE: Record<FieldType, string> = {
+    string: 'varchar(255)', text: 'text', int: 'int', number: 'double', boolean: "tinyint NOT NULL DEFAULT '0'", date: 'date', datetime: 'datetime',
+    options: 'varchar(60)', list: 'varchar(100)', json: 'json',
+};
+const JSON_SCHEMA_TYPE: Record<Exclude<FieldType, 'options' | 'list'>, string> = {
+    string: '{ type: "string" }', text: '{ type: "string" }', int: '{ type: "integer" }', number: '{ type: "number" }',
+    boolean: '{ type: "boolean" }', date: '{ type: "string", format: "date" }', datetime: '{ type: "string", format: "date-time" }', json: '{}',
+};
+
+/** The type of a field of an endpoint. */
+const endpointTypeOf = (field: FieldSpec): string => field.type === 'options' ? field.options!.map(value => `"${value}"`).join(' | ') : TS_TYPE[field.type];
+
+/** The schema of a field of an endpoint, for the contract. */
+function endpointSchemaOf(field: FieldSpec): string {
+    if (field.type === 'options') return `{ type: "string", enum: [${field.options!.map(value => `"${value}"`).join(', ')}] }`;
+    if (field.type === 'list') return `{ type: "string", "x-list": "${field.list}" }`;
+    return JSON_SCHEMA_TYPE[field.type];
+}
+
+/** The constant with the values of an options field ("PET_STATUS"): the entity exports it, so the rules of the service use it too. */
+const optionsConstOf = (spec: ModuleSpec, field: FieldSpec): string => `${snakeOf(spec.name)}_${field.name}`.toUpperCase();
+
+/** The type of a column in the entity. */
+const columnTypeOf = (spec: ModuleSpec, field: FieldSpec): string => field.type === 'options' ? `typeof ${optionsConstOf(spec, field)}[number]` : TS_TYPE[field.type];
 
 function columnOptions(field: FieldSpec): string {
     const parts: string[] = [];
@@ -404,20 +494,35 @@ function columnOptions(field: FieldSpec): string {
         case 'int': parts.push('type: "int"'); if (field.references) parts.push('unsigned: true'); break;
         case 'number': parts.push('type: "double"'); break;
         case 'boolean': parts.push('type: "tinyint"', 'default: 0', 'transformer: booleanTinyint'); break;
-        case 'date': parts.push('type: "datetime"'); break;
+        case 'date': parts.push('type: "date"'); break;
+        case 'datetime': parts.push('type: "datetime"'); break;
+        case 'options': parts.push('type: "varchar"', 'length: 60'); break;
+        case 'list': parts.push('type: "varchar"', 'length: 100'); break;
         case 'json': parts.push('type: "json"'); break;
     }
     if (field.nullable) parts.push('nullable: true', 'default: null');
-    if (field.unique) parts.push('unique: true');
+    if (field.unique && field.everywhere) parts.push('unique: true');
     return `{ ${parts.join(', ')} }`;
 }
 
-/** The indexes of the table besides the unique fields: the tenant column, the fields with index and the composite ones. */
+/** Whose the rows of the table are: what a unique value is unique in. */
+const ownerOf = (spec: ModuleSpec): RowOwner => spec.tenant ? (spec.personal ? 'organization_person' : 'organization') : spec.personal ? 'person' : 'app';
+
+/** The unique values of each owner: the fields and the composite indexes that are not unique everywhere. */
+function ownerUniquesOf(spec: ModuleSpec): string[][] {
+    return [
+        ...spec.fields.filter(field => field.unique && !field.everywhere).map(field => [field.name]),
+        ...(spec.indexes ?? []).filter(index => index.unique && !index.everywhere).map(index => index.fields),
+    ];
+}
+
+/** The other indexes of the table: the tenant column, the person, the fields with index and the composite ones. */
 function plainIndexesOf(spec: ModuleSpec): IndexSpec[] {
     return [
         ...(spec.tenant ? [{ fields: ['tenant_id'], unique: false, name: `IDX_${tableOf(spec)}_tenant` }] : []),
+        ...(spec.personal ? [{ fields: ['user_id'], unique: false, name: `IDX_${tableOf(spec)}_user` }] : []),
         ...spec.fields.filter(field => field.index && !field.unique).map(field => ({ fields: [field.name], unique: false })),
-        ...(spec.indexes ?? []),
+        ...(spec.indexes ?? []).filter(index => !index.unique || index.everywhere),
     ];
 }
 
@@ -425,38 +530,54 @@ function entityContent(spec: ModuleSpec): string {
     const table = tableOf(spec);
     const references = spec.fields.filter(field => field.references);
     const members = spec.fields.map(field => {
-        const column = `  @Column(${columnOptions(field)})\n  ${field.name}: ${TS_TYPE[field.type]}${field.nullable ? ' | null' : ''};\n`;
+        const column = `  @Column(${columnOptions(field)})\n  ${field.name}: ${columnTypeOf(spec, field)}${field.nullable ? ' | null' : ''};\n`;
         if (!field.references) return column;
         const options = [`onDelete: "${field.references.onDelete}"`, ...(field.nullable ? ['nullable: true'] : [])].join(', ');
         return `${column}\n  @ManyToOne(() => ${field.references.entity}, { ${options} })\n  @JoinColumn({ name: "${field.name}" })\n  ${relationOf(spec, field)}?: ${field.references.entity};\n`;
     }).join('\n');
     const tenantColumn = spec.tenant
         ? `\n  /** The organization the row belongs to (multi-tenant: GenericRepository fills and filters it) */\n  @Column({ type: "varchar", length: 36, nullable: true, default: null })\n  tenant_id: string | null;\n` : '';
-    const indexes = plainIndexesOf(spec).map(index =>
+    const uniques = ownerUniquesOf(spec);
+    const indexes = [
+        ...uniques.map(fields => ({ fields: ['scope_key', ...fields], unique: true, name: indexName(table, fields, true) })),
+        ...plainIndexesOf(spec),
+    ].map(index =>
         `@Index("${index.name ?? indexName(table, index.fields, index.unique)}", [${index.fields.map(field => `"${field}"`).join(', ')}]${index.unique ? ', { unique: true }' : ''})\n`).join('');
+    const inside = { app: '', organization: ' inside each organization', person: ' for each person', organization_person: ' for each person of an organization' }[ownerOf(spec)];
+    const scopeColumn = uniques.length === 0 ? '' : `
+  /** Generated by the database: whose the row is, and empty when it was deleted. It makes the unique values unique${inside}, and a deleted row gives its value back. */
+  @Column({ type: "varchar", length: 140, nullable: true, generatedType: "STORED", asExpression: "${scopeKeyExpression(ownerOf(spec))}", insert: false, update: false, select: false })
+  scope_key: string | null;
+`;
     const imported = ['Entity', 'PrimaryGeneratedColumn', 'Column', ...(indexes ? ['Index'] : []), ...(references.length > 0 ? ['ManyToOne', 'JoinColumn'] : [])];
     const parents = [...new Set(references.map(field => field.references!.entity))].filter(entity => entity !== spec.name)
         .map(entity => `import { ${entity} } from "./${entity}";\n`).join('');
+    const chosen = spec.fields.filter(field => field.options !== undefined || field.list !== undefined);
+    const constants = chosen.filter(field => field.options !== undefined).map(field =>
+        `/** The values of ${field.name}: they are part of the code. A new one is added here, with no migration. */\nexport const ${optionsConstOf(spec, field)} = [${field.options!.map(value => `"${value}"`).join(', ')}] as const;\n\n`).join('');
+    const choices = chosen.length === 0 ? '' : `  /** What these fields accept: another value answers 400, and a web shows them as a list (tenshi/entity/FieldValues.ts). */
+  static readonly choices: EntityChoices = { ${chosen.map(field => `${field.name}: ${field.options !== undefined ? optionsConstOf(spec, field) : `udcList("${field.list}")`}`).join(', ')} };\n\n`;
+    const valuesImport = chosen.length === 0 ? '' : `import { EntityChoices${chosen.some(field => field.list !== undefined) ? ', udcList' : ''} } from "tenshi/entity/FieldValues";\n`;
     return `import { ${imported.join(', ')} } from "typeorm";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
-${parents}
-/**
+${valuesImport}${parents}
+${constants}/**
  * ${spec.name} (table ${table}). Written by npm run tenshi generate: change it freely, and
  * write a new migration for every change of the table.
  */
 @Entity("${table}")
 ${indexes}export class ${spec.name} {
-  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+${choices}  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;
 
 ${members}${tenantColumn}
-  /** The user who created the row */
+  /** ${spec.personal ? 'The person the row belongs to: a client only sees and changes its own (setOwnerField in the routes)' : 'The user who created the row'} */
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   user_id: string | null;
 
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
-
+${scopeColumn}
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;
 
@@ -507,7 +628,7 @@ function tableColumnsSql(spec: ModuleSpec): string[] {
         "`is_deleted` tinyint NOT NULL DEFAULT '0'",
         '`created_date` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP',
         '`updated_date` datetime NULL',
-        ...spec.fields.filter(field => field.unique).map(field => `UNIQUE INDEX \`${indexName(table, [field.name], true)}\` (\`${field.name}\`)`),
+        ...spec.fields.filter(field => field.unique && field.everywhere).map(field => `UNIQUE INDEX \`${indexName(table, [field.name], true)}\` (\`${field.name}\`)`),
         ...plainIndexesOf(spec).map(index =>
             `${index.unique ? 'UNIQUE INDEX' : 'INDEX'} \`${index.name ?? indexName(table, index.fields, index.unique)}\` (${index.fields.map(field => `\`${field}\``).join(', ')})`),
         ...spec.fields.filter(field => field.references).map(field =>
@@ -542,15 +663,19 @@ ${sql}
 
 function migrationContent(feature: FeatureSpec, id: number, name: string, tables: ModuleSpec[], bridges: BridgeSpec[]): string {
     const ordered = orderedTables(tables);
+    // One line per value that is unique inside its owner: the helper adds scope_key, which makes it so
+    const uniques = (table: ModuleSpec) => ownerUniquesOf(table).map(fields =>
+        `\n        await uniquePerOwner(queryRunner, "${tableOf(table)}", "${ownerOf(table)}", "${indexName(tableOf(table), fields, true)}", [${fields.map(field => `"${field}"`).join(', ')}]);`).join('');
+    const withUniques = ordered.some(table => ownerUniquesOf(table).length > 0);
     const creates = [
-        ...ordered.map(table => createTableStatement(tableOf(table), tableColumnsSql(table))),
+        ...ordered.map(table => createTableStatement(tableOf(table), tableColumnsSql(table)) + uniques(table)),
         ...bridges.map(bridge => createTableStatement(bridge.table, bridgeColumnsSql(bridge))),
     ].join('\n');
     const drops = [...bridges.map(bridge => bridge.table), ...[...ordered].reverse().map(tableOf)]
         .map(table => `        await queryRunner.query("DROP TABLE IF EXISTS \`${table}\`");`).join('\n');
     const names = [...ordered.map(tableOf), ...bridges.map(bridge => bridge.table)];
     return `import { MigrationInterface, QueryRunner } from "typeorm";
-import { assertMySqlFamily } from "@TenshiJS/persistance/MigrationHelpers";
+import { assertMySqlFamily${withUniques ? ', uniquePerOwner' : ''} } from "@TenshiJS/persistance/MigrationHelpers";
 
 /**
  * The table${names.length > 1 ? 's' : ''} ${names.join(', ')} of the module ${feature.folder}.
@@ -712,14 +837,15 @@ export default class ${spec.name}Controller extends ActionController {
 
 /** The list convention of a table: it sorts by every column, searches its text columns and filters by the simple ones. */
 function listOf(spec: ModuleSpec): NonNullable<Parameters<typeof generateRoutesContent>[3]>["list"] {
-    const filters: Record<string, "eq" | "number" | "bool" | "date"> = {};
+    const filters: Record<string, "eq" | "number" | "bool" | "date" | "day"> = {};
     for (const field of spec.fields) {
         // The names of the convention (?sort=, ?q=, ?page=...) cannot be a filter
         if (["sort", "order", "q", "page", "size", "id"].includes(field.name) || /_(from|to)$/.test(field.name) && ["sort", "order", "q", "page", "size", "id"].includes(field.name.replace(/_(from|to)$/, ""))) continue;
-        if (field.type === "string") filters[field.name] = "eq";
+        if (field.type === "string" || field.type === "options" || field.type === "list") filters[field.name] = "eq";
         else if (field.type === "int" || field.type === "number") filters[field.name] = "number";
         else if (field.type === "boolean") filters[field.name] = "bool";
-        else if (field.type === "date") filters[field.name] = "date";
+        else if (field.type === "date") filters[field.name] = "day";
+        else if (field.type === "datetime") filters[field.name] = "date";
     }
     filters.created_date = "date";
     return {
@@ -739,7 +865,8 @@ function routesContent(spec: ModuleSpec, imports: Imports): string {
         validationsImport: imports.table(spec.name, 'validations'),
         list: listOf(spec),
     });
-    return text.replace('\n    }\n}\n\nexport default',
+    const owned = spec.personal ? text.replace(/^( *)\.isValidateRole\(.*\)$/gm, '$&\n$1.setOwnerField("user_id")') : text;
+    return owned.replace('\n    }\n}\n\nexport default',
         '\n\n        // tenshi:endpoints (npm run tenshi generate endpoint writes the extra routes above this line)\n    }\n}\n\nexport default');
 }
 
@@ -747,7 +874,8 @@ function routesContent(spec: ModuleSpec, imports: Imports): string {
 /** A tenant entity of a generated module: its rows belong to an organization and to the account in user_id (see TenantRowOwner). */
 const ownedEntityText = (name: string): string => `{ entity: ${name}, ownedBy: { userColumn: "user_id" } }`;
 
-const crudGrantTo = (spec: ModuleSpec): string => spec.tenant ? '["admin", "owner"]' : '["admin"]';
+/** The roles that get the CRUD of a table; in a personal one the client gets it too, for its own rows. */
+const crudGrantTo = (spec: ModuleSpec): string => `${spec.tenant ? '["admin", "owner"]' : '["admin"]'}${spec.personal ? ', grantOwn: ["client"]' : ''}`;
 const quoted = (list: string[]) => `[${list.map(item => `"${item}"`).join(', ')}]`;
 
 /** A permission of the list "permissions" of defineModule: what it is, and its texts for people by language (PermissionTexts.ts). */
@@ -766,10 +894,16 @@ function tablePermissionLines(spec: ModuleSpec): string[] {
     ];
 }
 
+/** In a personal table the client has the endpoint for its own rows, never for the ones of everybody. */
+function endpointGrantTo(spec: ModuleSpec, endpoint: EndpointSpec): string {
+    if (!spec.personal || !endpoint.grantTo.includes('client')) return quoted(endpoint.grantTo);
+    return `${quoted(endpoint.grantTo.filter(role => role !== 'client'))}, grantOwn: ["client"]`;
+}
+
 function endpointPermissionLine(spec: ModuleSpec, endpoint: EndpointSpec): string {
     const texts = declaredTexts(`${endpoint.name} ${words(tableOf(spec))}`, endpoint.description, endpoint.texts);
     return permissionEntry(`module: "${roleModuleOf(spec)}", actions: ["${endpoint.action}"]`,
-        `${spec.name} ${endpoint.name}${endpoint.description ? `: ${endpoint.description}` : ''}`, quoted(endpoint.grantTo), texts);
+        `${spec.name} ${endpoint.name}${endpoint.description ? `: ${endpoint.description}` : ''}`, endpointGrantTo(spec, endpoint), texts);
 }
 
 function permissionSpecLine(permission: PermissionSpec): string {
@@ -787,8 +921,34 @@ function tableAuditedActions(spec: ModuleSpec): string[] {
     ];
 }
 
+/** A list of the UDC in the module: its name by language and the options it starts with (English first: it is the original name). */
+export function udcListEntry(list: ListSpec): string {
+    const texts = list.names === undefined ? '' :
+        `, texts: { ${Object.entries({ en: list.names.en ?? readableType(list.type), ...list.names }).map(([language, name]) => `${languageKey(language)}: { name: ${JSON.stringify(name)} }`).join(', ')} }`;
+    if (list.items.length === 0) return `{ type: "${list.type}"${texts} }`;
+    const items = list.items.map(names => {
+        const original = names.en ?? Object.values(names)[0]!;
+        const others = Object.entries(names).filter(([, name]) => name !== original);
+        const translations = others.length === 0 ? '' : `, translations: { ${others.map(([language, name]) => `${languageKey(language)}: { name: ${JSON.stringify(name)} }`).join(', ')} }`;
+        return `            { name: ${JSON.stringify(original)}${translations} },`;
+    });
+    return `{ type: "${list.type}"${texts}, items: [\n${items.join('\n')}\n        ] }`;
+}
+
+const languageKey = (language: string): string => /^[a-z]+$/.test(language) ? language : `"${language}"`;
+/** "PET_KIND" -> "Pet kind" */
+const readableType = (type: string): string => type.charAt(0) + type.slice(1).toLowerCase().replace(/_/g, ' ');
+
+/** The lists the module declares: the ones of the spec, and the type alone of the ones its fields name. */
+export function moduleLists(feature: FeatureSpec): ListSpec[] {
+    const declared = feature.lists ?? [];
+    return [...declared, ...listsOf(feature.tables).filter(type => !declared.some(list => list.type === type)).map(type => ({ type, items: [] }))];
+}
+
 function moduleContent(feature: FeatureSpec, imports: Imports): string {
+    const lists = moduleLists(feature);
     const tenantTables = feature.tables.filter(table => table.tenant);
+    const personalTables = feature.tables.filter(table => table.personal);
     const permissions = [...feature.tables.flatMap(tablePermissionLines), ...feature.permissions.map(permissionSpecLine)];
     const audited = [...feature.tables.flatMap(tableAuditedActions), ...feature.auditedActions];
     const entities = [...feature.tables.map(table => table.name), ...feature.bridges.map(bridge => bridge.name)];
@@ -799,7 +959,8 @@ function moduleContent(feature: FeatureSpec, imports: Imports): string {
         ]),
         ...feature.bridges.map(bridge => `import { ${bridge.name} } from "${imports.table(bridge.name, 'entity')}";`),
     ];
-    const who = tenantTables.length > 0 ? 'the administrator (and the owner of every organization for the tables of an organization)' : 'the administrator';
+    const who = (tenantTables.length > 0 ? 'the administrator (and the owner of every organization for the tables of an organization)' : 'the administrator')
+        + (personalTables.length > 0 ? ', and every client for its own rows (grantOwn)' : '');
     return `import { defineModule } from "@TenshiJS/modules/defineModule";
 import { appModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
 ${importLines.join('\n')}
@@ -812,13 +973,21 @@ export const ${camelOf(feature.name)}Module = defineModule({
     name: "${feature.folder}",
     version: "1.0.0",
     description: ${JSON.stringify(feature.description)},
-    enabledByDefault: true,
+    enabledByDefault: true,${lists.length > 0 ? `
+    dependsOn: ["udc"],
+    // The lists its fields use: the platform edits them on the screen of the lists. The options are written once, in an empty list
+    udcLists: [
+${lists.map(list => `        ${udcListEntry(list)},`).join('\n')}
+    ],` : ''}
     routes: () => [${feature.tables.map(table => `new ${table.name}Routes()`).join(', ')}],
     entities: [${entities.join(', ')}],
     migrations: [appModuleMigrationsDir("${feature.folder}")],${tenantTables.length > 0 ? `
     // Multi-tenant: the rows belong to an organization (the column tenant_id); ownedBy says whose a row is
     // (its user_id), which npm run tenancy:to-multi -- --strategy=per-user needs to put it in the organization of its account
-    tenantEntities: [${tenantTables.map(table => ownedEntityText(table.name)).join(', ')}],` : ''}
+    tenantEntities: [${tenantTables.map(table => ownedEntityText(table.name)).join(', ')}],` : ''}${personalTables.length > 0 ? `
+    // Each row belongs to the person in user_id: it only points to rows of the same person, and it goes in the export and the
+    // erasure of the account (the parents first)
+    personalEntities: [${orderedTables(feature.tables).filter(table => table.personal).map(table => table.name).join(', ')}],` : ''}
     // The roles that get these permissions the first time they are seeded: ${who}. Give a role
     // more with PUT /roles/:code/permissions, or add "client" to grantTo to give it to every client.
     // texts: the name and description people read in the screen of the roles, in each language of the application
@@ -844,13 +1013,34 @@ function sampleValue(field: FieldSpec, seed: string, variant: number, foreign: (
         case 'int': return String(10 + variant);
         case 'number': return `${10 + variant}.5`;
         case 'boolean': return 'true';
-        case 'date': return '"2026-01-31T12:00:00.000Z"';
+        case 'date': return '"2026-01-31"';
+        case 'datetime': return '"2026-01-31T12:00:00.000Z"';
+        case 'options': return `"${field.options![0]}"`;
+        case 'list': return `\`${field.list}-\${${seed}}\``;
         case 'json': return '{ "key": "value" }';
     }
 }
 
 const unitForeign = () => '1';
 const parentForeign = (entity: string) => `parents.${entity}`;
+
+/** The lists of the UDC the fields of [tables] use. */
+export const listsOf = (tables: ModuleSpec[]): string[] => [...new Set(tables.flatMap(table => table.fields.flatMap(field => field.list === undefined ? [] : [field.list])))];
+
+/** The code of the tests that adds an option to every list the rows use (the value sampleValue gives), and removes it at the end. */
+function listRowsCode(tables: ModuleSpec[], seed: string): { importLine: string; add: string; remove: string } {
+    const lists = listsOf(tables);
+    if (lists.length === 0) return { importLine: '', add: '', remove: '' };
+    const codes = lists.map(type => `\`${type}-\${${seed}}\``);
+    return {
+        importLine: 'import { UnitDynamicCentral } from "@TenshiJS/entity/UnitDynamicCentral";\n',
+        add: `
+        // An option of its own in each list the rows use
+        await (await Database.getInstance()).getRepository(UnitDynamicCentral).save([${lists.map((type, index) => `{ type: "${type}", code: ${codes[index]}, name: "test" }`).join(', ')}]);`,
+        remove: `
+        await ds.getRepository(UnitDynamicCentral).delete({ code: In([${codes.join(', ')}]) });`,
+    };
+}
 
 function unitTestContent(feature: FeatureSpec, spec: ModuleSpec, imports: Imports): string {
     const required = requiredFieldsOf(spec).map(field => field.name);
@@ -938,7 +1128,9 @@ function integrationTestContent(feature: FeatureSpec, spec: ModuleSpec, imports:
     const body = (field: FieldSpec[], variant: number, seed = 'run') =>
         field.map(item => `${item.name}: ${sampleValue(item, seed, variant, parentForeign)}`).join(', ');
     const editable = spec.fields.find(field => (field.type === 'string' || field.type === 'text') && !field.unique);
+    const single = spec.fields.find(field => field.unique && !field.everywhere);
     const entities = [...chain, spec];
+    const lists = listRowsCode(entities, 'run');
     const parentImports = chain.map(table => `import { ${table.name} } from "${imports.table(table.name, 'entity')}";\nimport ${table.name}Repository from "${imports.table(table.name, 'repository')}";\n`).join('');
     const parents = chain.length > 0 ? `
     // The rows ${spec.name} refers to (they are removed after the rows of ${spec.name})
@@ -957,7 +1149,7 @@ function integrationTestContent(feature: FeatureSpec, spec: ModuleSpec, imports:
         }` : '';
     return `import { In } from "typeorm";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
-${parentImports}import { ${spec.name} } from "${imports.table(spec.name, 'entity')}";
+${lists.importLine}${parentImports}import { ${spec.name} } from "${imports.table(spec.name, 'entity')}";
 import ${spec.name}Repository from "${imports.table(spec.name, 'repository')}";
 import { describeWithDb, newRunId } from "${imports.support()}";
 
@@ -973,7 +1165,7 @@ describeWithDb("${spec.name} (generated): repository against MariaDB", () => {
     const createdIds: number[] = [];${parents}
 
     beforeAll(async () => {
-        await Database.getInstance([${entities.map(table => table.name).join(', ')}]);
+        await Database.getInstance([${entities.map(table => table.name).join(', ')}]);${lists.add}
 ${makeParents}${chain.length > 0 ? '\n' : ''}        repository = new ${spec.name}Repository();
         await repository.ready();
     });
@@ -982,7 +1174,7 @@ ${makeParents}${chain.length > 0 ? '\n' : ''}        repository = new ${spec.nam
         const ds = await Database.getInstance();
         if (createdIds.length > 0) {
             await ds.getRepository(${spec.name}).delete({ id: In(createdIds) } as any);
-        }${removeParents}
+        }${removeParents}${lists.remove}
         await Database.closeConnection();
     });
 
@@ -1008,8 +1200,72 @@ ${makeParents}${chain.length > 0 ? '\n' : ''}        repository = new ${spec.nam
         expect(await repository.logicalRemove(row.id)).not.toBeNull();
         expect(await repository.findById(row.id, true)).toBeNull();
         expect((await repository.findById(row.id, false))?.is_deleted).toBeTruthy();
-    });
+    });${single === undefined ? '' : `
+
+    it("${single.name} is not repeated, and a deleted row gives it back", async () => {
+        const row = await repository.add({ ${body(spec.fields, 4)} });
+        createdIds.push(row.id);
+        await expect(repository.add({ ${body(spec.fields, 4)} })).rejects.toThrow();
+        await repository.logicalRemove(row.id);
+        const again = await repository.add({ ${body(spec.fields, 4)} });
+        createdIds.push(again.id);
+        expect(again.id).not.toBe(row.id);
+    });`}
 });
+`;
+}
+
+/** The test of a personal table: a client works with its own rows, and never reaches the ones of another client. */
+function personalTestContent(spec: ModuleSpec, chain: ModuleSpec[], body: (fields: FieldSpec[], variant: number) => string, edited: string): string {
+    const lower = lowerOf(spec.name);
+    const ownParents = chain.filter(table => table.personal);
+    const makeParents = ownParents.map(table => `
+            const ${camelOf(table.name)} = await api().post("/${lowerOf(table.name)}/add").set(one).send({ ${body(table.fields, 4)} });
+            expect(${camelOf(table.name)}.status).toBe(200);
+            parents.${table.name} = ${camelOf(table.name)}.body.data.id;
+            parentRows.push({ entity: ${table.name}, id: parents.${table.name} });`).join('');
+    const pointsToOwn = spec.fields.some(field => field.references && ownParents.some(table => table.name === field.references!.entity));
+    return `    it("each person has their own rows: a client never sees, changes or deletes the ones of another", async () => {
+        const ds = await Database.getInstance();
+        const people = await ds.getRepository(User).save(["one", "two"].map(name => Object.assign(new User(), {
+            email: \`\${RUN}-\${name}@example.com\`, first_name: name, last_name: "Example", password: "not-used-in-this-test",
+            role_code: config.ROLES.CLIENT_ROLE, account_status: "active", is_active_from_email: true,
+        })));
+        const [one, two] = people.map(person => ({
+            authorization: \`Bearer \${signAccessToken({ id: String(person.id), email: person.email, role: config.ROLES.CLIENT_ROLE })}\`,
+            "x-api-key": config.SERVER.SECRET_API_KEY,
+        }));
+        try {${makeParents}
+            const created = await api().post("/${lower}/add").set(one).send({ ${body(spec.fields, 4)} });
+            expect(created.status).toBe(200);
+            const id = created.body.data.id;
+            createdIds.push(id);
+
+            const idsOf = async (who: typeof one) => (await api().get("/${lower}/get_all").query({ page: 1, size: 100 }).set(who)).body.data.map((row: any) => row.id);
+            expect(await idsOf(one)).toEqual([id]);
+            expect(await idsOf(two)).toEqual([]);
+
+            // 403: the row exists, and it is not theirs. Nothing changed for its owner
+            expect((await api().get("/${lower}/get").query({ id }).set(two)).status).toBe(403);
+            expect((await api().put("/${lower}/edit").query({ id }).set(two).send(${edited})).status).toBe(403);
+            expect((await api().delete("/${lower}/delete").query({ id }).set(two)).status).toBe(403);
+            const several = await api().post("/${lower}/delete_multiple").set(two).send({ ids: [id] });
+            expect(several.body.data?.success ?? []).toEqual([]);
+            expect((await api().get("/${lower}/get").query({ id }).set(one)).status).toBe(200);
+${pointsToOwn ? `
+            // A row of one person cannot point to a row of another one: the answer is the one of an id that does not exist
+            const crossed = await api().post("/${lower}/add").set(two).send({ ${body(spec.fields, 5)} });
+            expect(crossed.status).toBe(400);
+` : ''}
+            // It is personal data: the export of the account has it
+            const exported = await api().get("/privacy/export").set(one);
+            expect(exported.status).toBe(200);
+            expect(JSON.stringify(exported.body)).toContain("${tableOf(spec)}");
+        } finally {
+            await ds.getRepository(User).delete({ id: In(people.map(person => person.id)) } as any);
+        }
+    });
+
 `;
 }
 
@@ -1024,6 +1280,7 @@ function e2eTestContent(feature: FeatureSpec, spec: ModuleSpec, imports: Imports
     const editable = spec.fields.find(field => (field.type === 'string' || field.type === 'text') && !field.unique);
     const edited = editable ? `{ ${editable.name}: "edited" }` : '{}';
     const all = [...chain, spec];
+    const lists = listRowsCode(all, 'RUN');
     const create = mount === 'app'
         ? 'createApp()'
         : `createApp({ entities: [${all.map(table => table.name).join(', ')}], routes: [${all.map(table => `new ${table.name}Routes()`).join(', ')}] })`;
@@ -1044,6 +1301,8 @@ function e2eTestContent(feature: FeatureSpec, spec: ModuleSpec, imports: Imports
         for (const row of [...parentRows].reverse()) {
             await ds.getRepository(row.entity).delete({ id: row.id } as any);
         }` : '';
+    // The permissions of a client come from the module, so only a registered module has this test
+    const personal = spec.personal === true && mount === 'app' ? personalTestContent(spec, chain, body, edited) : '';
     return `import request from "supertest";
 import { Express } from "express";
 import { In, MoreThanOrEqual } from "typeorm";
@@ -1052,9 +1311,9 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { AuditLog } from "@TenshiJS/entity/AuditLog";
 import { Log } from "@TenshiJS/entity/Log";
 import { createApp } from "@TenshiJS/app/App";
-${entityImports}
+${lists.importLine}${personal !== '' ? 'import { User } from "@TenshiJS/entity/User";\n' : ''}${entityImports}
 import { describeWithDb, newRunId } from "${imports.support()}";
-
+${personal !== '' ? `import { signAccessToken } from "${imports.support().replace(/testEnv$/, 'http')}";\n` : ''}
 /*
     Generated by npm run tenshi generate (${spec.name}): the routes of ${spec.name} end to end (the whole app in the
     process, against the e2e database): the CRUD and the bulk routes as the super administrator, the
@@ -1076,14 +1335,14 @@ describeWithDb("${spec.name} endpoints (generated)", () => {
         app = await ${create};
         const login = await api().post("/auth/login").set("x-api-key", config.SERVER.SECRET_API_KEY)
             .send({ email: config.SUPER_ADMIN.USER_EMAIL, password: config.SUPER_ADMIN.PASSWORD });
-        token = login.body.data.access_token;${makeParents}
+        token = login.body.data.access_token;${lists.add}${makeParents}
     });
 
     afterAll(async () => {
         const ds = await Database.getInstance();
         if (createdIds.length > 0) {
             await ds.getRepository(${spec.name}).delete({ id: In(createdIds) } as any);
-        }${removeParents}
+        }${removeParents}${lists.remove}
         await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
         await ds.getRepository(Log).delete({ created_date: MoreThanOrEqual(startedAt) });
         await ds.query("DELETE FROM user_sessions WHERE created_date >= ?", [startedAt]);
@@ -1141,7 +1400,7 @@ describeWithDb("${spec.name} endpoints (generated)", () => {
         expect((await api().get("/${lower}/get").query({ id }).set(as())).status).toBe(404);
     });
 
-    it("refuses a request with an invalid token or without one", async () => {
+${personal}    it("refuses a request with an invalid token or without one", async () => {
         const invalid = await api().get("/${lower}/get_all").set({ authorization: "Bearer not-a-token", "x-api-key": config.SERVER.SECRET_API_KEY });
         expect(invalid.status).toBe(401);
         // Without a session it is 401 too: sign in first
@@ -1168,13 +1427,13 @@ export const RESERVED_ENDPOINT_NAMES = [
 
 function interfaceOf(name: string, doc: string, fields: FieldSpec[], optionalAll: boolean): string {
     if (fields.length === 0) return `/** ${doc} */\nexport type ${name} = Record<string, never>;\n`;
-    const members = fields.map(field => `    ${field.name}${optionalAll || field.nullable ? '?' : ''}: ${TS_TYPE[field.type]};`).join('\n');
+    const members = fields.map(field => `    ${field.name}${optionalAll || field.nullable ? '?' : ''}: ${endpointTypeOf(field)};`).join('\n');
     return `/** ${doc} */\nexport interface ${name} {\n${members}\n}\n`;
 }
 
 function schemaOf(fields: FieldSpec[]): string {
     const required = fields.filter(field => !field.nullable);
-    return `{ type: "object"${required.length > 0 ? `, required: ${quoted(required.map(field => field.name))}` : ''}, properties: { ${fields.map(field => `${field.name}: ${JSON_SCHEMA_TYPE[field.type]}`).join(', ')} } }`;
+    return `{ type: "object"${required.length > 0 ? `, required: ${quoted(required.map(field => field.name))}` : ''}, properties: { ${fields.map(field => `${field.name}: ${endpointSchemaOf(field)}`).join(', ')} } }`;
 }
 
 const readsQuery = (endpoint: EndpointSpec) => endpoint.method === 'GET' || endpoint.method === 'DELETE';
@@ -1203,7 +1462,7 @@ export function endpointSnippets(spec: ModuleSpec, endpoint: EndpointSpec): Endp
     const summary = endpoint.description !== '' ? endpoint.description : `${spec.name} ${endpoint.name}`;
     const describe = `        this.describe("${method}", \`\${this.getRouterName()}/${endpoint.path}\`, {
             summary: ${JSON.stringify(summary)},${endpoint.body.length > 0 ? `\n            ${readsQuery(endpoint) ? 'query' : 'body'}: ${readsQuery(endpoint)
-                ? `{ ${endpoint.body.map(field => `${field.name}: ${JSON_SCHEMA_TYPE[field.type]}`).join(', ')} }` : schemaOf(endpoint.body)},` : ''}${endpoint.response.length > 0 ? `\n            response: ${schemaOf(endpoint.response)},` : ''}
+                ? `{ ${endpoint.body.map(field => `${field.name}: ${endpointSchemaOf(field)}`).join(', ')} }` : schemaOf(endpoint.body)},` : ''}${endpoint.response.length > 0 ? `\n            response: ${schemaOf(endpoint.response)},` : ''}
         });`;
     return {
         route: `        // ${endpoint.method} ${route}${what}
@@ -1212,7 +1471,7 @@ ${describe}
             const requestHandler: RequestHandler =
                 new RequestHandlerBuilder(res, req)
                     .setMethod("${endpoint.name}${spec.name}")${required.length > 0 ? `\n                    .setRequiredFiles([${required.join(', ')}], ${JSON.stringify(endpoint.body.filter(field => !field.nullable).map(field => field.name))})` : ''}
-                    .requirePermission("${permissionOf(spec, endpoint.action)}")${endpoint.method === 'GET' ? '' : '\n                    .transactional()'}
+                    .requirePermission("${permissionOf(spec, endpoint.action)}")${spec.personal ? '\n                    .setOwnerField("user_id")' : ''}${endpoint.method === 'GET' ? '' : '\n                    .transactional()'}
                     .build();
 
             (this.getController() as ${spec.name}Controller).${endpoint.name}(requestHandler);
@@ -1239,7 +1498,8 @@ ${describe}
      *
      * TODO: write the business rule of ${spec.name}.${endpoint.name} here (read and write with the repositories of the
      * module${endpoint.audited ? `, and call this.notify${pascalOf(endpoint.name)}(...) when it changes something: "${event}" is audited` : ''}).
-     * Until it is written the route answers a general error (500) and the log says where it is. Write its tests too
+${spec.personal ? `     * Each row belongs to a person: when viewer.scope is "own", read and change only the rows whose user_id is viewer.userId.
+` : ''}     * Until it is written the route answers a general error (500) and the log says where it is. Write its tests too
      * (test/unit/${spec.name}.test.ts has the pending one).
      */
     async ${endpoint.name}(reqHandler: RequestHandler, input: ${prefix}Input, viewer: RequestViewer): Promise<${prefix}Result> {
@@ -1384,8 +1644,29 @@ export function addTableToModuleText(text: string, spec: ModuleSpec, imports: Im
             result = result.replace(/(\n    entities: \[[^\n]*\],)/, `$1\n    tenantEntities: [${ownedEntityText(spec.name)}],`);
         }
     }
+    if (spec.personal) {
+        if (result.includes('personalEntities: [')) edit('personalEntities: [', spec.name);
+        else result = result.replace(/(\n    entities: \[[^\n]*\],)/, `$1\n    personalEntities: [${spec.name}],`);
+    }
     result = addImport(result, `import ${spec.name}Routes from "${imports.table(spec.name, 'routes')}";`);
     return addImport(result, `import { ${spec.name} } from "${imports.table(spec.name, 'entity')}";`);
+}
+
+/** The module file with the lists of the UDC a new table uses, and the module udc among the ones it needs. */
+export function addListsToModuleText(text: string, lists: ListSpec[]): string {
+    const missing = lists.filter(list => !text.includes(`type: "${list.type}"`));
+    if (lists.length === 0) return text;
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    // The lists of the module definition itself start with four spaces: the ones of its permissions or tools do not
+    const insert = (source: string, line: string) => source.replace(/(\r?\n {4}entities: \[)/, `${eol}    ${line}$1`);
+    let result = text;
+    if (!/\n {4}dependsOn: \[/.test(result)) result = insert(result, 'dependsOn: ["udc"],');
+    else if (!/\n {4}dependsOn: \[[^\]]*["']udc["']/.test(result)) result = appendToList(result, '    dependsOn: [', '"udc"') ?? result;
+    for (const list of missing) {
+        result = /\n {4}udcLists: \[/.test(result) ? appendToList(result, '    udcLists: [', udcListEntry(list)) ?? result
+            : insert(result, `udcLists: [${eol}        ${udcListEntry(list).replace(/\n/g, eol)},${eol}    ],`);
+    }
+    return result;
 }
 
 /** The module file with a bridge entity added to its entities. */
@@ -1456,7 +1737,7 @@ export function planFeature(feature: FeatureSpec, layout: Layout = { imports: 'a
         };
         // The extra endpoints are written the same way generate endpoint writes them into a module that exists
         const texts = (table.endpoints ?? []).reduce((current, endpoint) => addEndpointToTexts(current, table, endpoint, paths), base);
-        const fields: EntityField[] = table.fields.map(field => ({ name: field.name, type: TS_TYPE[field.type] }));
+        const fields: EntityField[] = table.fields.map(field => ({ name: field.name, type: columnTypeOf(table, field) }));
         const answerFields: EntityField[] = [
             { name: 'id', type: 'number' }, ...fields, { name: 'user_id', type: 'string' },
             { name: 'created_date', type: 'Date' }, { name: 'updated_date', type: 'Date' },

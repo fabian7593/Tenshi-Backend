@@ -156,6 +156,8 @@ export const invoiceModule = defineModule({
         { module: "INVOICE", actions: ["CREATE", "GET_ALL", "UPDATE"], description: "Manage invoices" },
         // una sola llave, dada al inicio solo al admin (grantTo: [] significa nadie salvo el super admin)
         { key: "invoice.approve", description: "Approve an invoice", grantTo: ["admin"] },
+        // el admin para todas las filas, cada cliente solo para las suyas (scope "own")
+        { module: "HABIT", actions: ["CREATE", "GET_ALL"], description: "Manage habits", grantTo: ["admin"], grantOwn: ["client"] },
     ],
 });
 ```
@@ -174,17 +176,17 @@ export const invoiceModule = defineModule({
 
 ```mermaid
 flowchart TD
-    A[request with JWT] --> B[effective role of the token]
-    B --> C{role has the permission?}
+    A[petición con JWT] --> B[rol efectivo del token]
+    B --> C{¿el rol tiene el permiso?}
     C -- no --> X[403]
-    C -- yes --> D{scope?}
-    D -- all --> OK[run the route]
-    D -- own --> E{route knows the owner field?}
+    C -- sí --> D{¿scope?}
+    D -- all --> OK[ejecuta la ruta]
+    D -- own --> E{¿la ruta conoce el campo del dueño?}
     E -- no --> X
-    E -- yes --> F[query limited to the rows of the user] --> OK
+    E -- sí --> F[consulta limitada a las filas del usuario] --> OK
 ```
 
-**Scope `own`.** El método del builder `.setOwnerField("user_id")` dice qué columna guarda al dueño. Con `own`, el listado, la lectura por id y la creación se limitan a las filas donde esa columna es el usuario. Si la ruta no tiene campo de dueño, la respuesta es `403`: la comprobación **falla cerrado** («fail closed»; es mejor negar que abrirlo todo).
+**Scope `own`.** El método del builder `.setOwnerField("user_id")` dice qué columna guarda al dueño. Con `own`, el listado, la lectura por id y la creación se limitan a las filas donde esa columna es el usuario. Si la ruta no tiene campo de dueño, la respuesta es `403`: la comprobación **falla cerrado** («fail closed»; es mejor negar que abrirlo todo). El generador escribe todo eso para una tabla donde cada persona tiene sus propias filas: [`--personal`](../core/modules-and-generator.md#de-quién-son-las-filas).
 
 **Un rol de una empresa nunca alcanza las filas de todos.** Algunas tablas de la plataforma tienen dueño pero no empresa (`document`, `user_notification`). Cuando el rol que alguien tiene **dentro de una empresa** lleva un permiso `platform` de una de ellas con el scope `all` (el rol cliente tiene `document.get_all`), Tenshi lo limita a las filas de esa persona, y una ruta sin campo de dueño lo rechaza. Solo un rol de la plataforma alcanza las filas de todos.
 

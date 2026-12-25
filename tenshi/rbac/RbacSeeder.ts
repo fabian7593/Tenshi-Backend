@@ -177,12 +177,12 @@ async function seedPermissions(dataSource: DataSource, catalog: CatalogEntry[]):
 
 /**
  * The grants a seed gives: for every role created now or permission created now, the permissions the
- * modules declare for its system role (grantTo; the owner also gets what the client gets). Pairs of
- * [role code, permission key]. The super admin has none: it has every permission without rows.
+ * modules declare for its system role (grantTo with every row, grantOwn with its own ones; the owner also gets what the client
+ * gets). Items of [role code, permission key, scope]. The super admin has none: it has every permission without rows.
  */
 export function plannedGrants(roles: Iterable<{ code: string; system_key: SystemRoleKey | null }>, catalog: CatalogEntry[],
-                              newRoles: Set<string>, newPermissions: Set<string>, mode: "single" | "multi" = "single"): Array<[string, string]> {
-    const pairs: Array<[string, string]> = [];
+                              newRoles: Set<string>, newPermissions: Set<string>, mode: "single" | "multi" = "single"): Array<[string, string, "all" | "own"]> {
+    const grants: Array<[string, string, "all" | "own"]> = [];
     for (const role of roles) {
         if (role.system_key === null || role.system_key === "super_admin") continue;
         const roleIsNew = newRoles.has(role.code);
@@ -190,12 +190,13 @@ export function plannedGrants(roles: Iterable<{ code: string; system_key: System
             if (!roleIsNew && !newPermissions.has(entry.key)) continue;
             // Multi-tenant: the admin of an organization never gets what reaches the whole platform
             if (mode === "multi" && role.system_key === "admin" && entry.scope === "platform") continue;
-            if (entry.grantTo.includes(role.system_key) || (role.system_key === "owner" && entry.grantTo.includes("client"))) {
-                pairs.push([role.code, entry.key]);
-            }
+            const systemKey = role.system_key;
+            const given = (list: CatalogEntry["grantTo"]) => list.includes(systemKey) || (systemKey === "owner" && list.includes("client"));
+            if (given(entry.grantTo)) grants.push([role.code, entry.key, "all"]);
+            else if (given(entry.grantOwn ?? [])) grants.push([role.code, entry.key, "own"]);
         }
     }
-    return pairs;
+    return grants;
 }
 
 /** 3. The grants of the roles and permissions created now. Returns how many were added. */
@@ -205,16 +206,16 @@ async function seedGrants(dataSource: DataSource, catalog: CatalogEntry[],
     const roles = await roleRows(dataSource);
     const permissions = await permissionRows(dataSource);
 
-    const values: Array<[number, number]> = [];
-    for (const [roleCode, key] of plannedGrants(roles.values(), catalog, newRoles, newPermissions, mode)) {
+    const values: Array<[number, number, string]> = [];
+    for (const [roleCode, key, scope] of plannedGrants(roles.values(), catalog, newRoles, newPermissions, mode)) {
         const permission = permissions.get(key);
-        if (permission) values.push([roles.get(roleCode)!.id, permission.id]);
+        if (permission) values.push([roles.get(roleCode)!.id, permission.id, scope]);
     }
     let added = 0;
     for (let start = 0; start < values.length; start += 200) {
         const batch = values.slice(start, start + 200);
-        // Only "(?, ?, 'all')" groups: every value goes as a parameter
-        const placeholders = batch.map(() => "(?, ?, 'all')").join(", ");
+        // Only "(?, ?, ?)" groups: every value goes as a parameter
+        const placeholders = batch.map(() => "(?, ?, ?)").join(", ");
         const result = await dataSource.query(`INSERT IGNORE INTO role_permissions (role_id, permission_id, scope) VALUES ${placeholders}`,
             batch.flat());
         added += Number(result?.affectedRows ?? 0);

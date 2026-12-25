@@ -396,6 +396,9 @@ export class AIRulesService {
     /** The part of the check a model answers (see checkQuestion). */
     async askCheck(viewer: AIViewer, rules: CompanyRules, message: string, call: RulesCall): Promise<Checked> {
         const settings = config.AI.RULES.CHECK;
+        // Nobody can say what is "outside" of a business nobody named: without a company and without AI.RULES.DEFAULTS.BUSINESS the
+        // model guessed, and stopped good questions (a study app: "when is my biology exam?"). The obvious topics are still stopped in code.
+        if (rules.onlyWork && rules.business === "" && await this.companyName() === null) rules = { ...rules, onlyWork: false };
         if (!settings.ENABLED || (settings.SAFETY_PROFILE === "" && !needsTopicCheck(rules))) return { stop: null, credits: 0, checked: false };
         let credits = 0;
         const base = {

@@ -6,6 +6,9 @@ import ConfigManager, { applyEnvOverrides, normalizeConfig, DEFAULT_MIN_PRORATED
 import { enabledFeatures, isFeatureEnabled, isFeatureEnabledForUser, planCodeOf, rolloutBucket, setPlanFeaturesSource, setPlanResolver } from '@TenshiJS/features/FeatureFlags';
 import { requireFeature } from '@TenshiJS/middlewares/FeatureFlagMiddleware';
 import { channelAllowed, checkPreference, PreferenceRegistry, preferenceRegistry, registerPreference } from '@TenshiJS/preferences/PreferenceRegistry';
+import { PreferenceService } from '@TenshiJS/preferences/PreferenceService';
+import { PreferenceRepository } from '@TenshiJS/preferences/PreferenceRepository';
+import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { fakeRequest, fakeResponse } from '../support/http';
 
 const config = ConfigManager.getInstance().getConfig();
@@ -197,6 +200,19 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(config2.MODULES.payments).toBe(true);
         expect(config2.PAYMENTS).not.toHaveProperty('ENABLED');
         expect(config2.PAYMENTS.PROVIDERS.STRIPE.ENABLED).toBe(true);
+    });
+
+    it('2.2: with the module preferences off nobody chose anything: the defaults, without reading a table that is not there', async () => {
+        const active = jest.spyOn(moduleRegistry, 'isActive').mockImplementation(name => name !== 'preferences');
+        const table = jest.spyOn(PreferenceRepository.prototype as any, 'getEntityManager').mockRejectedValue(new Error('No metadata for "UserPreference" was found.'));
+        const account = jest.spyOn(PreferenceRepository.prototype, 'accountLanguage').mockResolvedValue('es');
+        try {
+            const service = new PreferenceService();
+            expect(await service.allowsChannel('u1', 'WELCOME', 'email')).toBe(true);
+            expect(await service.languageOf('u1')).toBeNull();
+            expect(await service.getAll('u1')).toMatchObject({ notification_channels: {}, language: 'es' });
+            expect(table).not.toHaveBeenCalled();
+        } finally { active.mockRestore(); table.mockRestore(); account.mockRestore(); }
     });
 
     it('TENSHI_PAYMENTS_<PROVIDER>_<KEY> and TENSHI_WEBHOOKS_ENCRYPTION_KEY set the secrets (only the names are reported)', () => {

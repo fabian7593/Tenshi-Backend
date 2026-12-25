@@ -181,7 +181,7 @@ export function rulesBlock(rules: CompanyRules, message: string, checked = false
             + "summaries, translations, documents, numbers, plans), with what a business needs to know (holidays, wages, laws, taxes, "
             + `terms of accounting, sales or computing) and with this application (its people, its data). `
             + (checked ? "The last request was already checked and it is one of these: answer it, never refuse it as another topic."
-                : `For anything else ${say} Never add that sentence to another answer.`));
+                : `For anything else ${say} Never add that sentence to another answer.${rules.business === "" ? " When in doubt, answer." : ""}`));
     }
     if (rules.forbiddenTopics.length > 0) {
         const topics = rules.forbiddenTopics.map(topic => topic.example ? `${inline(topic.name)} (such as "${inline(topic.example)}")` : inline(topic.name));

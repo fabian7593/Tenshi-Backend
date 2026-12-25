@@ -14,7 +14,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
 | organizations | optional, on by default | - | 67 | 7 |
-| udc | optional, on by default | - | 10 | 1 |
+| udc | optional, on by default | - | 13 | 1 |
 | notification | optional, on by default | - | 20 | 2 |
 | logs | core | - | 3 | 1 |
 | email | optional, on by default | - | 12 | 1 |
@@ -40,6 +40,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | openapi | optional, on by default | - | 3 | 0 |
 | mcp | optional | - | 16 | 3 |
 | customer_chat | optional | ai, rag | 11 | 3 |
+| leads | optional | notification | 4 | 1 |
 
 ## config
 
@@ -275,7 +276,8 @@ Simple lists (reasons, categories, regions)
 - folder: `tenshi/builtin/udc`
 - module: UdcModule.ts
 - routers: UdcRoutes.ts
-- controllers: UdcController.ts
+- controllers: UdcController.ts, UdcListController.ts
+- services: UdcListService.ts
 - repositories: UdcRepository.ts
 - tests: test/unit/Automation.test.ts, test/e2e/AuthAndCrud.e2e.test.ts
 - events: -
@@ -290,6 +292,9 @@ Simple lists (reasons, categories, regions)
   - PATCH /udc/edit_multiple_by_ids [unit_dynamic_central.update]
   - GET /udc/get [unit_dynamic_central.get_by_id]
   - GET /udc/get_all [unit_dynamic_central.get_all]
+  - GET /udc/lists [role:UNIT_DYNAMIC_CENTRAL]
+  - GET /udc/options [login]
+  - PUT /udc/order [role:UNIT_DYNAMIC_CENTRAL]
   - GET /udc/types [role:UNIT_DYNAMIC_CENTRAL]
 
 ## notification
@@ -976,3 +981,21 @@ A chat for the visitors of the website of each company, answered by the AI from 
   - GET /customer-chat/public/{key}/messages [public]
   - POST /customer-chat/public/{key}/messages [public]
   - POST /customer-chat/public/{key}/opened [public]
+
+## leads
+
+The contacts of the landing page: who asked for a demo or joined the waiting list
+
+- folder: `tenshi/builtin/leads`
+- module: LeadsModule.ts
+- routers: LeadRoutes.ts
+- controllers: LeadController.ts
+- services: LeadNotices.ts, LeadService.ts
+- tests: test/unit/Leads.test.ts, test/e2e/Leads.e2e.test.ts
+- events: lead.created, lead.deleted, lead.updated
+- tables: leads
+- routes (who may call them):
+  - POST /leads [public]
+  - DELETE /leads/delete [role:LEAD]
+  - PUT /leads/edit [role:LEAD]
+  - GET /leads/get_all [role:LEAD]

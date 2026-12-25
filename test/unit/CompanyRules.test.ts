@@ -1,5 +1,6 @@
 import { outsideTopic } from '@TenshiJS/builtin/ai/utils/OutsideTopics';
-import { normalizeAIConfig } from '@TenshiJS/config/ConfigManager';
+import ConfigManager, { normalizeAIConfig } from '@TenshiJS/config/ConfigManager';
+import { AIRulesService } from '@TenshiJS/builtin/ai/services/AIRulesService';
 import { aiConfigProblems } from '@TenshiJS/ai/AIConfig';
 import {
     CompanyRules, defaultRules, findStop, floorOf, foldText, hasWord, mergeRules, needsTopicCheck, rulesBlock,
@@ -96,7 +97,25 @@ describe('3.1.21 the rules of a company', () => {
         const checked = rulesBlock({ ...none, onlyWork: true }, 'Only work.', true);
         expect(checked).toContain('answer it, never refuse it');
         expect(checked).not.toContain('For anything else');
-        expect(rulesBlock({ ...none, onlyWork: true }, 'Only work.')).toContain('Help only with the business of the organization, with the everyday work of the team');
+        const unwritten = rulesBlock({ ...none, onlyWork: true }, 'Only work.');
+        expect(unwritten).toContain('Help only with the business of the organization, with the everyday work of the team');
+        // Nobody wrote what the business does: a doubt is answered
+        expect(unwritten).toContain('When in doubt, answer.');
+        expect(rulesBlock({ ...none, onlyWork: true, business: 'A bakery' }, 'Only work.')).not.toContain('When in doubt');
+    });
+
+    it('2.2: without companies and without AI.RULES.DEFAULTS.BUSINESS, no model guesses what is outside of the business', async () => {
+        const config = ConfigManager.getInstance().getConfig();
+        const mode = config.TENANCY.MODE;
+        config.TENANCY.MODE = 'single';
+        try {
+            // It answers before the database and the model are asked anything
+            const viewer = { userId: 'u1', role: 'client' } as any;
+            const call = { language: 'en', profile: 'default' } as any;
+            expect(await new AIRulesService().askCheck(viewer, { ...none, onlyWork: true }, 'When is my biology exam?', call)).toEqual({ stop: null, credits: 0, checked: false });
+            // The obvious topics are still stopped, in code
+            expect(await new AIRulesService().checkWords({ ...none, onlyWork: true }, 'Who won the World Cup in 1998?')).toMatchObject({ rule: 'off_topic' });
+        } finally { config.TENANCY.MODE = mode; }
     });
 
     it('the obvious topics from outside are seen in code, in five languages; with a word of work or of the business they are not', () => {

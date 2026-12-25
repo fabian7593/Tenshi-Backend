@@ -42,7 +42,7 @@ class McpServerRoutes extends GenericRoutes {
         this.router.post(`${base}/:id/sync`, (req: Request, res: Response) => controller().sync(this.handler(req, res, "syncMcpServer")));
 
         const tools = {
-            type: "array", minItems: 0, maxItems: 100, description: "The tools Tenshi may call (approval: a person approves every call first)",
+            type: "array", minItems: 0, maxItems: 100, description: "The tools Tenshi may call (approval: a person approves every call first; true unless it says false)",
             items: { type: "object", required: ["name"], properties: { name: { type: "string" }, approval: { type: "boolean" } } },
         };
         const fields = {

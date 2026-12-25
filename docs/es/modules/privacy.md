@@ -190,6 +190,9 @@ export const logPrivacyHandler: PrivacyHandler = {
     },
 };
 // en el módulo:  privacy: [logPrivacyHandler]
+
+// Una tabla cuyas filas son de una persona (user_id) no necesita handler: se exporta y se borra con la cuenta
+// en el módulo:  personalEntities: [Habit]
 ```
 
 El registro (`tenshi/privacy/PrivacyRegistry.ts`) reúne los handlers de los módulos cargados. Un handler necesita `export`, `erase` o ambos, y un `name` único. Un módulo que está instalado pero apagado conserva su handler: sus datos siguen siendo del usuario.
@@ -200,19 +203,19 @@ El registro (`tenshi/privacy/PrivacyRegistry.ts`) reúne los handlers de los mó
 
 ```mermaid
 sequenceDiagram
-    participant U as User
+    participant U as Usuario
     participant C as PrivacyController
     participant S as PrivacyService
     participant H as Handlers
     U->>C: DELETE /privacy/account { password | code }
-    C->>C: reauthenticate (2FA code, password or recent login)
+    C->>C: reautentica (código 2FA, contraseña o inicio de sesión reciente)
     C->>S: deleteAccount(userId)
     S->>S: anonymousId = deleted-<random>
-    S->>H: erase() of every module, ONE transaction
-    Note over H: files go to afterCommit()
-    S->>S: COMMIT, then run the afterCommit tasks
-    S->>S: close every session
-    C->>C: publish privacy.account_deleted (with the anonymous id)
+    S->>H: erase() de cada módulo, UNA transacción
+    Note over H: los archivos van a afterCommit()
+    S->>S: COMMIT, después corre las tareas de afterCommit
+    S->>S: cierra todas las sesiones
+    C->>C: publica privacy.account_deleted (con el id anónimo)
     C-->>U: 200
 ```
 

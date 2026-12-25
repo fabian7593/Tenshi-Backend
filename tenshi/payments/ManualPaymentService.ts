@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import ConfigManager from "tenshi/config/ConfigManager";
 import { Payment } from "tenshi/entity/Payment";
 import { PaymentProof } from "tenshi/entity/PaymentProof";
@@ -6,7 +7,6 @@ import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { withTransaction } from "tenshi/persistance/Transaction";
 import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
-import { randomToken } from "tenshi/security/randomTokens";
 import { getFileStorage } from "tenshi/services/FileStorage/FileStorageFactory";
 import { FileDownload, safeFileName } from "tenshi/services/FileStorage/IFileStorage";
 import { PaymentError } from "tenshi/payments/PaymentErrors";
@@ -37,6 +37,14 @@ export interface UploadedProof {
     size: number;
 }
 
+/**
+ * Where a receipt is kept. A UUID and not a base64url token: a token starts with "-" one time in 64, and the storage
+ * refuses a part of a key that starts so (assertSafeKey), so that upload answered 500.
+ */
+export function proofKeyOf(paymentId: number, fileName: string): string {
+    return `payment-proofs/${paymentId}/${randomUUID()}-${fileName}`;
+}
+
 export class ManualPaymentService {
     constructor(private readonly service: PaymentService, private readonly proofs: PaymentProofRepository = new PaymentProofRepository()) {}
 
@@ -61,7 +69,7 @@ export class ManualPaymentService {
                 `Upload one receipt in the field "file": ${PROOF_CONTENT_TYPES.join(", ")}, at most ${maxBytes / 1024 / 1024} MB (PAYMENTS.PROOF_MAX_MB)`);
         }
         const name = safeFileName(file.originalname);
-        const key = `payment-proofs/${payment.id}/${randomToken(8)}-${name}`;
+        const key = proofKeyOf(payment.id, name);
         await getFileStorage().save(key, file.buffer, { contentType: file.mimetype, isPublic: false });
         const first = (await this.proofs.forPayment(payment.id)).length === 0;
         const proof = await this.proofs.saveProof({

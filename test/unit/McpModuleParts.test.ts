@@ -38,10 +38,12 @@ describe('the body of POST and PUT /mcp/servers', () => {
     it('reads a new server', () => {
         expect(readServerBody(req({ ...full, description: ' Docs ', auth_type: 'header', auth_header: 'X-Api-Key', credentials: 's', timeout_ms: 500, is_active: false }), false)).toEqual({
             name: 'docs', url: 'https://mcp.example.com/mcp', description: 'Docs', authType: 'header', authHeader: 'X-Api-Key', credentials: 's',
-            tools: [{ name: 'search', approval: false }, { name: 'write', approval: true }], timeoutMs: 500, isActive: false,
+            tools: [{ name: 'search', approval: true }, { name: 'write', approval: true }], timeoutMs: 500, isActive: false,
         });
         expect(readServerBody(req({ ...full, description: '', auth_header: null, credentials: null }), false))
             .toEqual(expect.objectContaining({ description: null, authHeader: null, credentials: null }));
+        // 3.2.6: only an explicit false lets a tool run without a person
+        expect(readServerBody(req({ ...full, tools: [{ name: 'search', approval: false }] }), false)).toEqual(expect.objectContaining({ tools: [{ name: 'search', approval: false }] }));
     });
 
     it('says what is wrong', () => {

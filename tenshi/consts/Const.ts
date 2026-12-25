@@ -53,6 +53,7 @@ export class ConstMessagesJson {
     public static readonly INCOMPLETE_BODY_REQUEST: string = "INCOMPLETE_BODY_REQUEST";
     public static readonly INVALID_BODY_REQUEST: string = "INVALID_BODY_REQUEST";
     public static readonly REQUIRED_FIELDS: string = "REQUIRED_FIELDS";
+    public static readonly INVALID_FIELDS: string = "INVALID_FIELDS";
     public static readonly INCOMPLETE_HEADER_REQUEST: string = "INCOMPLETE_HEADER_REQUEST";
     public static readonly INVALID_TOKEN: string = "INVALID_TOKEN";
     public static readonly INVALID_API_KEY: string = "INVALID_API_KEY";

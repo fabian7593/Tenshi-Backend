@@ -4,7 +4,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { ENV_FILE_NAME, formatEnvLine, parseEnvText } from '../tenshi/config/EnvFile';
 import { Choice, Prompter } from './Prompter';
-import { ENVIRONMENT_NAME, environmentConfigFile, isTimeZone } from '../tenshi/config/ConfigManager';
+import { ENVIRONMENT_NAME, ENV_PLACEHOLDER, environmentConfigFile, isTimeZone } from '../tenshi/config/ConfigManager';
 import { backupFile } from '../tenshi/config/ConfigFile';
 import { SECRET_NAME, secretKeyIn } from '../tenshi/config/SecretNames';
 import { emailProblem } from '../tenshi/helpers/CredentialRules';
@@ -106,16 +106,16 @@ export type PresetName = typeof PRESET_NAMES[number];
 
 export const PRESETS: Readonly<Record<PresetName, { label: string; modules: readonly string[]; text: string }>> = Object.freeze({
     basic: {
-        label: 'Basic', modules: ['email', 'notification', 'openapi'],
-        text: 'the core (login, users, roles, audit, privacy), plus email, notifications and the OpenAPI document',
+        label: 'Basic', modules: ['email', 'notification', 'preferences', 'openapi'],
+        text: 'the core (login, users, roles, audit, privacy), plus email, notifications, the preferences of each person and the OpenAPI document',
     },
     saas: {
-        label: 'SaaS', modules: ['email', 'notification', 'openapi', 'billing', 'payments', 'organizations'],
+        label: 'SaaS', modules: ['email', 'notification', 'preferences', 'openapi', 'billing', 'payments', 'organizations'],
         text: 'Basic, plus billing (plans, subscriptions), payments and organizations (single or multi-tenant: you choose next)',
     },
     'saas-ai': {
-        label: 'SaaS with AI', modules: ['email', 'notification', 'openapi', 'billing', 'payments', 'organizations', 'ai', 'credits', 'prompts', 'rag'],
-        text: 'SaaS, plus ai, credits (usage per user), prompts and rag (answers from your documents)',
+        label: 'SaaS with AI', modules: ['email', 'notification', 'preferences', 'openapi', 'billing', 'payments', 'organizations', 'ai', 'credits', 'prompts', 'rag', 'uploads'],
+        text: 'SaaS, plus ai, credits (usage per user), prompts, rag (answers from your documents) and uploads (their PDF and Word files)',
     },
     custom: { label: 'Choose one by one', modules: [], text: 'every module is a question: you decide each one' },
 });
@@ -134,7 +134,7 @@ export const AI_DEFAULT_MODELS: Record<string, string> = {
     ollama: 'qwen2.5:7b-instruct', openai: 'gpt-4o-mini', anthropic: 'claude-haiku-4-5', gemini: 'gemini-2.0-flash',
 };
 export const EMAIL_PROVIDERS = ['smtp', 'resend', 'log', 'outbox'] as const;
-export const PLACEHOLDER = 'CHANGE_ME';
+export const PLACEHOLDER = ENV_PLACEHOLDER;
 
 /** The answers when nobody says otherwise: the smallest project that runs. */
 export function defaultAnswers(): InitAnswers {
@@ -326,6 +326,9 @@ function setAddresses(config: any, answers: InitAnswers, payments: boolean): voi
     const before = webOrigin(config.COMPANY?.FRONT_END_HOST);
     setPath(config, 'COMPANY.FRONT_END_HOST', `${origin}/`);
     setPath(config, 'COMPANY.LOGIN_URL', `${origin}/`);
+    // The link to the site in the emails: the one of the template is an example
+    const site = String(config.COMPANY?.LANDING_PAGE ?? '');
+    if (site === '' || /^https?:\/\/([\w-]+\.)*example\.com(\/|$)/.test(site)) setPath(config, 'COMPANY.LANDING_PAGE', `${origin}/`);
     if (payments) {
         setPath(config, 'PAYMENTS.RETURN_URL', `${origin}/billing/return`);
         setPath(config, 'PAYMENTS.CANCEL_URL', `${origin}/billing/plans?canceled=1`);
@@ -513,6 +516,9 @@ export function buildConfig(base: any, answers: InitAnswers, catalog: ModuleInfo
     if (on('ai')) {
         setPath(config, 'AI.PROVIDER', answers.ai.provider);
         setPath(config, 'AI.MODEL', answers.ai.model);
+        // Without companies, what the product does is the business the AI keeps to: without this line it has to guess what is a matter
+        // of the app (with companies, each one writes its own)
+        if (answers.tenancy === 'single' && answers.description !== defaultAnswers().description) setPath(config, 'AI.RULES.DEFAULTS.BUSINESS', answers.description);
         if (on('credits')) setPath(config, 'AI.CREDITS.PAUSE_AT_PERCENT', answers.ai.pausePercent);
     }
     if (on('embeddings')) setPath(config, 'EMBEDDINGS.PROVIDER', answers.ai.embeddings);
@@ -816,8 +822,8 @@ export const INIT_HELP = [
     '  --support-access=off|read|write            multi only: what the super admin may do on a support visit inside a company (TENANCY.SUPPORT_ACCESS; default read)',
     '  --trial-payment-method=end|start           billing only: when the card of a free trial is asked (PLANS.TRIAL_PAYMENT_METHOD; default end)',
     '  --direct-add=true|false                    multi only: a company adds an existing account without an invitation (TENANCY.MEMBERS_DIRECT_ADD; default false)',
-    '  --preset=basic|saas|saas-ai|custom         the shortcut: basic = core + email, notification, openapi; saas = basic + billing, payments,',
-    '                                             organizations; saas-ai = saas + ai, credits, prompts, rag; custom = --modules decides',
+    '  --preset=basic|saas|saas-ai|custom         the shortcut: basic = core + email, notification, preferences, openapi; saas = basic + billing,',
+    '                                             payments, organizations; saas-ai = saas + ai, credits, prompts, rag, uploads; custom = --modules decides',
     '  --environments=local,dev,staging,prod      write tenshi-config.<environment>.json for each (no secrets)',
     '  --paypal-renewal=manual|automatic          payments with paypal only: how a recurring plan renews with PayPal (PAYMENTS.PROVIDERS.PAYPAL.RENEWAL; default manual)',
     '  --payments=fake,manual,stripe,paypal,tilopay',

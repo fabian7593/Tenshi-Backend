@@ -3,6 +3,7 @@ import path from 'path';
 import { randomBytes } from 'crypto';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 import ConfigManager, { applyEnvOverrides, normalizeConfig } from '@TenshiJS/config/ConfigManager';
+import { missingProviderKeys } from '@TenshiJS/payments/PaymentConfig';
 import { findProductionConfigProblems } from '@TenshiJS/config/StartupGuard';
 import { getRateLimiter, resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
@@ -76,6 +77,18 @@ describe('configuration of 2.0', () => {
         expect(normalized.MODULES.vector).toBe(true);
         expect(normalized.VECTOR.DIMENSIONS).toBe(768);
         expect(normalizeConfig({ DB: { SYNCHRONIZE: 'false' } }).DB.SYNCHRONIZE).toBe(false);
+    });
+
+    it('a CHANGE_ME of the installer is a value that is still missing', () => {
+        const config: any = { DB: { PASSWORD: '' }, PAYMENTS: { PROVIDERS: { STRIPE: { ENABLED: true, SECRET_KEY: '' } } }, AI: { PROVIDERS: { OPENAI: { API_KEY: '' } } } };
+        const applied = applyEnvOverrides(config, {
+            TENSHI_DB_PASSWORD: 'CHANGE_ME', TENSHI_PAYMENTS_STRIPE_SECRET_KEY: 'CHANGE_ME', TENSHI_PAYMENTS_STRIPE_WEBHOOK_SECRET: 'whsec_written',
+            TENSHI_AI_OPENAI_API_KEY: 'CHANGE_ME', TENSHI__SERVER__PORT: 'CHANGE_ME',
+        });
+        expect(applied).toEqual(['TENSHI_PAYMENTS_STRIPE_WEBHOOK_SECRET']);
+        expect(config.DB.PASSWORD).toBe('');
+        expect(config.AI.PROVIDERS.OPENAI.API_KEY).toBe('');
+        expect(missingProviderKeys('STRIPE', config.PAYMENTS.PROVIDERS.STRIPE)).toEqual([expect.stringContaining('SECRET_KEY is empty')]);
     });
 
     it('the tracked development config is still safe for production checks (and has every new key)', () => {

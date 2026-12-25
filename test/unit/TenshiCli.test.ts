@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { COMMANDS, CliIO, HELP, run } from '../../automation/Tenshi';
-import { ModuleInfo, dependentsOf, isEnabled, loadModuleCatalog, switchModule, withDependencies } from '../../automation/ModuleCatalog';
+import { ModuleInfo, dependentsOf, isEnabled, loadModuleCatalog, switchModule, turnOnNeeded, withDependencies } from '../../automation/ModuleCatalog';
 import { ENV_FILE_NAME, formatEnvLine, loadEnvFile, parseEnvText } from '../../tenshi/config/EnvFile';
 import ConfigManager, { applyEnvOverrides } from '../../tenshi/config/ConfigManager';
 
@@ -119,6 +119,37 @@ describe('module enable and disable', () => {
         const again = cli();
         expect(await run(['module', 'enable', 'payments'], again.io)).toBe(0);
         expect(again.out).toEqual(['payments is already on']);
+    });
+
+    it('says which environments still have it off: each one has its own configuration file', async () => {
+        const write = (file: string, modules: object) => fs.writeFileSync(path.join(root, file), JSON.stringify({ MODULES: modules }));
+        write('tenshi-config.staging.json', { webhooks: false });
+        write('tenshi-config.prod.json', { webhooks: true });
+        write('tenshi-config.json.bak-1', { webhooks: false });
+        const { io, out } = cli();
+        expect(await run(['module', 'enable', 'webhooks'], io)).toBe(0);
+        expect(out.join('\n')).toContain('It is still off in tenshi-config.staging.json: turn it on there too');
+        const again = cli();
+        write('tenshi-config.staging.json', { webhooks: true });
+        expect(await run(['module', 'enable', 'webhooks'], again.io)).toBe(0);
+        expect(again.out.join('\n')).not.toContain('still off');
+    });
+
+    it('a module a new table needs is turned on in every environment, and only where it was off', () => {
+        const modulesOf = (file: string) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')).MODULES;
+        fs.writeFileSync(path.join(root, 'tenshi-config.staging.json'), JSON.stringify({ MODULES: { webhooks: true } }));
+        fs.writeFileSync(path.join(root, 'tenshi-config.prod.json'), JSON.stringify({ MODULES: { queue: true } }));
+        const main = path.join(root, 'tenshi-config.json');
+        expect(turnOnNeeded(main, 'webhooks', CATALOG, true)).toEqual([
+            'would turn on the module webhooks in tenshi-config.json: the new table needs it', 'would turn on the module webhooks in tenshi-config.prod.json: the new table needs it',
+        ]);
+        expect(modulesOf('tenshi-config.json').webhooks).toBe(false);
+        expect(turnOnNeeded(main, 'webhooks', CATALOG, false)).toHaveLength(2);
+        expect(['tenshi-config.json', 'tenshi-config.prod.json', 'tenshi-config.staging.json'].map(file => modulesOf(file).webhooks)).toEqual([true, true, true]);
+        expect(turnOnNeeded(main, 'webhooks', CATALOG, false)).toEqual([]);
+        // A module that is on by default and that the file does not name is on already
+        expect(turnOnNeeded(main, 'queue', CATALOG, false)).toEqual([]);
+        expect(turnOnNeeded(path.join(root, 'nowhere', 'tenshi-config.json'), 'webhooks', CATALOG, false)).toEqual([]);
     });
 
     it('turns a module off, unless another one that is on needs it or it is core, and keeps its data', async () => {

@@ -189,6 +189,9 @@ export const logPrivacyHandler: PrivacyHandler = {
     },
 };
 // in the module:  privacy: [logPrivacyHandler]
+
+// A table whose rows belong to a person (user_id) needs no handler: exported and deleted with the account
+// in the module:  personalEntities: [Habit]
 ```
 
 The registry (`tenshi/privacy/PrivacyRegistry.ts`) collects the handlers of the loaded modules. A handler needs `export`, `erase` or both, and a unique `name`. A module that is installed but turned off keeps its handler: its data still belongs to the user.

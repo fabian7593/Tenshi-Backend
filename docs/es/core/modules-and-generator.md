@@ -93,6 +93,7 @@ Enciende y apaga módulos desde la CLI. Son mensajes reales, de `automation/Modu
 npm run tenshi -- module enable credits
 # credits ... is turned on too: <module> needs it   (una línea por cada dependencia que agrega)
 # Turned on: credits
+# It is still off in tenshi-config.prod.json: ...   (solo si otro ambiente lo tiene apagado)
 # Restart the app, and run npm run setup (or npm run migration:run) so its tables are created. ...
 
 npm run tenshi -- module disable credits
@@ -145,13 +146,78 @@ flowchart LR
 
 | Comando | Qué hace |
 |---|---|
-| `generate module <Name> [--tenant] [--folder=<f>] [--fields=a:string!,b:int,c:text?]` | Una tabla: todos los archivos de arriba. `--tenant` hace que las filas pertenezcan a una organización. |
+| `generate module <Name> [--personal] [--tenant] [--folder=<f>] [--fields=a:string!,b:int,c:text?]` | Una tabla: todos los archivos de arriba. `--personal` y `--tenant` dicen [de quién son las filas](#de-quién-son-las-filas). |
 | `generate -- --spec <file.json>` | Varias tablas, relaciones 1-N y N-N, índices, endpoints extra, permisos. Esquema: `automation/specs/tenshi-spec.schema.json`. |
-| `generate entity <module> <Name> [--belongs-to=<Table>] [--many-to-many=<Table>]` | Agrega una tabla (con su propia migración) a un módulo que ya existe. |
+| `generate entity <module> <Name> [--personal] [--tenant] [--belongs-to=<Table>] [--many-to-many=<Table>]` | Agrega una tabla (con su propia migración) a un módulo que ya existe. |
 | `generate endpoint <module> <Table> <name> [--method=POST]` | Agrega una ruta con un método de servicio que lanza "not written yet" (un `TODO` que tú completas). |
 | `--dry-run`, `--no-tests`, `--no-contract` | Solo muestra / no ejecuta las pruebas escritas / no ejecuta `npm run contract`. |
 
-Tipos de campo: `string, text, int, number, boolean, date, json`; `?` opcional, `!` único. El generador **nunca sobrescribe** un archivo (avisa `kept`). Al terminar ejecuta `npm run contract` y las pruebas que escribió. `generate entity` y `generate endpoint` necesitan el `module.spec.json` de un módulo creado por el generador; en un módulo hecho a mano lo dicen y no escriben nada (mensaje real: *There is no src/modules/<m>/module.spec.json ... Add the table or the route by hand*).
+Tipos de campo: `string, text, int, number, boolean, date, datetime, json, options, list`; `?` opcional, `!` único. El generador **nunca sobrescribe** un archivo (avisa `kept`). Al terminar ejecuta `npm run contract` y las pruebas que escribió. `generate entity` y `generate endpoint` necesitan el `module.spec.json` de un módulo creado por el generador; en un módulo hecho a mano lo dicen y no escriben nada (mensaje real: *There is no src/modules/<m>/module.spec.json ... Add the table or the route by hand*).
+
+#### De quién son las filas
+
+| Escribes | Quién ve una fila | Ejemplo |
+|---|---|---|
+| Nada | Solo el administrador. Un cliente recibe `403` | El catálogo del SaaS, una lista de precios |
+| `--personal` | La persona que la creó, y el administrador | Un hábito, una nota, un mazo de tarjetas |
+| `--tenant` | La empresa: su dueño, y los roles de la empresa que tienen el permiso | Una factura, un paciente de una clínica |
+| `--personal --tenant` | La persona que la creó, dentro de su empresa. El dueño de la empresa las ve todas | Los gastos que reporta cada empleado |
+
+En un spec es `"personal": true` o `"tenant": true`, para todo el módulo o para una tabla.
+
+**¿Cuál elijo?** Pregunta a quién le molestaría que otro vea la fila:
+
+- A otro cliente: `--personal` si tu cliente es una persona, `--tenant` si es una empresa.
+- A otro miembro del mismo equipo: agrega `--personal` a `--tenant`.
+- A nadie, porque todos leen lo mismo: nada, y dale al cliente el permiso de leer (`grantTo` con `"client"`, solo en `GET_ALL` y `GET_BY_ID`).
+
+**Qué escribe `--personal` por ti.** Una persona no puede llegar a las filas de otra ni por el id, ni con un filtro, ni por las rutas masivas, ni con el cuerpo:
+
+- **Los permisos.** El cliente tiene los cinco de la tabla, solo para sus propias filas (`grantOwn: ["client"]`; mira [el scope `own`](../modules/roles-and-permissions.md)), y el administrador los tiene para todas.
+- **El dueño de una fila.** Es quien la crea, diga lo que diga el cuerpo, y nunca cambia (`.setOwnerField("user_id")` en las rutas).
+- **Los enlaces.** Una tarjeta solo puede apuntar a un mazo de la misma persona. El mazo de otra recibe la misma respuesta que uno que no existe: `400`, `invalid_reference`. Por eso una tabla que apunta a una personal también debe ser personal.
+- **La privacidad.** Las filas van en la exportación de la cuenta, y cerrar la cuenta las borra (`personalEntities` en el módulo; mira [Privacidad](../modules/privacy.md)).
+- **Una prueba con dos personas**, dentro de la prueba que el generador escribe para la tabla.
+
+Un endpoint extra también tiene los permisos de su tabla (otros: `grantTo` en la especificación, o `--grant-to=admin`). Su regla la escribes tú: cuando `viewer.scope` es `"own"`, lee y cambia solo las filas cuyo `user_id` es `viewer.userId`. El generador deja esa nota en el servicio.
+
+#### Fechas, y campos con valores fijos
+
+| Escribes | La persona ve | Qué se guarda |
+|---|---|---|
+| `born:date` | Un día, sin hora | `2026-01-31`: un día del calendario, el mismo en cualquier zona horaria |
+| `starts:datetime` | Un día y una hora, en la zona horaria de la persona | Un instante |
+| `status:options=pending/paid/shipped` | Una lista para elegir. **El programa decide** los valores | El valor mismo |
+| `kind:list=PET_KIND` | Una lista para elegir. **Quien maneja el SaaS decide** las opciones, en la pantalla de las listas | El código de la opción |
+
+`?` y `!` van antes del `=`: `kind:list?=PET_KIND`. Una `list` vive en el módulo `udc`: si está apagado, el generador lo enciende en cada archivo de configuración del proyecto y lo dice.
+
+**¿Cuál elijo?** Pregunta quién cambia la lista, y qué pasa cuando cambia:
+
+- El código hace algo distinto con cada valor (un pedido pagado se envía): `options`. Un valor nuevo necesita código nuevo de todas formas.
+- Solo clasifica, y mañana alguien quiere otro (tipos de mascota, motivos de una visita): `list`. Nadie necesita una versión nueva del programa. Mira [UDC](../modules/platform.md#udc-unit-dynamic-central).
+- Cada empresa tiene los suyos (sus categorías, sus sucursales): ninguno de los dos. Es una tabla con `--tenant`, y el campo apunta a ella (`--belongs-to`), así una empresa nunca ve los de otra.
+
+Un valor que no está en el conjunto responde `400` con `data.errors[]` (`invalid`, con lo permitido), y también un día que no existe (`2026-02-30`). La base de datos no rechaza nada por sí sola: la revisión está en el repositorio, así que también corre en las rutas masivas. El contrato lleva `enum` o `x-list`, y el front end dibuja con eso el control correcto.
+
+#### Valores que no se repiten
+
+`!` después del tipo (`number:string!`) significa que **no hay dos filas con el mismo valor**. No significa «obligatorio»: todo campo es obligatorio salvo que lleve `?`.
+
+| La tabla | Dos filas con el mismo valor |
+|---|---|
+| De la aplicación (nada) | Nunca |
+| `--tenant` | Nunca en la misma empresa. Dos empresas pueden tener las dos la factura `A-1` |
+| `--personal` | Nunca para la misma persona |
+| `--personal --tenant` | Nunca para la misma persona en la misma empresa |
+
+Una fila borrada devuelve su valor: quien borra al paciente «Toby» puede crear otro «Toby». Un valor repetido responde `409` con `data.errors[]` (`duplicate`) en ese campo, y nunca dice que otra empresa lo tiene.
+
+**¿Cuál elijo?** Casi siempre `!`. Cuando el valor es una dirección que cualquiera puede abrir (`miapp.com/p/oferta-verano`), tiene que ser distinto en toda la aplicación: escribe `"unique": "everywhere"` en una [spec](../modules/openapi-and-generator.md). En ese caso una fila borrada conserva su valor, así un enlace viejo nunca abre la página de otra persona.
+
+`!` se rechaza en `options`, `list` y `boolean` (habría una sola fila por cada valor) y en `text` y `json` (demasiado largos; usa `string`). Para varias columnas juntas usa `indexes` en la spec: `{ "fields": ["branch", "number"], "unique": true }`.
+
+**Cómo funciona.** La tabla lleva la columna `scope_key`, que la base de datos llena con la empresa o la persona, y con `NULL` cuando la fila está borrada. El índice único es `(scope_key, number)`. La migración lo escribe con `uniquePerOwner(...)`, y puedes usar la misma ayuda en una migración tuya.
 
 En PowerShell, `npm.ps1` se come el primer `--`; usa `npm.cmd run tenshi -- ...` o los flags después de `--` como se muestra.
 
@@ -222,6 +288,7 @@ La alternativa descartada fueron los «feature flags» (interruptores de funció
 | `test/e2e/HotReload.e2e.test.ts` | `A1 modules: one turned off answers 404 at once and works again when it is on; one that others need is never turned off`, y `turning on a module this process did not load at start needs a restart`. |
 | `test/unit/ModuleGenerator.test.ts` | `planModule` (`plans the twelve files in the folders of Tenshi`), `writeModule and registerModule` (`writes the files and keeps the ones that exist`, `registers the module in APP_MODULES once`). |
 | `test/e2e/ModuleGenerator.e2e.test.ts` | `every generated file compiles with the Tenshi of today`, `the migration runs again without harm`, `its routes are in the OpenAPI document...`. |
+| `test/e2e/PersonalGenerator.e2e.test.ts` | Las tablas de cada persona: `nobody reaches the rows of another person: by id, by a filter, by the body or through a deck`. |
 | `test/e2e/SpecGenerator.e2e.test.ts` | La especificación de varias tablas con relaciones 1-N y N-N: compila, la migración corre dos veces y las pruebas generadas pasan. |
 | `test/unit/TenshiCli.test.ts` | Cómo `npm run tenshi` delega cada comando. |
 

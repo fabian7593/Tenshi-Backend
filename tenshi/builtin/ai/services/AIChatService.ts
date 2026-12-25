@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { config } from "@TenshiJS/index";
 import { getAIClient } from "@TenshiJS/ai/AI";
 import { callTextsOf } from "@TenshiJS/ai/agents/CallTexts";
+import { approvalWarning } from "@TenshiJS/ai/guardrails/TextOrigin";
 import type { AICallContext } from "@TenshiJS/ai/AIClient";
 import { AIChatRequest, AIChatResult, emptyUsage } from "@TenshiJS/ai/AITypes";
 import { prompts } from "@TenshiJS/ai/prompts/PromptRegistry";
@@ -531,7 +532,8 @@ export class AIChatService {
         const pending = asked.pending!;
         const call = pending.pendingCall!;
         const { conversationId } = open;
-        const detail = { step: 0, agent: CHAT_RUN, tool: call.name, arguments: call.arguments, ...await callTextsOf(call.name, call.arguments, viewer.userId) };
+        const warning = approvalWarning(pending.state);
+        const detail = { ...(warning ? { warning } : {}), step: 0, agent: CHAT_RUN, tool: call.name, arguments: call.arguments, ...await callTextsOf(call.name, call.arguments, viewer.userId) };
         const input: ChatRunInput = { profile: app.profile, level: app.level, prompt: prepared.promptKey, general: grounding.knowledge.general,
                                       conversation_id: conversationId };
         const stored = await this.questions.close(open, () => this.runs().startWaiting(viewer, {

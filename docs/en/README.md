@@ -62,12 +62,14 @@ Every guide has the same shape: what it is, a small real example, how it works, 
 | [Reports](modules/reports.md) | The data asked by hand, in words or in the chat |
 | [Schedules](modules/schedules.md) | Tasks and reports that run by themselves |
 | [Customer chat](modules/customer-chat.md) | A chat on the website of each company, for its own customers |
+| [Contacts of the landing page](modules/leads.md) | Who asked for a demo or joined the waiting list |
 
 ## Operation
 | Document | What you find |
 |---|---|
 | [Configuration](CONFIGURATION.md) | Every key of `tenshi-config.json` and every environment variable |
 | [Deployment](DEPLOYMENT.md) | Build, Docker, pm2 or native cluster |
+| [Security](SECURITY.md) | Ten attacks and their answers, the limits, several servers, the audit and what is up to you |
 | [Testing](TESTING.md) | Unit, integration, e2e, opt-in tests, coverage |
 | [Upgrading](UPGRADING.md) | From 1.x to 2.0, and from 2.0 to 2.1 |
 | [Translation glossary](i18n-glossary.md) | The words of the product in the five languages |

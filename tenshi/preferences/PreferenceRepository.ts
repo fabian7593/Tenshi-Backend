@@ -1,6 +1,7 @@
 import { EntityManager } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { UserPreference } from "tenshi/entity/UserPreference";
+import { moduleRegistry } from "tenshi/modules/ModuleRegistry";
 
 /** The SQL of user_preferences (one row per user and key, the value as JSON). */
 export class PreferenceRepository extends GenericRepository {
@@ -9,8 +10,12 @@ export class PreferenceRepository extends GenericRepository {
         super(UserPreference);
     }
 
-    /** The stored values of a user: { key: value } (only the keys the user changed). */
+    /**
+     * The stored values of a user: { key: value } (only the keys the user changed). None while the module preferences is off: there is
+     * no table to read, and who asks (every notice does) goes on with the defaults.
+     */
     async storedValues(userId: string): Promise<Record<string, unknown>> {
+        if (!moduleRegistry.isActive("preferences")) return {};
         const manager = await this.getEntityManager();
         const rows = await manager.find(UserPreference, { where: { user_id: userId } });
         const values: Record<string, unknown> = {};

@@ -192,13 +192,13 @@ La lista de administración `GET /jobs` recibe `state` (las mismas palabras) y `
 
 ```mermaid
 flowchart LR
-    A[enqueue] -->|INSERT, idempotency key| T[(table jobs)]
-    W[JobWorker polls] -->|SELECT ... FOR UPDATE SKIP LOCKED| T
-    W -->|lease: locked_until = now + LEASE_SECONDS| H[handler]
+    A[enqueue] -->|INSERT, llave de idempotencia| T[(tabla jobs)]
+    W[JobWorker consulta] -->|SELECT ... FOR UPDATE SKIP LOCKED| T
+    W -->|lease: locked_until = ahora + LEASE_SECONDS| H[handler]
     H -->|ok| S[succeeded]
-    H -->|throws| R{attempts left?}
-    R -->|yes| F[failed, run_at = now + backoff]
-    R -->|no, or PermanentJobError| D[dead + log row]
+    H -->|lanza un error| R{¿quedan intentos?}
+    R -->|sí| F[failed, run_at = ahora + backoff]
+    R -->|no, o PermanentJobError| D[dead + fila en el log]
     F --> W
     D -->|POST /jobs/:id/retry| T
 ```

@@ -1,6 +1,6 @@
 # Security policy
 
-Thank you for helping to keep Tenshi and the projects built on it safe.
+Thank you for helping to keep Tenshi and the projects built on it safe. How Tenshi protects an app, told as ten attacks, is in the [security guide](docs/en/SECURITY.md).
 
 ## Reporting a vulnerability
 

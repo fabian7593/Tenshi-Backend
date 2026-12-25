@@ -74,7 +74,8 @@ there, and its routes answer `404`. Core modules are always on, whatever `MODULE
 | `MODULES.privacy` | Consents, data export, deleting an account | Account | Always on |
 | `MODULES.oauth` | Sign in with Google, Microsoft… | Buttons of the sign-in page | backend |
 | `MODULES.organizations` | Companies, teams, invitations | Platform › People › Companies; the company page | "organizations off" |
-| `MODULES.udc` | Lists of choices of the forms | Inside the forms | backend |
+| `MODULES.udc` | Lists of choices of the forms | Platform › Lists, and inside the forms | backend and web |
+| `MODULES.leads` | The contacts of the landing page: who asked for a demo or joined the waiting list | The form of the landing page; Platform › Contacts | backend and web |
 | `MODULES.notification` | The bell, notices, templates | Platform › Operations › Notifications; the bell | "notification off" |
 | `MODULES.email` | Sending email, and the announcements of the super admin | Platform › Operations › Email | backend and web |
 | `MODULES.document` | PDFs such as receipts | The pages that make them | backend |

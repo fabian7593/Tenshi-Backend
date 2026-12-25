@@ -68,10 +68,11 @@ Cada paso tiene una skill que pregunta y escribe por ti, y un comando que hace l
 | 6 | La IA, si la usas | `tenshi-ai-setup` | `npm run tenshi config set` | `GET /ai/margins` no muestra nada bloqueado |
 | 7 | Los idiomas de tus clientes | `tenshi-languages` | `npm run tenshi config set` | Los correos llegan en el idioma de cada persona |
 | 8 | Prender o apagar un módulo, cuando lo necesites | `tenshi-module` | `npm run tenshi module status` | |
-| 9 | Revisar todo | `tenshi-verify` | `npm run tenshi config check` | No hay problemas |
-| 10 | Salir a producción | | [sección 10](#10-salir-a-producción-la-lista) | Compras tu propio plan con una tarjeta de verdad, y lo reembolsas |
+| 9 | La página de inicio, si le vendes a gente que no te conoce | `tenshi-frontend-landing` (de la web) | `npx tsx scripts/tf.ts landing` (en la web) | Un visitante entiende qué vendes y encuentra el botón |
+| 10 | Revisar todo | `tenshi-verify` | `npm run tenshi config check` | No hay problemas |
+| 11 | Salir a producción | | [sección 10](#10-salir-a-producción-la-lista) | Compras tu propio plan con una tarjeta de verdad, y lo reembolsas |
 
-**Los mismos diez pasos en un ejemplo.** *Tukan Desk* es inventado para esta guía: una mesa de ayuda donde las empresas pequeñas contestan los mensajes de sus clientes. Es la configuración de [4.2](#42-una-herramienta-para-empresas-con-ia).
+**Los mismos once pasos en un ejemplo.** *Tukan Desk* es inventado para esta guía: una mesa de ayuda donde las empresas pequeñas contestan los mensajes de sus clientes. Es la configuración de [4.2](#42-una-herramienta-para-empresas-con-ia).
 
 | Paso | En Tukan Desk |
 |---|---|
@@ -83,10 +84,11 @@ Cada paso tiene una skill que pregunta y escribe por ti, y un comando que hace l
 | 6 | La IA redacta el borrador de cada respuesta: un modelo barato en Team, y uno más grande en Business con su propia tarifa |
 | 7 | Inglés y español: una clínica de México recibe sus correos en español |
 | 8 | Se prende el módulo `oauth`, para que la gente entre con Google |
-| 9 | La revisión encuentra una dirección sin `https`. El dueño la corrige y la corre otra vez |
-| 10 | El dueño compra Team con una tarjeta de verdad, lo reembolsa y les manda el enlace a cinco clínicas |
+| 9 | Una página del tipo «crean su cuenta»: la bandeja dibujada, los tres planes y cuatro preguntas |
+| 10 | La revisión encuentra una dirección sin `https`. El dueño la corrige y la corre otra vez |
+| 11 | El dueño compra Team con una tarjeta de verdad, lo reembolsa y les manda el enlace a cinco clínicas |
 
-> **Ejemplo, como Buffer.** Antes de tener un producto, su fundador publicó una página con la idea y otra con los planes, para ver si alguien elegía uno. Después lo construyó, y el primer cliente pagó cuatro días después del lanzamiento ([la historia](https://buffer.com/resources/idea-to-paying-customers-in-7-weeks-how-we-did-it/)). Funciona porque sabes si la gente pagaría antes de construirlo todo. En Tenshi: haz los pasos 1, 2 y 4, muestra la página de precios y después construye el paso 3.
+> **Ejemplo, como Buffer.** Antes de tener un producto, su fundador publicó una página con la idea y otra con los planes, para ver si alguien elegía uno. Después lo construyó, y el primer cliente pagó cuatro días después del lanzamiento ([la historia](https://buffer.com/resources/idea-to-paying-customers-in-7-weeks-how-we-did-it/)). Funciona porque sabes si la gente pagaría antes de construirlo todo. En Tenshi: haz los pasos 1, 2, 4 y 9 con una página de inicio del tipo «lista de espera», mira quién deja su correo ([Plataforma › Contactos](modules/leads.md)) y después construye el paso 3.
 
 Las pantallas (la página de precios, el pago, la zona de la plataforma) son de **Tenshi Web**, otro repositorio con sus propias skills. Lee los planes, los proveedores y los idiomas del backend, así que un cambio aquí se ve allá.
 

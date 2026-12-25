@@ -24,6 +24,7 @@ Each line says: what it was, what replaces it, and what you do.
 - [15. One configuration per environment, the small configuration, the map and the community files](#15-one-configuration-per-environment-the-small-configuration-the-map-and-the-community-files)
 - [16. From 2.0 to 2.1](#16-from-20-to-21)
 - [17. A project made from Tenshi: get the next versions](#17-a-project-made-from-tenshi-get-the-next-versions)
+- [18. From 2.1 to 2.2](#18-from-21-to-22)
 
 ## 0. Recommended order
 1. Update the code and run `npm install` (pm2 is no longer a dependency: see section 11).
@@ -254,9 +255,6 @@ Each line says: what it was, what replaces it, and what you do.
   - **A renewal can be paid by the backup**: the payment has `paid_with_backup: true` in its metadata. If your own code listens to `payment.succeeded`, that payment is a normal renewal.
   - **Apple Pay and Google Pay**: register each domain of the web with `npm run tenshi -- payments stripe-domain <host>`, or set `PAYMENTS.PROVIDERS.STRIPE.WALLETS` to `false`.
 
----
-**Previous:** [Learning path](LEARNING-PATH.md) · **Next:** [Working with Claude](WORKING-WITH-CLAUDE.md) · **Index:** [Documentation index](README.md)
-
 ## 17. A project made from Tenshi: get the next versions
 
 Your project keeps the history of Tenshi, so a new version is a merge. `tenshi-new` leaves the remote `tenshi` ready; in a clone made by hand, add it once with `git remote add tenshi https://github.com/fabian7593/Tenshi-Backend.git`.
@@ -280,3 +278,34 @@ npm run test:modules
 - **Read the CHANGELOG** of the versions you skip, and make a backup of the database before `migrate run`.
 - **The web goes to the same version**, in its own folder and in the same way (`https://github.com/fabian7593/Tenshi-Frontend.git`). Then bring the contract of your backend with `npx tsx scripts/tf.ts contract sync --from=../backend`.
 - Something fails? `git merge --abort` before the commit, or go back to your branch: nothing changed there.
+
+## 18. From 2.1 to 2.2
+
+2.2.0 is a minor version. Merge it (section 17) and run the migrations: two columns more in the table of the lists (`translations`, `position`), and the table `leads` only when you turn that module on.
+
+- **Your tables do not change.** The type `date` of the generator makes a day (`DATE`) from now on; a table made with 2.1 keeps its `DATETIME`. For a new column with an hour, write `datetime`.
+- **A field that was a free text can become a list** without moving the rows: put the values you already have as options, and `static choices` in the entity (`docs/en/core/modules-and-generator.md`). A row with an old value that is not in the list can still be saved: only a new value is checked.
+- **A table where each person has their own rows** is `--personal` from now on. A table made with 2.1 does not change. To convert one, add three things by hand: `personalEntities: [Habit]` in its module, `grantOwn: ["client"]` in its permissions and `.setOwnerField("user_id")` in its routes. The permissions of a database that already runs are not given again: give them to the client role with `PUT /roles/:code/permissions` and the scope `own`.
+- **A unique value (`!`) is unique inside each company or person** from now on, and a deleted row gives it back. **Look at the tables with `--tenant` you made with 2.1:** their unique values are unique in the whole application, so one company blocks the others. A table does not change by itself: write a migration with the name the index already has. It adds the column and replaces the index; it moves no row.
+
+  ```ts
+  // The migration (uniquePerOwner is in @TenshiJS/persistance/MigrationHelpers)
+  await uniquePerOwner(queryRunner, "invoices", "organization", "UQ_invoices_number", ["number"]);
+
+  // The entity: without `unique: true` in the field, and with this
+  @Index("UQ_invoices_number", ["scope_key", "number"], { unique: true })
+  // ...
+  @Column({ type: "varchar", length: 140, nullable: true, generatedType: "STORED", asExpression: "if(`is_deleted`,null,coalesce(`tenant_id`,''))", insert: false, update: false, select: false })
+  scope_key: string | null;
+  ```
+
+  Instead of `organization`, a personal table uses `person` (and `user_id` in the expression), and one with both, `organization_person`. `scopeKeyExpression(owner)` gives the text of `asExpression`.
+- **Is `MODULES.preferences` false in your configuration?** The shortcuts of the installer of 2.1 left it off, and with it off **no notice was sent** (the welcome, the payments, the plan). It is fixed: they are sent. Turn it on (`npm run tenshi module enable preferences`, then `npm run migration:run`) so each person can choose their language and which notices they want.
+- **An AI without companies?** Write in `AI.RULES.DEFAULTS.BUSINESS` what your product does, in one line: the AI only helps with that, and without it the check of the questions could stop good ones.
+- **`CHANGE_ME` in `.env` is a value that is missing.** Before, a provider with it counted as ready and failed when somebody paid. Run `npm run tenshi config check` to see which keys you still have to write.
+- **`udcTypes` still works.** Use `udcLists` instead when a person edits the list: it has its name in each language.
+- **`POST /udc/add`** no longer needs `code` nor `value1`. What you send today keeps working.
+- **The landing page** is in the web; the backend only keeps the contacts, with `MODULES.leads` ([guide](modules/leads.md)).
+
+---
+**Previous:** [Learning path](LEARNING-PATH.md) · **Next:** [Working with Claude](WORKING-WITH-CLAUDE.md) · **Index:** [Documentation index](README.md)

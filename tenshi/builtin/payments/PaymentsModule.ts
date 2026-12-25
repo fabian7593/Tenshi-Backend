@@ -39,7 +39,13 @@ export const paymentsModule = defineModule({
     // 3.1.25: what it opens to the reports (module reports)
     datasets: PAYMENT_DATASETS,
     permissions: [{ module: "PAYMENT", actions: ["GET_ALL", "GET_BY_ID", "UPDATE"], description: "See the payments, refund them, approve manual ones" }],
-    udcTypes: ["REFUND_REASON"],
+    udcLists: [{
+        type: "REFUND_REASON",
+        texts: {
+            en: { name: "Reasons for a refund" }, es: { name: "Motivos de un reembolso" }, "pt-BR": { name: "Motivos de um reembolso" },
+            ja: { name: "返金の理由" }, "zh-CN": { name: "退款原因" },
+        },
+    }],
     // The receipts are exported and erased with the user (the number and the amounts stay, the person goes); 2.1x: the saved payment methods too
     privacy: [receiptsPrivacyHandler, paymentMethodsPrivacyHandler],
     // The e-mail of a receipt, with its PDF (PAYMENTS.RECEIPTS.EMAIL)

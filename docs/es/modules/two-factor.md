@@ -115,18 +115,18 @@ Para apagarlo: `POST /auth/2fa/disable` con `{ "password": "...", "code": "..." 
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
+    participant C as Cliente
     participant A as AuthController
     participant S as SessionService
     participant T as auth_tickets
-    C->>A: POST /auth/login (email, password)
+    C->>A: POST /auth/login (email, contraseña)
     A->>S: continueLogin(user)
-    S->>T: issue "two_factor_login" (5 min, hash only)
-    S-->>C: two_factor_required + challenge
-    C->>A: POST /auth/2fa/verify (challenge, code)
-    A->>T: read the challenge (not consumed yet)
-    A->>A: verify TOTP (or recovery code)
-    A->>T: consume the challenge (one UPDATE)
+    S->>T: emite "two_factor_login" (5 min, solo el hash)
+    S-->>C: two_factor_required + desafío
+    C->>A: POST /auth/2fa/verify (desafío, código)
+    A->>T: lee el desafío (todavía no se consume)
+    A->>A: verifica el TOTP (o el código de recuperación)
+    A->>T: consume el desafío (un UPDATE)
     A->>S: issueSession(twoFactor = true)
     S-->>C: access_token + refresh_token
 ```

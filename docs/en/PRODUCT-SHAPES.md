@@ -81,6 +81,7 @@ The installer groups mode and switches into four **shapes**. The shape is not st
 - Modules: the core (login, users, roles, audit, privacy) plus the ones your product needs: `billing` and `payments` for plans, `email`, `notification`, `ai`, `credits`, and so on. `organizations` can stay on (it only works in `multi`).
 - Roles: the **super admin** (level 100, the platform owner), the **admin** (level 80, the helper of the super admin) and the **client** (level 10, the default role of every new account). You add your own roles with `POST /roles` (see [Roles and permissions](modules/roles-and-permissions.md)).
 - Billing: the owner of a subscription is the **user** (`current_owner` is the user).
+- Your tables: generate them with `--personal`, so each person sees and changes only their own rows ([whose the rows are](core/modules-and-generator.md#whose-the-rows-are)).
 
 **Example products.** A notes app, a habit tracker, a personal finance tool, an AI writing assistant for one person, a link shortener, a photo editor, a language-learning app.
 

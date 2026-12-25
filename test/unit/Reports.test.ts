@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'fs';
+import { join } from 'path';
 import { inflateRawSync } from 'zlib';
 import { validateJsonSchema } from '@TenshiJS/ai/json/JsonSchema';
 import type { DatasetDefinition } from '@TenshiJS/reports/DatasetDefinition';
@@ -14,6 +16,7 @@ import { pptxFile } from '@TenshiJS/reports/files/SlidesFile';
 import { pdfFile } from '@TenshiJS/reports/files/PdfFile';
 import { blocksOf, brandOf, commonRange, rowsFor } from '@TenshiJS/reports/files/ReportDocument';
 import { countryChoices, languageChoices } from '@TenshiJS/reports/ReportChoices';
+import { AI_DATASETS } from '@TenshiJS/builtin/ai/reports/AIDatasets';
 import { User } from '@TenshiJS/entity/User';
 import '@TenshiJS/config/ConfigManager';
 
@@ -479,5 +482,27 @@ describe('the files of the reports', () => {
         // The days are said once when every chart has the same ones
         expect(commonRange(report)).not.toBeNull();
         expect(commonRange({ ...report, items: [...report.items, { title: 'y', result: resultOf({ ...byMonth, range: { from: '2026-01-01', to: '2026-12-15' } }) }] })).toBeNull();
+    });
+});
+
+describe('The uses of the AI', () => {
+    const filesOf = (folder: string): string[] => readdirSync(folder, { withFileTypes: true })
+        .flatMap(entry => (entry.isDirectory() ? filesOf(join(folder, entry.name)) : entry.name.endsWith('.ts') ? [join(folder, entry.name)] : []));
+
+    it('have a name for the reports, every one that the code writes', () => {
+        const said = new Set<string>();
+        for (const folder of ['ai', 'embeddings', 'builtin/ai', 'builtin/customer_chat', 'builtin/rag', 'builtin/reports']) {
+            for (const file of filesOf(join(process.cwd(), 'tenshi', folder))) {
+                // The examples of the comments are not uses
+                const code = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+                for (const [, use] of code.matchAll(/purpose: *["'`]([a-z_-]+)(?=["'`:])/g)) said.add(use);
+            }
+        }
+        for (const dataset of AI_DATASETS) {
+            const named = dataset.fields.find(field => field.name === 'purpose')?.choices;
+            const names = Array.isArray(named) ? named.map(choice => choice.value) : [];
+            expect([...said].filter(use => !names.includes(use))).toEqual([]);
+        }
+        expect(said.has('customer_chat')).toBe(true);
     });
 });

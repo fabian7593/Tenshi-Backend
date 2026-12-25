@@ -1045,7 +1045,11 @@
           "tenshi/builtin/udc/routers/UdcRoutes.ts"
         ],
         "controllers": [
-          "tenshi/builtin/udc/controllers/UdcController.ts"
+          "tenshi/builtin/udc/controllers/UdcController.ts",
+          "tenshi/builtin/udc/controllers/UdcListController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/udc/services/UdcListService.ts"
         ],
         "repositories": [
           "tenshi/builtin/udc/repositories/UdcRepository.ts"
@@ -1096,6 +1100,21 @@
           "method": "GET",
           "path": "/udc/get_all",
           "access": "unit_dynamic_central.get_all"
+        },
+        {
+          "method": "GET",
+          "path": "/udc/lists",
+          "access": "role:UNIT_DYNAMIC_CENTRAL"
+        },
+        {
+          "method": "GET",
+          "path": "/udc/options",
+          "access": "login"
+        },
+        {
+          "method": "PUT",
+          "path": "/udc/order",
+          "access": "role:UNIT_DYNAMIC_CENTRAL"
         },
         {
           "method": "GET",
@@ -3952,6 +3971,65 @@
       "tests": [
         "test/unit/CustomerChat.test.ts",
         "test/e2e/CustomerChat.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "leads",
+      "description": "The contacts of the landing page: who asked for a demo or joined the waiting list",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [
+        "notification"
+      ],
+      "folder": "tenshi/builtin/leads",
+      "files": {
+        "module": [
+          "tenshi/builtin/leads/LeadsModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/leads/routers/LeadRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/leads/controllers/LeadController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/leads/services/LeadNotices.ts",
+          "tenshi/builtin/leads/services/LeadService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/leads",
+          "access": "public"
+        },
+        {
+          "method": "DELETE",
+          "path": "/leads/delete",
+          "access": "role:LEAD"
+        },
+        {
+          "method": "PUT",
+          "path": "/leads/edit",
+          "access": "role:LEAD"
+        },
+        {
+          "method": "GET",
+          "path": "/leads/get_all",
+          "access": "role:LEAD"
+        }
+      ],
+      "events": [
+        "lead.created",
+        "lead.deleted",
+        "lead.updated"
+      ],
+      "tables": [
+        "leads"
+      ],
+      "tests": [
+        "test/unit/Leads.test.ts",
+        "test/e2e/Leads.e2e.test.ts"
       ]
     }
   ]

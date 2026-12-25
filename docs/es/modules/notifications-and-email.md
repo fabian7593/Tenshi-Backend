@@ -124,15 +124,15 @@ Un correo que no corresponde a una cuenta da 404. `POST /email/send_email_all_us
 
 ```mermaid
 flowchart LR
-    R[Route / event] --> N[sendEmailAndUserNotification]
-    N --> P{User preferences allow email?}
-    P -->|yes| T[getEmailTemplate: HTML + language + variables]
+    R[Ruta / evento] --> N[sendEmailAndUserNotification]
+    N --> P{¿Las preferencias del usuario permiten el email?}
+    P -->|sí| T[getEmailTemplate: HTML + idioma + variables]
     T --> S[EmailService.sendEmail]
     S -->|USE_QUEUE false| X[Transporter]
-    S -->|USE_QUEUE true| Q[(Queue job email.send)]
+    S -->|USE_QUEUE true| Q[(Job email.send de la cola)]
     Q --> X
     X --> SMTP[smtp] & RES[resend] & BRE[brevo] & LOG[log]
-    N --> U[(user_notifications row)]
+    N --> U[(fila en user_notifications)]
 ```
 
 **Adapter y Factory.** El mismo patrón de los adaptadores de base de datos (mira [PATTERNS](../PATTERNS.md)):
@@ -417,6 +417,7 @@ Cómo leer las tablas:
 | `companies` | acceso dado, en pausa o quitado; una empresa que cierra o cambia de dueño; su dominio | la campana |
 | `schedules` | las tareas programadas de la persona | nada |
 | `platform_payments`, `platform_ai` | la gente de la plataforma: un comprobante por revisar, un modelo que se apagó | la campana |
+| `leads` | la gente de la plataforma: alguien pidió una demostración o entró a la lista de espera (con el módulo [`leads`](leads.md)) | nada |
 | `messages` | `WELCOME`, tus propias notificaciones y todo código sin tema | nada |
 
 Un código se puede apartar con `PUT /me/preferences`: `{ "notification_channels": { "SUBSCRIPTION_CHANGED": [] } }` detiene solo el correo de ese. El orden es el código, su tema (`"topic.plan"`) y `"*"`, «todos los demás». **Tu propio tema**, para que los avisos de tu módulo no se escondan entre los mensajes: `declareNoticeTopic({ key: "orders", codes: ["ORDER_SHIPPED"], channels: ["email", "in_app"], fixed: [], audience: "everyone", texts: { en: { name: "Orders", description: "When an order ships." } } })` (`tenshi/preferences/NoticeTopics.ts`), cuando el módulo carga.

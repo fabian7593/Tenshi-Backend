@@ -547,4 +547,4 @@ Before the first deploy:
 5. Force the startup guard: run `NODE_ENV=production npm start` with only the tracked `tenshi-config.json` and read the error. It lists the keys, not the values.
 
 ---
-**Previous:** [Configuration](CONFIGURATION.md) · **Next:** [Testing](TESTING.md) · **Index:** [Documentation index](README.md)
+**Previous:** [Configuration](CONFIGURATION.md) · **Next:** [Security](SECURITY.md) · **Index:** [Documentation index](README.md)

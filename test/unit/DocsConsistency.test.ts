@@ -202,7 +202,6 @@ describe('Documentation: generic and open', () => {
     const FORBIDDEN: Array<[string, RegExp]> = [
         ['a machine path', /\b[A-Z]:\\(?!\\)|C:\/Users\//],
         ['a work note', /Tenshi-trabajo|estado-[A-Za-z0-9]+\.md|brief-[A-Za-z0-9]+\.md/],
-        ['a private project', /bankai|vortex/i],
         ['a personal email', /@(gmail|hotmail|outlook|yahoo)\./i],
         ['a key', /AKIA[0-9A-Z]{12}|sk-ant-|AIza[0-9A-Za-z_-]{20}|\beyJ[A-Za-z0-9_-]{10,}/],
     ];

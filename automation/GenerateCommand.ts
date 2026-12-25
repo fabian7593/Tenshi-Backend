@@ -2,22 +2,25 @@ import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import {
-    EndpointSpec, FeatureSpec, ModuleSpec, TableTexts, addBridgeToModuleText, addEndpointToModuleText, addEndpointToTexts, addTableToModuleText,
-    featureOfTable, moduleImports, moduleSpec, modulePathOf, planFeature, registerModule, tablePaths, writeModule,
+    EndpointSpec, FeatureSpec, ModuleSpec, TableTexts, addBridgeToModuleText, addEndpointToModuleText, addEndpointToTexts, addListsToModuleText,
+    addTableToModuleText, featureOfTable, listsOf, moduleImports, moduleLists, moduleSpec, modulePathOf, planFeature, registerModule, tablePaths, writeModule,
 } from './ModuleGenerator';
 import { parseSpec, readSpecFile } from './Spec';
 
 /*
     npm run tenshi generate ...
 
-        generate module <Name> [--tenant] [--folder=<folder>] [--fields=<fields>]      a module of one table
+        generate module <Name> [--personal] [--tenant] [--folder=<folder>] [--fields=<fields>]      a module of one table
         generate --spec <file.json>                                                      a module from a spec (several tables, relations, endpoints)
-        generate entity <module> <Name> [--fields=...] [--tenant] [--belongs-to=A,B] [--many-to-many=C]
+        generate entity <module> <Name> [--fields=...] [--personal] [--tenant] [--belongs-to=A,B] [--many-to-many=C]
                                                                                          one more table in a module that exists
         generate endpoint <module> <Table> <name> [--method=POST] [--path=...] [--body=a:string?] [--response=b:int] [--audited]
                                                                                          one more route (with a TODO) in a module that exists
         every form: [--dry-run] [--no-contract] [--no-tests]
 
+    --personal: each row belongs to the person who creates it (a client sees and changes only its own).
+    --tenant: each row belongs to a company (its team shares it). With both, each member of the company has their own.
+    With neither, only the administrator reaches the table.
     --dry-run lists what would be written and writes nothing. Without --no-contract the command runs npm run contract
     (OpenAPI, Postman, TypeScript client) and without --no-tests it runs the tests it wrote, and says how they went.
     A file that exists is never overwritten: it is listed as kept. The only files that are edited in place are the ones
@@ -29,12 +32,13 @@ import { parseSpec, readSpecFile } from './Spec';
 
 export const USAGE = [
     'Usage:',
-    '  npm run tenshi generate module <Name> [--tenant] [--folder=<folder>] [--fields=title:string!,price:number,notes:text?]',
+    '  npm run tenshi generate module <Name> [--personal] [--tenant] [--folder=<folder>] [--fields=title:string!,price:number,notes:text?,status:options=pending/paid,kind:list=PET_KIND]',
     '  npm run tenshi generate -- --spec <file.json>',
-    '  npm run tenshi generate entity <module> <Name> [--fields=<fields>] [--tenant] [--belongs-to=<Table>[:<field>[:optional]],...] [--many-to-many=<Table>,...]',
+    '  npm run tenshi generate entity <module> <Name> [--fields=<fields>] [--personal] [--tenant] [--belongs-to=<Table>[:<field>[:optional]],...] [--many-to-many=<Table>,...]',
     '  npm run tenshi generate endpoint <module> <Table> <name> [--method=POST] [--path=<path>] [--action=<ACTION>] [--description=<text>]',
     '                                  [--body=<a:string?,b:int>] [--response=<c:boolean>] [--grant-to=admin,owner] [--audited]',
     '  every form: [--dry-run] [--no-contract] [--no-tests]',
+    '  whose the rows are: --personal = of each person; --tenant = of each company; neither = only the administrator reaches them',
 ].join('\n');
 
 /** What every form of generate accepts. */
@@ -45,9 +49,9 @@ export interface GenerateOptions {
 }
 
 export type Command =
-    ({ kind: 'module'; name: string; tenant: boolean; folder: string | null; fields: string | null } & GenerateOptions)
+    ({ kind: 'module'; name: string; tenant: boolean; personal?: boolean; folder: string | null; fields: string | null } & GenerateOptions)
     | ({ kind: 'spec'; file: string } & GenerateOptions)
-    | ({ kind: 'entity'; module: string; name: string; tenant: boolean; fields: string | null; belongsTo: string[]; manyToMany: string[] } & GenerateOptions)
+    | ({ kind: 'entity'; module: string; name: string; tenant: boolean; personal?: boolean; fields: string | null; belongsTo: string[]; manyToMany: string[] } & GenerateOptions)
     | ({ kind: 'endpoint'; module: string; table: string; name: string; method: string | null; path: string | null; action: string | null;
         description: string | null; body: string | null; response: string | null; grantTo: string | null; audited: boolean } & GenerateOptions);
 
@@ -86,14 +90,15 @@ export function parseCommand(args: string[], env: NodeJS.ProcessEnv = process.en
         tests: !args.includes('--no-tests') && env.npm_config_tests !== 'false',
     };
     if (given[0] !== 'generate') throw new Error(USAGE);
+    const personal = flag(args, env, 'personal') ? { personal: true } : {};
     const spec = option(args, env, 'spec');
     if (spec !== null && given.length === 1) return { kind: 'spec', file: spec, ...common };
     if (given[1] === 'module' && given[2] && given.length === 3 && spec === null) {
-        return { kind: 'module', name: given[2], tenant: flag(args, env, 'tenant'), folder: option(args, env, 'folder'), fields: option(args, env, 'fields'), ...common };
+        return { kind: 'module', name: given[2], tenant: flag(args, env, 'tenant'), ...personal, folder: option(args, env, 'folder'), fields: option(args, env, 'fields'), ...common };
     }
     if (given[1] === 'entity' && given[2] && given[3] && given.length === 4 && spec === null) {
         return {
-            kind: 'entity', module: given[2], name: given[3], tenant: flag(args, env, 'tenant'), fields: option(args, env, 'fields'),
+            kind: 'entity', module: given[2], name: given[3], tenant: flag(args, env, 'tenant'), ...personal, fields: option(args, env, 'fields'),
             belongsTo: csv(option(args, env, 'belongs-to')), manyToMany: csv(option(args, env, 'many-to-many')), ...common,
         };
     }
@@ -119,7 +124,12 @@ export interface GenerateResult {
     lines: string[];
     /** The tests it wrote or edited (from the root of the project) */
     tests: string[];
+    /** The modules of Tenshi the new tables need (their module file has them in dependsOn): udc, for the fields with a list */
+    needs?: string[];
 }
+
+/** The modules of Tenshi that [tables] need to work. */
+const neededBy = (tables: ModuleSpec[]): string[] => listsOf(tables).length > 0 ? ['udc'] : [];
 
 /** Writes the module under [root] and registers it in APP_MODULES; returns what it did. */
 export function generateFeature(root: string, feature: FeatureSpec, dryRun = false): GenerateResult & { written: string[] } {
@@ -130,12 +140,20 @@ export function generateFeature(root: string, feature: FeatureSpec, dryRun = fal
     return {
         written: result.written,
         tests: files.filter(file => /Test$/.test(file.id) && result.written.includes(file.file)).map(file => file.file),
+        needs: neededBy(feature.tables),
         lines: [
             ...result.written.map(file => `${verb} ${file}`),
             ...result.kept.map(file => `kept ${file} (it exists; never overwritten)`),
             registered ? `${dryRun ? 'would add' : 'added'} ${feature.name} to APP_MODULES in src/appModules.ts` : `${feature.name} is already in APP_MODULES`,
+            ...emptyListLines(feature, listsOf(feature.tables), modulePathOf(feature)),
         ],
     };
+}
+
+/** What to do with the lists of [types] nobody wrote an option for: a form cannot offer anything until somebody does. */
+function emptyListLines(feature: FeatureSpec, types: string[], moduleFile: string): string[] {
+    return moduleLists(feature).filter(list => types.includes(list.type) && list.items.length === 0)
+        .map(list => `the list ${list.type} has no options here: write its name and the first ones in udcLists of ${moduleFile}, or add them on the screen of the lists`);
 }
 
 /** The module of one table: the lines to print. */
@@ -173,8 +191,11 @@ function rawOfTable(spec: ModuleSpec): any {
     return {
         module: spec.folder, name: spec.name, description: spec.name,
         tables: [{
-            name: spec.name, tenant: spec.tenant,
-            fields: spec.fields.map(field => ({ name: field.name, type: field.type, required: !field.nullable, unique: field.unique })),
+            name: spec.name, tenant: spec.tenant, ...(spec.personal ? { personal: true } : {}),
+            fields: spec.fields.map(field => ({
+                name: field.name, type: field.type, required: !field.nullable, unique: field.everywhere ? 'everywhere' : field.unique,
+                ...(field.options !== undefined ? { options: field.options } : {}), ...(field.list !== undefined ? { list: field.list } : {}),
+            })),
         }],
     };
 }
@@ -188,7 +209,7 @@ function fieldMap(text: string | null, flagName: string): Record<string, string>
     if (text === null) return undefined;
     const map: Record<string, string> = {};
     for (const item of csv(text)) {
-        const match = /^([a-z][a-z0-9_]*):([a-z]+\??)$/.exec(item);
+        const match = /^([a-z][a-z0-9_]*):([a-z]+\??(?:=.*)?)$/.exec(item);
         if (!match) throw new Error(`--${flagName}: "${item}" is not written as name:type (the type may end with "?")`);
         map[match[1]] = match[2];
     }
@@ -211,6 +232,7 @@ function generateEntity(root: string, command: Extract<Command, { kind: 'entity'
     next.tables = [...(next.tables ?? []), {
         name: command.name,
         ...(command.tenant ? { tenant: true } : {}),
+        ...(command.personal ? { personal: true } : {}),
         fields: command.fields !== null ? command.fields.split(/[,\s]+/).filter(Boolean) : ['name:string'],
     }];
     next.relations = [
@@ -232,6 +254,7 @@ function generateEntity(root: string, command: Extract<Command, { kind: 'entity'
     if (!new RegExp(`\\b${command.name}Routes\\b`).test(moduleText)) {
         moduleText = addTableToModuleText(moduleText, table, imports, moduleFile);
     }
+    moduleText = addListsToModuleText(moduleText, moduleLists(feature).filter(list => listsOf([table]).includes(list.type)));
     for (const bridge of feature.bridges.filter(item => newBridges.includes(item.name))) {
         moduleText = addBridgeToModuleText(moduleText, bridge, imports, moduleFile);
     }
@@ -241,8 +264,9 @@ function generateEntity(root: string, command: Extract<Command, { kind: 'entity'
     ];
     if (!command.dryRun) fs.writeFileSync(path.join(root, moduleFile), moduleText);
     lines.push(`${command.dryRun ? 'would update' : 'updated'} ${moduleFile} (entity, routes, permissions and audited actions)`);
+    lines.push(...emptyListLines(feature, listsOf([table]), moduleFile));
     lines.push(writeSpecFile(root, feature.folder, next, command.dryRun, true));
-    return { lines, tests: files.filter(file => /Test$/.test(file.id) && written.written.includes(file.file)).map(file => file.file) };
+    return { lines, tests: files.filter(file => /Test$/.test(file.id) && written.written.includes(file.file)).map(file => file.file), needs: neededBy([table]) };
 }
 
 /** Adds the endpoint to the module that exists. */
@@ -294,14 +318,14 @@ function generateEndpoint(root: string, command: Extract<Command, { kind: 'endpo
 export function generate(root: string, command: Command): GenerateResult {
     switch (command.kind) {
         case 'module': {
-            const spec = moduleSpec(command.name, { tenant: command.tenant, folder: command.folder, fields: command.fields });
+            const spec = moduleSpec(command.name, { tenant: command.tenant, personal: command.personal, folder: command.folder, fields: command.fields });
             const result = generateFeature(root, featureOfTable(spec), command.dryRun);
-            return { lines: [...result.lines, writeSpecFile(root, spec.folder, rawOfTable(spec), command.dryRun, false)], tests: result.tests };
+            return { lines: [...result.lines, writeSpecFile(root, spec.folder, rawOfTable(spec), command.dryRun, false)], tests: result.tests, needs: result.needs };
         }
         case 'spec': {
             const { raw, feature } = readSpecFile(path.resolve(command.file));
             const result = generateFeature(root, feature, command.dryRun);
-            return { lines: [...result.lines, writeSpecFile(root, feature.folder, raw, command.dryRun, false)], tests: result.tests };
+            return { lines: [...result.lines, writeSpecFile(root, feature.folder, raw, command.dryRun, false)], tests: result.tests, needs: result.needs };
         }
         case 'entity':
             return generateEntity(root, command);
@@ -334,12 +358,16 @@ export interface GenerateIO {
     log: (line: string) => void;
     contract: (root: string) => boolean;
     tests: (root: string, files: string[]) => boolean;
+    /** Turns on a module the new table needs, when it is off; the lines to print */
+    turnOn?: (module: string, dryRun: boolean) => Promise<string[]>;
 }
 
 /** Runs [command], prints what it did and runs the contract and the tests. Returns the exit code. */
-export function runGenerateCommand(command: Command, io: GenerateIO): number {
+export async function runGenerateCommand(command: Command, io: GenerateIO): Promise<number> {
     const result = generate(io.root, command);
     result.lines.forEach(line => io.log(line));
+    // Before the tests: with a module it needs turned off, the application does not start
+    for (const name of result.needs ?? []) (await io.turnOn?.(name, command.dryRun) ?? []).forEach(line => io.log(line));
     if (command.dryRun) {
         io.log('\nDry run: nothing was written.');
         return 0;

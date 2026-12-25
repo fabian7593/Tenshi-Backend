@@ -238,6 +238,7 @@ function fakeManager(rows: any[] = [{ id: 1, title: 't', tenant_id: ORG, is_dele
     });
     const metadata = {
         name: 'Note',
+        columns: [],
         relations: [],
         findColumnWithPropertyName: (name: string) => ({ propertyName: name, databaseName: name, type: name === 'embedding' ? 'vector' : 'varchar', length: name === 'embedding' ? 2 : 100 }),
     };

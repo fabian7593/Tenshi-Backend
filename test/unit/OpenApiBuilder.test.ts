@@ -245,6 +245,20 @@ describe('the OpenAPI document of made-up routes', () => {
         expect(doc.paths['/items/delete'].delete['x-permission']).toBe('item.delete');
     });
 
+    it('says whose the rows are, from what the modules declare', async () => {
+        const rowsWith = async (owner: object) => {
+            const { registry } = registries();
+            const owners = new ModuleRegistry();
+            owners.register(defineModule({ name: 'owners', version: '1.0.0', description: 'Whose the rows are', ...owner } as any));
+            const built: any = await buildOpenApiDocument({ registry, modulesRegistry: owners, config: configWith({}) });
+            return built.components.schemas.TestItem['x-rows'];
+        };
+        expect(doc.components.schemas.TestItem).not.toHaveProperty('x-rows');
+        expect(await rowsWith({ tenantEntities: [TestItem] })).toBe('organization');
+        expect(await rowsWith({ personalEntities: [TestItem] })).toBe('person');
+        expect(await rowsWith({ tenantEntities: [TestItem], personalEntities: [TestItem] })).toBe('organization_person');
+    });
+
     it('names the resource for people: the schema, its plural and the summary of the generic routes', () => {
         expect(doc.components.schemas.TestItem).toEqual(expect.objectContaining({ title: 'Test item', 'x-title-plural': 'Test items' }));
         expect(doc.paths['/items/get_all'].get.summary).toBe('List the test items');

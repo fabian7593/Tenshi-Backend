@@ -416,6 +416,7 @@ How to read the tables:
 | `companies` | access given, paused or taken away; a company that closes or changes hands; its domain | the bell |
 | `schedules` | the scheduled tasks of the person | nothing |
 | `platform_payments`, `platform_ai` | the people of the platform: a receipt to review, a model that was turned off | the bell |
+| `leads` | the people of the platform: somebody asked for a demo or joined the waiting list (with the module [`leads`](leads.md)) | nothing |
 | `messages` | `WELCOME`, your own notifications and every code without a topic | nothing |
 
 A code can still be set apart with `PUT /me/preferences`: `{ "notification_channels": { "SUBSCRIPTION_CHANGED": [] } }` stops the email of that one only. The order is the code, its topic (`"topic.plan"`) and `"*"`, "all the others". **Your own topic**, so the notices of your module do not hide among the messages: `declareNoticeTopic({ key: "orders", codes: ["ORDER_SHIPPED"], channels: ["email", "in_app"], fixed: [], audience: "everyone", texts: { en: { name: "Orders", description: "When an order ships." } } })` (`tenshi/preferences/NoticeTopics.ts`), when the module loads.

@@ -28,7 +28,7 @@ const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
 const config = ConfigManager.getInstance().getConfig();
 const apiKey = config.SERVER.SECRET_API_KEY;
-const KEYS = ['billing', 'languages', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'required_consents', 'saas', 'sessions', 'tenancy', 'timezone', 'two_factor'];
+const KEYS = ['billing', 'languages', 'leads', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'required_consents', 'saas', 'sessions', 'tenancy', 'timezone', 'two_factor'];
 
 describeWithDb('e2e: GET /app/capabilities', () => {
     let app: Express;

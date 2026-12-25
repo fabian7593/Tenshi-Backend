@@ -7,11 +7,13 @@ import {
     ModuleEntity, ModuleEventBus, ModuleJobQueue, ModuleMcpPrompt, ModuleMcpTool, ModulePermission, TenancyMove, TenantRowOwner, TenshiModuleDefinition, tenantEntityOf,
 } from "tenshi/modules/defineModule";
 import type { DatasetDefinition } from "tenshi/reports/DatasetDefinition";
+import type { UdcListDeclaration } from "tenshi/modules/UdcListDefinition";
 import { tenancyProblems } from "tenshi/tenancy/Tenancy";
 import { uploadsProblems } from "tenshi/uploads/UploadSettings";
 import { embeddingsProblems } from "tenshi/embeddings/EmbeddingsSettings";
 import { aiConfigProblems, paidModelProblems } from "tenshi/ai/AIConfig";
 import { requiredConsentProblems } from "tenshi/privacy/RequiredConsents";
+import { personalPrivacyHandler } from "tenshi/privacy/PersonalRows";
 import { languageProblems } from "tenshi/i18n/Languages";
 import { receiptFontProblems } from "tenshi/payments/ReceiptFonts";
 
@@ -331,6 +333,11 @@ export class ModuleRegistry {
             .map(item => ({ ...tenantEntityOf(item), declaredBy: definition.name })));
     }
 
+    /** The entities of every registered module whose rows belong to a person (their user_id), on or off: it says whose the rows are. */
+    personalEntities(): ModuleEntity[] {
+        return this.list().flatMap(definition => definition.personalEntities ?? []);
+    }
+
     /** What each module rewrites itself when the data moves between single and multi-tenant mode (defineModule tenancyMoved). */
     tenancyMoves(): Array<{ module: string; run: (move: TenancyMove) => Promise<number> }> {
         return this.list().flatMap(definition => definition.tenancyMoved ? [{ module: definition.name, run: definition.tenancyMoved }] : []);
@@ -360,6 +367,11 @@ export class ModuleRegistry {
     udcTypes(): string[] {
         return [...new Set(this.list().filter(definition => this.isActive(definition.name))
             .flatMap(definition => definition.udcTypes ?? []))].sort();
+    }
+
+    /** The lists with a name and options that the modules that are active now declare. */
+    udcLists(): UdcListDeclaration[] {
+        return this.list().filter(definition => this.isActive(definition.name)).flatMap(definition => definition.udcLists ?? []);
     }
 
     //*************************************** */
@@ -396,6 +408,10 @@ export class ModuleRegistry {
             definition.onLoad?.();
             definition.subscribers?.(this.busFor(definition.name, bus));
             definition.queueHandlers?.(this.queueFor(definition.name, queue));
+            // Before the ones the module wrote: one of them with the name of the module takes its place
+            if ((definition.personalEntities ?? []).length > 0) {
+                privacy.register(personalPrivacyHandler(definition.name, definition.personalEntities!));
+            }
             for (const handler of definition.privacy ?? []) {
                 privacy.register(handler);
             }

@@ -24,6 +24,7 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú.
 - [15. Una configuración por entorno, la configuración pequeña, el mapa y los archivos de la comunidad](#15-una-configuración-por-entorno-la-configuración-pequeña-el-mapa-y-los-archivos-de-la-comunidad)
 - [16. De 2.0 a 2.1](#16-de-20-a-21)
 - [17. Un proyecto hecho con Tenshi: recibir las versiones nuevas](#17-un-proyecto-hecho-con-tenshi-recibir-las-versiones-nuevas)
+- [18. De 2.1 a 2.2](#18-de-21-a-22)
 
 ## 0. Orden recomendado
 1. Actualiza el código y ejecuta `npm install` (pm2 ya no es una dependencia: mira la sección 11).
@@ -254,9 +255,6 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú.
   - **Una renovación puede pagarla el respaldo**: el pago trae `paid_with_backup: true` en su metadata. Si tu propio código escucha `payment.succeeded`, ese pago es una renovación normal.
   - **Apple Pay y Google Pay**: registra cada dominio de la web con `npm run tenshi -- payments stripe-domain <host>`, o pon `PAYMENTS.PROVIDERS.STRIPE.WALLETS` en `false`.
 
----
-**Anterior:** [Ruta de aprendizaje](LEARNING-PATH.md) · **Siguiente:** [Trabajar con Claude](WORKING-WITH-CLAUDE.md) · **Índice:** [Índice de la documentación](README.md)
-
 ## 17. Un proyecto hecho con Tenshi: recibir las versiones nuevas
 
 Tu proyecto conserva la historia de Tenshi, así que una versión nueva es una fusión (merge). `tenshi-new` deja listo el remoto `tenshi`; en un clon hecho a mano, agrégalo una vez con `git remote add tenshi https://github.com/fabian7593/Tenshi-Backend.git`.
@@ -280,3 +278,34 @@ npm run test:modules
 - **Lee el CHANGELOG** de las versiones que te saltas, y haz una copia de la base de datos antes de `migrate run`.
 - **La web pasa a la misma versión**, en su carpeta y de la misma manera (`https://github.com/fabian7593/Tenshi-Frontend.git`). Después trae el contrato de tu backend con `npx tsx scripts/tf.ts contract sync --from=../backend`.
 - ¿Algo falla? `git merge --abort` antes del commit, o vuelve a tu rama: ahí no cambió nada.
+
+## 18. De 2.1 a 2.2
+
+2.2.0 es una versión menor. Únela (sección 17) y ejecuta las migraciones: dos columnas más en la tabla de las listas (`translations`, `position`), y la tabla `leads` solo cuando enciendes ese módulo.
+
+- **Tus tablas no cambian.** El tipo `date` del generador crea un día (`DATE`) de ahora en adelante; una tabla hecha con 2.1 conserva su `DATETIME`. Para una columna nueva con hora, escribe `datetime`.
+- **Un campo que era texto libre puede volverse una lista** sin mover las filas: pon como opciones los valores que ya tienes, y `static choices` en la entidad (`docs/es/core/modules-and-generator.md`). Una fila con un valor viejo que no está en la lista se puede seguir guardando: solo se revisa un valor nuevo.
+- **Una tabla donde cada persona tiene sus propias filas** es `--personal` de ahora en adelante. Una tabla hecha con 2.1 no cambia. Para convertirla, agrega tres cosas a mano: `personalEntities: [Habit]` en su módulo, `grantOwn: ["client"]` en sus permisos y `.setOwnerField("user_id")` en sus rutas. Los permisos de una base de datos que ya funciona no se vuelven a dar: dáselos al rol del cliente con `PUT /roles/:code/permissions` y el scope `own`.
+- **Un valor único (`!`) es único dentro de cada empresa o persona** desde ahora, y una fila borrada lo devuelve. **Revisa las tablas con `--tenant` que hiciste con 2.1:** sus valores únicos lo son en toda la aplicación, así que una empresa bloquea a las demás. Una tabla no cambia sola: escribe una migración con el nombre que ya tiene el índice. Agrega la columna y cambia el índice; no mueve ninguna fila.
+
+  ```ts
+  // The migration (uniquePerOwner is in @TenshiJS/persistance/MigrationHelpers)
+  await uniquePerOwner(queryRunner, "invoices", "organization", "UQ_invoices_number", ["number"]);
+
+  // The entity: without `unique: true` in the field, and with this
+  @Index("UQ_invoices_number", ["scope_key", "number"], { unique: true })
+  // ...
+  @Column({ type: "varchar", length: 140, nullable: true, generatedType: "STORED", asExpression: "if(`is_deleted`,null,coalesce(`tenant_id`,''))", insert: false, update: false, select: false })
+  scope_key: string | null;
+  ```
+
+  En lugar de `organization`, una tabla personal usa `person` (y `user_id` en la expresión), y una con las dos cosas, `organization_person`. `scopeKeyExpression(owner)` da el texto de `asExpression`.
+- **¿Tienes `MODULES.preferences` en false?** Los atajos del instalador de 2.1 lo dejaban apagado, y apagado **no se enviaba ningún aviso** (la bienvenida, los pagos, el plan). Ya está corregido: se envían. Enciéndelo (`npm run tenshi module enable preferences`, luego `npm run migration:run`) para que cada persona elija su idioma y qué avisos quiere.
+- **¿Una IA sin empresas?** Escribe en `AI.RULES.DEFAULTS.BUSINESS` qué hace tu producto, en una línea: la IA solo ayuda con eso, y sin esa línea la revisión de las preguntas podía detener algunas buenas.
+- **`CHANGE_ME` en `.env` es un valor que falta.** Antes, un proveedor con ese texto contaba como listo y fallaba cuando alguien pagaba. Ejecuta `npm run tenshi config check` para ver qué llaves te falta escribir.
+- **`udcTypes` sigue funcionando.** Usa `udcLists` cuando una persona edita la lista: lleva su nombre en cada idioma.
+- **`POST /udc/add`** ya no necesita `code` ni `value1`. Lo que envías hoy sigue funcionando.
+- **La página de inicio** está en la web; el backend solo guarda los contactos, con `MODULES.leads` ([guía](modules/leads.md)).
+
+---
+**Anterior:** [Ruta de aprendizaje](LEARNING-PATH.md) · **Siguiente:** [Trabajar con Claude](WORKING-WITH-CLAUDE.md) · **Índice:** [Índice de la documentación](README.md)

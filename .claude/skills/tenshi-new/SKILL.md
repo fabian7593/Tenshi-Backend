@@ -1,6 +1,6 @@
 ---
 name: tenshi-new
-description: Start a new SaaS from an idea, in an empty folder. Use when the user says "I want a SaaS for X", wants to create or download a new Tenshi project, or has the plugin and no project yet. Asks what they want to sell, the name, the folder, and whether they want the web of Tenshi too (recommended) or only the backend; downloads the published version, installs it, and goes on with tenshi-advisor and tenshi-init until the user signs in.
+description: Start a new SaaS from an idea, in an empty folder. Use when the user says "I want a SaaS for X", wants to create or download a new Tenshi project, or has the plugin and no project yet. Asks what they want to sell, the name, the folder, whether they want the web of Tenshi too (recommended) or only the backend, and whether they want a landing page; downloads the published version, installs it, and goes on with tenshi-advisor and tenshi-init until the user signs in.
 ---
 
 # Start a new SaaS
@@ -26,6 +26,9 @@ From an idea to a project that runs, with the user signed in. This skill downloa
      payments, the AI chat and the admin area are already made, in five languages, and each new table gets its screens from a
      script. "Only the backend" is for who already has a web or an app, or wants to write their own: they get the API, its OpenAPI
      document and a TypeScript client. The web can be added later.
+   - **With the web: do you want a landing page** (what a visitor reads before the sign-in)? Recommend it when they sell to people who
+     do not know them yet. Not for a tool of one company, nor when they already have a website: the address opens the sign-in. It
+     can be added later. Do not choose its kind here: step 8 does.
    - **The folder:** propose `./<name>`. It gets `backend` and, with the web, `web` next to it.
 2. **Look at the computer:** Node 22.13 or newer (`node --version`), `git --version`, and a MariaDB 11.7+ or MySQL 8 server they can
    reach. If one is missing, say which and where to get it, and wait. See whether the ports 3000 (backend) and 3001 (web) are free;
@@ -48,9 +51,12 @@ From an idea to a project that runs, with the user signed in. This skill downloa
    - `npm run tf -- init --yes --name="<name>" --tagline="<sentence>" --template=<look> --backend=http://localhost:<port> --origin=http://localhost:<web port> --backend-env=../backend/.env`.
      The last option takes the key of the API from that file, without showing it.
    - `npm run dev`. The user opens `/sign-in` and enters with the administrator email and the password they wrote in `.env`.
-8. **Save it:** write `<folder>/CLAUDE.md` with one line for each part (`backend/AGENTS.md` and `web/AGENTS.md` are the instructions),
+8. **The landing page**, only if they want one: from the folder of the web, follow `tenshi-frontend-landing`. It recommends a kind from
+   what they sell, writes the words with them and never invents customers, opinions nor numbers. A demo or a waiting list needs
+   the module `leads` in the backend, which keeps the contacts: that skill turns it on.
+9. **Save it:** write `<folder>/CLAUDE.md` with one line for each part (`backend/AGENTS.md` and `web/AGENTS.md` are the instructions),
    and make the first commit in each repository. Look at `git status` first: `.env` is never in it.
-9. **What comes next:** the first table of the product. `tenshi-feature` in the backend; then, with the web,
+10. **What comes next:** the first table of the product. `tenshi-feature` in the backend; then, with the web,
    `tenshi-frontend-contract` and `tenshi-frontend-feature` for its screens. If the user has the plugin `tenshi` and chose the web,
    offer the second one: `/plugin install tenshi-frontend@tenshi`.
 

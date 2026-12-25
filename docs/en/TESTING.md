@@ -353,4 +353,4 @@ When a suite fails, read the **first** failure, not the last: later ones are oft
 5. Run an opt-in test and see it skipped, then enabled: `npx jest test/unit/OllamaSmoke.test.ts` prints it as skipped; with Ollama running, repeat with `TENSHI_AI_OLLAMA_TESTS=1`.
 
 ---
-**Previous:** [Deployment](DEPLOYMENT.md) · **Next:** [Upgrading to Tenshi 2.0](UPGRADING.md) · **Index:** [Documentation index](README.md)
+**Previous:** [Security](SECURITY.md) · **Next:** [Upgrading to Tenshi 2.0](UPGRADING.md) · **Index:** [Documentation index](README.md)

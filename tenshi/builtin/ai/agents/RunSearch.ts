@@ -62,6 +62,8 @@ function webTool(userId: string, runId: string): AITool | null {
             description: "Searches the web for something from outside the company (a fact, a rule, a price of a supplier) and answers a few pages, with the link of each one.",
             parameters: queryArgument("What to look for, as it would be typed in a search engine; never private data of a person or of the company"),
         },
+        // Its answers are pages of anybody. It does not count as sending: a search engine reads the words, not who wrote a page
+        outside: true,
         execute: async (args, context) => {
             const query = queryOf(args);
             if (query === "") return { ok: false, error: "query is required" };

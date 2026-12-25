@@ -248,10 +248,10 @@
         "GUARDRAILS": {
             "ENABLED": true,
             "PROMPT_INJECTION": { "ENABLED": true, "MODE": "block" },
-            "UNTRUSTED_CONTENT": { "ENABLED": true },
+            "UNTRUSTED_CONTENT": { "ENABLED": true, "AUTO_APPROVAL": false },
             "SENSITIVE_DATA": { "ENABLED": true, "INPUT": true, "OUTPUT": true, "PII": false },
             "OUTPUT_HANDLING": { "ENABLED": true, "ALLOWED_LINK_HOSTS": [] },
-            "TOOL_POLICY": { "ENABLED": true, "MAX_CALLS_PER_TOOL": 5 },
+            "TOOL_POLICY": { "ENABLED": true, "MAX_CALLS_PER_TOOL": 5, "ASK_BEFORE_SENDING": true },
             "SYSTEM_PROMPT_LEAK": { "ENABLED": true, "MIN_WORDS": 12 },
             "CONSUMPTION": { "ENABLED": true }
         }

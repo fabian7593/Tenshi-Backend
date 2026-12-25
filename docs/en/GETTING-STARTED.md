@@ -97,12 +97,12 @@ npm run tenshi init
 The installer asks one question at a time and always recommends an answer. When it finishes you have a working project. It does this:
 
 1. asks the **first question, a shortcut** that chooses the modules for you (the table below);
-2. asks for the identity of the project (name, description);
+2. asks for the identity of the project (name, and in one line what the product does: without companies, the AI keeps to that);
 3. asks for the database (type, host, port, name, user) and then the **password at a hidden prompt**;
 4. with "Choose one by one" it asks which optional modules you want (their dependencies are turned on for you); then what kind of SaaS it is (a plain SaaS with one account per person, or one with companies: see [Choose the shape of your product](PRODUCT-SHAPES.md)), payment providers, AI provider and credits, embeddings (it warns about cost), cache driver, file storage and email provider;
 5. asks **which environments** you want files for (`local`, `dev`, `staging`, `prod`);
 6. asks for the super administrator email and a hidden password;
-7. writes a **small** `tenshi-config.json` (the core and what you chose, without any secret), one `tenshi-config.<environment>.json` for each environment, and a `.env` file (what you typed, plus random keys for tokens and encryption; `CHANGE_ME` where only you have the value, such as a provider API key);
+7. writes a **small** `tenshi-config.json` (the core and what you chose, without any secret), one `tenshi-config.<environment>.json` for each environment, and a `.env` file (what you typed, plus random keys for tokens and encryption; `CHANGE_ME` where only you have the value, such as a provider API key: until you write it, Tenshi treats it as missing, so that provider is not offered and `npm run tenshi config check` names it);
 8. runs `npm run setup`, which creates the database, runs the migrations and creates the super administrator;
 9. prints the next steps.
 
@@ -112,9 +112,9 @@ Whether your product has companies is a separate question, asked after the short
 
 | Shortcut | What it turns on (besides the core: login, users, roles, audit, privacy) | `--preset=` |
 |----------|---------------------------------------------------------------------------|-------------|
-| **Basic** | email, notifications and the OpenAPI document | `basic` |
+| **Basic** | email, notifications, the preferences of each person (language, theme, which notices they want) and the OpenAPI document | `basic` |
 | **SaaS** | Basic, plus billing (plans, subscriptions), payments and organizations. It still asks single or multi tenancy: **multi-tenant is always optional** | `saas` |
-| **SaaS with AI** | SaaS, plus `ai`, `credits` (usage per user), `prompts` and `rag` | `saas-ai` |
+| **SaaS with AI** | SaaS, plus `ai`, `credits` (usage per user), `prompts`, `rag` (answers from their documents) and `uploads` (their PDF and Word files) | `saas-ai` |
 | **Choose one by one** | nothing: every module is a question (what the installer always did) | `custom` |
 
 What a module needs is turned on too (payments needs billing and the queue, for example) and the installer says so. The same happens with `--tenancy=multi` (or choosing a shape with companies): it turns on `organizations`, with what it needs, even with the Basic or the one-by-one shortcut; if the project has no such module it stops with a clear message. The OpenAPI document is open only in development; in production it is served only to who holds the permission `openapi.read` (`OPENAPI.PRODUCTION: "protected"`), never to the public.

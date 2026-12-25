@@ -198,7 +198,7 @@ curl -X POST http://localhost:3000/mcp/servers \
 |---|---|
 | `name` | Letras minúsculas, dígitos, `_`, máximo 20. **Nunca cambia.** El modelo ve las herramientas como `docs__search`, `docs__create_page`. |
 | `has_credentials` | `true`. El secreto en sí **nunca** se devuelve. |
-| `tools[].approval` | `true` = una persona aprueba primero cada llamada de esa herramienta. |
+| `tools[].approval` | `true` (por defecto desde 3.2.6) = una persona aprueba antes cada llamada de esa herramienta. `false` la deja ejecutarse sola, salvo cuando llevaría afuera datos de la aplicación después de que el modelo leyó un texto de afuera ([por qué](guardrails.md#un-ataque-en-un-idioma-que-nadie-previó)). |
 | `tools[].synced` | Si la última sincronización revisó esta herramienta. A los agentes solo se les ofrecen herramientas sincronizadas. |
 
 **B2. El admin sincroniza.** Tenshi se conecta al servidor, lee `tools/list` y guarda las definiciones **revisadas** de las herramientas permitidas.
@@ -297,20 +297,20 @@ Los dos se auditan como eventos de seguridad (`mcp.external_call_refused`).
 
 ```mermaid
 flowchart LR
-    subgraph OUT[Outside assistant of a user]
-      A[MCP client]
+    subgraph OUT[Asistente externo de un usuario]
+      A[Cliente MCP]
     end
-    subgraph T[Your Tenshi app]
-      E[POST /mcp] --> C[Catalog: declared tools only]
-      C --> R[The route, in process, as the user]
-      AG[Agent run] --> X[externalMcpTools]
-      X --> D[McpServerDirectory: allow-list]
+    subgraph T[Tu app de Tenshi]
+      E[POST /mcp] --> C[Catálogo: solo herramientas declaradas]
+      C --> R[La ruta, en el mismo proceso, como el usuario]
+      AG[Ejecución de un agente] --> X[externalMcpTools]
+      X --> D[McpServerDirectory: lista de permitidos]
     end
-    subgraph EXT[External MCP server]
+    subgraph EXT[Servidor MCP externo]
       S[docs]
     end
     A -- "Bearer tmcp_..." --> E
-    D -- "credentials in a header, https" --> S
+    D -- "credenciales en un encabezado, https" --> S
 ```
 
 **Lado servidor.** Cada módulo declara lo que ofrece en `defineModule`:

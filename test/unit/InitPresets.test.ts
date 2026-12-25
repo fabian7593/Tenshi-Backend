@@ -48,9 +48,9 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 describe('the shortcuts', () => {
     it('Basic, SaaS and SaaS with AI turn on what the brief says, and Choose one by one turns on nothing', () => {
         expect(PRESET_NAMES).toEqual(['basic', 'saas', 'saas-ai', 'custom']);
-        expect(presetModules('basic')).toEqual(['email', 'notification', 'openapi']);
-        expect(presetModules('saas')).toEqual(['email', 'notification', 'openapi', 'billing', 'payments', 'organizations']);
-        expect(presetModules('saas-ai')).toEqual(expect.arrayContaining(['billing', 'payments', 'organizations', 'ai', 'credits', 'prompts', 'rag']));
+        expect(presetModules('basic')).toEqual(['email', 'notification', 'preferences', 'openapi']);
+        expect(presetModules('saas')).toEqual(['email', 'notification', 'preferences', 'openapi', 'billing', 'payments', 'organizations']);
+        expect(presetModules('saas-ai')).toEqual(expect.arrayContaining(['billing', 'payments', 'organizations', 'ai', 'credits', 'prompts', 'rag', 'uploads']));
         expect(presetModules('custom')).toEqual([]);
         expect(presetModules('nothing' as any)).toEqual([]);
         // Every module of a shortcut exists, and each shortcut says what it brings
@@ -63,7 +63,7 @@ describe('the shortcuts', () => {
 
     it('what each shortcut needs is turned on too, and the core is never listed', () => {
         const basic = finalModules(answersFor('basic'), catalog);
-        expect(basic.modules).toEqual(['email', 'notification', 'openapi']);
+        expect(basic.modules).toEqual(['email', 'notification', 'preferences', 'openapi']);
         expect(basic.added).toEqual([]);
         const saas = finalModules(answersFor('saas'), catalog);
         expect(saas.modules).toEqual(expect.arrayContaining(['billing', 'queue', 'payments', 'organizations']));
@@ -77,6 +77,19 @@ describe('the shortcuts', () => {
         expect(effectivePayments(answersFor('saas', { payments: ['stripe'] }))).toEqual(['stripe']);
         expect(effectivePayments(answersFor('basic'))).toEqual([]);
         expect(effectivePayments(answersFor('custom'))).toEqual([]);
+    });
+
+    it('2.2: the AI knows what the product does, when it has no companies to say it, and the emails link to its web', () => {
+        const single = buildConfig(TEMPLATE, answersFor('saas-ai', { description: 'Study cards with AI', webUrl: 'http://localhost:4001' }), catalog);
+        expect(single.AI.RULES.DEFAULTS.BUSINESS).toBe('Study cards with AI');
+        expect(single.COMPANY.LANDING_PAGE).toBe('http://localhost:4001/');
+        // The description nobody wrote says nothing of the business; with companies, each one writes its own
+        expect(buildConfig(TEMPLATE, answersFor('saas-ai'), catalog).AI.RULES?.DEFAULTS?.BUSINESS ?? '').toBe('');
+        const multi = buildConfig(TEMPLATE, answersFor('saas-ai', { description: 'Study cards with AI', tenancy: 'multi' }), catalog);
+        expect(multi.AI.RULES?.DEFAULTS?.BUSINESS ?? '').toBe('');
+        // The link to a site that is already there stays
+        const own = { ...TEMPLATE, COMPANY: { ...TEMPLATE.COMPANY, LANDING_PAGE: 'https://www.my-site.test/start' } };
+        expect(buildConfig(own, answersFor('basic', { webUrl: 'http://localhost:4001' }), catalog).COMPANY.LANDING_PAGE).toBe('https://www.my-site.test/start');
     });
 
     it('--preset and --environments are options, and the answers are validated', () => {
@@ -96,9 +109,9 @@ describe('the shortcuts', () => {
 });
 
 describe('the small configuration', () => {
-    it('Basic: the core and four modules; every section of the others is left out and the framework fills it', () => {
+    it('Basic: the core and five modules; every section of the others is left out and the framework fills it', () => {
         const built = buildConfig(TEMPLATE, answersFor('basic'), catalog);
-        for (const section of SECTIONS_OF_OPTIONAL_MODULES.filter(section => section !== 'OPENAPI')) expect(built[section]).toBeUndefined();
+        for (const section of SECTIONS_OF_OPTIONAL_MODULES.filter(section => section !== 'OPENAPI' && section !== 'PREFERENCES')) expect(built[section]).toBeUndefined();
         expect(built.CACHE).toBeUndefined();
         expect(built.FILE_STORAGE).toBeUndefined();
         expect(Object.keys(built)).toEqual(expect.arrayContaining(['COMPANY', 'SERVER', 'SUPER_ADMIN', 'DB', 'HTTP_REQUEST', 'JWT', 'EMAIL', 'TWO_FACTOR', 'AUDIT', 'ROLES', 'SESSIONS', 'TENANCY', 'PRIVACY', 'MODULES']));
@@ -210,7 +223,7 @@ describe('the configuration of each environment', () => {
         expect(await runInit(['--yes', '--force', '--preset=basic', '--no-setup'], io({ env: { TENSHI_DB_PASSWORD: secret, TENSHI_SUPER_ADMIN_PASSWORD: `${secret}-2` } }))).toBe(0);
         const config = JSON.parse(read('tenshi-config.json'));
         expect(config.MODULES).toMatchObject({ email: true, notification: true, openapi: true });
-        expect(lines.join('\n')).toContain('Modules:   email, notification, openapi');
+        expect(lines.join('\n')).toContain('Modules:   email, notification, preferences, openapi');
         expect(lines.join('\n')).not.toContain(secret);
         expect(read('tenshi-config.json')).not.toContain(secret);
     });
@@ -239,7 +252,7 @@ describe('the questions', () => {
         const shown = text();
         expect(shown.indexOf('What kind of project is it?')).toBeLessThan(shown.indexOf('Name of the project'));
         for (const name of PRESET_NAMES) expect(shown).toContain(PRESETS[name].label);
-        expect(shown).toContain('the core (login, users, roles, audit, privacy), plus email, notifications and the OpenAPI document');
+        expect(shown).toContain('the core (login, users, roles, audit, privacy), plus email, notifications, the preferences of each person and the OpenAPI document');
         expect(shown).toContain('Modules of "SaaS"');
         expect(shown).not.toContain('Which modules do you want?');
         expect(shown).toContain('queue is turned on too: payments needs it.');

@@ -79,6 +79,8 @@ Open `http://localhost:3000/docs` in a browser: it is Swagger UI, already pointi
 | `security` | The public lists of the config (`REQUEST_WITHOUT_JWT`, `REQUEST_WITHOUT_API_KEY`) and `SERVER.VALIDATE_API_KEY`. |
 | `x-permission` | The exact permission the route requires (`credits.adjust`). |
 | `x-relation` | On a field of a row or of a body: the table it points to (`BarberService`), from the `@ManyToOne` of the entity. The generator of the web turns it into a list to choose by name. |
+| `x-list` | On a field of a row or of a body: the list of the UDC its options come from (`PET_KIND`). A web asks for them with `GET /udc/options?type=PET_KIND`. A fixed list is an `enum`. |
+| `x-rows` | On the schema of a row: whose the rows are, `organization` (each company has its own), `person` (each person has their own) or `organization_person` (both). It is there when the module declares it (`tenantEntities`, `personalEntities`), as the generator does. The generator of the web decides with it where a screen goes. |
 | `x-multiline` | On a text without a short limit (a `text` column): a form shows a box of several lines. |
 | `x-role-module` | When the route only says "role module X" (a custom action), the module is shown instead of guessing an action. |
 | `responses` | The envelope of Tenshi for 200 and the shared errors of `statusResponse.json` (400, 401, 402, 403, 404, 429, 500). |
@@ -172,7 +174,7 @@ would create src/modules/invoice/module.spec.json
 Dry run: nothing was written.
 ```
 
-Field syntax: `name:type` with a type of `string`, `text`, `int`, `number`, `boolean`, `date`, `json`; `?` = optional, `!` = unique (`number:string!` is a unique required string; a boolean is always true or false, so `paid:boolean?` is refused with a clear message). Without `--dry-run` it writes those files, **registers the module** in `src/appModules.ts`, runs `npm run contract` and runs the tests it wrote.
+Field syntax: `name:type` with a type of `string`, `text`, `int`, `number`, `boolean`, `date`, `json`; `?` = optional, `!` = unique inside each company or person ([how](../core/modules-and-generator.md#values-that-are-not-repeated)) (`number:string!` is a unique required string; a boolean is always true or false, so `paid:boolean?` is refused with a clear message). Without `--dry-run` it writes those files, **registers the module** in `src/appModules.ts`, runs `npm run contract` and runs the tests it wrote.
 
 For several tables, relations and extra endpoints, write a **spec** (JSON, validated; the example is `automation/specs/examples/task-list.json`):
 

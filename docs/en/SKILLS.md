@@ -25,9 +25,11 @@ The skills come in a **plugin** of Claude Code, so you can start before you have
 /plugin install tenshi@tenshi
 ```
 
-Then say what you want: **"I want a SaaS for barber shops"**. The skill `tenshi-new` asks what you sell and to whom, the name, the folder, and **whether you want the web of Tenshi too or only the backend**. It downloads both parts, installs them, and stays with you until you sign in.
+Then say what you want: **"I want a SaaS for barber shops"**. The skill `tenshi-new` asks what you sell and to whom, the name, the folder, and **whether you want the web of Tenshi too or only the backend**, and with the web, whether you want a landing page. It downloads both parts, installs them, and stays with you until you sign in.
 
 **With the web or only the backend, which one do I choose?** The web, unless you have a reason. It brings the sign-in, the companies and their teams, the plans and the payments, the AI chat and the admin area already made, in five languages, and a script writes the screens of each new table. Choose only the backend when you already have a web or an app, or your team wants to write its own. Example: a delivery company with a mobile app of its own needs the API and the TypeScript client, not another web. You can add the web later.
+
+**Do I need a landing page?** Yes when you sell to people who do not know you yet: it says what you sell before anybody signs in, and the skill recommends one of four kinds (they create their account, they ask for a demo, they try an AI, or they join a waiting list). No when the SaaS is for your own company, or when you already have a website. You can add it later too.
 
 If you chose the web, install its plugin too:
 

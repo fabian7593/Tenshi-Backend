@@ -29,8 +29,9 @@ import { PaymentMethodError } from "@TenshiJS/payments/PaymentMethodService";
       2.1x, the saved payment methods: not_found 404; 409 with data { reason } for principal_in_use (choose another principal first),
       last_method_in_use (add another or cancel the renewal), is_principal (the principal cannot be the backup), pending (still being added
       at the provider: confirm again) and setup_failed (the provider did not save it: add it again); a wrong field 400
-      not_configured                              503  (which key is missing goes only to the log)
-      provider_error / provider_unavailable       502  (the details of the provider only to the log)
+      not_configured                              503  (which key is missing goes only to the log), data { reason: "provider_not_configured" }
+      provider_error / provider_unavailable       502  (the details of the provider only to the log). data.reason says whether something may have
+                                                       been charged: provider_refused (no: it said no) or provider_unavailable (it is not known)
       anything else                               500  (a general error, with a reference)
 
     The messages of PaymentError and SubscriptionError are written for the client: they say what to
@@ -98,9 +99,9 @@ export const PAYMENT_RULES: RuleTable[] = [
             not_found: ConstStatusJson.NOT_FOUND,
             invalid_transition: ConstStatusJson.CONFLICT,
             refund_not_supported: ConstStatusJson.CONFLICT,
-            not_configured: { status: ConstStatusJson.SERVICE_UNAVAILABLE, key: "PAYMENT_PROVIDER_NOT_CONFIGURED", log: true },
-            provider_error: { status: ConstStatusJson.BAD_GATEWAY, key: "PAYMENT_PROVIDER_ERROR", log: true },
-            provider_unavailable: { status: ConstStatusJson.BAD_GATEWAY, key: "PAYMENT_PROVIDER_ERROR", log: true },
+            not_configured: { status: ConstStatusJson.SERVICE_UNAVAILABLE, key: "PAYMENT_PROVIDER_NOT_CONFIGURED", reason: "provider_not_configured", log: true },
+            provider_error: { status: ConstStatusJson.BAD_GATEWAY, key: "PAYMENT_PROVIDER_ERROR", reason: "provider_refused", log: true },
+            provider_unavailable: { status: ConstStatusJson.BAD_GATEWAY, key: "PAYMENT_PROVIDER_ERROR", reason: "provider_unavailable", log: true },
             payment_being_verified: { status: ConstStatusJson.CONFLICT, key: "PAYMENT_BEING_VERIFIED", reason: "payment_being_verified" },
             idempotency_key_required: { status: ConstStatusJson.VALIDATIONS, key: ConstMessagesJson.IDEMPOTENCY_KEY_REQUIRED },
             idempotency_key_reused: KEY_REUSED,

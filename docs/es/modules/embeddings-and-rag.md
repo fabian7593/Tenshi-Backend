@@ -213,15 +213,15 @@ Resultado real con los embeddings fake (`mode: "embeddings"`, umbrales `covers 0
 
 ```mermaid
 flowchart LR
-    A[POST /rag/documents] --> B[transaction: lock row, hash, revision]
+    A[POST /rag/documents] --> B[transacción: bloquea la fila, hash, revisión]
     B --> C[job rag.ingest]
-    C --> D[TextChunker: 800 chars, overlap 100]
-    D --> E{embeddings on?}
-    E -- yes --> F[IEmbedder.embed chunks]
-    E -- no --> G[only chunks]
-    F --> H[transaction: replace chunks + vectors]
+    C --> D[TextChunker: 800 caracteres, 100 repetidos]
+    D --> E{¿embeddings activados?}
+    E -- sí --> F[IEmbedder.embed de los fragmentos]
+    E -- no --> G[solo fragmentos]
+    F --> H[transacción: reemplaza fragmentos + vectores]
     G --> H
-    H --> I[status indexed]
+    H --> I[estado indexed]
 ```
 
 1. La ruta valida (`source` + `text`, o el `extraction_id` de una extracción de texto terminada), guarda la fila en una transacción con la fila bloqueada y encola `rag.ingest` con la llave `<doc>:<revision>`. Dos peticiones idénticas a la vez dan un solo documento.

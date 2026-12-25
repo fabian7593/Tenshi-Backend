@@ -92,6 +92,7 @@ Turn modules on and off from the CLI. Real messages, from `automation/ModuleCata
 npm run tenshi -- module enable credits
 # credits ... is turned on too: <module> needs it   (one line per dependency it adds)
 # Turned on: credits
+# It is still off in tenshi-config.prod.json: ...   (only when another environment has it off)
 # Restart the app, and run npm run setup (or npm run migration:run) so its tables are created. ...
 
 npm run tenshi -- module disable credits
@@ -144,13 +145,78 @@ flowchart LR
 
 | Command | What it does |
 |---|---|
-| `generate module <Name> [--tenant] [--folder=<f>] [--fields=a:string!,b:int,c:text?]` | One table: all the files above. `--tenant` makes the rows belong to an organization. |
+| `generate module <Name> [--personal] [--tenant] [--folder=<f>] [--fields=a:string!,b:int,c:text?]` | One table: all the files above. `--personal` and `--tenant` say [whose the rows are](#whose-the-rows-are). |
 | `generate -- --spec <file.json>` | Several tables, 1-N and N-N relations, indexes, extra endpoints, permissions. Schema: `automation/specs/tenshi-spec.schema.json`. |
-| `generate entity <module> <Name> [--belongs-to=<Table>] [--many-to-many=<Table>]` | Adds a table (with its own migration) to a module that exists. |
+| `generate entity <module> <Name> [--personal] [--tenant] [--belongs-to=<Table>] [--many-to-many=<Table>]` | Adds a table (with its own migration) to a module that exists. |
 | `generate endpoint <module> <Table> <name> [--method=POST]` | Adds a route with a service method that throws "not written yet" (a `TODO` you fill in). |
 | `--dry-run`, `--no-tests`, `--no-contract` | Show only / do not run the written tests / do not run `npm run contract`. |
 
-Field types: `string, text, int, number, boolean, date, json`; `?` optional, `!` unique. The generator **never overwrites** a file (it reports `kept`). When it ends it runs `npm run contract` and the tests it wrote. `generate entity` and `generate endpoint` need the `module.spec.json` of a module the generator made; on a hand-made module they say so and write nothing (real message: *There is no src/modules/<m>/module.spec.json ... Add the table or the route by hand*).
+Field types: `string, text, int, number, boolean, date, datetime, json, options, list`; `?` optional, `!` unique. The generator **never overwrites** a file (it reports `kept`). When it ends it runs `npm run contract` and the tests it wrote. `generate entity` and `generate endpoint` need the `module.spec.json` of a module the generator made; on a hand-made module they say so and write nothing (real message: *There is no src/modules/<m>/module.spec.json ... Add the table or the route by hand*).
+
+#### Whose the rows are
+
+| You write | Who sees a row | Example |
+|---|---|---|
+| Nothing | Only the administrator. A client gets `403` | The catalog of the SaaS, a price list |
+| `--personal` | The person who created it, and the administrator | A habit, a note, a deck of cards |
+| `--tenant` | The company: its owner, and the roles of the company that have the permission | An invoice, a patient of a clinic |
+| `--personal --tenant` | The person who created it, inside its company. The owner of the company sees all of them | The expenses each employee reports |
+
+In a spec it is `"personal": true` or `"tenant": true`, for the whole module or for one table.
+
+**Which one do I choose?** Ask who would be upset to see the row:
+
+- Another customer: `--personal` if your customer is one person, `--tenant` if it is a company.
+- Another member of the same team: add `--personal` to `--tenant`.
+- Nobody, because everybody reads the same: nothing, and give the client the permission to read (`grantTo` with `"client"`, only in `GET_ALL` and `GET_BY_ID`).
+
+**What `--personal` writes for you.** A person cannot reach the rows of another one by the id, a filter, the bulk routes or the body:
+
+- **The permissions.** The client has the five of the table, only for its own rows (`grantOwn: ["client"]`; see [the scope `own`](../modules/roles-and-permissions.md)), and the administrator has them for all.
+- **The owner of a row.** It is who creates it, whatever the body says, and it never changes (`.setOwnerField("user_id")` in the routes).
+- **The links.** A card can only point to a deck of the same person. The deck of somebody else gets the same answer as one that does not exist: `400`, `invalid_reference`. That is why a table that points to a personal one must be personal too.
+- **The privacy.** The rows are in the export of the account, and closing the account deletes them (`personalEntities` in the module; see [Privacy](../modules/privacy.md)).
+- **A test with two people**, inside the test the generator writes for the table.
+
+An extra endpoint has the permissions of its table too (another one: `grantTo` in the spec, or `--grant-to=admin`). Its rule is yours to write: when `viewer.scope` is `"own"`, read and change only the rows whose `user_id` is `viewer.userId`. The generator leaves that note in the service.
+
+#### Dates, and fields with a fixed set of values
+
+| You write | The person sees | What is kept |
+|---|---|---|
+| `born:date` | A day, without an hour | `2026-01-31`: a day of the calendar, the same one in every time zone |
+| `starts:datetime` | A day and an hour, in the time zone of the person | An instant |
+| `status:options=pending/paid/shipped` | A list to choose from. **The program decides** the values | The value itself |
+| `kind:list=PET_KIND` | A list to choose from. **Whoever runs the SaaS decides** the options, on the screen of the lists | The code of the option |
+
+`?` and `!` go before the `=`: `kind:list?=PET_KIND`. A `list` lives in the module `udc`: when it is off, the generator turns it on in every configuration file of the project and says so.
+
+**Which one do I choose?** Ask who changes the list, and what happens when it changes:
+
+- The code does something different for each value (a paid order is shipped): `options`. A new value needs new code anyway.
+- It only classifies, and tomorrow somebody wants another one (kinds of pet, reasons of a visit): `list`. Nobody needs a new version of the program. See [UDC](../modules/platform.md#udc-unit-dynamic-central).
+- Each company has its own (its categories, its branches): neither. It is a table with `--tenant`, and the field points to it (`--belongs-to`), so a company never sees the ones of another.
+
+A value that is not in the set answers `400` with `data.errors[]` (`invalid`, with what is allowed), and so does a day that does not exist (`2026-02-30`). The database refuses nothing by itself: the check is in the repository, so it also runs in the bulk routes. The contract carries `enum` or `x-list`, and the front end draws the right control from it.
+
+#### Values that are not repeated
+
+`!` after the type (`number:string!`) means **no two rows have the same value**. It does not mean "required": every field is required unless it has `?`.
+
+| The table | Two rows with the same value |
+|---|---|
+| Of the application (nothing) | Never |
+| `--tenant` | Never in the same company. Two companies can both have the invoice `A-1` |
+| `--personal` | Never for the same person |
+| `--personal --tenant` | Never for the same person in the same company |
+
+A deleted row gives its value back: who deletes the patient "Toby" can create another "Toby". A repeated value answers `409` with `data.errors[]` (`duplicate`) on that field, and never says that another company has it.
+
+**Which one do I choose?** Almost always `!`. When the value is an address that anybody can open (`myapp.com/p/summer-sale`), it has to be different in the whole application: write `"unique": "everywhere"` in a [spec](../modules/openapi-and-generator.md). Then a deleted row keeps its value, so an old link never opens the page of somebody else.
+
+`!` is refused in `options`, `list` and `boolean` (there would be one row for each value) and in `text` and `json` (too long; use `string`). For several columns together, use `indexes` in the spec: `{ "fields": ["branch", "number"], "unique": true }`.
+
+**How it works.** The table gets the column `scope_key`, which the database fills with the company or the person, and `NULL` when the row is deleted. The unique index is `(scope_key, number)`. The migration writes it with `uniquePerOwner(...)`, and you can use the same helper in a migration of yours.
 
 In PowerShell, `npm.ps1` swallows the first `--`; use `npm.cmd run tenshi -- ...` or the flags after `--` as shown.
 
@@ -221,6 +287,7 @@ The discarded alternative was feature flags (`AI.ENABLED`, `PAYMENTS.ENABLED`...
 | `test/e2e/HotReload.e2e.test.ts` | `A1 modules: one turned off answers 404 at once and works again when it is on; one that others need is never turned off`, and `turning on a module this process did not load at start needs a restart`. |
 | `test/unit/ModuleGenerator.test.ts` | `planModule` (`plans the twelve files in the folders of Tenshi`), `writeModule and registerModule` (`writes the files and keeps the ones that exist`, `registers the module in APP_MODULES once`). |
 | `test/e2e/ModuleGenerator.e2e.test.ts` | `every generated file compiles with the Tenshi of today`, `the migration runs again without harm`, `its routes are in the OpenAPI document...`. |
+| `test/e2e/PersonalGenerator.e2e.test.ts` | The tables of each person: `nobody reaches the rows of another person: by id, by a filter, by the body or through a deck`. |
 | `test/e2e/SpecGenerator.e2e.test.ts` | The multi-table spec with 1-N and N-N relations: it compiles, the migration runs twice and the generated tests pass. |
 | `test/unit/TenshiCli.test.ts` | How `npm run tenshi` delegates each command. |
 

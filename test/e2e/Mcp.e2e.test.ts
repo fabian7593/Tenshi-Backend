@@ -319,7 +319,8 @@ describeWithDb('e2e: Tenshi as an MCP server (single mode) and the allowlist of 
         expect(synced.body.data.remote_tools).toEqual([{ name: 'search', description: 'Searches', allowed: true, refused: null }]);
         expect(synced.body.data.missing).toEqual(['write']);
         expect(synced.body.data.server.tools).toEqual([
-            { name: 'search', approval: false, synced: true, description: 'Searches' }, { name: 'write', approval: true, synced: false, description: null },
+            // 3.2.6: "search" did not say its approval, so a person approves its calls too
+            { name: 'search', approval: true, synced: true, description: 'Searches' }, { name: 'write', approval: true, synced: false, description: null },
         ]);
         expect(fakeMcp.requests.every(item => item.headers['x-api-key'] === `key-${run}`)).toBe(true);
 

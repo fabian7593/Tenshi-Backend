@@ -175,12 +175,12 @@ Y un rol que la plataforma no marcó para organizaciones se rechaza: `403 "An or
 
 ```mermaid
 flowchart LR
-    T[JWT with org + org_role] --> M[StartMiddleware<br/>runWithTenant org]
-    M --> R[route -> controller -> service]
+    T[JWT con org + org_role] --> M[StartMiddleware<br/>runWithTenant org]
+    M --> R[ruta -> controller -> service]
     R --> G[GenericRepository]
-    G -->|tenant entity| F["adds WHERE tenant_id = org"]
-    G -->|no org in context| X[TenantRequiredError -> 403]
-    G -->|shared entity| P[no filter]
+    G -->|entidad de tenant| F["agrega WHERE tenant_id = org"]
+    G -->|sin org en el contexto| X[TenantRequiredError -> 403]
+    G -->|entidad compartida| P[sin filtro]
 ```
 
 **Modo.** `TENANCY.MODE` es una **clave que pide reinicio**: el proceso fija el modo cuando arranca (`fixTenancyModeAtStart`), así que una recarga en caliente no puede cambiarlo a medias. Un valor desconocido (un error de tipeo como `"mutli"`) se rechaza al arrancar en lugar de correr en silencio como `single`. `multi` también necesita `MODULES.organizations = true`.

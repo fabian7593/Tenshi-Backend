@@ -169,7 +169,7 @@ interface DbConfig {
 /** The simple lists of the module udc (table units_dynamic_central). */
 export interface UdcConfig {
     /**
-     * The types the application adds to the ones its modules declare (defineModule udcTypes): a
+     * The types the application adds to the ones its modules declare (defineModule udcLists or udcTypes): a
      * list row must have one of them, or no type. Read on every request.
      */
     TYPES: string[];
@@ -505,6 +505,14 @@ export interface SchedulesConfig {
     HISTORY_DAYS: number;
     /** "Run now" of one person */
     RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
+}
+
+/** The people who left their email on the landing page (module leads). */
+export interface LeadsConfig {
+    /** The days a contact stays after it was left (0: always). It is the data of somebody who is not a user: do not keep it forever */
+    KEEP_DAYS: number;
+    /** The forms one visitor may send in a window, on top of SERVER.RATE_LIMIT */
+    RATE_LIMIT: RouteLimitConfig;
 }
 
 /**
@@ -1263,14 +1271,20 @@ export interface AIGuardrailsConfig {
     ENABLED: boolean;
     /** LLM01: instructions that try to override the system prompt in what a user writes */
     PROMPT_INJECTION: { ENABLED: boolean; MODE: GuardrailMode };
-    /** LLM01 (indirect) and LLM09: tool results and retrieved chunks go fenced as data, never as instructions */
-    UNTRUSTED_CONTENT: { ENABLED: boolean };
+    /**
+     * LLM01 (indirect) and LLM09: tool results and retrieved chunks go fenced as data, never as instructions. AUTO_APPROVAL (3.2.6,
+     * false): whether an approval hook of the app may still decide after the model read text somebody else wrote
+     */
+    UNTRUSTED_CONTENT: { ENABLED: boolean; AUTO_APPROVAL: boolean };
     /** LLM02: secrets (keys, tokens, card numbers) removed from what is sent and answered; PII also removes e-mails and phones */
     SENSITIVE_DATA: { ENABLED: boolean; INPUT: boolean; OUTPUT: boolean; PII: boolean };
     /** LLM10: images to other hosts (a way to send data out) and javascript:/data: links removed from the answers */
     OUTPUT_HANDLING: { ENABLED: boolean; ALLOWED_LINK_HOSTS: string[] };
-    /** LLM03: the permission of each tool, and the most calls of one tool in one loop */
-    TOOL_POLICY: { ENABLED: boolean; MAX_CALLS_PER_TOOL: number };
+    /**
+     * LLM03: the permission of each tool, and the most calls of one tool in one loop. ASK_BEFORE_SENDING (3.2.6, true): a person
+     * approves what goes to another service once the model read both text from outside and data of the app
+     */
+    TOOL_POLICY: { ENABLED: boolean; MAX_CALLS_PER_TOOL: number; ASK_BEFORE_SENDING: boolean };
     /** LLM08: an answer that repeats MIN_WORDS words in a row of the system prompt is replaced */
     SYSTEM_PROMPT_LEAK: { ENABLED: boolean; MIN_WORDS: number };
     /** LLM06: max_tokens lowered to AI.LIMITS.MAX_OUTPUT_TOKENS and at most AI.LIMITS.MAX_MESSAGES messages */
@@ -1595,6 +1609,7 @@ export interface AppConfig {
     REPORTS: ReportsConfig;
     SCHEDULES: SchedulesConfig;
     CUSTOMER_CHAT: CustomerChatConfig;
+    LEADS: LeadsConfig;
     /**
      * The modules that are on: { "payments": true, "ai": false } (see tenshi/modules). A module it does
      * not name uses its default. The single place that turns a module on or off.
@@ -1807,8 +1822,12 @@ const OAUTH_PROVIDER_ENV = /^TENSHI_OAUTH_([A-Z0-9_]+?)_(CLIENT_ID|CLIENT_SECRET
  */
 const PAYMENT_PROVIDER_ENV = /^TENSHI_PAYMENTS_([A-Z0-9]+)_(SECRET_KEY|PUBLISHABLE_KEY|WEBHOOK_SECRET|CLIENT_ID|CLIENT_SECRET|WEBHOOK_ID|API_USER|API_PASSWORD|API_KEY)$/;
 
-export function applyEnvOverrides(config: any, env: NodeJS.ProcessEnv = process.env): string[] {
+/** What the installer writes in .env where a value is still missing. It is never a value: a provider with it is one without its key. */
+export const ENV_PLACEHOLDER = "CHANGE_ME";
+
+export function applyEnvOverrides(config: any, environment: NodeJS.ProcessEnv = process.env): string[] {
     const applied: string[] = [];
+    const env = Object.fromEntries(Object.entries(environment).filter(([, value]) => value !== ENV_PLACEHOLDER)) as NodeJS.ProcessEnv;
 
     for (const [envName, dottedPath, type] of ENV_OVERRIDES) {
         const raw = env[envName];
@@ -2073,6 +2092,7 @@ export function normalizeConfig(config: any): AppConfig {
     config.REPORTS = normalizeReportsConfig(config.REPORTS);
     config.SCHEDULES = normalizeSchedulesConfig(config.SCHEDULES);
     config.CUSTOMER_CHAT = normalizeCustomerChatConfig(config.CUSTOMER_CHAT);
+    config.LEADS = normalizeLeadsConfig(config.LEADS);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, BILLING_ROUTES_WITHOUT_JWT);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, BILLING_ROUTES_WITHOUT_API_KEY);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, FILE_ROUTES_WITHOUT_JWT);
@@ -2083,6 +2103,7 @@ export function normalizeConfig(config: any): AppConfig {
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, MCP_ROUTES_WITHOUT_API_KEY);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, CUSTOMER_CHAT_ROUTES_WITHOUT_JWT);
     addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, CUSTOMER_CHAT_ROUTES_WITHOUT_API_KEY);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, LEAD_ROUTES_WITHOUT_JWT);
 
     // Optional features
     config.VECTOR = {
@@ -2450,7 +2471,7 @@ export function normalizeGuardrailsConfig(raw: unknown): AIGuardrailsConfig {
     return {
         ENABLED: flag(guardrails.ENABLED, true),
         PROMPT_INJECTION: { ENABLED: on("PROMPT_INJECTION"), MODE: mode(section("PROMPT_INJECTION").MODE) },
-        UNTRUSTED_CONTENT: { ENABLED: on("UNTRUSTED_CONTENT") },
+        UNTRUSTED_CONTENT: { ENABLED: on("UNTRUSTED_CONTENT"), AUTO_APPROVAL: flag(section("UNTRUSTED_CONTENT").AUTO_APPROVAL, false) },
         SENSITIVE_DATA: {
             ENABLED: on("SENSITIVE_DATA"),
             INPUT: flag(section("SENSITIVE_DATA").INPUT, true),
@@ -2461,7 +2482,11 @@ export function normalizeGuardrailsConfig(raw: unknown): AIGuardrailsConfig {
             ENABLED: on("OUTPUT_HANDLING"),
             ALLOWED_LINK_HOSTS: textList(section("OUTPUT_HANDLING").ALLOWED_LINK_HOSTS, []).map(host => host.toLowerCase()),
         },
-        TOOL_POLICY: { ENABLED: on("TOOL_POLICY"), MAX_CALLS_PER_TOOL: Math.floor(positiveNumber(section("TOOL_POLICY").MAX_CALLS_PER_TOOL, 5)) },
+        TOOL_POLICY: {
+            ENABLED: on("TOOL_POLICY"),
+            MAX_CALLS_PER_TOOL: Math.floor(positiveNumber(section("TOOL_POLICY").MAX_CALLS_PER_TOOL, 5)),
+            ASK_BEFORE_SENDING: flag(section("TOOL_POLICY").ASK_BEFORE_SENDING, true),
+        },
         SYSTEM_PROMPT_LEAK: { ENABLED: on("SYSTEM_PROMPT_LEAK"), MIN_WORDS: Math.max(4, Math.floor(positiveNumber(section("SYSTEM_PROMPT_LEAK").MIN_WORDS, 12))) },
         CONSUMPTION: { ENABLED: on("CONSUMPTION") },
     };
@@ -2967,6 +2992,18 @@ export function normalizeCustomerChatConfig(raw: unknown): CustomerChatConfig {
             VISITOR: routeLimit(rateLimit.VISITOR, 10, 60),
             ADDRESS: routeLimit(rateLimit.ADDRESS, 30, 60),
         },
+    };
+}
+
+/** The form of the landing page: who fills it has no account. It keeps the API key, because the server of the front end is who sends it. */
+export const LEAD_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(["/leads"]);
+
+/** LEADS with every key filled: the contacts stay a year, 5 forms per visitor every 10 minutes. */
+export function normalizeLeadsConfig(raw: unknown): LeadsConfig {
+    const leads = objectOrEmpty(raw);
+    return {
+        KEEP_DAYS: Math.floor(nonNegativeNumber(leads.KEEP_DAYS, 365)),
+        RATE_LIMIT: routeLimit(leads.RATE_LIMIT, 5, 600),
     };
 }
 

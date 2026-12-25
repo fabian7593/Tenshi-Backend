@@ -197,7 +197,7 @@ curl -X POST http://localhost:3000/mcp/servers \
 |---|---|
 | `name` | Lowercase letters, digits, `_`, at most 20. **Never changes.** The model sees the tools as `docs__search`, `docs__create_page`. |
 | `has_credentials` | `true`. The secret itself is **never** returned. |
-| `tools[].approval` | `true` = a person approves every call of that tool first. |
+| `tools[].approval` | `true` (the default since 3.2.6) = a person approves every call of that tool first. `false` lets it run alone, except when it would take out data of the app after the model read a text from outside ([why](guardrails.md#an-attack-in-a-language-nobody-foresaw)). |
 | `tools[].synced` | Whether the last sync checked this tool. Agents are offered only synced tools. |
 
 **B2. The admin syncs.** Tenshi connects to the server, reads `tools/list` and keeps the **checked** definitions of the allowed tools.

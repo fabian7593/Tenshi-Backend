@@ -1,4 +1,6 @@
 import { config } from "@TenshiJS/index";
+import { FieldError, fieldError } from "@TenshiJS/errors/FieldErrors";
+import { translationsChange } from "@TenshiJS/i18n/Translations";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 
@@ -7,7 +9,7 @@ export const UDC_METADATA_MAX_BYTES = 10_000;
 
 /**
  * The types a UDC row may have now: the ones the modules that are on declare (defineModule
- * udcTypes) and UDC.TYPES of the configuration (read on every call: no restart needed).
+ * udcLists or udcTypes) and UDC.TYPES of the configuration (read on every call: no restart needed).
  */
 export function allowedUdcTypes(): string[] {
     return [...new Set([...moduleRegistry.udcTypes(), ...(config.UDC?.TYPES ?? [])])].sort();
@@ -42,4 +44,23 @@ export function udcBodyProblem(body: any): string | null {
         if (problem !== null) return problem;
     }
     return null;
+}
+
+/** The texts of an option that have a version per language, and how long each one may be. */
+export const UDC_TEXTS = { name: 100, description: 400 };
+
+/**
+ * The fields of a body (one row, or a list of rows) that are wrong: an empty or long name, a translation the SaaS does not have.
+ * The translations are left as they are stored: only the languages and the texts that were sent.
+ */
+export function udcFieldErrors(body: any): FieldError[] {
+    const rows = Array.isArray(body) ? body : [body];
+    return rows.flatMap(row => {
+        if (row === null || typeof row !== "object") return [];
+        const errors: FieldError[] = [];
+        if (row.name !== undefined && (typeof row.name !== "string" || row.name.trim() === "")) errors.push(fieldError("name", "required"));
+        else if (typeof row.name === "string" && row.name.trim().length > UDC_TEXTS.name) errors.push(fieldError("name", "too_long", { max: UDC_TEXTS.name }));
+        if (row.position !== undefined && !Number.isInteger(row.position)) errors.push(fieldError("position", "invalid"));
+        return [...errors, ...translationsChange(row.translations, UDC_TEXTS).errors];
+    });
 }

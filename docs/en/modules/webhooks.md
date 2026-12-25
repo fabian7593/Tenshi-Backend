@@ -208,7 +208,7 @@ sequenceDiagram
     Q->>J: run (retry with backoff on failure)
     J->>J: decrypt secret, check URL, sign body
     J->>R: POST (timeout, no redirects, SSRF-safe connect)
-    R-->>J: 2xx = succeeded; anything else = fail
+    R-->>J: 2xx = succeeded, anything else = fail
     J->>J: record attempt (status, code, duration)
 ```
 
@@ -401,4 +401,4 @@ npx jest test/e2e/Webhooks.e2e.test.ts --runInBand
 Read `a ping is signed with the secret of the endpoint; the receiver verifies it`: the test starts a small HTTP receiver, creates an endpoint, pings it, runs the queue and verifies the header with `verifyWebhookSignature`.
 
 ---
-**Previous:** [The chat for the customers of your customer](customer-chat.md) · **Next:** [Uploads (tus), files and imports](uploads.md) · **Index:** [Documentation index](../README.md)
+**Previous:** [The contacts of the landing page](leads.md) · **Next:** [Uploads (tus), files and imports](uploads.md) · **Index:** [Documentation index](../README.md)

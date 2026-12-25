@@ -3,6 +3,7 @@
 */
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
 import { UnitDynamicCentral } from '@TenshiJS/builtin/udc';
+import { editableTranslations } from "@TenshiJS/i18n/Translations";
 
 export default  class UdcDTO implements IAdapterFromBody{
     req: Request;
@@ -22,6 +23,8 @@ export default  class UdcDTO implements IAdapterFromBody{
         entity.value2 = this.req.body.value2;
         entity.country_iso_code = this.req.body.country_iso_code;
         entity.metadata = this.req.body.metadata;
+        entity.translations = this.req.body.translations;
+        entity.position = this.req.body.position;
 
         if (isCreating) {
             entity.created_date = new Date();
@@ -53,6 +56,8 @@ export default  class UdcDTO implements IAdapterFromBody{
             value2: entity.value2,
             country_iso_code: entity.country_iso_code,
             metadata: entity.metadata ?? null,
+            translations: editableTranslations(entity),
+            position: entity.position,
             created_date: entity.created_date,
             updated_date: entity.updated_date,
             user_id: entity.user_id,

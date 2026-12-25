@@ -24,6 +24,7 @@ export const MODULE_TESTS: Readonly<Record<string, readonly [string, string, Reg
     embeddings: ['unit/Embeddings.test.ts', 'e2e/Embeddings.e2e.test.ts', /embedding/i],
     health: ['unit/GracefulShutdown.test.ts', 'e2e/Shutdown.e2e.test.ts', /shutdown|ready|health/i],
     jobs: ['unit/QueueBasics.test.ts', 'integration/JobQueue.test.ts', /job|queue/i],
+    leads: ['unit/Leads.test.ts', 'e2e/Leads.e2e.test.ts', /lead/i],
     log: ['unit/BarridoModules.test.ts', 'integration/UserAndLogs.test.ts', /log/i],
     mcp: ['unit/McpModuleParts.test.ts', 'e2e/Mcp.e2e.test.ts', /mcp/i],
     notification: ['unit/NotificationUtils.test.ts', 'e2e/ModulesReview.e2e.test.ts', /notification/i],

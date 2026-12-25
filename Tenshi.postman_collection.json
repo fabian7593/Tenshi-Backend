@@ -9270,6 +9270,205 @@
       ]
     },
     {
+      "name": "leads",
+      "description": "The contacts of the landing page: who asked for a demo or joined the waiting list",
+      "item": [
+        {
+          "name": "Leave an email on the landing page",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/leads",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "leads"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"kind\": \"demo\",\n    \"email\": \"maria@example.com\",\n    \"name\": \"Maria Rojas\",\n    \"company\": \"Corner Bakery\",\n    \"message\": \"We have 3 shops. Can we see it on Thursday?\",\n    \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Public: it needs the API key and no account. It answers the same when that email was already there, so nobody finds out who asked. website is a field people do not see: with something in it nothing is kept. 429 after LEADS.RATE_LIMIT."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete a contact for good",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/leads/delete",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "leads",
+                "delete"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The row goes, with everything about the person: use it when somebody asks you to forget them."
+          },
+          "response": []
+        },
+        {
+          "name": "Say where a contact is, or write a note",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/leads/edit",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "leads",
+                "edit"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"status\": \"contacted\",\n    \"notes\": \"Demo on Thursday at 10\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "What the person wrote never changes. The audit keeps which fields changed, not the notes."
+          },
+          "response": []
+        },
+        {
+          "name": "The contacts of the landing page",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/leads/get_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "leads",
+                "get_all"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The newest first. q searches the email, the name and the company."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "logs",
       "description": "The logs of the backend and of the requests",
       "item": [
@@ -17426,7 +17625,7 @@
       "description": "Simple lists (reasons, categories, regions)",
       "item": [
         {
-          "name": "Create a new value of a list",
+          "name": "Add an option to a list",
           "request": {
             "method": "POST",
             "header": [
@@ -17453,13 +17652,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\": \"<code>\",\n    \"name\": \"<name>\",\n    \"value1\": \"<value1>\",\n    \"type\": \"<type>\",\n    \"father_code\": \"<father_code>\",\n    \"description\": \"<description>\",\n    \"value2\": \"<value2>\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"metadata\": null\n}",
+              "raw": "{\n    \"type\": \"PET_KIND\",\n    \"name\": \"Dog\",\n    \"translations\": {\n        \"es\": {\n            \"name\": \"Perro\"\n        }\n    }\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Without code (what a screen sends), one is made from the type and the name, and an option that was removed with that name comes back."
           },
           "response": []
         },
@@ -17491,7 +17691,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "[\n    {\n        \"code\": \"<code>\",\n        \"name\": \"<name>\",\n        \"value1\": \"<value1>\",\n        \"type\": \"<type>\",\n        \"father_code\": \"<father_code>\",\n        \"description\": \"<description>\",\n        \"value2\": \"<value2>\",\n        \"country_iso_code\": \"<country_iso_code>\",\n        \"metadata\": null\n    }\n]",
+              "raw": "[\n    {\n        \"code\": \"<code>\",\n        \"name\": \"<name>\",\n        \"type\": \"<type>\",\n        \"father_code\": \"<father_code>\",\n        \"description\": \"<description>\",\n        \"value1\": \"<value1>\",\n        \"value2\": \"<value2>\",\n        \"country_iso_code\": \"<country_iso_code>\",\n        \"metadata\": null,\n        \"translations\": null,\n        \"position\": 0\n    }\n]",
               "options": {
                 "raw": {
                   "language": "json"
@@ -17608,7 +17808,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\": \"<code>\",\n    \"name\": \"<name>\",\n    \"value1\": \"<value1>\",\n    \"type\": \"<type>\",\n    \"father_code\": \"<father_code>\",\n    \"description\": \"<description>\",\n    \"value2\": \"<value2>\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"metadata\": null\n}",
+              "raw": "{\n    \"code\": \"<code>\",\n    \"name\": \"<name>\",\n    \"type\": \"<type>\",\n    \"father_code\": \"<father_code>\",\n    \"description\": \"<description>\",\n    \"value1\": \"<value1>\",\n    \"value2\": \"<value2>\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"metadata\": null,\n    \"translations\": null,\n    \"position\": 0\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -17646,7 +17846,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "[\n    {\n        \"code\": \"<code>\",\n        \"name\": \"<name>\",\n        \"value1\": \"<value1>\",\n        \"type\": \"<type>\",\n        \"father_code\": \"<father_code>\",\n        \"description\": \"<description>\",\n        \"value2\": \"<value2>\",\n        \"country_iso_code\": \"<country_iso_code>\",\n        \"metadata\": null\n    }\n]",
+              "raw": "[\n    {\n        \"code\": \"<code>\",\n        \"name\": \"<name>\",\n        \"type\": \"<type>\",\n        \"father_code\": \"<father_code>\",\n        \"description\": \"<description>\",\n        \"value1\": \"<value1>\",\n        \"value2\": \"<value2>\",\n        \"country_iso_code\": \"<country_iso_code>\",\n        \"metadata\": null,\n        \"translations\": null,\n        \"position\": 0\n    }\n]",
               "options": {
                 "raw": {
                   "language": "json"
@@ -17684,7 +17884,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\": \"<code>\",\n    \"name\": \"<name>\",\n    \"value1\": \"<value1>\",\n    \"type\": \"<type>\",\n    \"father_code\": \"<father_code>\",\n    \"description\": \"<description>\",\n    \"value2\": \"<value2>\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"metadata\": null,\n    \"ids\": [\n        \"<ids>\"\n    ]\n}",
+              "raw": "{\n    \"code\": \"<code>\",\n    \"name\": \"<name>\",\n    \"type\": \"<type>\",\n    \"father_code\": \"<father_code>\",\n    \"description\": \"<description>\",\n    \"value1\": \"<value1>\",\n    \"value2\": \"<value2>\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"metadata\": null,\n    \"translations\": null,\n    \"position\": 0,\n    \"ids\": [\n        \"<ids>\"\n    ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -17786,6 +17986,110 @@
                   "disabled": true
                 }
               ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Every list of options, the ones a form uses first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/udc/lists",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "udc",
+                "lists"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The options of a list, for the form that has it (any session)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/udc/options",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "udc",
+                "options"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Only a list that a field uses (x-list in the contract); another one answers 404. An option with is_active false was removed: a form does not offer it, and a row that has it still shows its name."
+          },
+          "response": []
+        },
+        {
+          "name": "Put the options of a list in order",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/udc/order",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "udc",
+                "order"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"type\": \"PET_KIND\",\n    \"ids\": [\n        2,\n        1,\n        3\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []

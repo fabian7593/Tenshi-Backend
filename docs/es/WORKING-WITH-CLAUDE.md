@@ -54,7 +54,7 @@ Nueve skills viven en `.claude/skills/` (qué pregunta cada una y en qué orden 
 
 | Skill | Úsala cuando | Qué hace |
 |-------|-------------|--------------|
-| `tenshi-new` | todavía no tienes nada | Pregunta qué vendes, el nombre y si quieres la web de Tenshi (recomendado) o solo el backend. Revisa tu computadora, descarga la última versión publicada de cada uno, los instala y sigue con `tenshi-advisor` y `tenshi-init`. Viene con el [plugin](SKILLS.md#instala-el-plugin). |
+| `tenshi-new` | todavía no tienes nada | Pregunta qué vendes, el nombre y si quieres la web de Tenshi (recomendado) o solo el backend, y si quieres una página de inicio. Revisa tu computadora, descarga la última versión publicada de cada uno, los instala y sigue con `tenshi-advisor` y `tenshi-init`. Viene con el [plugin](SKILLS.md#instala-el-plugin). |
 | `tenshi-init` | empiezas un proyecto en un clon | Te entrevista un tema a la vez (proyecto, base de datos, módulos, tenancy, pagos, IA, caché, archivos, correo, primer administrador). Escribe un `answers.json` **sin secretos**, hace una vista previa con `--dry-run`, ejecuta `npm run tenshi init`, te dice a **ti** que llenes los secretos en `.env`, y luego ejecuta `npm run setup` y llama a las cinco de abajo. |
 | `tenshi-saas-shape` | decides quién inicia sesión y quién paga | Recomienda un modelo con un producto real de ejemplo (Slack, GoHighLevel...) y escribe sus interruptores con `npm run tenshi config set`. |
 | `tenshi-billing-setup` | pones planes, precios, una prueba, cupones o créditos | Propone una tabla, escribe `plans.json` y lo aplica con `npm run tenshi plans apply`. |

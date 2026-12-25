@@ -93,6 +93,8 @@ export interface Capabilities {
     sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
     /** The module email is on: the emails of news, with their one-click unsubscribe and the switch of the profile */
     news_emails: boolean;
+    /** 2.2: the landing page may ask for an email (a demo, a waiting list): the module leads is on */
+    leads: boolean;
     /** The active languages (PREFERENCES.LANGUAGES), the default first: the emails, notices and receipts, and what the language picker of the web offers */
     languages: string[];
     /** What a front end needs to build the screens of the notifications (no secret, no user data) */
@@ -164,6 +166,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
         required_consents: config.PRIVACY.REQUIRED_CONSENTS.map(item => ({ type: item.type, version: item.version })),
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
         news_emails: isModuleActive("email"),
+        leads: isModuleActive("leads"),
         languages: activeLanguages(),
         notifications: {
             types: [...config.NOTIFICATIONS.TYPES],

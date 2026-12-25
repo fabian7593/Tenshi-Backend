@@ -1,4 +1,4 @@
-import { detectInjection } from "@TenshiJS/ai/guardrails/UntrustedContent";
+import { claimsApproval, detectInjection } from "@TenshiJS/ai/guardrails/UntrustedContent";
 import { findSensitive } from "@TenshiJS/ai/guardrails/SensitiveData";
 import { CompanyRules, findStop, foldText, hasWord } from "@TenshiJS/builtin/ai/utils/CompanyRules";
 
@@ -46,7 +46,7 @@ const HEALTH_WORDS = new RegExp([
 
 /**
  * Why [text] must never be kept, or null: secrets and personal data (also e-mails and phones), passwords, identity numbers and
- * health ("sensitive"); an order to forget its instructions ("instructions": it would go with every question after it); a blocked word, a
+ * health ("sensitive"); an order to forget its instructions, or to act without asking ("instructions": it would go with every question after it); a blocked word, a
  * competitor or a forbidden topic of the company ([rules], "rules").
  */
 export function memoryRefusal(text: string, rules: CompanyRules | null): "sensitive" | "instructions" | "rules" | null {
@@ -55,7 +55,7 @@ export function memoryRefusal(text: string, rules: CompanyRules | null): "sensit
     // [REDACTED:card]: the guardrail sensitive_data already removed something from the answer of the model
     if (findSensitive(value, { pii: true }).length > 0 || REDACTED.test(value)) return "sensitive";
     if (PASSWORD_WORDS.test(folded) || IDENTITY_WORDS.test(folded) || IDENTITY_NUMBER.test(value) || HEALTH_WORDS.test(folded)) return "sensitive";
-    if (detectInjection(value).length > 0) return "instructions";
+    if (detectInjection(value).length > 0 || claimsApproval(value)) return "instructions";
     if (rules === null) return null;
     if (findStop(rules, value, "question") !== null) return "rules";
     if (rules.forbiddenTopics.some(topic => hasWord(value, topic.name))) return "rules";

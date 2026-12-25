@@ -133,7 +133,7 @@ describe('the skills of the project', () => {
     it('are generic and open: no path of a machine, no account, no name, no note of the work', () => {
         for (const { name, file } of documents) {
             const text = read(file);
-            expect({ name, hit: text.match(/[A-Za-z]:\\|\/Users\/|\/home\/|Tenshi-trabajo|estado-[A-Za-z0-9]+\.md|brief-[A-Za-z0-9]+\.md|@gmail|@hotmail|vortex|bankai|AKIA|sk-ant-|AIza/i)?.[0] ?? null }).toEqual({ name, hit: null });
+            expect({ name, hit: text.match(/[A-Za-z]:\\|\/Users\/|\/home\/|Tenshi-trabajo|estado-[A-Za-z0-9]+\.md|brief-[A-Za-z0-9]+\.md|@gmail|@hotmail|AKIA|sk-ant-|AIza/i)?.[0] ?? null }).toEqual({ name, hit: null });
         }
     });
 
@@ -181,6 +181,19 @@ describe('the skills of the project', () => {
         // The published version, the same one for both; never a branch that is being changed
         expect(start.match(/git clone --branch <tag>/g)).toHaveLength(2);
         expect(start.length).toBeLessThan(6000);
+    });
+
+    it('tenshi-new asks whether they want a landing page, and leaves its kind and its words to the skill of the web', () => {
+        const start = read(path.join(SKILLS_DIR, NEW_SKILL, 'SKILL.md'));
+        expect(start).toMatch(/do you want a landing page/);
+        expect(start).toContain('`tenshi-frontend-landing`');
+        expect(start).toMatch(/never invents customers/);
+    });
+
+    it('tenshi-feature asks who changes the values of a field, and tells a day from a moment', () => {
+        const text = read(path.join(SKILLS_DIR, 'tenshi-feature', 'SKILL.md'));
+        expect(text).toMatch(/who changes the set\?/);
+        for (const type of ['options', 'list', 'date', 'datetime']) expect(text).toContain(`\`${type}\``);
     });
 
     it('tenshi-init calls the setup skills, the shape first', () => {

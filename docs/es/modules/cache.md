@@ -137,17 +137,17 @@ La respuesta es `304` con el mismo `ETag`, `Cache-Control: private, max-age=30` 
 
 ```mermaid
 sequenceDiagram
-    participant A as Request A
-    participant B as Request B
+    participant A as Petición A
+    participant B as Petición B
     participant S as CacheStore.wrap
-    participant L as Loader (database)
+    participant L as Loader (base de datos)
     A->>S: wrap("all")
-    S->>L: run loader
+    S->>L: ejecuta el loader
     B->>S: wrap("all")
-    Note over S: same key, loader running: B waits (coalesced)
-    L-->>S: rows
-    S-->>A: rows (stored with ttl and tags)
-    S-->>B: the same rows
+    Note over S: misma llave, loader corriendo: B espera (coalesced)
+    L-->>S: filas
+    S-->>A: filas (guardadas con ttl y etiquetas)
+    S-->>B: las mismas filas
 ```
 
 **Tags.** Cada entrada puede llevar tags; `invalidateTag("udc")` borra en una sola llamada todas las entradas con ese tag.

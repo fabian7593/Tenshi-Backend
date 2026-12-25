@@ -1,12 +1,13 @@
 // tenshi/entity/UnitDynamicCentral.ts
 import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
 import type { EntityApiDocs } from "tenshi/openapi/EntitySchema";
+import type { Translations } from "tenshi/i18n/Translations";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * A row of a simple list of the application (module udc): reasons, categories, regions...
  * Its type says which list it belongs to: one of the types the modules declare (defineModule
- * udcTypes) or UDC.TYPES of the configuration (checked when it is created or edited).
+ * udcLists or udcTypes) or UDC.TYPES of the configuration (checked when it is created or edited).
  */
 @Entity("units_dynamic_central")
 export class UnitDynamicCentral {
@@ -19,8 +20,17 @@ export class UnitDynamicCentral {
   @Column({ type: "varchar", length: 100, unique: true })
   code: string;
 
+  /** The original name; the one of who reads in a language without a translation */
   @Column({ type: "varchar", length: 100 })
   name: string;
+
+  /** The name in other languages (tenshi/i18n/Translations.ts); null = only the original */
+  @Column({ type: "json", nullable: true })
+  translations: Translations | null;
+
+  /** The order in which a form shows the options of a list */
+  @Column({ type: "int", default: 0 })
+  position: number;
 
   /** The list of the row ("REFUND_REASON", "CATEGORY"...), or null */
   @Column({ type: "varchar", length: 100, nullable: true, default: null })

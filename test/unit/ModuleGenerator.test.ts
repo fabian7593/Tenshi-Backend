@@ -6,6 +6,7 @@ import {
     CRUD_ACTIONS, IMPORTS_ANCHOR, MODULES_ANCHOR, moduleSpec, parseFields, planModule, registerModule, roleModuleOf, tableOf, writeModule,
 } from '../../automation/ModuleGenerator';
 import { generateModule, parseCommand, USAGE } from '../../automation/GenerateCommand';
+import { scopeKeyExpression } from '@TenshiJS/persistance/MigrationHelpers';
 
 /*
     The module generator (automation/ModuleGenerator.ts) and its command (automation/Tenshi.ts): what it
@@ -36,6 +37,21 @@ describe('parseFields', () => {
         expect(() => parseFields('tenant_id:string')).toThrow('written by the generator');
         expect(() => parseFields('a:string,a:int')).toThrow('written twice');
         expect(() => parseFields('on:boolean?')).toThrow('cannot be optional');
+    });
+
+    it('reads the values of an options field and the list of a list field after "="', () => {
+        expect(parseFields('status:options=pending/in_progress/paid,kind:list?=PET_KIND,starts_at:datetime')).toEqual([
+            { name: 'status', type: 'options', nullable: false, unique: false, options: ['pending', 'in_progress', 'paid'] },
+            { name: 'kind', type: 'list', nullable: true, unique: false, list: 'PET_KIND' },
+            { name: 'starts_at', type: 'datetime', nullable: false, unique: false },
+        ]);
+        expect(() => parseFields('status:options')).toThrow('needs from 2 to 50 values');
+        expect(() => parseFields('status:options=paid')).toThrow('needs from 2 to 50 values');
+        expect(() => parseFields('status:options=Paid/no')).toThrow('has the value "Paid"');
+        expect(() => parseFields('status:options=paid/paid')).toThrow('the same value twice');
+        expect(() => parseFields('kind:list')).toThrow('needs the type of its list');
+        expect(() => parseFields('kind:list=pet')).toThrow('needs the type of its list');
+        expect(() => parseFields('title:string=10')).toThrow('only options and list have something after the type');
     });
 });
 
@@ -76,7 +92,8 @@ describe('planModule', () => {
 
     it('writes the entity and an idempotent migration from the fields', () => {
         expect(text('entity')).toContain('@Entity("orders")');
-        expect(text('entity')).toContain('@Column({ type: "varchar", length: 255, unique: true })\n  title: string;');
+        expect(text('entity')).toContain('@Column({ type: "varchar", length: 255 })\n  title: string;');
+        expect(text('entity')).toContain('@Index("UQ_orders_title", ["scope_key", "title"], { unique: true })');
         expect(text('entity')).toContain('@Column({ type: "double" })\n  price: number;');
         expect(text('entity')).toContain('@Column({ type: "text", nullable: true, default: null })\n  notes: string | null;');
         expect(text('entity')).not.toContain('tenant_id');
@@ -86,7 +103,7 @@ describe('planModule', () => {
         expect(migration).toContain('"`title` varchar(255) NOT NULL, "');
         expect(migration).toContain('"`notes` text NULL, "');
         expect(migration).toContain("`active` tinyint NOT NULL DEFAULT '0'");
-        expect(migration).toContain('UNIQUE INDEX `UQ_orders_title` (`title`)');
+        expect(migration).toContain('await uniquePerOwner(queryRunner, "orders", "app", "UQ_orders_title", ["title"]);');
         expect(migration).not.toContain('tenant');
         expect(migration).toContain('DROP TABLE IF EXISTS `orders`');
     });
@@ -149,6 +166,30 @@ describe('planModule', () => {
         expect(text('module', tenant)).toContain('grantTo: ["admin", "owner"]');
     });
 
+    it('--personal: a client has the five permissions for its own rows, and the routes say whose a row is', () => {
+        const personal = planModule(moduleSpec('Habit', { personal: true, fields: 'title:string' }), { imports: 'alias', migrationId: 1 });
+        expect(text('module', personal)).toContain('personalEntities: [Habit],');
+        expect(text('module', personal).match(/grantTo: \["admin"\], grantOwn: \["client"\]/g)).toHaveLength(5);
+        expect(text('entity', personal)).toContain('@Index("IDX_habits_user", ["user_id"])');
+        expect(text('entity', personal)).toContain('The person the row belongs to');
+        expect(text('migration', personal)).toContain('INDEX `IDX_habits_user` (`user_id`)');
+        // Every route that checks a role says it too: one without it would refuse (or show) the rows of everybody
+        const routes = text('routes', personal);
+        expect(routes.match(/\.isValidateRole\(/g)!.length).toBeGreaterThan(4);
+        expect(routes.match(/\.setOwnerField\("user_id"\)/g)).toHaveLength(routes.match(/\.isValidateRole\(/g)!.length);
+        expect(text('e2eTest', personal)).toContain('each person has their own rows');
+        // Without it nothing of this is written
+        const shared = planModule(moduleSpec('Habit', { fields: 'title:string' }), { imports: 'alias', migrationId: 1 });
+        for (const id of ['module', 'routes', 'entity', 'migration', 'e2eTest']) expect(text(id, shared)).not.toMatch(/personalEntities|grantOwn|setOwnerField|IDX_habits_user|their own rows/);
+    });
+
+    it('--personal with --tenant: each member has their own rows, and the owner of the company has all of them', () => {
+        const both = planModule(moduleSpec('Habit', { personal: true, tenant: true, fields: 'title:string' }), { imports: 'alias', migrationId: 1 });
+        expect(text('module', both)).toContain('grantTo: ["admin", "owner"], grantOwn: ["client"]');
+        expect(text('module', both)).toContain('tenantEntities: [{ entity: Habit, ownedBy: { userColumn: "user_id" } }],');
+        expect(text('module', both)).toContain('personalEntities: [Habit],');
+    });
+
     it('relative imports (a temporary folder) point to the files and to the support folder of the repository', () => {
         const relative = planModule(moduleSpec('Order'), { imports: 'relative', migrationId: 1, supportDir: '../../test/support' }, 'inline');
         expect(text('controller', relative)).toContain('from "../../../entity/Order"');
@@ -163,6 +204,29 @@ describe('planModule', () => {
         expect(text('e2eTest', defaults)).toContain('from "../support/testEnv"');
     });
 
+    it('a unique value is unique inside whoever the row belongs to: the entity and the migration say the same', () => {
+        for (const [options, owner, key] of [
+            [{}, 'app', "''"], [{ tenant: true }, 'organization', "coalesce(`tenant_id`,'')"], [{ personal: true }, 'person', "coalesce(`user_id`,'')"],
+            [{ tenant: true, personal: true }, 'organization_person', "concat(coalesce(`tenant_id`,''),':',coalesce(`user_id`,''))"],
+        ] as const) {
+            const files = planModule(moduleSpec('Invoice', { ...options, fields: 'number:string!,total:number' }), { imports: 'alias', migrationId: 1 });
+            expect(text('entity', files)).toContain(`asExpression: "if(\`is_deleted\`,null,${key})", insert: false, update: false, select: false })\n  scope_key: string | null;`);
+            expect(text('migration', files)).toContain(`await uniquePerOwner(queryRunner, "invoices", "${owner}", "UQ_invoices_number", ["number"]);`);
+            expect(text('integrationTest', files)).toContain('it("number is not repeated, and a deleted row gives it back"');
+            expect(scopeKeyExpression(owner)).toBe(`if(\`is_deleted\`,null,${key})`);
+        }
+        // Nothing unique: no column, no helper, no test
+        const plain = planModule(moduleSpec('Note', { tenant: true, fields: 'body:text' }), { imports: 'alias', migrationId: 1 });
+        for (const file of ['entity', 'migration', 'integrationTest']) expect(text(file, plain)).not.toMatch(/scope_key|uniquePerOwner|gives it back/);
+    });
+
+    it('a state, a list, a yes or no and a long text cannot be unique: "!" is not "required"', () => {
+        for (const field of ['status:options!=new/old', 'kind:list!=PET_KIND', 'active:boolean!']) {
+            expect(() => parseFields(field)).toThrow('there would be only one row with each value. A field is already required unless it has "?".');
+        }
+        for (const field of ['body:text!', 'extra:json!']) expect(() => parseFields(field)).toThrow('is too long for a unique index, use string');
+    });
+
     it('uses Date.now() for the id of the migration unless it is given, and a field without text for the edit test', () => {
         const before = Date.now();
         const files = planModule(moduleSpec('Counter', { fields: 'total:int!' }));
@@ -171,11 +235,26 @@ describe('planModule', () => {
         expect(text('integrationTest', files)).toContain('it("updates a row (it has no text field to change');
         expect(text('e2eTest', files)).toContain('.send({});');
         // Every field type has a value in the tests
-        const every = planModule(moduleSpec('Everything', { fields: 'a:string,b:text,c:int,d:number,e:boolean,f:date,g:json' }), { imports: 'alias', migrationId: 2 });
-        expect(text('unitTest', every)).toContain('c: 11, d: 11.5, e: true, f: "2026-01-31T12:00:00.000Z", g: { "key": "value" }');
+        const every = planModule(moduleSpec('Everything', { fields: 'a:string,b:text,c:int,d:number,e:boolean,f:date,g:json,h:datetime,i:options=new/old,j:list=PET_KIND' }), { imports: 'alias', migrationId: 2 });
+        expect(text('unitTest', every)).toContain('c: 11, d: 11.5, e: true, f: "2026-01-31", g: { "key": "value" }, h: "2026-01-31T12:00:00.000Z", i: "new", j: `PET_KIND-${"unit"}`');
         expect(text('migration', every)).toContain('`g` json NOT NULL');
         expect(text('migration', every)).toContain('`d` double NOT NULL');
-        expect(text('migration', every)).toContain('`f` datetime NOT NULL');
+        expect(text('migration', every)).toContain('`f` date NOT NULL');
+        expect(text('migration', every)).toContain('`h` datetime NOT NULL');
+        expect(text('migration', every)).toContain('`i` varchar(60) NOT NULL');
+        expect(text('migration', every)).toContain('`j` varchar(100) NOT NULL');
+        // The fixed values are a constant the rules of the service can use; the entity says what each field accepts
+        expect(text('entity', every)).toContain('export const EVERYTHING_I = ["new", "old"] as const;');
+        expect(text('entity', every)).toContain('static readonly choices: EntityChoices = { i: EVERYTHING_I, j: udcList("PET_KIND") };');
+        expect(text('entity', every)).toContain('  f: string;');
+        expect(text('entity', every)).toContain('  h: Date;');
+        expect(text('entity', every)).toContain('  i: typeof EVERYTHING_I[number];');
+        expect(text('routes', every)).toContain('"f":"day","h":"date","i":"eq","j":"eq"');
+        expect(text('module', every)).toContain('dependsOn: ["udc"],');
+        expect(text('module', every)).toContain('{ type: "PET_KIND" },');
+        // Its tests add an option to the list, and remove it
+        expect(text('e2eTest', every)).toContain('.save([{ type: "PET_KIND", code: `PET_KIND-${RUN}`, name: "test" }]);');
+        expect(text('integrationTest', every)).toContain('.delete({ code: In([`PET_KIND-${run}`]) });');
         expect(text('entity', every)).toContain('g: any;');
     });
 });
@@ -242,6 +321,12 @@ describe('the command', () => {
         expect(parseCommand(['generate', 'module', 'Order'], {})).toEqual({ kind: 'module', name: 'Order', tenant: false, folder: null, fields: null, ...common });
         expect(parseCommand(['generate', 'module', 'Order', '--tenant', '--folder=shop', '--fields=a:string,b:int?', '--no-contract', '--no-tests', '--dry-run'], {}))
             .toEqual({ kind: 'module', name: 'Order', tenant: true, folder: 'shop', fields: 'a:string,b:int?', dryRun: true, contract: false, tests: false });
+    });
+
+    it('reads --personal of a module and of an entity', () => {
+        expect(parseCommand(['generate', 'module', 'Habit', '--personal'], {})).toMatchObject({ kind: 'module', name: 'Habit', tenant: false, personal: true });
+        expect(parseCommand(['generate', 'entity', 'habit', 'Entry', '--personal', '--belongs-to=Habit'], {})).toMatchObject({ kind: 'entity', personal: true, belongsTo: ['Habit'] });
+        expect(parseCommand(['generate', 'module', 'Habit'], { npm_config_personal: 'true' })).toMatchObject({ personal: true });
     });
 
     it('also reads the flags npm keeps for itself (npm_config_*)', () => {

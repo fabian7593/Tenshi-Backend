@@ -1,6 +1,7 @@
 import { And, Between, Brackets, Equal, FindOperator, FindOptionsOrder, FindOptionsWhere, LessThanOrEqual, Like, MoreThanOrEqual, SelectQueryBuilder } from "typeorm";
 import { assertIdentifier } from "tenshi/persistance/MigrationHelpers";
 import { debuggingMessage } from "tenshi/utils/logsUtils";
+import { isDay } from "tenshi/entity/FieldValues";
 
 /*
     The convention of the lists (Tenshi 2.1): every get_all answers the same query parameters, next to page and size.
@@ -24,8 +25,11 @@ import { debuggingMessage } from "tenshi/utils/logsUtils";
     pasting what the client sent. The answer keeps the shape of 2.0: the "pagination" block already has the total.
 */
 
-/** How a filter compares: text or number equality, true / false, or a date range (?col_from=, ?col_to=). */
-export type ListFilterKind = "eq" | "number" | "bool" | "date";
+/**
+ * How a filter compares: text or number equality, true / false, or a range (?col_from=, ?col_to=) of instants ("date") or of days
+ * without a time ("day", a DATE column: it is compared as it is written, so no time zone moves it).
+ */
+export type ListFilterKind = "eq" | "number" | "bool" | "date" | "day";
 
 /** A table a list may read columns of (a LEFT JOIN, many rows to one: the joined column must be unique). */
 export interface ListJoin {
@@ -116,7 +120,7 @@ export function defineListSpec(spec: ListSpec): ListSpec {
         if (RESERVED.has(column) || RESERVED.has(`${column}_from`) || RESERVED.has(`${column}_to`)) {
             throw new Error(`The filter ${column} uses a name of the convention of the lists (sort, order, q, page, size, id)`);
         }
-        if (!["eq", "number", "bool", "date"].includes(kind)) throw new Error(`The filter ${column} has an unknown kind`);
+        if (!["eq", "number", "bool", "date", "day"].includes(kind)) throw new Error(`The filter ${column} has an unknown kind`);
     }
     return Object.freeze({ ...spec });
 }
@@ -164,11 +168,11 @@ export function parseListQuery(query: Record<string, unknown> | undefined, spec:
     }
 
     for (const [column, kind] of Object.entries(spec.filters ?? {})) {
-        if (kind === "date") {
+        if (kind === "date" || kind === "day") {
             for (const [suffix, op, endOfDay] of [["_from", "gte", false], ["_to", "lte", true]] as const) {
                 const raw = textOf(source[`${column}${suffix}`]);
                 if (raw === null) continue;
-                const date = dateOf(raw, endOfDay);
+                const date = kind === "day" ? (isDay(raw) ? raw : null) : dateOf(raw, endOfDay);
                 if (date === null) result.warnings.push(`invalid ${column}${suffix} ignored`);
                 else result.conditions.push({ column, op, value: date });
             }
@@ -238,19 +242,19 @@ function bothConditions(first: Record<string, any>, second: Record<string, any>)
  */
 export function listWhere(base: FindOptionsWhere<any> | FindOptionsWhere<any>[] | undefined, list: ListQuery): FindOptionsWhere<any> | FindOptionsWhere<any>[] | undefined {
     // Per column: its equality, or its range (both ends in one Between)
-    const byColumn = new Map<string, { eq?: ListCondition["value"]; gte?: Date; lte?: Date }>();
+    const byColumn = new Map<string, { eq?: ListCondition["value"]; gte?: Date | string; lte?: Date | string }>();
     for (const condition of list.conditions) {
         const entry = byColumn.get(condition.column) ?? {};
         if (condition.op === "eq") entry.eq = condition.value;
-        else if (condition.op === "gte") entry.gte = condition.value as Date;
-        else entry.lte = condition.value as Date;
+        else if (condition.op === "gte") entry.gte = condition.value as Date | string;
+        else entry.lte = condition.value as Date | string;
         byColumn.set(condition.column, entry);
     }
     const filters: Record<string, any> = {};
     for (const [column, entry] of byColumn) {
         if (entry.eq !== undefined) filters[column] = entry.eq;
         else if (entry.gte !== undefined && entry.lte !== undefined) filters[column] = Between(entry.gte, entry.lte);
-        else filters[column] = entry.gte !== undefined ? MoreThanOrEqual(entry.gte) : LessThanOrEqual(entry.lte as Date);
+        else filters[column] = entry.gte !== undefined ? MoreThanOrEqual(entry.gte) : LessThanOrEqual(entry.lte as Date | string);
     }
     const bases: FindOptionsWhere<any>[] = base === undefined ? [{}] : (Array.isArray(base) ? (base.length > 0 ? base : [{}]) : [base]);
     const searches: Array<Record<string, any>> = list.q === null ? [{}] : list.search.map(column => ({ [column]: Like(likePattern(list.q as string)) }));
@@ -370,7 +374,7 @@ export function listRows<T extends Record<string, any>>(rows: T[], list: ListQue
             const value = row[condition.column];
             if (condition.op === "eq") return value === condition.value || String(value) === String(condition.value);
             const time = new Date(value).getTime();
-            const limit = (condition.value as Date).getTime();
+            const limit = new Date(condition.value as Date | string).getTime();
             return Number.isFinite(time) && (condition.op === "gte" ? time >= limit : time <= limit);
         });
     });
@@ -422,7 +426,10 @@ export function listQueryParameters(spec: ListSpec): Record<string, Record<strin
         parameters.q = { type: "string", maxLength: MAX_TEXT, description: `Text searched in: ${(spec.search ?? []).join(", ")}` };
     }
     for (const [column, kind] of Object.entries(spec.filters ?? {})) {
-        if (kind === "date") {
+        if (kind === "day") {
+            parameters[`${column}_from`] = { type: "string", format: "date", description: `${column} from this day (included)` };
+            parameters[`${column}_to`] = { type: "string", format: "date", description: `${column} up to this day (included)` };
+        } else if (kind === "date") {
             parameters[`${column}_from`] = { type: "string", format: "date-time", description: `${column} from this date (included)` };
             parameters[`${column}_to`] = { type: "string", format: "date-time", description: `${column} up to this date (included)` };
         } else {

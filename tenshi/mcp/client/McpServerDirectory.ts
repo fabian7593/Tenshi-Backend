@@ -48,7 +48,7 @@ export const MCP_AUTH_TYPES: ReadonlyArray<string> = Object.freeze(["none", "bea
 /** One allowed tool of a server. */
 export interface AllowedTool {
     name: string;
-    /** A person approves every call first */
+    /** A person approves every call first (3.2.6: unless it says false) */
     approval: boolean;
 }
 
@@ -66,7 +66,7 @@ function parseList<T>(text: string | null | undefined): T[] {
 export function allowedToolsOf(server: Pick<McpServer, "tools">): AllowedTool[] {
     return parseList<any>(server.tools)
         .filter(item => item && typeof item.name === "string")
-        .map(item => ({ name: item.name, approval: item.approval === true }));
+        .map(item => ({ name: item.name, approval: item.approval !== false }));
 }
 
 /** One tool a server offered at its last sync (phase 4): refused says why it cannot be allowed (null: it can). */
@@ -275,6 +275,8 @@ export async function externalMcpTools(servers: string[], send?: McpSend): Promi
                     parameters: definition.input_schema,
                 },
                 sideEffects: allowed.approval,
+                outside: true,
+                sends: true,
                 permission: MCP_TOOLS_PERMISSION,
                 execute: (args, context) => callExternalTool(server.name, definition.name, args, context, send),
             });

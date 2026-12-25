@@ -284,10 +284,10 @@ Un proceso de Node usa un solo núcleo de CPU. Para usarlos todos, y para recarg
 
 ```mermaid
 flowchart TD
-    A["npm run start:cluster"] --> B{"TENSHI_CLUSTER_MODE=native?"}
-    B -- yes --> N["native Node cluster"]
-    B -- no --> C{"pm2 found in the PATH?"}
-    C -- yes --> P["pm2 with ecosystem.config.js"]
+    A["npm run start:cluster"] --> B{"¿TENSHI_CLUSTER_MODE=native?"}
+    B -- sí --> N["clúster nativo de Node"]
+    B -- no --> C{"¿pm2 está en el PATH?"}
+    C -- sí --> P["pm2 con ecosystem.config.js"]
     C -- no --> N
 ```
 
@@ -549,4 +549,4 @@ Antes del primer despliegue:
 5. Fuerza la guardia de arranque: ejecuta `NODE_ENV=production npm start` con solo el `tenshi-config.json` que está en git y lee el error. Lista las claves, no los valores.
 
 ---
-**Anterior:** [Configuración](CONFIGURATION.md) · **Siguiente:** [Pruebas](TESTING.md) · **Índice:** [Índice de la documentación](README.md)
+**Anterior:** [Configuración](CONFIGURATION.md) · **Siguiente:** [Seguridad](SECURITY.md) · **Índice:** [Índice de la documentación](README.md)

@@ -101,7 +101,7 @@ describe('migration files', () => {
             .toEqual(['Payments1795478400820', 'PaymentIdempotency1795478401100', 'PaymentPrices1795478401505', 'Receipts1795478403740', 'RevenueIndexes1795478403790',
                 'ReceiptLanguage1795478404410', 'PaymentSeats1795478404510', 'PaymentMethods1795478404580']);
         expect(loadMigrationClasses(coreModuleMigrationsDir('udc')).map(m => m.name))
-            .toEqual(['UnitDynamicCentral1795478400130', 'UdcTypesAndMetadata1795478401200']);
+            .toEqual(['UnitDynamicCentral1795478400130', 'UdcTypesAndMetadata1795478401200', 'UdcTranslationsAndOrder1797600000200']);
         expect(loadMigrationClasses(VECTOR_SAMPLE_MIGRATIONS_DIR).map(m => m.name)).toEqual(['SemanticNotesSample1795478400300']);
         expect(loadMigrationClasses(CORE_VECTOR_MIGRATIONS_DIR).map(m => m.name)).toEqual(['AiChunks1795478400500']);
         for (const name of [...core, ...app]) {

@@ -1,6 +1,7 @@
 import { getMetadataArgsStorage } from "typeorm";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 import type { JsonSchema } from "tenshi/openapi/RouteRegistry";
+import { choicesOf, FieldChoices } from "tenshi/entity/FieldValues";
 
 /*
     JSON Schema of an entity, read from its TypeORM columns (the decorators, no database needed).
@@ -86,6 +87,15 @@ function withDoc(schema: JsonSchema, doc: FieldApiDoc | undefined): JsonSchema {
     };
 }
 
+/**
+ * [schema] with the values the field accepts (the `choices` of its entity): "enum" for a fixed list, and "x-list" with the type
+ * for a list of the UDC, whose options a web asks for with GET /udc/options?type=.
+ */
+function withChoices(schema: JsonSchema, choices: FieldChoices | undefined): JsonSchema {
+    if (choices === undefined) return schema;
+    return "list" in choices ? { ...schema, "x-list": choices.list } : { ...schema, enum: [...choices] };
+}
+
 const INTEGER_TYPES =new Set(["int", "integer", "tinyint", "smallint", "mediumint", "bigint", "int2", "int4", "int8"]);
 const NUMBER_TYPES = new Set(["float", "double", "decimal", "real", "numeric", "double precision"]);
 const TEXT_TYPES = new Set(["varchar", "char", "text", "tinytext", "mediumtext", "longtext", "uuid", "string", "character varying", "nvarchar"]);
@@ -155,6 +165,7 @@ function relationsOf(owner: Function): Map<string, string> {
 export function fieldsOf(entity: Function): Map<string, FieldInfo> {
     const fields = new Map<string, FieldInfo>();
     const docs = apiDocsOf(entity);
+    const choices = choicesOf(entity);
     const storage = getMetadataArgsStorage();
     const generated = new Set(storage.generations.filter(item => chainOf(entity).includes(item.target as Function)).map(item => item.propertyName));
     for (const owner of chainOf(entity).reverse()) {
@@ -167,7 +178,7 @@ export function fieldsOf(entity: Function): Map<string, FieldInfo> {
             // "boolean | null" reaches here as Object: the transformer says it is a boolean
             const own = options.transformer === booleanTinyint ? { type: "boolean" } : typeSchema(options.type, designType, options.length);
             const relation = relations.get(options.name ?? column.propertyName);
-            const base = withDoc(relation === undefined ? own : { ...own, "x-relation": relation }, docs?.fields[column.propertyName]);
+            const base = withDoc(withChoices(relation === undefined ? own : { ...own, "x-relation": relation }, choices[column.propertyName]), docs?.fields[column.propertyName]);
             fields.set(column.propertyName, {
                 schema: nullable ? orNull(base) : base,
                 required: !nullable && options.default === undefined && !generated.has(column.propertyName)

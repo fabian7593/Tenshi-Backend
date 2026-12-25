@@ -23,6 +23,38 @@ function fakeManager(answer: (sql: string) => unknown) {
     return { manager, queries };
 }
 
+describe('the permissions a role gets only for its own rows (grantOwn)', () => {
+    const roles = [{ code: 'A', system_key: 'admin' as const }, { code: 'C', system_key: 'client' as const }, { code: 'O', system_key: 'owner' as const }];
+    const habit: CatalogEntry = { ...entry('habit.update', 'organization', ['admin']), scoped: true, grantOwn: ['client'] };
+    const grantsOf = (item: CatalogEntry, mode: 'single' | 'multi') => plannedGrants(roles, [item], new Set(['A', 'C', 'O']), new Set([item.key]), mode);
+
+    it('the admin gets every row, the client its own; the owner what the client gets, unless the module gives it everything', () => {
+        expect(grantsOf(habit, 'single')).toEqual([['A', 'habit.update', 'all'], ['C', 'habit.update', 'own'], ['O', 'habit.update', 'own']]);
+        expect(grantsOf({ ...habit, grantTo: ['admin', 'owner'] }, 'multi')).toEqual([['A', 'habit.update', 'all'], ['C', 'habit.update', 'own'], ['O', 'habit.update', 'all']]);
+        // In both lists: every row
+        expect(grantsOf({ ...habit, grantTo: ['client'] }, 'single')).toEqual([['C', 'habit.update', 'all'], ['O', 'habit.update', 'all']]);
+    });
+
+    it('the catalog keeps it, and the catalog of a module without it does not change', () => {
+        const catalog = permissionCatalog([
+            { module: 'HABIT', actions: ['UPDATE'], grantTo: ['admin'], grantOwn: ['client'], declaredBy: 'habit' },
+            { key: 'habit.export', grantTo: ['admin'], declaredBy: 'habit' },
+        ]);
+        expect(catalog.find(item => item.key === 'habit.update')).toMatchObject({ scoped: true, grantTo: ['admin'], grantOwn: ['client'] });
+        expect(catalog.find(item => item.key === 'habit.export')).not.toHaveProperty('grantOwn');
+    });
+
+    it('defineModule refuses a role it does not know and a permission that cannot be given for the own rows', () => {
+        const declare = (permission: object) => () => defineModule({ name: 'probe', version: '1', description: 'x', permissions: [permission as any] });
+        expect(declare({ module: 'A', actions: ['GET_ALL'], grantOwn: ['super_admin'] })).toThrow(/grantOwn lists only/);
+        expect(declare({ module: 'A', actions: ['GET_ALL'], grantOwn: 'client' })).toThrow(/grantOwn lists only/);
+        expect(declare({ module: 'A', actions: ['GET_ALL'], grantOwn: ['client'], scoped: false })).toThrow(/must be scoped/);
+        expect(declare({ key: 'a.read', grantOwn: ['client'] })).toThrow(/must be scoped/);
+        expect(declare({ key: 'a.read', grantOwn: ['client'], scoped: true })).not.toThrow();
+        expect(() => defineModule({ name: 'probe', version: '1', description: 'x', personalEntities: [undefined as any] })).toThrow(/personalEntities/);
+    });
+});
+
 describe('the scope of a permission', () => {
     it('says what it says; else organization when its module has tenant entities; else platform', () => {
         expect(permissionAreaOf({ scope: 'platform', tenant: true })).toBe('platform');

@@ -178,17 +178,17 @@ Con el módulo `oauth` activo y un proveedor encendido (`OAUTH.PROVIDERS.GOOGLE.
 
 ```mermaid
 sequenceDiagram
-    participant B as Browser (front end)
+    participant B as Navegador (front end)
     participant T as Tenshi
-    participant P as Provider (Google...)
-    B->>T: GET /auth/oauth/google/start?client_state=VALUE
-    T-->>B: 302 to the provider (state, nonce, PKCE challenge)
-    B->>P: the person logs in and accepts
-    P-->>B: 302 to /auth/oauth/google/callback?code&state
+    participant P as Proveedor (Google...)
+    B->>T: GET /auth/oauth/google/start?client_state=VALOR
+    T-->>B: 302 al proveedor (state, nonce, desafío PKCE)
+    B->>P: la persona inicia sesión y acepta
+    P-->>B: 302 a /auth/oauth/google/callback?code&state
     B->>T: GET /callback
-    T->>P: exchange code + PKCE verifier + client secret
-    P-->>T: id_token (signed)
-    T-->>B: 302 to OAUTH.FRONTEND_REDIRECT_URL?code=ONE-TIME
+    T->>P: intercambia el código + verificador PKCE + secreto del cliente
+    P-->>T: id_token (firmado)
+    T-->>B: 302 a OAUTH.FRONTEND_REDIRECT_URL?code=UN-SOLO-USO
     B->>T: POST /auth/oauth/exchange { code, client_state }
     T-->>B: access_token + refresh_token
 ```
@@ -518,14 +518,14 @@ Las dos cosas son práctica habitual de los SaaS: guardar qué versión de los t
 
 ```mermaid
 flowchart TD
-    A[POST /auth/login] --> B{account locked?}
-    B -- yes --> L[401 account locked, header Retry-After]
-    B -- no --> C{password right and account active?}
-    C -- no --> F[count a failure, 401 same text]
-    C -- yes --> D{2FA on, or required by the role?}
-    D -- yes --> E[challenge: two_factor_required]
-    D -- no --> G[issueSession: open user_sessions row, sign the two JWTs]
-    G --> H[event user.logged_in, audit]
+    A[POST /auth/login] --> B{¿cuenta bloqueada?}
+    B -- sí --> L[401 cuenta bloqueada, encabezado Retry-After]
+    B -- no --> C{¿contraseña correcta y cuenta activa?}
+    C -- no --> F[cuenta un fallo, 401 con el mismo texto]
+    C -- sí --> D{¿2FA activado, o exigido por el rol?}
+    D -- sí --> E[desafío: two_factor_required]
+    D -- no --> G[issueSession: abre la fila de user_sessions, firma los dos JWT]
+    G --> H[evento user.logged_in, auditoría]
 ```
 
 - `AccountLock` cuenta las contraseñas incorrectas. Después de `SERVER.FAIL_LOGIN_MAX_NUMBER` (3 en el archivo de ejemplo) la cuenta se bloquea `SERVER.FAIL_LOGIN_LOCK_MINUTES` (15) minutos. Un código de 2FA incorrecto cuenta igual.

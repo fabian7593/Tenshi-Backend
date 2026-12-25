@@ -18,6 +18,8 @@ const COMMON: DatasetField[] = [
         choices: [
             { value: "chat", label: "Chat" }, { value: "agent", label: "Agents" }, { value: "run", label: "Agent runs" }, { value: "rag", label: "Files" },
             { value: "search", label: "Search" }, { value: "form", label: "Forms" }, { value: "report", label: "Reports" }, { value: "eval", label: "Tests" },
+            { value: "eval-judge", label: "Marks of the tests" }, { value: "customer_chat", label: "Chat with your customers" }, { value: "structured", label: "Tasks" },
+            { value: "embed", label: "Search by meaning" }, { value: "embeddings", label: "Preparing the search" },
         ],
     },
     {

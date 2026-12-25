@@ -1,8 +1,8 @@
 import fs from 'fs';
 import {
     CRUD_ACTIONS, EndpointSpec, FIELD_TYPES, FeatureSpec, FieldSpec, FieldType, HTTP_METHODS, HttpMethod, IndexSpec, ModuleSpec,
-    ON_DELETE_ACTIONS, OnDelete, PermissionSpec, RESERVED_ENDPOINT_NAMES, RESERVED_FIELDS, BridgeSpec, foreignKeyName, indexName,
-    parseFields, pascalOf, plural, snakeOf, tableOf,
+    LIST_TYPE, ListSpec, NamesSpec, ON_DELETE_ACTIONS, OnDelete, PermissionSpec, RESERVED_ENDPOINT_NAMES, RESERVED_FIELDS, BridgeSpec, fieldDetail,
+    foreignKeyName, indexName, listProblem, listsOf, optionsProblem, parseFields, pascalOf, plural, snakeOf, tableOf, uniqueProblem,
 } from './ModuleGenerator';
 import { LabelsSpec, PermissionTextsSpec } from './PermissionTexts';
 import { SUPPORTED_LANGUAGES } from '../tenshi/i18n/Languages';
@@ -16,9 +16,12 @@ import { SUPPORTED_LANGUAGES } from '../tenshi/i18n/Languages';
       "name": "Tasks",                            optional: the name of its files (TasksModule.ts); default: the module in PascalCase
       "description": "A list of tasks",
       "tenant": false,                            the tables belong to an organization (multi-tenant); a table can say it too
+      "personal": false,                          each row belongs to the person who creates it: a client only reaches its own; a table can say it too
       "tables": [
         { "name": "TaskList", "fields": [ { "name": "title", "type": "string", "required": true, "unique": false, "index": false },
-                                          "notes:text?" ],
+                                          "notes:text?",
+                                          { "name": "status", "type": "options", "options": ["pending", "paid"] },     fixed values, part of the code
+                                          { "name": "kind", "type": "list", "list": "TASK_KIND" } ],                   a list the platform edits on a screen
           "indexes": [ { "fields": ["title"], "unique": true } ],
           "labels": { "en": "task lists", "es": "listas de tareas" } }          optional: its plural noun by language, for the names of its permissions
       ],
@@ -32,7 +35,9 @@ import { SUPPORTED_LANGUAGES } from '../tenshi/i18n/Languages';
       ],
       "permissions": [ { "key": "task.approve", "description": "...", "grantTo": ["admin"],
                          "texts": { "es": { "name": "Aprobar tareas", "description": "..." } } } ],     optional, also in an endpoint
-      "auditedActions": ["task.reopened"]
+      "auditedActions": ["task.reopened"],
+      "lists": [ { "type": "TASK_KIND", "names": { "en": "Kinds of task", "es": "Tipos de tarea" },              optional: its name for people and
+                   "items": ["Call", { "en": "Visit", "es": "Visita" }] } ]                                      the options it starts with
     }
 
     The JSON Schema of this file is automation/specs/tenshi-spec.schema.json (editors and LLMs). Every mistake
@@ -49,9 +54,10 @@ export class SpecError extends Error {
 
 /** The keys each object of the spec accepts (the JSON Schema file lists the same ones). */
 export const SPEC_KEYS = {
-    spec: ['$schema', 'module', 'name', 'description', 'tenant', 'tables', 'relations', 'endpoints', 'permissions', 'auditedActions'],
-    table: ['name', 'description', 'tenant', 'fields', 'indexes', 'labels'],
-    field: ['name', 'type', 'required', 'unique', 'index'],
+    spec: ['$schema', 'module', 'name', 'description', 'tenant', 'personal', 'tables', 'relations', 'endpoints', 'permissions', 'auditedActions', 'lists'],
+    table: ['name', 'description', 'tenant', 'personal', 'fields', 'indexes', 'labels'],
+    field: ['name', 'type', 'required', 'unique', 'index', 'options', 'list'],
+    list: ['type', 'names', 'items'],
     index: ['fields', 'unique'],
     oneToMany: ['type', 'parent', 'child', 'field', 'required', 'onDelete'],
     manyToMany: ['type', 'left', 'right', 'table', 'name', 'onDelete'],
@@ -141,6 +147,30 @@ class Reader {
 const FIELD_NAME = /^[a-z][a-z0-9_]{0,40}$/;
 const ENTITY_NAME = /^[A-Z][A-Za-z0-9]{0,40}$/;
 
+/** What an options or a list field has besides its type, or null when it is wrong (the problem is reported). */
+function readDetail(reader: Reader, object: Raw, type: FieldType, where: string): Pick<FieldSpec, 'options' | 'list'> | null {
+    const wrong = [['options', optionsProblem], ['list', listProblem]] as const;
+    let valid = true;
+    for (const [key, problemOf] of wrong) {
+        const problem = type === key ? problemOf(object[key]) : object[key] === undefined ? null : `is only for a field of the type ${key}`;
+        if (problem === null) continue;
+        reader.problem(`${where}.${key}`, problem);
+        valid = false;
+    }
+    if (!valid) return null;
+    return type === 'options' ? { options: [...object.options] } : type === 'list' ? { list: object.list } : {};
+}
+
+/** "unique": true (inside each organization or person), "everywhere" (in the whole application) or false. */
+function readUnique(reader: Reader, value: unknown, where: string): { unique: boolean; everywhere?: true } {
+    if (value === 'everywhere') return { unique: true, everywhere: true };
+    if (value !== undefined && typeof value !== 'boolean') {
+        reader.problem(where, 'must be true, false or "everywhere"');
+        return { unique: false };
+    }
+    return { unique: value === true };
+}
+
 /** A field of a table: an object, or the text "name:type" with "?" optional and "!" unique. */
 function readField(reader: Reader, value: unknown, where: string): FieldSpec | null {
     if (typeof value === 'string') {
@@ -159,9 +189,10 @@ function readField(reader: Reader, value: unknown, where: string): FieldSpec | n
     const type = reader.oneOf<FieldType>(object.type, `${where}.type`, FIELD_TYPES, 'string');
     if (object.type === undefined) reader.problem(`${where}.type`, `is missing (use one of ${list(FIELD_TYPES)})`);
     const required = reader.bool(object.required, `${where}.required`, true);
-    const unique = reader.bool(object.unique, `${where}.unique`, false);
+    const unique = readUnique(reader, object.unique, `${where}.unique`);
     const index = reader.bool(object.index, `${where}.index`, false);
-    if (name === null) return null;
+    const detail = readDetail(reader, object, type, where);
+    if (name === null || detail === null) return null;
     if (RESERVED_FIELDS.includes(name)) {
         reader.problem(`${where}.name`, `"${name}" is written by the generator: use another name`);
         return null;
@@ -169,7 +200,9 @@ function readField(reader: Reader, value: unknown, where: string): FieldSpec | n
     if (type === 'boolean' && object.required === false) {
         reader.problem(`${where}.required`, `"${name}" is a boolean: it is always true or false, it cannot be optional`);
     }
-    return { name, type, nullable: !required && type !== 'boolean', unique, ...(index ? { index: true } : {}) };
+    const notUnique = unique.unique ? uniqueProblem(name, type) : null;
+    if (notUnique !== null) reader.problem(`${where}.unique`, notUnique);
+    return { name, type, nullable: !required && type !== 'boolean', ...unique, ...(index ? { index: true } : {}), ...detail };
 }
 
 /** The fields of an endpoint: { "note": "string?" } or ["note:string?"]. Any name is allowed (the response has "id"). */
@@ -184,13 +217,17 @@ function readLooseFields(reader: Reader, value: unknown, where: string): FieldSp
     const fields: FieldSpec[] = [];
     entries.forEach(([name, type], index) => {
         const here = Array.isArray(value) ? `${where}[${index}]` : name === '' ? where : `${where}.${name}`;
-        const match = typeof type === 'string' ? /^([a-z]+)(\?)?$/.exec(type) : null;
+        const match = typeof type === 'string' ? /^([a-z]+)(\?)?(?:=(.*))?$/.exec(type) : null;
         if (!FIELD_NAME.test(name) || !match || !(FIELD_TYPES as readonly string[]).includes(match[1])) {
             reader.problem(here, `must be a field name with its type: ${list(FIELD_TYPES)} ("?" after the type = optional), like { "note": "string?" }`);
         } else if (fields.some(field => field.name === name)) {
             reader.problem(here, `"${name}" is written twice`);
         } else {
-            fields.push({ name, type: match[1] as FieldType, nullable: match[2] === '?', unique: false });
+            try {
+                fields.push({ name, type: match[1] as FieldType, nullable: match[2] === '?', unique: false, ...fieldDetail(name, match[1] as FieldType, match[3]) });
+            } catch (error) {
+                reader.problem(here, (error as Error).message);
+            }
         }
     });
     return fields;
@@ -200,13 +237,13 @@ function readIndex(reader: Reader, value: unknown, where: string): IndexSpec | n
     const object = reader.object(value, where, SPEC_KEYS.index);
     if (object === null) return null;
     const fields = reader.array(object.fields, `${where}.fields`, true);
-    const unique = reader.bool(object.unique, `${where}.unique`, false);
+    const unique = readUnique(reader, object.unique, `${where}.unique`);
     if (fields === null) return null;
     if (fields.length === 0 || fields.some(field => typeof field !== 'string')) {
         reader.problem(`${where}.fields`, 'must list the names of the columns of the index');
         return null;
     }
-    return { fields, unique };
+    return { fields, ...unique };
 }
 
 /** "labels" of a table: its plural noun in the languages the spec gives. */
@@ -240,11 +277,12 @@ function readTexts(reader: Reader, value: unknown, where: string): PermissionTex
 
 const hasKeys = (value: object): boolean => Object.keys(value).length > 0;
 
-function readTable(reader: Reader, value: unknown, where: string, moduleTenant: boolean, folder: string): ModuleSpec | null {
+function readTable(reader: Reader, value: unknown, where: string, moduleTenant: boolean, modulePersonal: boolean, folder: string): ModuleSpec | null {
     const object = reader.object(value, where, SPEC_KEYS.table);
     if (object === null) return null;
     const name = reader.text(object.name, `${where}.name`, ENTITY_NAME, 'the class of the entity in PascalCase (Task, ProductCategory)');
     const tenant = reader.bool(object.tenant, `${where}.tenant`, moduleTenant);
+    const personal = reader.bool(object.personal, `${where}.personal`, modulePersonal);
     const fieldItems = reader.array(object.fields, `${where}.fields`, true) ?? [];
     const fields: FieldSpec[] = [];
     fieldItems.forEach((item, index) => {
@@ -256,7 +294,7 @@ function readTable(reader: Reader, value: unknown, where: string, moduleTenant: 
     const indexItems = reader.array(object.indexes, `${where}.indexes`, false) ?? [];
     const indexes = indexItems.map((item, index) => readIndex(reader, item, `${where}.indexes[${index}]`)).filter((item): item is IndexSpec => item !== null);
     const labels = readLabels(reader, object.labels, `${where}.labels`);
-    return name === null ? null : { name, folder, tenant, fields, ...(indexes.length > 0 ? { indexes } : {}), ...(hasKeys(labels) ? { labels } : {}) };
+    return name === null ? null : { name, folder, tenant, ...(personal ? { personal: true } : {}), fields, ...(indexes.length > 0 ? { indexes } : {}), ...(hasKeys(labels) ? { labels } : {}) };
 }
 
 function readEndpoint(reader: Reader, value: unknown, where: string, tables: ModuleSpec[]): { table: ModuleSpec; endpoint: EndpointSpec } | null {
@@ -274,7 +312,9 @@ function readEndpoint(reader: Reader, value: unknown, where: string, tables: Mod
     if (action !== null && (CRUD_ACTIONS as readonly string[]).includes(action)) reader.problem(`${where}.action`, `"${action}" is an action of the CRUD of the table`);
     const description = typeof object.description === 'string' ? object.description : '';
     if (object.description !== undefined && typeof object.description !== 'string') reader.problem(`${where}.description`, 'must be a text');
-    const grantTo = reader.roles(object.grantTo, `${where}.grantTo`, table?.tenant ? ['admin', 'owner'] : ['admin']);
+    // Like the CRUD of its table: who reaches the rows reaches what is done with them
+    const grantTo = reader.roles(object.grantTo, `${where}.grantTo`,
+        [...(table?.tenant ? ['admin', 'owner'] as const : ['admin'] as const), ...(table?.personal ? ['client'] as const : [])]);
     const audited = reader.bool(object.audited, `${where}.audited`, false);
     const body = readLooseFields(reader, object.body, `${where}.body`);
     const response = readLooseFields(reader, object.response, `${where}.response`);
@@ -302,6 +342,44 @@ function readPermission(reader: Reader, value: unknown, where: string): Permissi
         return null;
     }
     return module === null || actions === null ? null : { module, actions, description, grantTo, ...withTexts };
+}
+
+const MAX_LIST_NAME = 100;
+
+/** The name of a list or of one of its options, by language. A text alone is its English name. */
+function readNames(reader: Reader, value: unknown, where: string): NamesSpec | null {
+    if (typeof value === 'string') return readNames(reader, { en: value }, where);
+    const object = reader.object(value, where, SUPPORTED_LANGUAGES);
+    if (object === null) return null;
+    const names: NamesSpec = {};
+    for (const language of SUPPORTED_LANGUAGES) {
+        if (object[language] === undefined) continue;
+        if (typeof object[language] !== 'string' || object[language].trim() === '' || object[language].trim().length > MAX_LIST_NAME) {
+            reader.problem(`${where}.${language}`, `must be a name of up to ${MAX_LIST_NAME} characters`);
+        } else names[language] = object[language].trim();
+    }
+    if (Object.keys(names).length > 0) return names;
+    reader.problem(where, 'needs a name, or a name by language like { "en": "Dog", "es": "Perro" }');
+    return null;
+}
+
+/** The lists of the UDC the module declares: only the ones its fields use. */
+function readLists(reader: Reader, raw: unknown, tables: ModuleSpec[]): ListSpec[] {
+    const used = listsOf(tables);
+    const lists: ListSpec[] = [];
+    (reader.array(raw, 'lists', false) ?? []).forEach((item, index) => {
+        const where = `lists[${index}]`;
+        const object = reader.object(item, where, SPEC_KEYS.list);
+        if (object === null) return;
+        const type = reader.text(object.type, `${where}.type`, LIST_TYPE, 'capital letters, digits and _ (PET_KIND)');
+        const names = object.names === undefined ? undefined : readNames(reader, object.names, `${where}.names`);
+        const items = (reader.array(object.items, `${where}.items`, false) ?? []).map((option, at) => readNames(reader, option, `${where}.items[${at}]`));
+        if (type === null) return;
+        if (!used.includes(type)) reader.problem(`${where}.type`, `no field uses ${type}: give it a field like { "name": "kind", "type": "list", "list": "${type}" }`);
+        if (lists.some(list => list.type === type)) reader.problem(`${where}.type`, `${type} is written twice`);
+        lists.push({ type, ...(names ? { names } : {}), items: items.filter((option): option is NamesSpec => option !== null) });
+    });
+    return lists;
 }
 
 /** The relations: the foreign keys they add to the tables, and the bridge tables. */
@@ -336,6 +414,8 @@ function applyRelations(reader: Reader, raw: unknown, tables: ModuleSpec[]): Bri
                 reader.problem(`${where}.field`, `${child.name} already has a column "${field}": use another name`);
             } else if (parent.tenant && !child.tenant) {
                 reader.problem(where, `${child.name} is not of an organization but refers to ${parent.name}, which is: a row could point to another organization`);
+            } else if (parent.personal && !child.personal) {
+                reader.problem(where, `${child.name} is not of a person ("personal") but refers to ${parent.name}, which is: a row could point to the one of another person`);
             } else {
                 child.fields.push({ name: field, type: 'int', nullable: !required, unique: false, references: { entity: parent.name, onDelete } });
             }
@@ -435,16 +515,17 @@ export function parseSpec(input: unknown): FeatureSpec {
     const description = root.description === undefined ? name : String(root.description);
     if (root.description !== undefined && typeof root.description !== 'string') reader.problem('description', 'must be a text');
     const tenant = reader.bool(root.tenant, 'tenant', false);
+    const personal = reader.bool(root.personal, 'personal', false);
 
     const tableItems = reader.array(root.tables, 'tables', true) ?? [];
     if (Array.isArray(root.tables) && tableItems.length === 0) reader.problem('tables', 'needs at least one table');
-    const tables = tableItems.map((item, index) => readTable(reader, item, `tables[${index}]`, tenant, folder)).filter((item): item is ModuleSpec => item !== null);
+    const tables = tableItems.map((item, index) => readTable(reader, item, `tables[${index}]`, tenant, personal, folder)).filter((item): item is ModuleSpec => item !== null);
     const bridges = applyRelations(reader, root.relations, tables);
 
     tables.forEach(table => {
         if (table.fields.length === 0) reader.problem(`table ${table.name}`, 'has no field: write at least one');
         (table.indexes ?? []).forEach((index, position) => index.fields.forEach(field => {
-            if (!table.fields.some(other => other.name === field) && field !== 'tenant_id') {
+            if (!table.fields.some(other => other.name === field) && field !== 'tenant_id' && field !== 'user_id') {
                 reader.problem(`table ${table.name} indexes[${position}]`, `"${field}" is not a column of the table`);
             }
         }));
@@ -471,11 +552,12 @@ export function parseSpec(input: unknown): FeatureSpec {
         else auditedActions.push(action);
     });
 
+    const lists = readLists(reader, root.lists, tables);
     checkCircles(reader, tables);
     checkUniqueNames(reader, tables, bridges);
     checkNameLengths(reader, tables, bridges);
     if (reader.problems.length > 0) throw new SpecError(reader.problems);
-    return { folder, name, description, tables, bridges, permissions, auditedActions };
+    return { folder, name, description, tables, bridges, permissions, auditedActions, ...(lists.length > 0 ? { lists } : {}) };
 }
 
 /** Reads the file [file] and parses it. Throws SpecError (also for a file that is not JSON). */

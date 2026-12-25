@@ -3,6 +3,7 @@ import ConfigManager from "tenshi/config/ConfigManager";
 import { windowCharsOf } from "tenshi/ai/AIConfig";
 import { AIToolCall, AIUsage } from "tenshi/ai/AITypes";
 import { JsonSchema } from "tenshi/ai/json/JsonSchema";
+import type { TextRead } from "tenshi/ai/guardrails/TextOrigin";
 import { AITool, ApprovalHook, ToolCallRecord, ToolLoopOptions, ToolLoopState } from "tenshi/ai/tools/ToolLoop";
 import { prompts, PromptUse } from "tenshi/ai/prompts/PromptRegistry";
 import { PromptValues } from "tenshi/ai/prompts/PromptTemplate";
@@ -53,6 +54,8 @@ export interface AgentContext {
      * its progress, and its bound when a person gave it more steps (it replaces the one of the agent)
      */
     toolLoop?: Pick<ToolLoopOptions, "state" | "decision" | "changes" | "onProgress" | "maxSteps">;
+    /** 3.2.6: what the agents before this one read (their answers are in its input) */
+    read?: TextRead;
     /** The version of the prompt of the agent to use (a run that goes on keeps the one it started with) */
     promptVersion?: number | null;
     /** 3.1.22: added at the end of the system prompt (the rules of the company of the run) */
@@ -81,6 +84,8 @@ export interface AgentOutput {
     prompt?: { key: string; version: number } | null;
     /** 3.1.27: the answer may say that something was done, and nothing was (ToolLoopResult.unconfirmed) */
     unconfirmed?: boolean;
+    /** 3.2.6: where the text it read came from, with what the agents before it read (guardrails/TextOrigin.ts) */
+    read?: TextRead;
 }
 
 /** The version of the prompt of [agent] for a call of [context] (the run keeps one choice of the A/B test). */
@@ -129,13 +134,13 @@ export async function runAgent(agent: AgentDefinition, input: string, context: A
         const bounds = { ...call, maxInputChars: call.maxInputChars ?? windowCharsOf(ConfigManager.getInstance().getConfig().AI, agent.profile) };
         const loop = await client.runTools(request, agent.tools, bounds, {
             maxSteps: resume.maxSteps ?? agent.maxToolSteps ?? context.maxToolSteps, approve: context.approve,
-            state: resume.state, decision: resume.decision, changes: resume.changes, onProgress: resume.onProgress,
+            state: resume.state, decision: resume.decision, changes: resume.changes, onProgress: resume.onProgress, read: context.read,
         });
         return {
             agent: agent.name, status: loop.status, text: loop.text, value: loop.text, usage: loop.usage,
             model: loop.result.model, provider: loop.result.provider, durationMs: Date.now() - started, pendingCall: loop.pendingCall,
             toolCalls: loop.toolCalls, loop: loop.status === "completed" ? null : loop.state, prompt: used,
-            ...(loop.unconfirmed ? { unconfirmed: true } : {}),
+            ...(loop.unconfirmed ? { unconfirmed: true } : {}), read: loop.state.read,
         };
     }
 

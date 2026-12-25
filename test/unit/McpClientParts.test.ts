@@ -215,8 +215,8 @@ describe('the public API of tenshi/mcp', () => {
 });
 
 describe('the rows of the allowlist', () => {
-    it('reads the allowed tools and the definitions (a bad text gives none)', () => {
-        expect(allowedToolsOf({ tools: '[{"name":"a","approval":true},{"name":"b"},{"nope":1},null]' })).toEqual([{ name: 'a', approval: true }, { name: 'b', approval: false }]);
+    it('reads the allowed tools and the definitions (a bad text gives none); a tool that does not say its approval asks a person', () => {
+        expect(allowedToolsOf({ tools: '[{"name":"a","approval":false},{"name":"b"},{"nope":1},null]' })).toEqual([{ name: 'a', approval: false }, { name: 'b', approval: true }]);
         expect(allowedToolsOf({ tools: 'x' })).toEqual([]);
         expect(allowedToolsOf({ tools: '{"a":1}' })).toEqual([]);
         expect(definitionsOf({ tool_definitions: null })).toEqual([]);

@@ -305,20 +305,20 @@ La lista `GET /extractions` nunca trae el `text`. En el código, `indexExtracted
 
 ```mermaid
 sequenceDiagram
-    participant C as Client (tus-js-client / Uppy)
+    participant C as Cliente (tus-js-client / Uppy)
     participant T as TusServer (POST/HEAD/PATCH/DELETE)
-    participant S as Storage (local folder or S3 multipart)
-    participant U as uploads table
-    participant G as Target (default: document)
-    C->>T: POST create (Upload-Length, metadata)
-    T->>U: row active, expires_at
-    loop each part
-        C->>T: PATCH part + Upload-Offset (+ checksum)
-        T->>S: write part
-        T->>U: bytes_received, renew expires_at
+    participant S as Almacenamiento (carpeta local o S3 multipart)
+    participant U as tabla uploads
+    participant G as Destino (por defecto: document)
+    C->>T: POST create (Upload-Length, metadatos)
+    T->>U: fila active, expires_at
+    loop cada parte
+        C->>T: PATCH parte + Upload-Offset (+ checksum)
+        T->>S: escribe la parte
+        T->>U: bytes_received, renueva expires_at
     end
-    T->>G: last byte: run the target
-    G-->>U: status complete, target_id
+    T->>G: último byte: corre el destino
+    G-->>U: estado complete, target_id
 ```
 
 **Capas.** `tenshi/uploads/TusServer.ts` envuelve los paquetes `@tus/server` con `@tus/file-store` (local) o `@tus/s3-store` (cuando `FILE_STORAGE.PROVIDER` es `s3`). **No hay un segundo servidor**: las rutas viven en la misma app de Express y pasan por el límite de peticiones («rate limit»), la API key y el JWT, y exigen `upload.create`. Toda petición sobre una subida existente debe venir del mismo usuario (de la misma organización en modo multi-tenant); si no, responde 404.

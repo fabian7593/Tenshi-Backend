@@ -177,23 +177,23 @@ Tres ideas: una **billetera**, un **ledger de solo inserción** («append-only»
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
+    participant C as Cliente
     participant AI as AIClient
-    participant M as Credit meter
-    participant W as Wallet (locked)
-    participant P as Model provider
+    participant M as Medidor de créditos
+    participant W as Billetera (con bloqueo)
+    participant P as Proveedor del modelo
     C->>AI: POST /ai/chat
-    AI->>M: reserve(estimate)
-    M->>W: lock wallet, available >= estimate?
-    alt not enough
-        M-->>C: 402, provider never called
-    else enough
-        M->>W: reserved += estimate (ledger: reserve)
-        AI->>P: call the model
-        P-->>AI: answer + real token usage
-        AI->>M: settle(real usage)
-        M->>W: release the hold, consume the real cost (ledger: release, consume)
-        AI-->>C: 200 answer
+    AI->>M: reserve(estimación)
+    M->>W: bloquea la billetera, ¿available >= estimación?
+    alt no alcanza
+        M-->>C: 402, al proveedor nunca se le llama
+    else alcanza
+        M->>W: reserved += estimación (ledger: reserve)
+        AI->>P: llama al modelo
+        P-->>AI: respuesta + tokens usados de verdad
+        AI->>M: settle(uso real)
+        M->>W: libera la reserva, consume el costo real (ledger: release, consume)
+        AI-->>C: 200 respuesta
     end
 ```
 

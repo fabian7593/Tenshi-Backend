@@ -75,7 +75,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                         items: { type: "object", required: ["type", "version"], properties: { type: { type: "string" }, version: { type: "string" } } },
                     },
                     sessions: { type: "object", properties: { max_per_user: { type: "integer", description: "0 = no limit" }, on_limit: { type: "string", enum: ["close_oldest", "refuse_new"] } } },
-                    news_emails: { type: "boolean" }, languages: { type: "array", items: { type: "string" } },
+                    news_emails: { type: "boolean" }, leads: { type: "boolean" }, languages: { type: "array", items: { type: "string" } },
                     notifications: {
                         type: "object",
                         description: "What a front end needs for the screens of the notifications",
@@ -94,7 +94,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                 billing: { currency: "USD", timezone: "America/Costa_Rica", trial_payment_method: "end", renewal_notice_days: 7, paypal_renewal: "manual", cancel_reasons: ["too_expensive", "missing_features", "not_using", "switching", "other"], proof_max_bytes: 5242880, proof_types: ["image/png", "image/jpeg", "image/webp", "application/pdf"], payment_methods: true, wallets: ["apple_pay", "google_pay"] },
                 required_consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],
                 sessions: { max_per_user: 0, on_limit: "close_oldest" },
-                news_emails: true, languages: ["en", "es", "pt-BR", "zh-CN", "ja"],
+                news_emails: true, leads: false, languages: ["en", "es", "pt-BR", "zh-CN", "ja"],
                 notifications: { types: ["GENERAL", "SYSTEM", "SECURITY", "BILLING"], email_templates: ["activeAccountPage", "confirmAccount"], languages: ["en", "es", "pt-BR", "zh-CN", "ja"] },
             },
         });

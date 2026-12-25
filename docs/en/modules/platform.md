@@ -23,7 +23,7 @@ These four modules are the "platform" every app needs:
 - `preferences`: the settings of each user (language, theme, notification channels), and `GET /features` for the front end.
 - `udc` (unit dynamic central): small lists of the app (categories, regions, reasons) that an administrator edits without a deploy.
 
-`config` and `health` are core (always on). `preferences` and `udc` are on by default but can be turned off.
+`config` and `health` are core (always on). `preferences` and `udc` are on by default but can be turned off. Without `preferences` every notice is still sent, in the language of the account, and `GET /me/notices` answers every channel as fixed: there is nowhere to keep a choice.
 
 ## 2. A small, complete example
 
@@ -94,9 +94,11 @@ curl -X POST http://localhost:3000/udc/add \
 
 | Field | Meaning |
 |---|---|
-| `code` | Unique code of the row. Required. |
-| `name`, `value1` | Required. `value2` and `description` are optional. |
-| `type` | One of `GET /udc/types`. An unknown type is a 400. |
+| `name` | What people read, in the default language. The only one that is required. |
+| `translations` | The name in other languages: `{ "es": { "name": "Ropa" } }`. |
+| `code` | What the rows of the application keep. It never changes. Without it, one is made from the type and the name (`CATEGORY_CLOTHING`). |
+| `type` | One of `GET /udc/types`. An unknown type is a 400. Without a `code`, it is required. |
+| `value1`, `value2`, `description` | Optional texts for whatever the application needs. |
 | `father_code` | The code of a parent row, to make a tree (region, then city). |
 | `metadata` | Optional JSON **object** (up to 10 000 characters). An array or text is a 400. |
 
@@ -312,9 +314,37 @@ Types: `enum`, `boolean`, `string` (up to 200 characters by default) and `channe
 
 The table `units_dynamic_central`: `code`, `name`, `type`, `father_code`, `value1`, `value2`, `description`, `country_iso_code`, `metadata`.
 
-- **Types.** The valid types are the `udcTypes` that the **turned-on modules declare** (payments declare `REFUND_REASON`; billing declares none: its cancel reasons are the fixed list `CANCEL_REASONS`, read from `GET /app/capabilities`) plus `UDC.TYPES` of the configuration (`CATEGORY`, `REGION`, `REASON` in the sample). A type of a module that is off disappears from `GET /udc/types`, and creating a row of it is a 400. Names must match `^[A-Za-z][A-Za-z0-9_]{0,99}$`.
+- **Types.** The valid types are the ones the **turned-on modules declare** (`udcLists`, with the name of the list and its first options, or `udcTypes`, the type alone) (payments declare `REFUND_REASON`; billing declares none: its cancel reasons are the fixed list `CANCEL_REASONS`, read from `GET /app/capabilities`) plus `UDC.TYPES` of the configuration (`CATEGORY`, `REGION`, `REASON` in the sample). A type of a module that is off disappears from `GET /udc/types`, and creating a row of it is a 400. Names must match `^[A-Za-z][A-Za-z0-9_]{0,99}$`.
 - **Cache.** `GET /udc/get_all` keeps its answers (the rows and their count, for each filter and page) in the cache namespace `udc` for `UDC.CACHE_SECONDS` (default `300`; `0` turns the cache off). Every add, edit or delete removes the tag `udc` **after the commit** and moves the stamp `cache:udc`, so the other processes of a cluster forget their copy too (`tenshi_cache_versions`; with Redis the memory is shared and the stamp is not needed). Reads inside a transaction never use the cache, so they see their own changes. See [Cache](cache.md) and [ADR 0010](../adr/0010-cache-store-abstraction.md), [ADR 0015](../adr/0015-cross-process-invalidation-stamps.md).
-- **Routes** (role module `UNIT_DYNAMIC_CENTRAL`, administrator): `GET /udc/types`, `get`, `get_all`, `POST add`, `PUT edit`, `DELETE delete`, and the bulk routes `add_multiple` and `edit_multiple_by_ids`. Deletes are logical (`is_deleted`).
+- **Routes** (role module `UNIT_DYNAMIC_CENTRAL`, administrator): `GET /udc/types`, `GET /udc/lists`, `get`, `get_all`, `POST add`, `PUT edit`, `PUT order`, `DELETE delete`, and the bulk routes `add_multiple` and `edit_multiple_by_ids`. Deletes are logical (`is_deleted`). `GET /udc/options?type=` is for any session: it only answers a list that a field of a form uses.
+
+#### A list for a field of a form
+
+A field of a table may take its options from a list (`kind:list=PET_KIND` in [the generator](../core/modules-and-generator.md#dates-and-fields-with-a-fixed-set-of-values)). There are three pieces:
+
+1. **The module says the list**, with its name for people and the options it starts with:
+
+   ```ts
+   defineModule({
+       name: "pets",
+       dependsOn: ["udc"],
+       udcLists: [{
+           type: "PET_KIND",
+           texts: { en: { name: "Kinds of pet" }, es: { name: "Tipos de mascota" } },
+           items: [{ name: "Dog", translations: { es: { name: "Perro" } } }, { name: "Cat", translations: { es: { name: "Gato" } } }],
+       }],
+   });
+   ```
+
+2. **The entity connects the field**: `static readonly choices = { kind: udcList("PET_KIND") };`. From there a value that is not in the list is a `400`, and the contract says `x-list`.
+3. **Whoever runs the SaaS edits it** on the screen of the lists of the web (Platform › Lists), without a new version: adds an option, renames it in each language, puts them in order, removes one.
+
+What to expect:
+
+- The starting options are written once, the first time the list is empty. An option a person removed never comes back by itself.
+- **Renaming changes the name everywhere**, because the rows keep the code.
+- **Removing an option does not break the rows that have it**: they still show its name, and can be saved again with it. A form just does not offer it any more. Adding the same name brings it back.
+- A list belongs to the whole SaaS, not to a company. Options of each company are a table with `--tenant`.
 
 ## 4. Why it was built this way
 

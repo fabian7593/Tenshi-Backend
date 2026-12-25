@@ -67,6 +67,7 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 | `reports` | Preguntas a los datos en palabras, tableros, Excel, PDF y PowerPoint | [Reportes](docs/es/modules/reports.md) |
 | `schedules` | Tareas de la IA y tableros que corren solos, como cada persona | [Programados](docs/es/modules/schedules.md) |
 | `customer_chat` | Un chat en el sitio web de cada empresa que responde a sus clientes con los archivos de la empresa | [Chat para clientes](docs/es/modules/customer-chat.md) |
+| `leads` | Los contactos de la página de inicio: quién pidió una demostración o se unió a la lista de espera | [Contactos](docs/es/modules/leads.md) |
 | `prompts` | Prompts con versiones, A/B, evaluaciones | [Prompts y evaluaciones](docs/es/modules/prompts-and-evals.md) |
 | `webhooks` | Webhooks salientes firmados | [Webhooks](docs/es/modules/webhooks.md) |
 | `uploads`, `document` | Subidas reanudables (tus), descargas, CSV, texto de PDF | [Subida de archivos](docs/es/modules/uploads.md) |

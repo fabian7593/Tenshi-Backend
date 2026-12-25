@@ -284,6 +284,8 @@ export interface TenshiEventMap {
     /** Spec 130 (5.10): a visitor of the chat for the customers left an email to be written to (module customer_chat). Never the email nor the text. */
     "customer_chat.message_left": { conversationId: string; organizationId: string | null; /** Single mode: the account whose chat it is (its webhooks get it) */ userId: string | null;
                                     context: EventContext };
+    /** 2.2: somebody left their email on the landing page (module leads). Never the email nor the text: read the row to send it to a CRM. */
+    "lead.created": { leadId: number; kind: "demo" | "waitlist"; context: EventContext };
     // A webhook destination paused by itself after WEBHOOKS.PAUSE_AFTER_FAILURES failed deliveries in a row (internal: its admins are told)
     "webhook.endpoint_paused": { endpointId: number; userId: string; organizationId: string | null; failures: number; context: EventContext };
 }

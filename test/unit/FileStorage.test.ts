@@ -6,6 +6,7 @@ import { assertSafeKey, contentTypeOf, safeFileName } from '@TenshiJS/services/F
 import { getFileStorage, setFileStorage } from '@TenshiJS/services/FileStorage/FileStorageFactory';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { safeExtension } from '@TenshiJS/utils/FileUtils';
+import { proofKeyOf } from '@TenshiJS/payments/ManualPaymentService';
 
 const ROOT = path.resolve(__dirname, '../../.tmp-test/storage-unit');
 
@@ -37,6 +38,12 @@ describe('file keys', () => {
         expect(safeExtension('no-extension')).toBe('bin');
         expect(safeExtension('x.p/../h p')).toBe('hp');
         expect(safeExtension('dots...')).toBe('bin');
+    });
+
+    it('the key of a payment receipt is always one the storage takes (a base64url token starts with "-" one time in 64)', () => {
+        const keys = Array.from({ length: 2000 }, () => proofKeyOf(7, 'receipt.png'));
+        for (const key of keys) expect(assertSafeKey(key)).toBe(key);
+        expect(new Set(keys).size).toBe(keys.length);
     });
 
     it('guesses the content type by the extension', () => {

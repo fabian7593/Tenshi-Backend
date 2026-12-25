@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
-    CRUD_ACTIONS, EndpointSpec, FeatureSpec, addBridgeToModuleText, addEndpointToModuleText, addEndpointToTexts, addImport, addTableToModuleText, ancestorsOf,
+    CRUD_ACTIONS, EndpointSpec, FeatureSpec, addBridgeToModuleText, addEndpointToModuleText, addEndpointToTexts, addImport, addListsToModuleText, addTableToModuleText, ancestorsOf,
     appendToList, endpointSnippets, insertAtAnchor, moduleImports, orderedTables, planFeature, registerModule, writeModule,
 } from '../../automation/ModuleGenerator';
 import { parseSpec, readSpecFile } from '../../automation/Spec';
@@ -39,7 +39,7 @@ describe('planFeature for the catalog (3 tables, a 1-N relation, a N-N relation)
         const migration = text('src/migrations/catalog/1-Catalog.ts');
         expect(migration).toContain('"`category_id` int UNSIGNED NOT NULL, "');
         expect(migration).toContain('CONSTRAINT `FK_products_category_id` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`) ON DELETE RESTRICT');
-        expect(migration).toContain('"UNIQUE INDEX `UQ_products_sku` (`sku`), "');
+        expect(migration).toContain('await uniquePerOwner(queryRunner, "products", "app", "UQ_products_sku", ["sku"]);');
         // The parents are created first and dropped last
         expect(migration.indexOf('IF NOT EXISTS `categories`')).toBeLessThan(migration.indexOf('IF NOT EXISTS `products`'));
         expect(migration.indexOf('IF NOT EXISTS `products`')).toBeLessThan(migration.indexOf('IF NOT EXISTS `product_tags`'));
@@ -167,11 +167,11 @@ describe('the endpoints: every shape', () => {
         const withQuery = endpointSnippets(table, { ...base, body: [{ name: 'from', type: 'date', nullable: false, unique: false }, { name: 'tag', type: 'string', nullable: true, unique: false }], response: [{ name: 'rows', type: 'json', nullable: false, unique: false }] });
         expect(withQuery.route).toContain('.setRequiredFiles([req.query.from], ["from"])');
         expect(withQuery.route).not.toContain('.transactional()');
-        expect(withQuery.route).toContain('query: { from: { type: "string", format: "date-time" }, tag: { type: "string" } },');
+        expect(withQuery.route).toContain('query: { from: { type: "string", format: "date" }, tag: { type: "string" } },');
         expect(withQuery.route).toContain('response: { type: "object", required: ["rows"], properties: { rows: {} } },');
         expect(withQuery.action).toContain('reqHandler.getRequest().query');
         expect(withQuery.action).toContain('ConstHTTPRequest.GET_ALL_SUCCESS');
-        expect(withQuery.serviceTypes).toContain('export interface ReportTaskInput {\n    from: Date;\n    tag?: string;\n}');
+        expect(withQuery.serviceTypes).toContain('export interface ReportTaskInput {\n    from: string;\n    tag?: string;\n}');
         expect(withQuery.event).toBeNull();
         expect(withQuery.serviceMethods).not.toContain('notifyReport');
     });
@@ -226,6 +226,20 @@ describe('editing the lists of a module file', () => {
     const moduleText = text('src/modules/tasks/TasksModule.ts', planFeature(feature, { imports: 'alias', migrationId: 1 }));
     const imports = moduleImports(feature);
     const label = parseSpec({ module: 'tasks', tenant: true, tables: [{ name: 'Label', fields: ['name:string'] }], endpoints: [{ table: 'Label', name: 'rename', audited: true }] }).tables[0];
+
+    it('addListsToModuleText adds the lists once and the module udc to the ones it needs', () => {
+        const lists = [{ type: 'PET_KIND', items: [{ en: 'Dog' }] }];
+        const next = addListsToModuleText(moduleText, lists);
+        expect(next).toContain('dependsOn: ["udc"],');
+        expect(next).toContain('udcLists: [');
+        expect(next).toContain('{ type: "PET_KIND", items: [');
+        expect(addListsToModuleText(next, lists)).toBe(next);
+        const more = addListsToModuleText(next, [{ type: 'VISIT_REASON', items: [] }]);
+        expect(more.match(/udcLists: \[/g)).toHaveLength(1);
+        expect(more).toContain('{ type: "VISIT_REASON" }');
+        expect(addListsToModuleText(moduleText, [])).toBe(moduleText);
+        expect(addListsToModuleText(moduleText.replace(/(\n {4}entities: \[)/, '\n    dependsOn: ["organizations"],$1'), lists)).toContain('dependsOn: ["organizations", "udc"],');
+    });
 
     it('addTableToModuleText adds the routes, the entity, the permissions, the events and the imports once', () => {
         const next = addTableToModuleText(moduleText, label, imports, 'M.ts');
@@ -390,35 +404,49 @@ describe('runGenerateCommand: what it prints and what it runs', () => {
 
     afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-    it('a dry run prints the files and runs nothing', () => {
+    it('a dry run prints the files and runs nothing', async () => {
         const run = io();
-        expect(runGenerateCommand(command(['module', 'Order', '--dry-run']), run)).toBe(0);
+        expect(await runGenerateCommand(command(['module', 'Order', '--dry-run']), run)).toBe(0);
         expect(run.out).toContain('\nDry run: nothing was written.');
         expect(calls).toEqual([]);
     });
 
-    it('writes, runs the contract and the tests, and says what comes next', () => {
+    it('a field with a list needs the module udc: it is turned on before the tests, and only said in a dry run', async () => {
+        const turnOn: GenerateIO['turnOn'] = async (name, dryRun) => { calls.push(`turn on ${name}${dryRun ? ' (dry)' : ''}`); return [`turned on ${name}`]; };
+        const run = io({ turnOn });
+        expect(await runGenerateCommand(command(['module', 'Pet', '--fields=kind:list=PET_KIND', '--dry-run']), run)).toBe(0);
+        expect(await runGenerateCommand(command(['module', 'Pet', '--fields=kind:list=PET_KIND']), run)).toBe(0);
+        expect(calls).toEqual(['turn on udc (dry)', 'turn on udc', 'contract', 'tests 3']);
+        expect(run.out.filter(line => line === 'turned on udc')).toHaveLength(2);
+        // An entity added later needs it too; a table without a list needs nothing
+        calls.length = 0;
+        expect(await runGenerateCommand(command(['entity', 'pet', 'Visit', '--fields=reason:list=VISIT_REASON', '--no-contract', '--no-tests']), run)).toBe(0);
+        expect(await runGenerateCommand(command(['entity', 'pet', 'Note', '--fields=body:text', '--no-contract', '--no-tests']), run)).toBe(0);
+        expect(calls).toEqual(['turn on udc']);
+    });
+
+    it('writes, runs the contract and the tests, and says what comes next', async () => {
         const run = io();
-        expect(runGenerateCommand(command(['module', 'Order']), run)).toBe(0);
+        expect(await runGenerateCommand(command(['module', 'Order']), run)).toBe(0);
         expect(calls).toEqual(['contract', 'tests 3']);
         expect(run.out.join('\n')).toContain('The generated tests pass');
         expect(run.out[run.out.length - 1]).toContain('npm run setup');
         const endpoint = io();
-        expect(runGenerateCommand(command(['endpoint', 'order', 'Order', 'close']), endpoint)).toBe(0);
+        expect(await runGenerateCommand(command(['endpoint', 'order', 'Order', 'close']), endpoint)).toBe(0);
         expect(endpoint.out[endpoint.out.length - 1]).toContain('write the business rule where the TODO is');
     });
 
-    it('--no-contract and --no-tests skip them; a failure of either gives exit code 1 and says so', () => {
+    it('--no-contract and --no-tests skip them; a failure of either gives exit code 1 and says so', async () => {
         const quiet = io();
-        expect(runGenerateCommand(command(['module', 'Order', '--no-contract', '--no-tests']), quiet)).toBe(0);
+        expect(await runGenerateCommand(command(['module', 'Order', '--no-contract', '--no-tests']), quiet)).toBe(0);
         expect(calls).toEqual([]);
         const failing = io({ contract: () => false, tests: () => false });
-        expect(runGenerateCommand(command(['module', 'Invoice']), failing)).toBe(1);
+        expect(await runGenerateCommand(command(['module', 'Invoice']), failing)).toBe(1);
         expect(failing.out.join('\n')).toContain('npm run contract failed');
         expect(failing.out.join('\n')).toContain('did not pass');
         // Nothing to run when every file existed already
         const again = io();
-        expect(runGenerateCommand(command(['module', 'Invoice']), again)).toBe(0);
+        expect(await runGenerateCommand(command(['module', 'Invoice']), again)).toBe(0);
         expect(again.out.join('\n')).not.toContain('The tests that were written');
     });
 });

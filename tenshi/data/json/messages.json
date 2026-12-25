@@ -3,6 +3,7 @@
     "INCOMPLETE_BODY_REQUEST": "Missed Body Request",
     "INVALID_BODY_REQUEST": "Invalid Body Request",
     "REQUIRED_FIELDS": "Missed Required Fields",
+    "INVALID_FIELDS": "Some fields have a value that is not accepted (data.errors says which)",
     "REQUIRED_URL_PARAMS": "Missed Required URL Params",
     "REQUIRED_FILE": "Missed Required File",
     "EMAIL_NOT_EXISTS_ERROR": "Email or Username doesn't exist",

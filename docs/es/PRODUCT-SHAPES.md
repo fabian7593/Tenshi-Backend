@@ -81,6 +81,7 @@ El instalador agrupa el modo y los interruptores en cuatro **formas**. La forma 
 - Módulos: el núcleo (login, usuarios, roles, auditoría, privacidad) más los que necesite tu producto: `billing` y `payments` para planes, `email`, `notification`, `ai`, `credits`, etcétera. `organizations` puede quedar encendido (solo funciona en `multi`).
 - Roles: el **super admin** (nivel 100, el dueño de la plataforma), el **admin** (nivel 80, el ayudante del super admin) y el **client** (nivel 10, el rol por defecto de toda cuenta nueva). Tus propios roles se crean con `POST /roles` (ver [Roles y permisos](modules/roles-and-permissions.md)).
 - Facturación: el dueño de una suscripción es el **usuario** (`current_owner` es el usuario).
+- Tus tablas: genéralas con `--personal`, así cada persona ve y cambia solo sus propias filas ([de quién son las filas](core/modules-and-generator.md#de-quién-son-las-filas)).
 
 **Ejemplos de productos.** Una app de notas, un registro de hábitos, una herramienta de finanzas personales, un asistente de escritura con IA para una persona, un acortador de enlaces, un editor de fotos, una app para aprender idiomas.
 

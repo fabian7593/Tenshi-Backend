@@ -1,14 +1,14 @@
 import { AILimitError, AIGuardrailError } from "tenshi/ai/AIErrors";
 import { AIChatRequest, AIMessage } from "tenshi/ai/AITypes";
 import { redactSensitive } from "tenshi/ai/guardrails/SensitiveData";
-import { detectInjection, fenceUntrusted, hasFencedData, UNTRUSTED_NOTICE, withoutFencedData, withoutInvisible } from "tenshi/ai/guardrails/UntrustedContent";
+import { claimsApproval, detectInjection, fenceUntrusted, hasFencedData, UNTRUSTED_NOTICE, withoutFencedData, withoutInvisible } from "tenshi/ai/guardrails/UntrustedContent";
 import { Guardrail, GuardrailContext, GuardrailFinding } from "tenshi/ai/guardrails/GuardrailTypes";
 import { translate } from "tenshi/i18n/Texts";
 import { isSupportedLanguage } from "tenshi/i18n/Languages";
 
 /*
     The guardrails that come with Tenshi, each one for an entry of the OWASP Top 10 for LLM
-    Applications (2025). All of them are on by default (AI.GUARDRAILS); the order below is the order
+    Applications (2026). All of them are on by default (AI.GUARDRAILS); the order below is the order
     they run in. The ones of a design rule instead of a step (LLM04, LLM05, LLM09, LLM07) are in the
     table of tenshi/ai/guardrails/Guardrails.ts.
 */
@@ -130,7 +130,7 @@ export const untrustedContentGuard: Guardrail = {
         return { ...request, system: [request.system ?? "", UNTRUSTED_NOTICE].filter(part => part !== "").join("\n\n") };
     },
     toolResult(text, call, context) {
-        const found = detectInjection(text);
+        const found = [...detectInjection(text), ...(claimsApproval(text) ? ["self_approval"] : [])];
         if (found.length > 0) {
             finding(context, { guard: "untrusted_content", risk: "LLM01", stage: "tool_result", action: "flagged", detail: `${call.name}:${found.join(",")}` });
         }

@@ -4,7 +4,7 @@ import { responseStruct, structPagination } from 'tenshi/objects/BodyResObject'
 import { databaseAnswerOf, sentFieldsOf } from 'tenshi/errors/DatabaseErrorCodes';
 import { getStatus, getMessage } from 'tenshi/utils/jsonUtils';
 import { errorReferenceText, maskSecretsForLog, newErrorReference } from 'tenshi/utils/httpUtils';
-import { FieldError, fieldError, fieldErrorsData } from 'tenshi/errors/FieldErrors';
+import { FieldError, fieldError, fieldErrorsData, fieldErrorsOf } from 'tenshi/errors/FieldErrors';
 import {  ConstStatusJson, ConstGeneral, ConstMessagesJson } from "tenshi/consts/Const";
 
 /*
@@ -90,8 +90,16 @@ export default class HttpAction{
         return null;
     }
 
+    /** 400 with data.errors when a row has a value its field does not accept (tenshi/entity/FieldValues.ts): nothing failed, so nothing is logged. */
+    private fieldValueRefused(error: any) {
+        if (error?.name === "FieldValueError") {
+            return this.validationError(ConstMessagesJson.INVALID_FIELDS, fieldErrorsOf(error));
+        }
+        return null;
+    }
+
     async generalError(error : any, method : string = "", controller : string = "", id : string | null = null) {
-        const tenantAnswer = this.tenantRequired(error);
+        const tenantAnswer = this.tenantRequired(error) ?? this.fieldValueRefused(error);
         if (tenantAnswer !== null) {
             return tenantAnswer;
         }
@@ -109,7 +117,7 @@ export default class HttpAction{
     }
 
     async databaseError(error : any, id: string | null = null, method : string = "", controller : string = "") {
-        const tenantAnswer = this.tenantRequired(error);
+        const tenantAnswer = this.tenantRequired(error) ?? this.fieldValueRefused(error);
         if (tenantAnswer !== null) {
             return tenantAnswer;
         }

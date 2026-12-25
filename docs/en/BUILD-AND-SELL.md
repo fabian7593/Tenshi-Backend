@@ -68,10 +68,11 @@ Each step has a skill that asks and writes for you, and a command that does the 
 | 6 | The AI, if you use it | `tenshi-ai-setup` | `npm run tenshi config set` | `GET /ai/margins` shows nothing blocked |
 | 7 | The languages of your customers | `tenshi-languages` | `npm run tenshi config set` | The emails arrive in the language of each person |
 | 8 | Turn a module on or off, when you need it | `tenshi-module` | `npm run tenshi module status` | |
-| 9 | Check everything | `tenshi-verify` | `npm run tenshi config check` | No problems |
-| 10 | Go live | | [section 10](#10-going-live-the-checklist) | You buy your own plan with a real card, and refund it |
+| 9 | The landing page, if you sell to people who do not know you | `tenshi-frontend-landing` (of the web) | `npx tsx scripts/tf.ts landing` (in the web) | A visitor understands what you sell and finds the button |
+| 10 | Check everything | `tenshi-verify` | `npm run tenshi config check` | No problems |
+| 11 | Go live | | [section 10](#10-going-live-the-checklist) | You buy your own plan with a real card, and refund it |
 
-**The same ten steps in one example.** *Tukan Desk* is invented for this guide: a help desk where small companies answer the messages of their customers. It is the configuration of [4.2](#42-a-tool-for-companies-with-ai).
+**The same eleven steps in one example.** *Tukan Desk* is invented for this guide: a help desk where small companies answer the messages of their customers. It is the configuration of [4.2](#42-a-tool-for-companies-with-ai).
 
 | Step | In Tukan Desk |
 |---|---|
@@ -83,10 +84,11 @@ Each step has a skill that asks and writes for you, and a command that does the 
 | 6 | The AI drafts each answer: a cheap model in Team, and a bigger one in Business with its own rate |
 | 7 | English and Spanish: a clinic in Mexico gets its emails in Spanish |
 | 8 | The module `oauth` is turned on, so people can sign in with Google |
-| 9 | The check finds an address without `https`. The owner fixes it and runs it again |
-| 10 | The owner buys Team with a real card, refunds it, and sends the link to five clinics |
+| 9 | A page of the kind "they create their account": the inbox drawn on it, the three plans and four questions |
+| 10 | The check finds an address without `https`. The owner fixes it and runs it again |
+| 11 | The owner buys Team with a real card, refunds it, and sends the link to five clinics |
 
-> **Example, like Buffer.** Before it had a product, its founder published one page with the idea and another with the plans, to see if anybody chose one. Then he built it, and the first customer paid four days after the launch ([the story](https://buffer.com/resources/idea-to-paying-customers-in-7-weeks-how-we-did-it/)). It works because you learn if people would pay before you build everything. In Tenshi: do steps 1, 2 and 4, show the pricing page, and then build step 3.
+> **Example, like Buffer.** Before it had a product, its founder published one page with the idea and another with the plans, to see if anybody chose one. Then he built it, and the first customer paid four days after the launch ([the story](https://buffer.com/resources/idea-to-paying-customers-in-7-weeks-how-we-did-it/)). It works because you learn if people would pay before you build everything. In Tenshi: do steps 1, 2, 4 and 9 with a landing page of the kind "waiting list", see who leaves their email ([Platform › Contacts](modules/leads.md)), and then build step 3.
 
 The screens (the pricing page, the checkout, the platform area) come from **Tenshi Web**, another repository with its own skills. It reads the plans, the providers and the languages from the backend, so a change here shows there.
 

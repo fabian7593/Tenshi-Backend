@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { RESERVED_ENDPOINT_NAMES } from '../../automation/ModuleGenerator';
+import { RESERVED_ENDPOINT_NAMES, planFeature } from '../../automation/ModuleGenerator';
 import { SPEC_KEYS, SpecError, parseSpec, readSpecFile } from '../../automation/Spec';
 import GenericController from '../../tenshi/generics/Controller/GenericController';
 import ActionController from '../../tenshi/generics/Controller/ActionController';
@@ -69,7 +69,7 @@ describe('parseSpec: what a valid spec becomes', () => {
     it('fills the defaults: a name from the module, the tenant of the module in every table, an optional relation that sets null', () => {
         const feature = parseSpec({
             module: 'my-shop', description: 'Mine', tenant: true,
-            tables: [{ name: 'A', tenant: false, fields: [{ name: 'x', type: 'int', required: false }] }, { name: 'B', fields: ['y:text!'] }],
+            tables: [{ name: 'A', tenant: false, fields: [{ name: 'x', type: 'int', required: false }] }, { name: 'B', fields: ['y:string!'] }],
             relations: [{ type: '1-N', parent: 'A', child: 'B', required: false }],
             endpoints: [{ table: 'A', name: 'markAll', method: 'get' }],
         });
@@ -131,13 +131,13 @@ describe('parseSpec: the mistakes are reported together, with the key that has e
         }));
         expect(problems).toEqual(expect.arrayContaining([
             expect.stringContaining('tables[0].name: must be the class of the entity in PascalCase'),
-            'tables[1].extra: is not a key of this object (use name, description, tenant, fields, indexes, labels)',
+            'tables[1].extra: is not a key of this object (use name, description, tenant, personal, fields, indexes, labels)',
             expect.stringContaining('tables[1].fields[0].name: must be lowercase letters'),
-            expect.stringContaining('tables[1].fields[1].type: must be one of string, text, int, number, boolean, date, json'),
+            expect.stringContaining('tables[1].fields[1].type: must be one of string, text, int, number, boolean, date, datetime, options, list, json'),
             expect.stringContaining('tables[1].fields[2].type: is missing'),
             'tables[1].fields[3].name: "id" is written by the generator: use another name',
             'tables[1].fields[4].required: "ok" is a boolean: it is always true or false, it cannot be optional',
-            'tables[1].fields[5].unique: must be true or false',
+            'tables[1].fields[5].unique: must be true, false or "everywhere"',
             expect.stringContaining('tables[1].fields[6]: The field "x" is not written as name:type'),
             'tables[1].fields[7]: write one field per item, as name:type (it has 2)',
             'tables[1].fields[8]: must be an object',
@@ -152,6 +152,25 @@ describe('parseSpec: the mistakes are reported together, with the key that has e
         expect(problemsOf(minimal({ tables: ['x', { name: 'A', fields: 'a:int' }, { name: 'B', fields: ['a:int'], indexes: 'x' }] })))
             .toEqual(expect.arrayContaining(['tables[0]: must be an object', 'tables[1].fields: must be a list', 'tables[2].indexes: must be a list']));
         expect(problemsOf(minimal({ tables: [{ name: 'A', fields: [] }] }))).toEqual(['table A: has no field: write at least one']);
+    });
+
+    it('personal: of the module for every table, or of one table; what points to a row of a person must be of a person too', () => {
+        const tables = [{ name: 'Deck', fields: ['name:string'] }, { name: 'Card', fields: ['front:string'] }];
+        const relations = [{ type: '1-N', parent: 'Deck', child: 'Card' }];
+        expect(parseSpec(minimal({ personal: true, tables, relations })).tables.map(table => table.personal)).toEqual([true, true]);
+        expect(parseSpec(minimal({ tables })).tables.map(table => table.personal)).toEqual([undefined, undefined]);
+        expect(problemsOf(minimal({ tables: [{ ...tables[0], personal: true }, tables[1]], relations }))[0])
+            .toContain('Card is not of a person ("personal") but refers to Deck, which is');
+        // The other way is fine: a card of a person names a subject everybody shares
+        expect(parseSpec(minimal({ tables: [tables[0], { ...tables[1], personal: true }], relations })).tables.map(table => table.personal)).toEqual([undefined, true]);
+        // An extra endpoint is for who reaches the rows of its table, unless the spec says another thing
+        const review = (extra: object, more: object = {}) => parseSpec(minimal({ tables, relations, ...extra,
+            endpoints: [{ table: 'Card', name: 'review', ...more }] })).tables.flatMap(table => table.endpoints ?? []).map(endpoint => endpoint.grantTo);
+        expect(review({ personal: true })).toEqual([['admin', 'client']]);
+        expect(review({ personal: true, tenant: true })).toEqual([['admin', 'owner', 'client']]);
+        expect(review({})).toEqual([['admin']]);
+        expect(review({ personal: true }, { grantTo: ['admin'] })).toEqual([['admin']]);
+        expect(problemsOf(minimal({ tables, personal: 'yes' }))).toEqual(['personal: must be true or false']);
     });
 
     it('refuses relations that cannot work', () => {
@@ -293,5 +312,57 @@ describe('the names an endpoint cannot take', () => {
         }
         const missing = [...names].filter(name => !RESERVED_ENDPOINT_NAMES.includes(name));
         expect(missing).toEqual([]);
+    });
+});
+
+describe('parseSpec: options, lists and days', () => {
+    const pets = (extra: Record<string, unknown> = {}, fields: unknown[] = []) => ({
+        module: 'pets', tables: [{ name: 'Pet', fields: [
+            'name:string', 'birthday:date?', { name: 'status', type: 'options', options: ['home', 'clinic'] }, { name: 'kind', type: 'list', list: 'PET_KIND' }, ...fields,
+        ] }], ...extra,
+    });
+
+    it('reads the fields, the lists with their first options, and the types of an endpoint', () => {
+        const feature = parseSpec(pets({
+            lists: [{ type: 'PET_KIND', names: { en: 'Kinds of pet', es: 'Tipos de mascota' }, items: ['Dog', { en: 'Cat', es: 'Gato' }] }],
+            endpoints: [{ table: 'Pet', name: 'admit', body: { reason: 'options?=visit/surgery', kind: 'list=PET_KIND' } }],
+        }));
+        expect(feature.tables[0].fields.slice(1)).toEqual([
+            { name: 'birthday', type: 'date', nullable: true, unique: false },
+            { name: 'status', type: 'options', nullable: false, unique: false, options: ['home', 'clinic'] },
+            { name: 'kind', type: 'list', nullable: false, unique: false, list: 'PET_KIND' },
+        ]);
+        expect(feature.lists).toEqual([{ type: 'PET_KIND', names: { en: 'Kinds of pet', es: 'Tipos de mascota' }, items: [{ en: 'Dog' }, { en: 'Cat', es: 'Gato' }] }]);
+        expect(feature.tables[0].endpoints![0].body).toEqual([
+            { name: 'reason', type: 'options', nullable: true, unique: false, options: ['visit', 'surgery'] },
+            { name: 'kind', type: 'list', nullable: false, unique: false, list: 'PET_KIND' },
+        ]);
+        const module = planFeature(feature, { imports: 'alias', migrationId: 1 }).find(file => file.id === 'module')!.content;
+        expect(module).toContain('dependsOn: ["udc"],');
+        expect(module).toContain('{ type: "PET_KIND", texts: { en: { name: "Kinds of pet" }, es: { name: "Tipos de mascota" } }, items: [');
+        expect(module).toContain('{ name: "Cat", translations: { es: { name: "Gato" } } },');
+        // A list without a declaration is declared alone: the platform adds its options
+        expect(planFeature(parseSpec(pets()), { imports: 'alias', migrationId: 1 }).find(file => file.id === 'module')!.content).toContain('        { type: "PET_KIND" },');
+    });
+
+    it('says what is wrong in each one', () => {
+        const problems = problemsOf(pets({ lists: [
+            { type: 'OTHER', items: [] }, { type: 'pet' }, { type: 'PET_KIND', names: {}, items: ['', 5] }, { type: 'PET_KIND', extra: 1 },
+        ] }, [
+            { name: 'a', type: 'options' }, { name: 'b', type: 'list', list: 'x' }, { name: 'c', type: 'string', options: ['a', 'b'] }, { name: 'd', type: 'int', list: 'PET_KIND' },
+        ]));
+        expect(problems).toEqual(expect.arrayContaining([
+            expect.stringContaining('tables[0].fields[4].options: needs from 2 to 50 values'),
+            expect.stringContaining('tables[0].fields[5].list: needs the type of its list'),
+            'tables[0].fields[6].options: is only for a field of the type options',
+            'tables[0].fields[7].list: is only for a field of the type list',
+            expect.stringContaining('lists[0].type: no field uses OTHER'),
+            expect.stringContaining('lists[1].type: must be capital letters'),
+            expect.stringContaining('lists[2].names: needs a name'),
+            expect.stringContaining('lists[2].items[0].en: must be a name'),
+            expect.stringContaining('lists[2].items[1]: must be an object'),
+            expect.stringContaining('lists[3].extra: is not a key'),
+            'lists[3].type: PET_KIND is written twice',
+        ]));
     });
 });

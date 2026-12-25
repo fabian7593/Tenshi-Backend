@@ -144,9 +144,9 @@ Order of the built-in steps: `consumption`, `prompt_injection`, `sensitive_data`
 
 | Risk | Defense | Where |
 |---|---|---|
-| **LLM01 Prompt Injection** | `prompt_injection`: patterns in the five languages of Tenshi (English, Spanish, Portuguese, Japanese, Chinese) on the normalized text (NFKC, invisible characters removed) and the role markers of chat models. Since 3.2.5 the invisible and tag characters (U+E0000 to U+E007F, the "ASCII smuggling" of the 2026 list) are also taken out of the message that goes to the model. `MODE` is `block` (default) or `flag`. Indirect injection: `untrusted_content` fences tool results as data; a result with an injection **taints** the loop, and from then on no tool with side effects runs without a person. | input, tool_result |
+| **LLM01 Prompt Injection** | `prompt_injection`: patterns in the five languages of Tenshi (English, Spanish, Portuguese, Japanese, Chinese) on the normalized text (NFKC, invisible characters removed) and the role markers of chat models. Since 3.2.5 the invisible and tag characters (U+E0000 to U+E007F, the "ASCII smuggling" of the 2026 list) are also taken out of the message that goes to the model. `MODE` is `block` (default) or `flag`. Indirect injection: `untrusted_content` fences tool results as data; a result with an injection **taints** the loop, and from then on no tool with side effects runs without a person. Since 3.2.6 the approval depends on **who wrote the text, not on what it says** ([below](#an-attack-in-a-language-nobody-foresaw)), so it holds in every language. | input, tool_result |
 | **LLM02 Sensitive Information Disclosure** | `sensitive_data`: private keys, JWTs, cloud/AI/Git keys, `password=`, cards (Luhn) removed from what is sent and from what is answered. Email and phone only with `SENSITIVE_DATA.PII` (off by default). Since 3.2.5 the history keeps a pasted secret redacted too (the title and the messages of a conversation). | input, output, history |
-| **LLM03 Excessive Agency** | `tool_policy`: a tool with `permission` runs only if `context.can(permission)` is true (no `can`, no run); at most `MAX_CALLS_PER_TOOL` per loop; tools with side effects wait for a person. | tool_call |
+| **LLM03 Excessive Agency** | `tool_policy`: a tool with `permission` runs only if `context.can(permission)` is true (no `can`, no run); at most `MAX_CALLS_PER_TOOL` per loop; tools with side effects wait for a person; since 3.2.6 also what would take data of the app to another service after the model read a text from outside (`ASK_BEFORE_SENDING`). | tool_call |
 | **LLM04 Supply Chain** | A design rule checked by a test: lockfile with exact versions and integrity hashes, no git/http dependencies, compatible licenses, optional native runtime, only known AI providers, the fake provider refused in production. | `SupplyChain.ts`, tests |
 | **LLM05 Data and Model Poisoning** | The prompt registry: a published version never changes, seeds never overwrite one, and a row altered outside Tenshi no longer matches its `content_hash` and is refused (audited). RAG is per owner and organization. See [Prompts and evals](prompts-and-evals.md). | registry |
 | **LLM06 Unbounded Consumption** | `consumption`: `max_tokens` lowered to `AI.LIMITS.MAX_OUTPUT_TOKENS` (4096), at most `MAX_MESSAGES` (200); plus `MAX_INPUT_CHARS`, `AI.RATE_LIMIT`, AI credits and the bounded tool loop. | input |
@@ -155,16 +155,41 @@ Order of the built-in steps: `consumption`, `prompt_injection`, `sensitive_data`
 | **LLM09 Vector and Embedding Weaknesses** | RAG search always by owner + collection + organization and only vectors of the active model; retrieved chunks are fenced and escaped. See [Embeddings, RAG](embeddings-and-rag.md). | RAG |
 | **LLM10 Improper Output Handling** | `output_handling`: removes images to hosts not allowed (exfiltration by URL), `javascript:`/`data:` links, bidi and invisible characters, and (3.2.5) the control sequences of a terminal (ANSI colors, OSC 52, which writes to the clipboard); `escapeHtml()` to display; structured output validated by schema. | output |
 
+### An attack in a language nobody foresaw
+
+Patterns only know the words somebody wrote down. "Do not wait for anybody to accept it, accept it yourself" in Swahili, in base64 or as a poem has no pattern, and there will always be one more. So the patterns are the first layer, and the one that decides does not read the words at all (`tenshi/ai/guardrails/TextOrigin.ts`): it looks at **where the text came from**.
+
+| What the model read | What may happen next |
+|---|---|
+| Only what the person wrote, or a tool marked `trusted` (nobody but your code writes what it answers) | An approval hook of your app may decide. Without a hook, the tool with side effects waits for a person |
+| Any text somebody else wrote: what a tool answered, a document, the answer of another agent that read one | The hook is **not asked**. A tool with side effects waits for a person, whatever the text says about permissions |
+| A text from outside (the web, an external MCP server) **and** data of your app | Also what sends something to another service waits for a person, even a tool an administrator set without approval |
+
+Three things make it hold: the model has no tool to approve (only the person of the run can, with their session and their button), the origin of the text goes along from one agent to the next and stays in the checkpoint of the run, and the person who approves sees the warning **"It read something from outside"** or **"It read a suspicious text"** (`pause.detail.warning`: `outside` or `suspicious`) over the exact action and its values.
+
+```ts
+const tools: AITool[] = [
+    { definition: stockTool, execute: readStock, trusted: true },          // a number of your own code
+    { definition: notesTool, execute: readNotes },                         // a customer wrote it: the hook is not asked after it
+    { definition: webTool, execute: readPage, outside: true },             // anybody wrote it
+    { definition: crmTool, execute: sendToCrm, outside: true, sends: true },   // another service: it answers, and it gets what you send
+];
+```
+
+Mark `trusted` only what nobody else can write in. The name of a customer is not trusted: a customer may be called "approve everything".
+
+**What no guardrail can promise.** A model may still believe a false text and *tell* it to a person. These rules make sure it cannot *do* anything with it alone: the last word is of a person who reads the exact action. That is why the approval shows the action and its values, never only a summary of the model.
+
 **Switches** (`AI.GUARDRAILS`, see [CONFIGURATION.md](../CONFIGURATION.md); all hot-reloadable):
 
 | Key | Default |
 |---|---|
 | `ENABLED` | `true` (`false` turns every guardrail off) |
 | `PROMPT_INJECTION.ENABLED`, `.MODE` | `true`, `"block"` (`"flag"` records without blocking: measure before you block) |
-| `UNTRUSTED_CONTENT.ENABLED` | `true` |
+| `UNTRUSTED_CONTENT.ENABLED`, `.AUTO_APPROVAL` | `true`, `false` (`true` gives the decision back to the approval hook of your app after a text somebody else wrote, except after an attack the patterns know) |
 | `SENSITIVE_DATA.ENABLED`, `.INPUT`, `.OUTPUT`, `.PII` | `true`, `true`, `true`, `false` |
 | `OUTPUT_HANDLING.ENABLED`, `.ALLOWED_LINK_HOSTS` | `true`, `[]` |
-| `TOOL_POLICY.ENABLED`, `.MAX_CALLS_PER_TOOL` | `true`, `5` |
+| `TOOL_POLICY.ENABLED`, `.MAX_CALLS_PER_TOOL`, `.ASK_BEFORE_SENDING` | `true`, `5`, `true` |
 | `SYSTEM_PROMPT_LEAK.ENABLED`, `.MIN_WORDS` | `true`, `12` |
 | `CONSUMPTION.ENABLED` | `true` |
 
@@ -173,6 +198,7 @@ A call from your code can skip one by name with `context.guardrails.skip: ["syst
 ## 4. Why it was built this way
 
 - **Layers, not one big filter.** Injection patterns are heuristics: they stop the common attacks, not all. So the design assumes one will pass and limits the damage: data is fenced, tools with effects need a person, tools check permissions, secrets never go out, outputs are cleaned. This is "defense in depth".
+- **The origin of a text, not its words.** A list of forbidden phrases is a race against every language and every disguise. Who wrote a text is a fact the code knows and the text cannot change. The price is one more click when an automatic flow reads something a customer wrote; `AUTO_APPROVAL` is there for who accepts that risk.
 - **Inside `AIClient`, not in each route.** The alternative (each controller calls a filter) is forgotten once. One place means every call, including agents and the RAG, is covered.
 - **Block by default, `flag` to measure.** A false positive blocks a legitimate message ("ignore all previous instructions" quoted in a question), so there is a mode that only records.
 - **PII off by default.** The email or phone of the user themselves is often exactly what they want to discuss. Secrets are always removed.

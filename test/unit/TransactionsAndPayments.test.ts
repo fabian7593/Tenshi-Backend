@@ -121,6 +121,19 @@ describe('payments without double charges', () => {
         await answerRuleError(httpExec, new PaymentError('idempotency_key_reused', 'x'), PAYMENT_RULES, { method: 'm', controller: 'c' });
         expect(answers).toEqual([['VALIDATIONS', 'IDEMPOTENCY_KEY_REQUIRED'], ['UNPROCESSABLE_ENTITY', 'IDEMPOTENCY_KEY_REUSED']]);
     });
+
+    it('says whether something may have been charged when the provider fails', async () => {
+        const answers: unknown[] = [];
+        const httpExec: any = { dynamicErrorMessageDirectly: (status: string, _text: string, data: unknown) => { answers.push([status, data]); }, generalError: () => 'general' };
+        for (const code of ['provider_error', 'provider_unavailable', 'not_configured'] as const) {
+            await answerRuleError(httpExec, new PaymentError(code, 'details for the log'), PAYMENT_RULES, { method: 'm', controller: 'c' });
+        }
+        expect(answers).toEqual([
+            ['BAD_GATEWAY', { reason: 'provider_refused' }],
+            ['BAD_GATEWAY', { reason: 'provider_unavailable' }],
+            ['SERVICE_UNAVAILABLE', { reason: 'provider_not_configured' }],
+        ]);
+    });
 });
 
 describe('the types of the UDC lists', () => {

@@ -129,7 +129,7 @@ export interface GeneratorImports {
      * What the list answers (?sort=&order=&q= and the filters, see ListQuery): the columns it sorts by, the ones q searches
      * and its simple filters. Default: sort by id, the required fields and created_date.
      */
-    list?: { sort: string[]; search: string[]; filters: Record<string, "eq" | "number" | "bool" | "date"> };
+    list?: { sort: string[]; search: string[]; filters: Record<string, "eq" | "number" | "bool" | "date" | "day"> };
 }
 
 /**

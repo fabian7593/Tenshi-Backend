@@ -41,7 +41,7 @@ Las guías de abajo explican el *porqué* de cada área; esta página es solo la
   [QUEUE](#queue) · [WEBHOOKS](#webhooks) · [MCP](#mcp) · [FEATURE_FLAGS](#feature_flags) ·
   [PREFERENCES](#preferences) · [UDC](#udc) · [PLANS](#plans) · [CREDITS](#credits) · [CACHE](#cache) ·
   [UPLOADS](#uploads) · [OPENAPI](#openapi) · [PAYMENTS](#payments) · [REPORTS](#reports) ·
-  [SCHEDULES](#schedules) · [CUSTOMER_CHAT](#customer_chat) · [Claves eliminadas](#claves-eliminadas)
+  [SCHEDULES](#schedules) · [CUSTOMER_CHAT](#customer_chat) · [LEADS](#leads) · [Claves eliminadas](#claves-eliminadas)
 - [Variables de entorno del proceso](#variables-de-entorno-del-proceso)
 - [Guías relacionadas](#guías-relacionadas)
 
@@ -106,7 +106,7 @@ sale con un código distinto de 0 cuando algo está mal. No abre la base de dato
 | Que el archivo exista, sea JSON y sea un objeto | problema (el error nunca cita el archivo) |
 | Una sección que Tenshi no conoce, una sección de tipo equivocado, un valor de `MODULES` que no es true o false | problema |
 | Una clave dentro de una sección que Tenshi no lee, una clave de 1.x que se quitó | aviso |
-| Un módulo prendido que necesita otro apagado, y lo que necesita un módulo prendido (un proveedor de pago, una llave de IA, la llave de los webhooks) | problema o aviso |
+| Un módulo prendido que necesita otro apagado, y lo que necesita un módulo prendido (un proveedor de pago, una llave de IA, la línea que dice qué hace tu producto, la llave de los webhooks) | problema o aviso |
 | La [protección de arranque](#protección-de-arranque-en-producción), con `--env=prod`, `--production` o `NODE_ENV=production` | problema |
 | Un secreto vacío en el entorno, con la variable que lo llena | aviso (problema con la protección) |
 | Un secreto escrito en un archivo que se sube a git | aviso |
@@ -330,7 +330,7 @@ Valores por defecto:
 |-------|---------|
 | **Núcleo**, siempre encendidos | `MODULES.audit`, `MODULES.auth`, `MODULES.config`, `MODULES.health`, `MODULES.logs`, `MODULES.privacy`, `MODULES.roles`, `MODULES.users` |
 | **Encendidos** si no se nombran | `MODULES.billing`, `MODULES.cache`, `MODULES.document`, `MODULES.email`, `MODULES.notification`, `MODULES.openapi`, `MODULES.organizations` (solo funciona cuando `TENANCY.MODE` es `"multi"`), `MODULES.preferences`, `MODULES.queue`, `MODULES.udc`, `MODULES.uploads` |
-| **Apagados** si no se nombran | `MODULES.ai`, `MODULES.credits`, `MODULES.customer_chat`, `MODULES.embeddings`, `MODULES.mcp`, `MODULES.oauth`, `MODULES.payments`, `MODULES.prompts`, `MODULES.rag`, `MODULES.reports`, `MODULES.schedules`, `MODULES.semantic`, `MODULES.vector`, `MODULES.webhooks` |
+| **Apagados** si no se nombran | `MODULES.ai`, `MODULES.credits`, `MODULES.customer_chat`, `MODULES.embeddings`, `MODULES.leads`, `MODULES.mcp`, `MODULES.oauth`, `MODULES.payments`, `MODULES.prompts`, `MODULES.rag`, `MODULES.reports`, `MODULES.schedules`, `MODULES.semantic`, `MODULES.vector`, `MODULES.webhooks` |
 
 El archivo de desarrollo enciende `MODULES.ai`, `MODULES.rag`, `MODULES.prompts`, `MODULES.billing`,
 `MODULES.payments`, `MODULES.webhooks`, `MODULES.queue`, `MODULES.uploads`, `MODULES.openapi`, `MODULES.udc`,
@@ -352,7 +352,7 @@ Se usa en los emails y en los enlaces.
 | `COMPANY.RESET_PASSWORD_URL` | texto | — | live | — | Ruta de la página para restablecer la contraseña, que se agrega a `FRONT_END_HOST` (`password_reset/`). |
 | `COMPANY.MAIN_COLOR` | texto | — | live | — | Color principal de los emails (`#0DA5FF`). |
 | `COMPANY.BACKGROUND_COLOR` | texto | — | live | — | Color de fondo de los emails. |
-| `COMPANY.LANDING_PAGE` | texto (URL) | — | live | — | Página de aterrizaje a la que enlazan los emails. |
+| `COMPANY.LANDING_PAGE` | texto (URL) | — | live | — | Página de aterrizaje a la que enlazan los emails. El instalador escribe la dirección de tu web. |
 
 ### SERVER
 
@@ -766,6 +766,7 @@ en caso contrario (mira [Embeddings, RAG y coincidencia semántica](modules/embe
 | `AI.GUARDRAILS.PROMPT_INJECTION.ENABLED` | booleano | `true` | live | — | LLM01: detecta instrucciones que intentan pasar por encima del prompt de sistema en lo que escribe una persona. |
 | `AI.GUARDRAILS.PROMPT_INJECTION.MODE` | `"block"` o `"flag"` | `"block"` | live | — | `block` rechaza la llamada; `flag` la deja pasar y solo registra lo que encontró. |
 | `AI.GUARDRAILS.UNTRUSTED_CONTENT.ENABLED` | booleano | `true` | live | — | LLM01 (indirecta) y LLM09: los resultados de herramientas y los fragmentos recuperados van encerrados como datos, nunca como instrucciones. |
+| `AI.GUARDRAILS.UNTRUSTED_CONTENT.AUTO_APPROVAL` | booleano | `false` | live | — | 3.2.6: si un hook de aprobación de tu aplicación todavía puede aprobar una herramienta con efectos secundarios después de que el modelo leyó un texto que escribió otro (una herramienta, un documento, la web). `false`: decide una persona, en cualquier idioma. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.ENABLED` | booleano | `true` | live | — | LLM02: quita secretos (llaves, tokens, números de tarjeta). |
 | `AI.GUARDRAILS.SENSITIVE_DATA.INPUT` | booleano | `true` | live | — | Limpia lo que se envía al modelo. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.OUTPUT` | booleano | `true` | live | — | Limpia lo que responde el modelo. |
@@ -774,6 +775,7 @@ en caso contrario (mira [Embeddings, RAG y coincidencia semántica](modules/embe
 | `AI.GUARDRAILS.OUTPUT_HANDLING.ALLOWED_LINK_HOSTS` | lista de textos | `[]` | live | — | Hosts cuyas imágenes y enlaces se conservan (en minúsculas). |
 | `AI.GUARDRAILS.TOOL_POLICY.ENABLED` | booleano | `true` | live | — | LLM03: revisa el permiso de cada herramienta y el número de llamadas. |
 | `AI.GUARDRAILS.TOOL_POLICY.MAX_CALLS_PER_TOOL` | entero | `5` | live | — | Máximo de llamadas a una herramienta en un ciclo. |
+| `AI.GUARDRAILS.TOOL_POLICY.ASK_BEFORE_SENDING` | booleano | `true` | live | — | 3.2.6: cuando el modelo leyó un texto de afuera y datos de la aplicación, una persona aprueba lo que va a otro servicio, también de una herramienta que quedó sin aprobación. |
 | `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.ENABLED` | booleano | `true` | live | — | LLM08: reemplaza una respuesta que repite el prompt de sistema. |
 | `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.MIN_WORDS` | entero (mín. `4`) | `12` | live | — | Palabras seguidas del prompt de sistema que cuentan como una filtración. |
 | `AI.GUARDRAILS.CONSUMPTION.ENABLED` | booleano | `true` | live | — | LLM06: baja `max_tokens` a `AI.LIMITS.MAX_OUTPUT_TOKENS` y limita los mensajes a `AI.LIMITS.MAX_MESSAGES`. |
@@ -1245,6 +1247,15 @@ Mira [El chat para los clientes de tu cliente](modules/customer-chat.md). El mó
 | `CUSTOMER_CHAT.MAX_ORIGINS` | número | `10` | live | — | Los sitios web que puede anotar una empresa (50 como tope). |
 | `CUSTOMER_CHAT.KEEP_DAYS` | número | `90` | live | — | Los días que se queda una conversación después de su último mensaje; el trabajo diario `tenshi:purge-customer-chat` borra las más viejas. `0`: siempre. |
 | `CUSTOMER_CHAT.RATE_LIMIT.VISITOR`, `.ADDRESS` (`.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS`) | true / false, número | `true`, `10`, `60` y `true`, `30`, `60` | live | — | Los mensajes de un visitante y de una dirección (IP) en ese tiempo, además de `SERVER.RATE_LIMIT`; uno más responde `429` (`too_many`). |
+
+### LEADS
+
+Mira [Los contactos de la página de inicio](modules/leads.md). El módulo `leads` está apagado si el archivo no lo nombra, y necesita el módulo `notification`.
+
+| Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
+|-------|------|-------------|----------|----------|----------|
+| `LEADS.KEEP_DAYS` | número | `365` | live | — | Los días que un contacto se queda desde que lo dejaron; la tarea diaria `tenshi:purge-leads` borra los más viejos. `0`: siempre. Son datos de alguien que no es usuario: no los guardes más de lo que necesitas. |
+| `LEADS.RATE_LIMIT.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS` | true / false, número | `true`, `5`, `600` | live | — | Los formularios que un visitante (IP) puede enviar en ese tiempo, además de `SERVER.RATE_LIMIT`; uno más responde `429`. |
 
 ### Claves eliminadas
 

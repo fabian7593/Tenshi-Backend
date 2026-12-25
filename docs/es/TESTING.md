@@ -355,4 +355,4 @@ Cuando una suite falla, lee el **primer** fallo, no el último: los siguientes s
 5. Ejecuta una prueba opcional y mírala omitida, luego activada: `npx jest test/unit/OllamaSmoke.test.ts` la imprime como omitida; con Ollama corriendo, repite con `TENSHI_AI_OLLAMA_TESTS=1`.
 
 ---
-**Anterior:** [Despliegue](DEPLOYMENT.md) · **Siguiente:** [Actualizar a Tenshi 2.0](UPGRADING.md) · **Índice:** [Índice de la documentación](README.md)
+**Anterior:** [Seguridad](SECURITY.md) · **Siguiente:** [Actualizar a Tenshi 2.0](UPGRADING.md) · **Índice:** [Índice de la documentación](README.md)

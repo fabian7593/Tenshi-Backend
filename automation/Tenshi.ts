@@ -4,7 +4,7 @@ import { Writable } from 'stream';
 import { resolveConfigPath } from '../tenshi/config/ConfigManager';
 import { InitError, runInit, runSetupProcess } from './Init';
 import { Command, USAGE as GENERATE_USAGE, parseCommand, runContract, runGenerateCommand, runTests } from './GenerateCommand';
-import { ModuleInfo, loadModuleCatalog, switchModule } from './ModuleCatalog';
+import { ModuleInfo, loadModuleCatalog, switchModule, turnOnNeeded } from './ModuleCatalog';
 import { createPrompter } from './Prompter';
 import { SpecError } from './Spec';
 import { createApiKey, listApiKeys, revokeApiKey } from './ApiKeys';
@@ -142,7 +142,10 @@ export async function run(argv: string[], io: CliIO): Promise<number> {
                     return 0;
                 }
                 const parsed: Command = parseCommand(argv, io.env);
-                return runGenerateCommand(parsed, { root: io.root, log: io.log, contract: io.contract, tests: io.tests });
+                return await runGenerateCommand(parsed, {
+                    root: io.root, log: io.log, contract: io.contract, tests: io.tests,
+                    turnOn: async (name, dryRun) => turnOnNeeded(io.configFile(), name, await io.catalog(), dryRun),
+                });
             }
             case 'module': {
                 const [sub, name] = rest;

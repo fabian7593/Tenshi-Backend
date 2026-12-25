@@ -198,19 +198,19 @@ Todas usan el permiso `webhook.manage` (alcance `organization`, dado a los roles
 
 ```mermaid
 sequenceDiagram
-    participant E as Event bus (payment.succeeded)
+    participant E as Bus de eventos (payment.succeeded)
     participant D as WebhookDispatcher
-    participant Q as Queue (job webhook.deliver)
+    participant Q as Cola (job webhook.deliver)
     participant J as WebhookDeliveryJob
-    participant R as Receiver
-    E->>D: event + payload
-    D->>D: which active endpoints want it? (owner only, admin gets all)
-    D->>Q: row in webhook_deliveries + job
-    Q->>J: run (retry with backoff on failure)
-    J->>J: decrypt secret, check URL, sign body
-    J->>R: POST (timeout, no redirects, SSRF-safe connect)
-    R-->>J: 2xx = succeeded; anything else = fail
-    J->>J: record attempt (status, code, duration)
+    participant R as Receptor
+    E->>D: evento + payload
+    D->>D: ¿qué endpoints activos lo quieren? (solo los del dueño, el admin recibe todo)
+    D->>Q: fila en webhook_deliveries + job
+    Q->>J: corre (si falla, reintenta con backoff)
+    J->>J: descifra el secreto, revisa la URL, firma el body
+    J->>R: POST (con timeout, sin redirecciones, conexión segura contra SSRF)
+    R-->>J: 2xx = succeeded, cualquier otra cosa = fallo
+    J->>J: registra el intento (estado, código, duración)
 ```
 
 1. **Suscribir.** El módulo suscribe el dispatcher a cada evento de `WEBHOOKS.EVENTS` (y otra vez cuando cambia la configuración, sin reiniciar).
@@ -402,4 +402,4 @@ npx jest test/e2e/Webhooks.e2e.test.ts --runInBand
 Lee `a ping is signed with the secret of the endpoint; the receiver verifies it`: la prueba arranca un receptor HTTP pequeño, crea un endpoint, le hace ping, ejecuta la cola y verifica el encabezado con `verifyWebhookSignature`.
 
 ---
-**Anterior:** [El chat para los clientes de tu cliente](customer-chat.md) · **Siguiente:** [Uploads (tus), archivos e importaciones](uploads.md) · **Índice:** [Índice de la documentación](../README.md)
+**Anterior:** [Los contactos de la página de inicio](leads.md) · **Siguiente:** [Uploads (tus), archivos e importaciones](uploads.md) · **Índice:** [Índice de la documentación](../README.md)

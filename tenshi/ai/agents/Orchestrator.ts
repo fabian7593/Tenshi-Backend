@@ -8,6 +8,7 @@ import { AgentContext, AgentDefinition, AgentOutput, agentPromptUse, runAgent } 
 import { Verifier, VerifierResult } from "tenshi/ai/agents/Verifiers";
 import { IRunStore, MemoryRunStore, RunStep, RunTotals, StepKind, StepStatus, summarize } from "tenshi/ai/agents/RunStore";
 import { callTextsOf } from "tenshi/ai/agents/CallTexts";
+import { approvalWarning, mergeRead, TextRead } from "tenshi/ai/guardrails/TextOrigin";
 import { RunPausedError, RunReplayError, RunStoppedError } from "tenshi/ai/agents/RunErrors";
 import { RunKnowledge } from "tenshi/ai/agents/RunKnowledge";
 import { ApprovalHook, ToolDecision, ToolLoopState } from "tenshi/ai/tools/ToolLoop";
@@ -148,6 +149,8 @@ export class Orchestrator {
     private resume: RunResume | null;
     private next = 0;
     private cancelRequested = false;
+    /** 3.2.6: what the agents of the run read so far: the next one gets their answers, so their origin goes with them */
+    private read: TextRead = {};
 
     /** 3.1.22: the user of the run (its tools of the app run as them) */
     get userId(): string | null {
@@ -189,7 +192,10 @@ export class Orchestrator {
     async runAgent(agent: AgentDefinition, input: string, round: number = 1): Promise<AgentOutput> {
         const index = this.next++;
         const saved = this.checkpoint(index, agent.name, "agent");
-        if (saved?.status === "ok") return saved.output as AgentOutput;
+        if (saved?.status === "ok") {
+            this.read = mergeRead(this.read, (saved.output as AgentOutput).read);
+            return saved.output as AgentOutput;
+        }
         this.assertNotStopped();
 
         const started = Date.now();
@@ -216,6 +222,7 @@ export class Orchestrator {
 
         const context: AgentContext = {
             ...this.context,
+            read: this.read,
             promptVersion: prompt?.version ?? null,
             call: { ...this.context.call, stepKey: `${this.id}:${index}`, onCredits: (charged: number) => { credits += charged; } },
             toolLoop: agent.tools && agent.tools.length > 0 ? {
@@ -247,15 +254,18 @@ export class Orchestrator {
 
         if (output.status !== "completed") {
             const waitingFor = output.status === "awaiting_approval";
+            const warning = waitingFor ? approvalWarning(output.loop) : null;
             const detail = waitingFor
                 ? { step: index, agent: agent.name, tool: output.pendingCall?.name ?? null, arguments: output.pendingCall?.arguments ?? {},
-                    ...await callTextsOf(output.pendingCall?.name ?? null, output.pendingCall?.arguments ?? {}, this.userId) }
+                    ...await callTextsOf(output.pendingCall?.name ?? null, output.pendingCall?.arguments ?? {}, this.userId),
+                    ...(warning ? { warning } : {}) }
                 : { step: index, agent: agent.name, limit: "tool_steps", max: baseSteps + extraSteps };
             await this.save(stepOf(waitingFor ? "awaiting_approval" : "paused", { loop: output.loop, extraSteps, pause: detail },
                 waitingFor ? `waiting for approval of the tool ${output.pendingCall?.name ?? ""}` : `stopped at ${baseSteps + extraSteps} model calls`,
                 output.usage, { toolCalls: output.toolCalls, provider: output.provider, model: output.model }));
             throw new RunPausedError(waitingFor ? "approval" : "limit", detail);
         }
+        this.read = mergeRead(this.read, output.read);
         await this.save(stepOf("ok", { ...output, loop: null }, summarize(output.text), output.usage,
             { toolCalls: output.toolCalls, provider: output.provider, model: output.model }));
         return output;

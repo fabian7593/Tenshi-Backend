@@ -44,9 +44,10 @@ config.MODULES.vector = true; config.MODULES.semantic = true; config.MODULES.oau
 config.MODULES.credits = true;
 // And the admin of the embeddings (off by default; the tests use the fake provider)
 config.MODULES.embeddings = true;
-// And the routes of MCP and of the chat for customers (off by default)
+// And the routes of MCP, of the chat for customers and of the contacts of the landing page (off by default)
 config.MODULES.mcp = true;
 config.MODULES.customer_chat = true;
+config.MODULES.leads = true;
 
 describeWithDb('e2e: review of every module route (right role, role without permission, 400, 404)', () => {
     useAnalystRole();

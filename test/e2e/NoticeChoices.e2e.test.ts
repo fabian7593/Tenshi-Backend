@@ -11,6 +11,7 @@ import { Log } from '@TenshiJS/entity/Log';
 import { createApp } from '@TenshiJS/app/App';
 import { noticePreviews } from '@TenshiJS/builtin/notification/utils/NoticePreviews';
 import { noticeUsers } from '@TenshiJS/builtin/notification/utils/SystemNotice';
+import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 /*
@@ -61,6 +62,24 @@ describeWithDb('e2e: each person chooses the notices they receive (3.2.1)', () =
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await Database.closeConnection();
         jest.restoreAllMocks();
+    });
+
+    it('2.2: without the module preferences the notices are still sent, and there is nothing to choose', async () => {
+        const isActive = moduleRegistry.isActive.bind(moduleRegistry);
+        const off = jest.spyOn(moduleRegistry, 'isActive').mockImplementation(name => name !== 'preferences' && isActive(name));
+        try {
+            const before = sent.length;
+            const links = { billing: '', plans: '', companies: '', brand: '', reviewPayment: '', credits: '', conversation: '' };
+            const plan = noticePreviews(links as never).map(preview => preview.notice).find(notice => notice.code === 'SUBSCRIPTION_ACTIVATED')!;
+            expect(await noticeUsers([ids.person], plan)).toBe(1);
+            expect(sent.length).toBe(before + 1);
+            const mine = await topics('person');
+            expect(mine.length).toBeGreaterThan(0);
+            expect(mine.flatMap(topic => [topic.email, topic.in_app]).filter(Boolean).every(channel => channel.on && channel.fixed)).toBe(true);
+            const refused = await choose('person', { payments: { email: false } });
+            expect(refused.status).toBe(400);
+            expect(JSON.stringify(refused.body)).toContain('module preferences');
+        } finally { off.mockRestore(); }
     });
 
     it('shows each person only what may reach them, in their language', async () => {

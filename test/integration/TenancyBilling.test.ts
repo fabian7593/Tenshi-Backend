@@ -16,6 +16,8 @@ import { describeWithDb, newRunId } from '../support/testEnv';
 */
 
 const config = ConfigManager.getInstance().getConfig();
+// Its tables are used below: without this the test only passed when another one had made them before
+config.MODULES.credits = true;
 const OWNER = config.TENANCY.OWNER_ROLE;
 const run = newRunId();
 

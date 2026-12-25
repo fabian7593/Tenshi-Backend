@@ -52,7 +52,7 @@ Nine skills live in `.claude/skills/` (what each one asks and the order to use t
 
 | Skill | Use it when | What it does |
 |-------|-------------|--------------|
-| `tenshi-new` | you have nothing yet | Asks what you sell, the name and whether you want the web of Tenshi (recommended) or only the backend. Checks your computer, downloads the newest published version of each one, installs them and goes on with `tenshi-advisor` and `tenshi-init`. It comes with the [plugin](SKILLS.md#install-the-plugin). |
+| `tenshi-new` | you have nothing yet | Asks what you sell, the name and whether you want the web of Tenshi (recommended) or only the backend, and whether you want a landing page. Checks your computer, downloads the newest published version of each one, installs them and goes on with `tenshi-advisor` and `tenshi-init`. It comes with the [plugin](SKILLS.md#install-the-plugin). |
 | `tenshi-init` | you start a project in a clone | Interviews you one topic at a time (project, database, modules, tenancy, payments, AI, cache, files, email, first admin). Writes an `answers.json` **without secrets**, previews with `--dry-run`, runs `npm run tenshi init`, tells **you** to fill the secrets in `.env`, then runs `npm run setup` and calls the five skills below. |
 | `tenshi-saas-shape` | you decide who signs in and who pays | Recommends a model with a real product as an example (Slack, GoHighLevel...) and writes its switches with `npm run tenshi config set`. |
 | `tenshi-billing-setup` | you set plans, prices, a trial, coupons or credits | Proposes a table, writes `plans.json` and applies it with `npm run tenshi plans apply`. |

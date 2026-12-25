@@ -25,9 +25,11 @@ Las skills vienen en un **plugin** de Claude Code, así que puedes empezar antes
 /plugin install tenshi@tenshi
 ```
 
-Después di qué quieres: **«quiero un SaaS para barberías»**. La skill `tenshi-new` pregunta qué vendes y a quién, el nombre, la carpeta, y **si quieres también la web de Tenshi o solo el backend**. Descarga las dos partes, las instala y te acompaña hasta que inicias sesión.
+Después di qué quieres: **«quiero un SaaS para barberías»**. La skill `tenshi-new` pregunta qué vendes y a quién, el nombre, la carpeta, y **si quieres también la web de Tenshi o solo el backend** y, con la web, si quieres una página de inicio. Descarga las dos partes, las instala y te acompaña hasta que inicias sesión.
 
 **¿Con la web o solo el backend, cuál elijo?** La web, salvo que tengas una razón. Ya trae hechos el inicio de sesión, las empresas y sus equipos, los planes y los pagos, el chat de IA y el área de administración, en cinco idiomas, y un script escribe las pantallas de cada tabla nueva. Elige solo el backend cuando ya tienes una web o una app, o tu equipo quiere escribir la suya. Ejemplo: una empresa de entregas con su propia app móvil necesita la API y el cliente de TypeScript, no otra web. La web se puede agregar después.
+
+**¿Necesito una página de inicio?** Sí, cuando le vendes a gente que todavía no te conoce: dice qué vendes antes de que alguien inicie sesión, y la skill recomienda uno de cuatro tipos (crean su cuenta, piden una demostración, prueban una IA o entran a una lista de espera). No, cuando el SaaS es para tu propia empresa o ya tienes un sitio web. También se puede agregar después.
 
 Si elegiste la web, instala también su plugin:
 

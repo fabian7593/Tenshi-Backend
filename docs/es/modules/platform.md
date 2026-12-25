@@ -24,7 +24,7 @@ Estos cuatro módulos son la «plataforma» que toda app necesita:
 - `preferences`: los ajustes de cada usuario (idioma, tema, canales de notificación), y `GET /features` para el front end.
 - `udc` (unit dynamic central): listas pequeñas de la app (categorías, regiones, motivos) que una persona administradora edita sin hacer un despliegue.
 
-`config` y `health` son del núcleo (siempre activos). `preferences` y `udc` vienen activos por defecto, pero se pueden apagar.
+`config` y `health` son del núcleo (siempre activos). `preferences` y `udc` vienen activos por defecto, pero se pueden apagar. Sin `preferences` todos los avisos se envían igual, en el idioma de la cuenta, y `GET /me/notices` responde cada canal como fijo: no hay dónde guardar una elección.
 
 ## 2. Un ejemplo pequeño y completo
 
@@ -95,9 +95,11 @@ curl -X POST http://localhost:3000/udc/add \
 
 | Campo | Significado |
 |---|---|
-| `code` | Código único de la fila. Obligatorio. |
-| `name`, `value1` | Obligatorios. `value2` y `description` son opcionales. |
-| `type` | Uno de los de `GET /udc/types`. Un tipo desconocido da un 400. |
+| `name` | Lo que lee la gente, en el idioma por defecto. El único obligatorio. |
+| `translations` | El nombre en otros idiomas: `{ "es": { "name": "Ropa" } }`. |
+| `code` | Lo que guardan las filas de la aplicación. Nunca cambia. Sin él, se arma uno con el tipo y el nombre (`CATEGORY_CLOTHING`). |
+| `type` | Uno de los de `GET /udc/types`. Un tipo desconocido da un 400. Sin `code`, es obligatorio. |
+| `value1`, `value2`, `description` | Textos opcionales para lo que la aplicación necesite. |
 | `father_code` | El código de una fila padre, para formar un árbol (región, luego ciudad). |
 | `metadata` | **Objeto** JSON opcional (hasta 10 000 caracteres). Un arreglo o un texto da un 400. |
 
@@ -235,16 +237,16 @@ Vuelve a ponerlo en `true` y las rutas responden `200` otra vez. Los datos del m
 
 ```mermaid
 flowchart TD
-    A[File saved] --> B[Wait 300 ms after the last save]
-    B --> C{Valid JSON object? sections and required keys still there?}
-    C -->|no| X[Refused: the configuration in use stays, the log says why]
-    C --> D[Apply env variables, fill defaults, StartupGuard in production]
-    D --> E{Modules rules ok? nothing that is needed is turned off}
+    A[Se guarda el archivo] --> B[Espera 300 ms después del último guardado]
+    B --> C{¿Es un objeto JSON válido? ¿siguen ahí las secciones y las llaves obligatorias?}
+    C -->|no| X[Rechazado: sigue la configuración en uso, el log dice por qué]
+    C --> D[Aplica las variables de entorno, llena los valores por defecto, StartupGuard en producción]
+    D --> E{¿Se cumplen las reglas de los módulos? nada que haga falta queda apagado}
     E -->|no| X
-    E --> F[Write the new values INSIDE the objects already in use]
-    F --> G[Publish config.changed]
-    G --> H[Reactions: rebuild AI, OAuth, payments, email, file storage, roles]
-    G --> I[Audit: config.changed and module.enabled / module.disabled]
+    E --> F[Escribe los valores nuevos DENTRO de los objetos que ya están en uso]
+    F --> G[Publica config.changed]
+    G --> H[Reacciones: rearma IA, OAuth, pagos, email, archivos, roles]
+    G --> I[Auditoría: config.changed y module.enabled / module.disabled]
 ```
 
 1. El texto nuevo debe ser un objeto JSON con todas las secciones que tiene el archivo en uso, y las claves sin las que el servidor no puede vivir (`SERVER.PORT`, `DB.HOST`, `DB.NAME`, `JWT.MAIN_TOKEN.SECRET_KEY`). Un archivo guardado a medias nunca se toma.
@@ -313,9 +315,37 @@ Tipos: `enum`, `boolean`, `string` (hasta 200 caracteres por defecto) y `channel
 
 La tabla `units_dynamic_central`: `code`, `name`, `type`, `father_code`, `value1`, `value2`, `description`, `country_iso_code`, `metadata`.
 
-- **Tipos.** Los tipos válidos son los `udcTypes` que **declaran los módulos encendidos** (pagos declara `REFUND_REASON`; facturación no declara ninguno: sus motivos de cancelación son la lista fija `CANCEL_REASONS`, que se lee de `GET /app/capabilities`) más `UDC.TYPES` de la configuración (`CATEGORY`, `REGION`, `REASON` en el ejemplo). Un tipo de un módulo apagado desaparece de `GET /udc/types`, y crear una fila de ese tipo da un 400. Los nombres deben cumplir `^[A-Za-z][A-Za-z0-9_]{0,99}$`.
+- **Tipos.** Los tipos válidos son los que **declaran los módulos encendidos** (`udcLists`, con el nombre de la lista y sus primeras opciones, o `udcTypes`, solo el tipo) (pagos declara `REFUND_REASON`; facturación no declara ninguno: sus motivos de cancelación son la lista fija `CANCEL_REASONS`, que se lee de `GET /app/capabilities`) más `UDC.TYPES` de la configuración (`CATEGORY`, `REGION`, `REASON` en el ejemplo). Un tipo de un módulo apagado desaparece de `GET /udc/types`, y crear una fila de ese tipo da un 400. Los nombres deben cumplir `^[A-Za-z][A-Za-z0-9_]{0,99}$`.
 - **Caché.** `GET /udc/get_all` guarda sus respuestas (las filas y su conteo, para cada filtro y página) en el espacio de caché `udc` durante `UDC.CACHE_SECONDS` (por defecto `300`; `0` apaga la caché). Cada alta, edición o borrado quita la etiqueta `udc` **después de confirmar (commit)** y mueve el sello `cache:udc`, así los otros procesos de un clúster también olvidan su copia (`tenshi_cache_versions`; con Redis la memoria es compartida y el sello no hace falta). Las lecturas dentro de una transacción nunca usan la caché, así ven sus propios cambios. Mira [Caché](cache.md), el [ADR 0010](../adr/0010-cache-store-abstraction.md) y el [ADR 0015](../adr/0015-cross-process-invalidation-stamps.md).
-- **Rutas** (rol del módulo `UNIT_DYNAMIC_CENTRAL`, administrador): `GET /udc/types`, `get`, `get_all`, `POST add`, `PUT edit`, `DELETE delete`, y las rutas masivas `add_multiple` y `edit_multiple_by_ids`. Los borrados son lógicos (`is_deleted`).
+- **Rutas** (rol del módulo `UNIT_DYNAMIC_CENTRAL`, administrador): `GET /udc/types`, `GET /udc/lists`, `get`, `get_all`, `POST add`, `PUT edit`, `PUT order`, `DELETE delete`, y las rutas masivas `add_multiple` y `edit_multiple_by_ids`. Los borrados son lógicos (`is_deleted`). `GET /udc/options?type=` es para cualquier sesión: solo responde una lista que usa un campo de un formulario.
+
+#### Una lista para un campo de un formulario
+
+Un campo de una tabla puede tomar sus opciones de una lista (`kind:list=PET_KIND` en [el generador](../core/modules-and-generator.md#fechas-y-campos-con-valores-fijos)). Son tres piezas:
+
+1. **El módulo dice la lista**, con su nombre para la gente y las opciones con las que empieza:
+
+   ```ts
+   defineModule({
+       name: "pets",
+       dependsOn: ["udc"],
+       udcLists: [{
+           type: "PET_KIND",
+           texts: { en: { name: "Kinds of pet" }, es: { name: "Tipos de mascota" } },
+           items: [{ name: "Dog", translations: { es: { name: "Perro" } } }, { name: "Cat", translations: { es: { name: "Gato" } } }],
+       }],
+   });
+   ```
+
+2. **La entidad conecta el campo**: `static readonly choices = { kind: udcList("PET_KIND") };`. Desde ahí un valor que no está en la lista es un `400`, y el contrato dice `x-list`.
+3. **Quien maneja el SaaS la edita** en la pantalla de las listas de la web (Plataforma › Listas), sin una versión nueva: agrega una opción, la renombra en cada idioma, las ordena, quita una.
+
+Qué esperar:
+
+- Las opciones iniciales se escriben una sola vez, la primera vez que la lista está vacía. Una opción que una persona quitó no vuelve sola.
+- **Renombrar cambia el nombre en todas partes**, porque las filas guardan el código.
+- **Quitar una opción no daña las filas que la tienen**: siguen mostrando su nombre, y se pueden guardar otra vez con ella. El formulario solo deja de ofrecerla. Agregar el mismo nombre la trae de vuelta.
+- Una lista es de todo el SaaS, no de una empresa. Las opciones de cada empresa son una tabla con `--tenant`.
 
 ## 4. Por qué se hizo así
 

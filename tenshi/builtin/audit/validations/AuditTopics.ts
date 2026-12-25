@@ -11,7 +11,7 @@ export const AUDIT_TOPICS: Readonly<Record<string, readonly string[]>> = Object.
     companies: ["organization.", "tenant."],
     money: ["payment", "receipt.", "billing_details.", "subscription.", "plan", "coupon.", "credit"],
     ai: ["ai.", "ai_", "rag_", "mcp", "embeddings.", "customer_chat."],
-    platform: ["module.", "config.", "cache.", "email.", "upload.", "schedule.", "report_dashboard.", "webhook"],
+    platform: ["module.", "config.", "cache.", "email.", "upload.", "schedule.", "report_dashboard.", "webhook", "lead."],
     data: ["entity."],
 });
 

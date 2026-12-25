@@ -16,11 +16,14 @@ import { Guardrail, GuardrailContext, GuardrailFinding, OwaspLlmRisk } from "ten
       LLM01 Prompt Injection                prompt_injection (input, direct, in five languages, invisible
                                             and tag characters removed) and untrusted_content (tool results
                                             and RAG sources fenced as data; a flagged result makes every
-                                            tool with side effects wait for a person)
+                                            tool with side effects wait for a person). What the patterns
+                                            do not know (another language, other words) is stopped by
+                                            where the text came from, not by what it says (TextOrigin.ts)
       LLM02 Sensitive Information Disclosure sensitive_data (input and output) and the history: a secret
                                             somebody pasted is kept redacted (ConversationStore.keptText)
       LLM03 Excessive Agency                tool_policy (permission of the tool, calls per tool) and the
-                                            approval of a person for tools with side effects
+                                            approval of a person for tools with side effects, and for
+                                            what would take data of the app out after a text from outside
       LLM04 Supply Chain                    a design rule: the lockfile pins every package with its hash
                                             from the npm registry, the licenses are allowed, the heavy
                                             native packages are optional peers, only known AI providers

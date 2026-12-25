@@ -138,6 +138,10 @@
     {
       "name": "customer_chat",
       "description": "A chat for the visitors of the website of each company, answered by the AI from the sources of the company"
+    },
+    {
+      "name": "leads",
+      "description": "The contacts of the landing page: who asked for a demo or joined the waiting list"
     }
   ],
   "paths": {
@@ -8820,6 +8824,9 @@
                         "news_emails": {
                           "type": "boolean"
                         },
+                        "leads": {
+                          "type": "boolean"
+                        },
                         "languages": {
                           "type": "array",
                           "items": {
@@ -8936,6 +8943,7 @@
                       "on_limit": "close_oldest"
                     },
                     "news_emails": true,
+                    "leads": false,
                     "languages": [
                       "en",
                       "es",
@@ -20028,6 +20036,552 @@
         "x-role-module": "JOB"
       }
     },
+    "/leads": {
+      "post": {
+        "operationId": "postLeads",
+        "summary": "Leave an email on the landing page",
+        "tags": [
+          "leads"
+        ],
+        "description": "Public: it needs the API key and no account. It answers the same when that email was already there, so nobody finds out who asked. website is a field people do not see: with something in it nothing is kept. 429 after LEADS.RATE_LIMIT.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "email"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "demo",
+                      "waitlist"
+                    ],
+                    "description": "demo: wants to see it with somebody; waitlist: wants to know when it opens"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 120
+                  },
+                  "company": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 120
+                  },
+                  "message": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 2000
+                  },
+                  "language": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The language of the page, to answer in it"
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "Leave it empty (it catches robots)"
+                  }
+                }
+              },
+              "example": {
+                "kind": "demo",
+                "email": "maria@example.com",
+                "name": "Maria Rojas",
+                "company": "Corner Bakery",
+                "message": "We have 3 shops. Can we see it on Thursday?",
+                "language": "en"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "received": true
+                  },
+                  "info": "Leave an email on the landing page"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/leads/delete": {
+      "delete": {
+        "operationId": "deleteLeadsDelete",
+        "summary": "Delete a contact for good",
+        "tags": [
+          "leads"
+        ],
+        "description": "The row goes, with everything about the person: use it when somebody asks you to forget them.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "required": true,
+              "schema": {
+                "type": "integer"
+              },
+              "description": "The id of the contact"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 14
+                  },
+                  "info": "Delete a contact for good"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "LEAD"
+      }
+    },
+    "/leads/edit": {
+      "put": {
+        "operationId": "putLeadsEdit",
+        "summary": "Say where a contact is, or write a note",
+        "tags": [
+          "leads"
+        ],
+        "description": "What the person wrote never changes. The audit keeps which fields changed, not the notes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "required": true,
+              "schema": {
+                "type": "integer"
+              },
+              "description": "The id of the contact"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "contacted",
+                      "won",
+                      "lost"
+                    ]
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 4000
+                  }
+                }
+              },
+              "example": {
+                "status": "contacted",
+                "notes": "Demo on Thursday at 10"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 14,
+                    "kind": "demo",
+                    "email": "maria@example.com",
+                    "name": "Maria Rojas",
+                    "company": "Corner Bakery",
+                    "message": "We have 3 shops. Can we see it on Thursday?",
+                    "language": "en",
+                    "status": "contacted",
+                    "notes": "Demo on Thursday at 10",
+                    "created_date": "2026-12-22T15:04:05.000Z",
+                    "updated_date": "2026-12-22T15:04:05.000Z"
+                  },
+                  "info": "Say where a contact is, or write a note"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "LEAD"
+      }
+    },
+    "/leads/get_all": {
+      "get": {
+        "operationId": "getLeadsGetAll",
+        "summary": "The contacts of the landing page",
+        "tags": [
+          "leads"
+        ],
+        "description": "The newest first. q searches the email, the name and the company.",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created_date",
+                "email",
+                "name",
+                "company",
+                "kind",
+                "status"
+              ],
+              "description": "The column to sort by"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "description": "The direction of the sort"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Text searched in: email, name, company"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose kind is this value"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose status is this value"
+            }
+          },
+          {
+            "name": "created_date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date from this date (included)"
+            }
+          },
+          {
+            "name": "created_date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date up to this date (included)"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "id": 14,
+                      "kind": "demo",
+                      "email": "maria@example.com",
+                      "name": "Maria Rojas",
+                      "company": "Corner Bakery",
+                      "message": "We have 3 shops. Can we see it on Thursday?",
+                      "language": "en",
+                      "status": "new",
+                      "notes": null,
+                      "created_date": "2026-12-22T15:04:05.000Z",
+                      "updated_date": "2026-12-22T15:04:05.000Z"
+                    }
+                  ],
+                  "info": "The contacts of the landing page",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "LEAD"
+      }
+    },
     "/Log/add": {
       "post": {
         "operationId": "postLogAdd",
@@ -21055,7 +21609,7 @@
                     "type": "array",
                     "minItems": 0,
                     "maxItems": 100,
-                    "description": "The tools Tenshi may call (approval: a person approves every call first)",
+                    "description": "The tools Tenshi may call (approval: a person approves every call first; true unless it says false)",
                     "items": {
                       "type": "object",
                       "required": [
@@ -21294,7 +21848,7 @@
                     "type": "array",
                     "minItems": 0,
                     "maxItems": 100,
-                    "description": "The tools Tenshi may call (approval: a person approves every call first)",
+                    "description": "The tools Tenshi may call (approval: a person approves every call first; true unless it says false)",
                     "items": {
                       "type": "object",
                       "required": [
@@ -50568,39 +51122,130 @@
     "/udc/add": {
       "post": {
         "operationId": "postUdcAdd",
-        "summary": "Create a new value of a list",
+        "summary": "Add an option to a list",
         "tags": [
           "udc"
         ],
+        "description": "Without code (what a screen sends), one is made from the type and the name, and an option that was removed with that name comes back.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/UnitDynamicCentralInput"
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "type": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100,
+                    "description": "The list (GET /udc/lists)"
                   },
-                  {
-                    "type": "object",
-                    "required": [
-                      "code",
-                      "name",
-                      "value1"
-                    ]
+                  "code": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "What the rows keep: it never changes. Leave it out and Tenshi makes it"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "The name people see (the original: the one of who has no translation)"
+                  },
+                  "translations": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 100
+                        },
+                        "description": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 400
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "description": "language -> its texts, for example { \"es\": { \"name\": \"Equipo\" } }. Only what is sent changes: an empty text (or null) removes that translation, null in a language removes the language and null for everything removes them all. Only the languages that are on (GET /app/capabilities); anything else answers 400 with data.errors (translations.es.name)"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 400,
+                    "description": "What it is, for who edits the list"
+                  },
+                  "father_code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 200,
+                    "description": "The code of the option it is under, in another list"
+                  },
+                  "value1": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 300,
+                    "description": "A value for the code of the application"
+                  },
+                  "value2": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 300,
+                    "description": "Another value for the code of the application"
+                  },
+                  "country_iso_code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 3
+                  },
+                  "metadata": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "description": "More data for the code of the application, at most 10000 characters of JSON"
+                  },
+                  "position": {
+                    "type": "integer",
+                    "description": "Its place in the list (PUT /udc/order moves them all at once)"
                   }
-                ]
+                }
               },
               "example": {
-                "code": "<code>",
-                "name": "<name>",
-                "value1": "<value1>",
-                "type": "<type>",
-                "father_code": "<father_code>",
-                "description": "<description>",
-                "value2": "<value2>",
-                "country_iso_code": "<country_iso_code>",
-                "metadata": null
+                "type": "PET_KIND",
+                "name": "Dog",
+                "translations": {
+                  "es": {
+                    "name": "Perro"
+                  }
+                }
               }
             }
           }
@@ -50654,12 +51299,14 @@
                     "value2": "<value2>",
                     "country_iso_code": "<country_iso_code>",
                     "metadata": null,
+                    "translations": null,
+                    "position": 0,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z",
                     "user_id": "<user_id>",
                     "user_updated_id": 0
                   },
-                  "info": "Create a new value of a list"
+                  "info": "Add an option to a list"
                 }
               }
             }
@@ -50705,13 +51352,15 @@
                 {
                   "code": "<code>",
                   "name": "<name>",
-                  "value1": "<value1>",
                   "type": "<type>",
                   "father_code": "<father_code>",
                   "description": "<description>",
+                  "value1": "<value1>",
                   "value2": "<value2>",
                   "country_iso_code": "<country_iso_code>",
-                  "metadata": null
+                  "metadata": null,
+                  "translations": null,
+                  "position": 0
                 }
               ]
             }
@@ -50766,6 +51415,8 @@
                     "value2": "<value2>",
                     "country_iso_code": "<country_iso_code>",
                     "metadata": null,
+                    "translations": null,
+                    "position": 0,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z",
                     "user_id": "<user_id>",
@@ -50865,6 +51516,8 @@
                     "value2": "<value2>",
                     "country_iso_code": "<country_iso_code>",
                     "metadata": null,
+                    "translations": null,
+                    "position": 0,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z",
                     "user_id": "<user_id>",
@@ -50983,6 +51636,8 @@
                     "value2": "<value2>",
                     "country_iso_code": "<country_iso_code>",
                     "metadata": null,
+                    "translations": null,
+                    "position": 0,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z",
                     "user_id": "<user_id>",
@@ -51043,13 +51698,15 @@
               "example": {
                 "code": "<code>",
                 "name": "<name>",
-                "value1": "<value1>",
                 "type": "<type>",
                 "father_code": "<father_code>",
                 "description": "<description>",
+                "value1": "<value1>",
                 "value2": "<value2>",
                 "country_iso_code": "<country_iso_code>",
-                "metadata": null
+                "metadata": null,
+                "translations": null,
+                "position": 0
               }
             }
           }
@@ -51103,6 +51760,8 @@
                     "value2": "<value2>",
                     "country_iso_code": "<country_iso_code>",
                     "metadata": null,
+                    "translations": null,
+                    "position": 0,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z",
                     "user_id": "<user_id>",
@@ -51157,13 +51816,15 @@
                 {
                   "code": "<code>",
                   "name": "<name>",
-                  "value1": "<value1>",
                   "type": "<type>",
                   "father_code": "<father_code>",
                   "description": "<description>",
+                  "value1": "<value1>",
                   "value2": "<value2>",
                   "country_iso_code": "<country_iso_code>",
-                  "metadata": null
+                  "metadata": null,
+                  "translations": null,
+                  "position": 0
                 }
               ]
             }
@@ -51218,6 +51879,8 @@
                     "value2": "<value2>",
                     "country_iso_code": "<country_iso_code>",
                     "metadata": null,
+                    "translations": null,
+                    "position": 0,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z",
                     "user_id": "<user_id>",
@@ -51286,13 +51949,15 @@
               "example": {
                 "code": "<code>",
                 "name": "<name>",
-                "value1": "<value1>",
                 "type": "<type>",
                 "father_code": "<father_code>",
                 "description": "<description>",
+                "value1": "<value1>",
                 "value2": "<value2>",
                 "country_iso_code": "<country_iso_code>",
                 "metadata": null,
+                "translations": null,
+                "position": 0,
                 "ids": [
                   "<ids>"
                 ]
@@ -51349,6 +52014,8 @@
                     "value2": "<value2>",
                     "country_iso_code": "<country_iso_code>",
                     "metadata": null,
+                    "translations": null,
+                    "position": 0,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z",
                     "user_id": "<user_id>",
@@ -51448,6 +52115,8 @@
                     "value2": "<value2>",
                     "country_iso_code": "<country_iso_code>",
                     "metadata": null,
+                    "translations": null,
+                    "position": 0,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z",
                     "user_id": "<user_id>",
@@ -51599,6 +52268,8 @@
                       "value2": "<value2>",
                       "country_iso_code": "<country_iso_code>",
                       "metadata": null,
+                      "translations": null,
+                      "position": 0,
                       "created_date": "2026-01-01T00:00:00.000Z",
                       "updated_date": "2026-01-01T00:00:00.000Z",
                       "user_id": "<user_id>",
@@ -51633,6 +52304,322 @@
           }
         },
         "x-permission": "unit_dynamic_central.get_all",
+        "x-role-module": "UNIT_DYNAMIC_CENTRAL"
+      }
+    },
+    "/udc/lists": {
+      "get": {
+        "operationId": "getUdcLists",
+        "summary": "Every list of options, the ones a form uses first",
+        "tags": [
+          "udc"
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "name",
+                          "description",
+                          "items",
+                          "used"
+                        ],
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "In the language of Accept-Language; the original text when it has no version in that language"
+                          },
+                          "description": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "In the language of Accept-Language; the original text when it has no version in that language"
+                          },
+                          "items": {
+                            "type": "integer",
+                            "description": "How many options it has now"
+                          },
+                          "used": {
+                            "type": "boolean",
+                            "description": "false: no field of the application uses it"
+                          }
+                        }
+                      }
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "type": "PET_KIND",
+                      "name": "Kinds of pet",
+                      "description": null,
+                      "items": 3,
+                      "used": true
+                    }
+                  ],
+                  "info": "Every list of options, the ones a form uses first"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "UNIT_DYNAMIC_CENTRAL"
+      }
+    },
+    "/udc/options": {
+      "get": {
+        "operationId": "getUdcOptions",
+        "summary": "The options of a list, for the form that has it (any session)",
+        "tags": [
+          "udc"
+        ],
+        "description": "Only a list that a field uses (x-list in the contract); another one answers 404. An option with is_active false was removed: a form does not offer it, and a row that has it still shows its name.",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The type of the list (the x-list of the field)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "code",
+                          "name",
+                          "is_active"
+                        ],
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "description": "What the row keeps"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "In the language of Accept-Language; the original text when it has no version in that language"
+                          },
+                          "is_active": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "code": "PET_KIND_DOG",
+                      "name": "Dog",
+                      "is_active": true
+                    }
+                  ],
+                  "info": "The options of a list, for the form that has it (any session)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/udc/order": {
+      "put": {
+        "operationId": "putUdcOrder",
+        "summary": "Put the options of a list in order",
+        "tags": [
+          "udc"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "ids"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "maxItems": 1000
+                  }
+                }
+              },
+              "example": {
+                "type": "PET_KIND",
+                "ids": [
+                  2,
+                  1,
+                  3
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "Put the options of a list in order"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
         "x-role-module": "UNIT_DYNAMIC_CENTRAL"
       }
     },
@@ -58220,6 +59207,10 @@
             "maxLength": 3
           },
           "metadata": {},
+          "translations": {},
+          "position": {
+            "type": "integer"
+          },
           "created_date": {
             "type": "string",
             "format": "date-time"
@@ -58257,13 +59248,6 @@
             "type": "string",
             "maxLength": 100
           },
-          "value1": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 300
-          },
           "type": {
             "type": [
               "string",
@@ -58285,6 +59269,13 @@
             ],
             "maxLength": 400
           },
+          "value1": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 300
+          },
           "value2": {
             "type": [
               "string",
@@ -58299,7 +59290,11 @@
             ],
             "maxLength": 3
           },
-          "metadata": {}
+          "metadata": {},
+          "translations": {},
+          "position": {
+            "type": "integer"
+          }
         }
       },
       "User": {

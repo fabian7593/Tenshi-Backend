@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 
 /*
     The modules of the application as the installer and `npm run tenshi module enable|disable` see them: their name,
@@ -69,6 +70,26 @@ export interface SwitchResult {
     changed: boolean;
 }
 
+/** The configuration files of the project next to [configFile] (one per environment, itself included) where [name] is off. */
+export function filesWhereOff(configFile: string, name: string, catalog: ModuleInfo[]): string[] {
+    const folder = path.dirname(configFile);
+    if (!fs.existsSync(folder)) return [];
+    const files = fs.readdirSync(folder).filter(file => /^tenshi-config(\.[a-z0-9_-]+)?\.json$/i.test(file)).map(file => path.join(folder, file));
+    return [...new Set([...(fs.existsSync(configFile) ? [configFile] : []), ...files])]
+        .filter(file => !isEnabled(name, JSON.parse(fs.readFileSync(file, 'utf8')).MODULES ?? {}, catalog));
+}
+
+/**
+ * What the generator does with a module its new table needs: it turns it on in every environment where it is off, or the application
+ * would not start there. The lines to print; none when it was already on. [dryRun] only says it.
+ */
+export function turnOnNeeded(configFile: string, name: string, catalog: ModuleInfo[], dryRun: boolean): string[] {
+    return filesWhereOff(configFile, name, catalog).map(file => {
+        if (!dryRun) switchModule(file, name, true, catalog);
+        return `${dryRun ? 'would turn on' : 'turned on'} the module ${name} in ${path.basename(file)}: the new table needs it`;
+    });
+}
+
 /**
  * Turns [name] on (and what it needs) or off in the MODULES of the config file. Off is refused for a core module and for a
  * module another enabled module needs. The data of a module that is turned off stays (module purge deletes it).
@@ -88,6 +109,8 @@ export function switchModule(configFile: string, name: string, on: boolean, cata
         turned.forEach(module => { modules[module] = true; });
         selection.added.filter(item => turned.includes(item.name)).forEach(item => lines.push(`${item.name} is turned on too: ${item.because} needs it`));
         lines.push(turned.length === 0 ? `${name} is already on` : `Turned on: ${turned.join(', ')}`);
+        const others = filesWhereOff(configFile, name, catalog).filter(file => path.resolve(file) !== path.resolve(configFile)).map(file => path.basename(file));
+        if (others.length > 0) lines.push(`It is still off in ${others.join(', ')}: turn it on there too, with TENSHI_ENV=<environment> before the command.`);
         if (turned.length > 0) lines.push('Restart the app, and run npm run setup (or npm run migration:run) so its tables are created. A running app that is not restarted answers 404 for it.');
         if (turned.length === 0) return { lines, changed: false };
         config.MODULES = modules;

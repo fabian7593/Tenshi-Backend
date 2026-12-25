@@ -30,6 +30,8 @@ import { snapshotAdminRole } from '../support/rbac';
 */
 
 const config = ConfigManager.getInstance().getConfig();
+// Their tables are used below: without this the test only passed when another one had made them before
+for (const name of ['credits', 'ai', 'uploads', 'rag', 'vector', 'embeddings']) config.MODULES[name] = true;
 const multiConfig = { ...config, TENANCY: { ...config.TENANCY, MODE: 'multi' } } as AppConfig;
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);

@@ -76,7 +76,8 @@ rutas responden `404`. Los módulos del núcleo están siempre encendidos, diga 
 | `MODULES.privacy` | Consentimientos, copia de los datos, borrar la cuenta | Cuenta | Siempre encendido |
 | `MODULES.oauth` | Entrar con Google, Microsoft… | Botones de la página de entrada | backend |
 | `MODULES.organizations` | Empresas, equipos, invitaciones | Plataforma › Personas › Empresas; la página de la empresa | «organizations off» |
-| `MODULES.udc` | Listas de opciones de los formularios | Dentro de los formularios | backend |
+| `MODULES.udc` | Listas de opciones de los formularios | Plataforma › Listas, y dentro de los formularios | backend y web |
+| `MODULES.leads` | Los contactos de la página de inicio: quién pidió una demostración o se unió a la lista de espera | El formulario de la página de inicio; Plataforma › Contactos | backend y web |
 | `MODULES.notification` | La campana, los avisos, las plantillas | Plataforma › Operaciones › Notificaciones; la campana | «notification off» |
 | `MODULES.email` | El envío de correos y los anuncios del super admin | Plataforma › Operaciones › Correo | backend y web |
 | `MODULES.document` | PDF como los recibos | Las páginas que los crean | backend |

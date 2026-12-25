@@ -6,6 +6,7 @@ import { claimsAChange, NOTHING_WAS_DONE } from "tenshi/ai/tools/DoneClaims";
 import { hasBlanks, IT_HAS_BLANKS, nothingWasRead, NOTHING_WAS_READ, withoutNulls } from "tenshi/ai/tools/AnswerChecks";
 import { changedCall, changeRequest } from "tenshi/ai/tools/ChangedCall";
 import { withoutFences } from "tenshi/ai/guardrails/UntrustedContent";
+import { hookMayDecide, mergeRead, readOfMessages, readOfTool, takesDataOut, TextRead } from "tenshi/ai/guardrails/TextOrigin";
 import type { AICacheOptions } from "tenshi/ai/AICache";
 
 /*
@@ -26,6 +27,8 @@ import type { AICacheOptions } from "tenshi/ai/AICache";
        user who has it, one tool runs a bounded number of times, and every result goes to the model
        fenced as data; after a result with an injection inside, only a person approves a tool with
        side effects (the hook is not asked);
+     - 3.2.6: the hook is not asked either after the model read any text somebody else wrote, whatever its words or its
+       language, and nothing leaves the app by itself after it read text from outside and data of the app (TextOrigin.ts);
      - 3.1.23: an answer that says something was done when no tool changed anything goes back to the model once
        (DoneClaims.ts); if it says it again, the result is marked (unconfirmed);
      - 3.1.25: an answer without a word and without a tool (a small model, now and then) is asked again, once;
@@ -90,6 +93,12 @@ export interface AITool<Args = Record<string, any>> {
     sideEffects?: boolean;
     /** A permission ("orders.refund") the user of the call must have (context.can), or the tool is refused */
     permission?: string;
+    /** 3.2.6: true = nobody but the code of the app writes what it answers (a number, a state): an approval hook may still decide after it */
+    trusted?: boolean;
+    /** 3.2.6: true = what it answers comes from outside the app (the web, another service) */
+    outside?: boolean;
+    /** 3.2.6: true = what it is given leaves the app for a service somebody else runs */
+    sends?: boolean;
     /** Runs the tool. Its result (any JSON value) is sent back to the model. */
     execute(args: Args, context: AIToolContext): Promise<unknown> | unknown;
 }
@@ -117,6 +126,8 @@ export interface ToolLoopState {
      * with side effects waits for a person, even when an approval hook would let it run (OWASP LLM01/LLM03)
      */
     tainted?: boolean;
+    /** 3.2.6: where the text the model read came from (TextOrigin.ts) */
+    read?: TextRead;
     /** 3.1.23: the model was told that its answer said something nobody did (only once) */
     corrected?: boolean;
     /** 3.1.25: the model answered nothing and was asked again (only once) */
@@ -133,6 +144,8 @@ export interface ToolLoopOptions {
     maxResultChars?: number;
     /** Go on from this state (a checkpoint) instead of starting */
     state?: ToolLoopState | null;
+    /** 3.2.6: what was read before this loop (by another agent whose answer is in the request) */
+    read?: TextRead;
     /** The decision of a person about the first pending call (it only applies to that call) */
     decision?: ToolDecision | null;
     /** 3.1.27: what the person asked to change in that call (decision "changes") */
@@ -207,7 +220,8 @@ export async function runToolLoop(chat: (request: AIChatRequest) => Promise<AICh
     const byName = new Map(tools.map(tool => [tool.definition.name, tool]));
     const state: ToolLoopState = options.state
         ? { ...options.state, messages: [...options.state.messages], toolCalls: [...options.state.toolCalls], pending: [...options.state.pending] }
-        : { messages: [...request.messages], toolCalls: [], usage: emptyUsage(), modelCalls: 0, pending: [], last: null };
+        : { messages: [...request.messages], toolCalls: [], usage: emptyUsage(), modelCalls: 0, pending: [], last: null,
+            read: mergeRead(options.read, readOfMessages(request.messages, new Set(tools.filter(tool => tool.trusted).map(tool => tool.definition.name)))) };
     let decision = options.decision ?? null;
     const progress = async () => { await options.onProgress?.(state); };
     const asked = options.asked ?? [...request.messages].reverse().find(message => message.role === "user")?.content ?? "";
@@ -268,6 +282,8 @@ export async function runToolLoop(chat: (request: AIChatRequest) => Promise<AICh
             if (record.status === "changes") state.change = options.changes ?? "";
             state.toolCalls.push(record);
             state.messages.push({ role: "tool", toolCallId: call.id, toolName: call.name, content: modelTextOf(record, context, state) });
+            const ran = byName.get(call.name);
+            if (ran !== undefined && record.status === "ok") state.read = mergeRead(state.read, readOfTool(ran));
             state.pending.shift();
             await progress();
         }
@@ -340,10 +356,10 @@ async function runOneTool(call: AIToolCall, tool: AITool | undefined, context: A
     if (refusal !== null) {
         return done("refused", refusal);
     }
-    if (tool.sideEffects) {
-        // A person decided (the run went on after its pause), else the hook decides, else it waits.
-        // After a tool result with an injection inside, only a person decides
-        const hook = state.tainted ? undefined : approve;
+    if (tool.sideEffects || takesDataOut(tool, state.read, context)) {
+        // A person decided (the run went on after its pause), else the hook decides, else it waits. After a tool result with an
+        // injection inside, or any text somebody else wrote, only a person decides
+        const hook = state.tainted || !hookMayDecide(state.read, context) ? undefined : approve;
         const allowed = decision !== null ? decision === "approved" : hook ? await hook(call, tool) : null;
         if (allowed === null) {
             return done("awaiting_approval", "Waiting for a human approval");

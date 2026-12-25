@@ -213,6 +213,8 @@ export interface UnitDynamicCentral {
     value2: string | null;
     country_iso_code: string | null;
     metadata: unknown;
+    translations: unknown;
+    position: number;
     created_date: string;
     updated_date: string | null;
     user_id: string | null;
@@ -222,13 +224,15 @@ export interface UnitDynamicCentral {
 export interface UnitDynamicCentralInput {
     code?: string;
     name?: string;
-    value1?: string | null;
     type?: string | null;
     father_code?: string | null;
     description?: string | null;
+    value1?: string | null;
     value2?: string | null;
     country_iso_code?: string | null;
     metadata?: unknown;
+    translations?: unknown;
+    position?: number;
 }
 
 export interface User {
@@ -1849,8 +1853,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; timezone: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { currency: string; timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; timezone: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { currency: string; timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; timezone: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { currency: string; timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; leads: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; timezone: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { currency: string; timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; leads: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** The modules of the application: which are on, and since when */
@@ -2351,6 +2355,26 @@ export class TenshiClient {
     /** Put a failed or dead job back in the queue */
     postJobsByIdRetry(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/jobs/{id}/retry", options);
+    }
+
+    /** Leave an email on the landing page */
+    postLeads(options: { body: { kind: string; email: string; name: string | null; company: string | null; message: string | null; language: string | null; website: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/leads", options);
+    }
+
+    /** Delete a contact for good */
+    deleteLeadsDelete(options?: { query?: { id?: unknown } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/leads/delete", options);
+    }
+
+    /** Say where a contact is, or write a note */
+    putLeadsEdit(options: { query?: { id?: unknown }; body: { status: string; notes: string | null } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/leads/edit", options);
+    }
+
+    /** The contacts of the landing page */
+    getLeadsGetAll(options?: { query?: { sort?: string; order?: string; q?: string; kind?: string; status?: string; created_date_from?: string; created_date_to?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/leads/get_all", options);
     }
 
     /** Create a new log */
@@ -3613,8 +3637,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<SubscriptionMetrics>>("GET", "/subscriptions/metrics", options);
     }
 
-    /** Create a new value of a list */
-    postUdcAdd(options: { body: { code: string; name: string; value1: string | null; type?: string | null; father_code?: string | null; description?: string | null; value2?: string | null; country_iso_code?: string | null; metadata?: unknown } }): Promise<ApiEnvelope<UnitDynamicCentral>> {
+    /** Add an option to a list */
+    postUdcAdd(options: { body: { type: string | null; code: string; name: string; translations: Record<string, unknown> | null; description: string | null; father_code: string | null; value1: string | null; value2: string | null; country_iso_code: string | null; metadata: Record<string, unknown> | null; position: number } }): Promise<ApiEnvelope<UnitDynamicCentral>> {
         return this.request<ApiEnvelope<UnitDynamicCentral>>("POST", "/udc/add", options);
     }
 
@@ -3644,7 +3668,7 @@ export class TenshiClient {
     }
 
     /** Edit several values of the lists with the same changes */
-    patchUdcEditMultipleByIds(options: { body: { code?: string; name?: string; value1?: string | null; type?: string | null; father_code?: string | null; description?: string | null; value2?: string | null; country_iso_code?: string | null; metadata?: unknown; ids: Array<string | number> } }): Promise<ApiEnvelope<UnitDynamicCentral>> {
+    patchUdcEditMultipleByIds(options: { body: { code?: string; name?: string; type?: string | null; father_code?: string | null; description?: string | null; value1?: string | null; value2?: string | null; country_iso_code?: string | null; metadata?: unknown; translations?: unknown; position?: number; ids: Array<string | number> } }): Promise<ApiEnvelope<UnitDynamicCentral>> {
         return this.request<ApiEnvelope<UnitDynamicCentral>>("PATCH", "/udc/edit_multiple_by_ids", options);
     }
 
@@ -3656,6 +3680,21 @@ export class TenshiClient {
     /** List the values of the lists */
     getUdcGetAll(options?: { query?: { page?: number; size?: number; type?: string; code?: string; id?: string; father_code?: string } }): Promise<ApiEnvelope<Array<UnitDynamicCentral>>> {
         return this.request<ApiEnvelope<Array<UnitDynamicCentral>>>("GET", "/udc/get_all", options);
+    }
+
+    /** Every list of options, the ones a form uses first */
+    getUdcLists(): Promise<ApiEnvelope<Array<{ type: string; name: string; description: string | null; items: number; used: boolean }>>> {
+        return this.request<ApiEnvelope<Array<{ type: string; name: string; description: string | null; items: number; used: boolean }>>>("GET", "/udc/lists");
+    }
+
+    /** The options of a list, for the form that has it (any session) */
+    getUdcOptions(options?: { query?: { type?: string } }): Promise<ApiEnvelope<Array<{ code: string; name: string; is_active: boolean }>>> {
+        return this.request<ApiEnvelope<Array<{ code: string; name: string; is_active: boolean }>>>("GET", "/udc/options", options);
+    }
+
+    /** Put the options of a list in order */
+    putUdcOrder(options: { body: { type: string; ids: Array<number> } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/udc/order", options);
     }
 
     /** GET /udc/types */

@@ -1,9 +1,10 @@
 import { RequestHandler, GenericController } from "@TenshiJS/modules/index";
 import HttpAction from "@TenshiJS/helpers/HttpAction";
 import JWTObject from "@TenshiJS/objects/JWTObject";
-import { ConstFunctions, ConstHTTPRequest, ConstStatusJson } from "@TenshiJS/consts/Const";
+import { requiredFields } from "@TenshiJS/errors/FieldErrors";
+import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { UnitDynamicCentral } from "@TenshiJS/entity/UnitDynamicCentral";
-import { allowedUdcTypes, udcBodyProblem } from "@TenshiJS/builtin/udc/validations/UdcValidations";
+import { allowedUdcTypes, udcBodyProblem, udcFieldErrors } from "@TenshiJS/builtin/udc/validations/UdcValidations";
 import UdcRepository from "@TenshiJS/builtin/udc/repositories/UdcRepository";
 
 /*
@@ -20,14 +21,26 @@ export default class UdcController extends GenericController {
 
     /** 400 with the problem of the body, or null when it can be written. */
     private rejectBody(reqHandler: RequestHandler): Promise<any> | null {
-        const problem = udcBodyProblem(reqHandler.getRequest().body);
-        if (problem === null) return null;
+        const body = reqHandler.getRequest().body;
         const httpExec: HttpAction = reqHandler.getResponse().locals.httpExec;
-        return Promise.resolve(httpExec.dynamicError(ConstStatusJson.VALIDATIONS, problem));
+        const problem = udcBodyProblem(body);
+        if (problem !== null) return Promise.resolve(httpExec.dynamicError(ConstStatusJson.VALIDATIONS, problem));
+        const errors = udcFieldErrors(body);
+        return errors.length === 0 ? null : Promise.resolve(httpExec.validationError(ConstMessagesJson.INVALID_FIELDS, errors));
+    }
+
+    /** What only a new row needs: without a code (the screen of the lists never asks for one) it is made from the type. */
+    private rejectNew(reqHandler: RequestHandler): Promise<any> | null {
+        const body = reqHandler.getRequest().body ?? {};
+        const rows: any[] = Array.isArray(body) ? body : [body];
+        // A row that is not an object is answered by the list, in its place, and the others are written
+        if (rows.every(row => row === null || typeof row !== "object" || (row.code ?? "") !== "" || (row.type ?? "") !== "")) return null;
+        const httpExec: HttpAction = reqHandler.getResponse().locals.httpExec;
+        return Promise.resolve(httpExec.validationError(ConstMessagesJson.REQUIRED_FIELDS, requiredFields(["type"])));
     }
 
     async insert(reqHandler: RequestHandler): Promise<any> {
-        return this.rejectBody(reqHandler) ?? super.insert(reqHandler);
+        return this.rejectBody(reqHandler) ?? this.rejectNew(reqHandler) ?? super.insert(reqHandler);
     }
 
     async update(reqHandler: RequestHandler): Promise<any> {
@@ -35,7 +48,7 @@ export default class UdcController extends GenericController {
     }
 
     async insertMultiple(reqHandler: RequestHandler): Promise<any> {
-        return this.rejectBody(reqHandler) ?? super.insertMultiple(reqHandler);
+        return this.rejectBody(reqHandler) ?? this.rejectNew(reqHandler) ?? super.insertMultiple(reqHandler);
     }
 
     async updateMultiple(reqHandler: RequestHandler): Promise<any> {

@@ -104,7 +104,8 @@ export function readOrganizationBody(req: Request): { tokensAllowed: boolean } {
 
 /**
  * The allowed tools of a server: [{ name, approval? }], up to 100 of them, without repeats. Phase 4: the list may be
- * empty (a server is added first, synced, and then its tools are chosen among the ones it offers).
+ * empty (a server is added first, synced, and then its tools are chosen among the ones it offers). 3.2.6: a tool that does not say
+ * its approval asks a person first; only an explicit false lets it run alone.
  */
 function readTools(value: unknown): Array<{ name: string; approval: boolean }> {
     if (!Array.isArray(value) || value.length > 100) {
@@ -118,7 +119,7 @@ function readTools(value: unknown): Array<{ name: string; approval: boolean }> {
         seen.add(name);
         const approval = typeof item === "object" ? item.approval : undefined;
         if (approval !== undefined && typeof approval !== "boolean") invalid("tools", "invalid", `approval of the tool "${name}" must be true or false`);
-        return { name, approval: approval === true };
+        return { name, approval: approval !== false };
     });
 }
 

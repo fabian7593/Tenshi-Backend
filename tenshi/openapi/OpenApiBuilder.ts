@@ -145,6 +145,8 @@ interface BuildContext {
     config: AppConfig;
     schemas: Record<string, JsonSchema>;
     usedIds: Set<string>;
+    /** The modules of the application: they say whose the rows of each table are */
+    modules: ModuleRegistry;
     /** The modules mounted before the security middlewares (health): no JWT and no API key */
     openModules: Set<string>;
     /** By operation: the example of the "data" the route declared, and whether the answer has a pagination block */
@@ -152,6 +154,14 @@ interface BuildContext {
 }
 
 const ANY_OBJECT: JsonSchema = { type: "object", additionalProperties: true };
+
+/** Whose the rows of [entity] are ("organization", "person" or both), or null when they are of the whole application: a web knows from it where a screen belongs. */
+function rowsOf(entity: Function, modules: ModuleRegistry): string | null {
+    const organization = modules.tenantEntities().some(item => item.entity === entity);
+    const person = modules.personalEntities().some(item => item === entity);
+    if (organization) return person ? "organization_person" : "organization";
+    return person ? "person" : null;
+}
 
 /** The schema of the answer entity of [route] (named in components), or {} when the route has no DTO. */
 function entityResponseSchema(route: DocumentedRoute, context: BuildContext): JsonSchema {
@@ -162,9 +172,10 @@ function entityResponseSchema(route: DocumentedRoute, context: BuildContext): Js
         const computed = apiDocsOf(route.entity)?.computed ?? {};
         const names = route.responseFields ?? [...known.keys()];
         const called = resourceNames(route.entity);
+        const rows = rowsOf(route.entity, context.modules);
         context.schemas[name] = {
             // What a person calls it: a web titles its list with the plural
-            type: "object", title: called.one, "x-title-plural": called.many,
+            type: "object", title: called.one, "x-title-plural": called.many, ...(rows === null ? {} : { "x-rows": rows }),
             properties: Object.fromEntries(names.map(field => [field, known.get(field)?.schema ?? computed[field] ?? {}])),
         };
     }
@@ -426,7 +437,7 @@ export async function buildOpenApiDocument(options: BuildOptions = {}): Promise<
     const routes = await collectRoutes(registry.routes(names));
 
     const context: BuildContext = {
-        config, schemas: {}, usedIds: new Set(), responseExamples: new Map(),
+        config, schemas: {}, usedIds: new Set(), modules, responseExamples: new Map(),
         openModules: new Set(modules.list().filter(definition => definition.mountsBeforeSecurity).map(definition => definition.name)),
     };
     const paths: Record<string, Record<string, any>> = {};

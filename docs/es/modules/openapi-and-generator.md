@@ -80,6 +80,8 @@ Abre `http://localhost:3000/docs` en un navegador: es Swagger UI, que ya apunta 
 | `security` | Las listas públicas de la configuración (`REQUEST_WITHOUT_JWT`, `REQUEST_WITHOUT_API_KEY`) y `SERVER.VALIDATE_API_KEY`. |
 | `x-permission` | El permiso exacto que la ruta exige (`credits.adjust`). |
 | `x-relation` | En un campo de una fila o de un cuerpo: la tabla a la que apunta (`BarberService`), tomada del `@ManyToOne` de la entidad. El generador de la web lo convierte en una lista para elegir por nombre. |
+| `x-list` | En un campo de una fila o de un cuerpo: la lista del UDC de la que salen sus opciones (`PET_KIND`). Una web las pide con `GET /udc/options?type=PET_KIND`. Una lista fija es un `enum`. |
+| `x-rows` | En el esquema de una fila: de quién son las filas, `organization` (cada empresa tiene las suyas), `person` (cada persona tiene las suyas) u `organization_person` (las dos). Está cuando el módulo lo declara (`tenantEntities`, `personalEntities`), como hace el generador. El generador de la web decide con esto dónde va una pantalla. |
 | `x-multiline` | En un texto sin límite corto (una columna `text`): el formulario muestra un cuadro de varias líneas. |
 | `x-role-module` | Cuando la ruta solo dice "módulo de rol X" (una acción personalizada), se muestra el módulo en vez de adivinar una acción. |
 | `responses` | El sobre de Tenshi para el 200 y los errores compartidos de `statusResponse.json` (400, 401, 402, 403, 404, 429, 500). |
@@ -173,7 +175,7 @@ would create src/modules/invoice/module.spec.json
 Dry run: nothing was written.
 ```
 
-Sintaxis de los campos: `name:type` con un tipo entre `string`, `text`, `int`, `number`, `boolean`, `date`, `json`; `?` = opcional, `!` = único (`number:string!` es un string único y obligatorio; un boolean siempre es verdadero o falso, así que `paid:boolean?` se rechaza con un mensaje claro). Sin `--dry-run` escribe esos archivos, **registra el módulo** en `src/appModules.ts`, ejecuta `npm run contract` y ejecuta las pruebas que escribió.
+Sintaxis de los campos: `name:type` con un tipo entre `string`, `text`, `int`, `number`, `boolean`, `date`, `json`; `?` = opcional, `!` = único dentro de cada empresa o persona ([cómo](../core/modules-and-generator.md#valores-que-no-se-repiten)) (`number:string!` es un string único y obligatorio; un boolean siempre es verdadero o falso, así que `paid:boolean?` se rechaza con un mensaje claro). Sin `--dry-run` escribe esos archivos, **registra el módulo** en `src/appModules.ts`, ejecuta `npm run contract` y ejecuta las pruebas que escribió.
 
 Para varias tablas, relaciones y endpoints extra, escribe una **spec** (JSON, validada; el ejemplo es `automation/specs/examples/task-list.json`):
 
@@ -209,11 +211,11 @@ Otros comandos: `generate entity <module> <Name>` (agrega una tabla a un módulo
 
 ```mermaid
 flowchart LR
-    R[routes of every module] --> P[RouteProbe: run each handler with a fake request]
-    P -->|ProbeStop with the built RequestHandler| C[RouteCollector]
-    C -->|permission, body fields, response fields| B[OpenApiBuilder]
-    E[EntitySchema: TypeORM columns] --> B
-    D[describe notes] --> B
+    R[rutas de cada módulo] --> P[RouteProbe: corre cada handler con una petición inventada]
+    P -->|ProbeStop con el RequestHandler ya armado| C[RouteCollector]
+    C -->|permiso, campos del body, campos de la respuesta| B[OpenApiBuilder]
+    E[EntitySchema: columnas de TypeORM] --> B
+    D[notas de describe] --> B
     B --> O[openapi.json]
     O --> M[postman_collection.json]
     O --> T[client/tenshi-client.ts]

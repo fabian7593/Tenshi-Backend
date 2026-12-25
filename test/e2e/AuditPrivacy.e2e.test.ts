@@ -39,6 +39,9 @@ const STORAGE = path.join(ROOT, '.tmp-test', `storage-privacy-${run}`);
 const emailOf = (who: string) => `${run}-${who}@example.com`;
 
 describeWithDb('e2e: audit trail, events between modules, consents, data export and account deletion', () => {
+    // Every module of the privacy export, also the social login (its identities are erased with the account). Before the first
+    // connection, which useAnalystRole opens: the entities of a module that is off and not installed are not loaded
+    beforeAll(() => { config.MODULES.oauth = true; });
     useAnalystRole();
     let app: Express;
     let adminToken = '';
@@ -51,8 +54,6 @@ describeWithDb('e2e: audit trail, events between modules, consents, data export 
         config.FILE_STORAGE.LOCAL.PATH = STORAGE;
         setFileStorage(null);
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async (options: any) => { sentEmails.push(options); return true; });
-        // Every module of the privacy export, also the social login (its identities are erased with the account)
-        config.MODULES.oauth = true;
         app = await createApp();
         adminToken = (await api().post('/auth/login').set('x-api-key', apiKey)
             .send({ email: config.SUPER_ADMIN.USER_EMAIL, password: config.SUPER_ADMIN.PASSWORD })).body.data.access_token;

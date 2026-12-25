@@ -92,7 +92,8 @@ function checkList<T extends PlanOption>(list: T[] | undefined, what: string, co
     });
 }
 
-function checkTexts(texts: PlanOptionTexts | undefined, label: string): void {
+/** Checks the names by language of something a module declares ([label] says which one in the error). */
+export function checkTexts(texts: PlanOptionTexts | undefined, label: string): void {
     if (texts === undefined) return;
     if (texts === null || typeof texts !== "object" || texts.en === undefined) throw new Error(`${label}: texts are by language and need English ("en")`);
     for (const [language, text] of Object.entries(texts)) {

@@ -155,6 +155,8 @@ export const invoiceModule = defineModule({
         { module: "INVOICE", actions: ["CREATE", "GET_ALL", "UPDATE"], description: "Manage invoices" },
         // one key, given at the start to the admin only (grantTo: [] means nobody but the super admin)
         { key: "invoice.approve", description: "Approve an invoice", grantTo: ["admin"] },
+        // the admin for every row, each client only for its own (scope "own")
+        { module: "HABIT", actions: ["CREATE", "GET_ALL"], description: "Manage habits", grantTo: ["admin"], grantOwn: ["client"] },
     ],
 });
 ```
@@ -183,7 +185,7 @@ flowchart TD
     E -- yes --> F[query limited to the rows of the user] --> OK
 ```
 
-**Scope `own`.** The builder method `.setOwnerField("user_id")` says which column holds the owner. With `own` the list, the read by id and the creation are limited to rows where that column is the user. If the route has no owner field, the answer is `403`: the check **fails closed** (better to refuse than to open everything).
+**Scope `own`.** The builder method `.setOwnerField("user_id")` says which column holds the owner. With `own` the list, the read by id and the creation are limited to rows where that column is the user. If the route has no owner field, the answer is `403`: the check **fails closed** (better to refuse than to open everything). The generator writes all of it for a table where each person has their own rows: [`--personal`](../core/modules-and-generator.md#whose-the-rows-are).
 
 **A role of a company never reaches everybody's rows.** Some platform tables have an owner but no company (`document`, `user_notification`). When the role somebody has **inside a company** holds a `platform` permission of one of them with the scope `all` (the client role has `document.get_all`), Tenshi limits it to the rows of that person, and a route without an owner field refuses it. Only a role of the platform reaches the rows of everybody.
 

@@ -64,9 +64,11 @@ export class NoticeChoiceService {
     /** The topics that may reach [userId], with what they chose, in [language]. */
     async list(userId: string, language: Language): Promise<TopicChoice[]> {
         const stored = await this.stored(userId);
+        // Without the module preferences there is nowhere to keep a choice: every channel is shown as fixed
+        const kept = moduleRegistry.isActive("preferences");
         return (await this.topicsOf(userId)).map(topic => {
             const choice = (channel: NoticeChannel): ChannelChoice => topic.channels.includes(channel)
-                ? { on: isOn(topic, stored, channel), fixed: topic.fixed.includes(channel) } : null;
+                ? { on: isOn(topic, stored, channel), fixed: !kept || topic.fixed.includes(channel) } : null;
             return { key: topic.key, ...topicText(topic, language), email: choice("email"), in_app: choice("in_app") };
         });
     }
@@ -75,6 +77,7 @@ export class NoticeChoiceService {
     async save(userId: string, changes: unknown): Promise<void> {
         const wanted = asRecord(changes);
         if (wanted === null || Object.keys(wanted).length === 0) throw new NoticeChoiceError("invalid", 'Send the topics to change: { "topics": { "payments": { "email": false } } }');
+        if (!moduleRegistry.isActive("preferences")) throw new NoticeChoiceError("invalid", "This application does not keep the choices of each person (module preferences)");
         const mine = new Map((await this.topicsOf(userId)).map(topic => [topic.key, topic]));
         const stored = { ...await this.stored(userId) };
         for (const [key, value] of Object.entries(wanted)) {

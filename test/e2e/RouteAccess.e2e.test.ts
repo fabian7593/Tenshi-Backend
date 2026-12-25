@@ -66,11 +66,13 @@ const PUBLIC_ROUTES: Record<string, string> = {
     'GET /customer-chat/public/{key}/messages': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
     'POST /customer-chat/public/{key}/messages': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
     'POST /customer-chat/public/{key}/email': 'the chat for the visitors of a company website: the public key of the company, its allowed websites and the limits per visitor, address and month',
+    'POST /leads': 'the form of the landing page: only the API key of the web, a trap for robots, a limit per visitor, and always the same answer',
     'POST /public/invitation': 'what the link of an invitation says before the sign-in: the token of the link is the proof, and nobody joins with it',
 };
 
 /** The routes any signed-in person may call, each with the reason. Every route under /me/ is the same case. */
 const LOGIN_ONLY: Record<string, string> = {
+    'GET /udc/options': 'the options a form offers in one of its fields: only a list that a field uses, and only their names',
     'GET /customer-chat': 'in a company the service checks ai.customer_chat (the owner and the admins); without companies each account manages its own chat',
     'PUT /customer-chat': 'in a company the service checks ai.customer_chat (the owner and the admins); without companies each account manages its own chat',
     'POST /customer-chat/key': 'in a company the service checks ai.customer_chat (the owner and the admins); without companies each account manages its own chat',

@@ -605,7 +605,7 @@ Guardrails (temas denegados, filtros de palabras) y Salesforce Agentforce (temas
 | Regla | Qué hace | Por defecto |
 |---|---|---|
 | Solo temas de la empresa (3.1.25) | La IA ayuda con el negocio, el trabajo diario del equipo (correos, resúmenes, traducciones, planes), lo que un negocio necesita saber (feriados, salarios, impuestos, términos) y la app. Lo demás recibe el mensaje de fuera de tema. | encendido |
-| A qué se dedica la empresa | Una línea sobre el negocio. Le dice a la revisión qué preguntas son del trabajo. | vacío (tiene el nombre de la empresa) |
+| A qué se dedica la empresa | Una línea sobre el negocio. Le dice a la revisión qué preguntas son del trabajo. **Sin empresas, escríbela en `AI.RULES.DEFAULTS.BUSINESS`** (el instalador pone ahí la descripción de tu producto). | vacío (tiene el nombre de la empresa) |
 | Competidores | Nombres que la IA nunca recomienda, compara ni critica. Una pregunta o una respuesta que nombra uno queda fuera de tema. | vacío |
 | Hablar bien de la empresa | Nunca critica el negocio ni sus productos. | encendido |
 | Temas prohibidos | Cada uno con una línea y una pregunta de ejemplo. | vacío |
@@ -640,6 +640,9 @@ Se revisan por capas (la «defensa en profundidad» de siempre):
 - **Una respuesta frenada después del modelo** se guarda como el mensaje (`stopped.stage: "answer"`); sus tokens se cobran.
 - **Una revisión que no puede responder** (el modelo está caído, nunca escribió un JSON válido) deja seguir la pregunta
   con las reglas del prompt, y el log lo dice. Una pregunta nunca se frena por error.
+- **Nadie escribió a qué se dedica el negocio (2.2).** Con empresas, la revisión conoce al menos el nombre de la empresa. Sin ellas y con
+  `AI.RULES.DEFAULTS.BUSINESS` vacío no sabe nada, así que el modelo no decide qué queda fuera: solo se frenan los temas obvios, por
+  código. `npm run tenshi config check` lo avisa.
 - **Preguntas frenadas.** Cada freno se guarda con la regla, lo que coincidió de las reglas (la palabra, el nombre, el
   tema), la etapa, la persona y la fecha, nunca el texto. `GET /ai/rules/stopped?days=30` las lista con un conteo por
   regla, para que el dueño ajuste las reglas. Borrar a una persona conserva las filas sin ella.
@@ -1171,13 +1174,13 @@ Las peticiones de un agente que usa herramientas las limita la ventana de su mod
 flowchart LR
     R[POST /ai/chat] --> C[AIController]
     C --> S[AIChatService]
-    S --> M[ConversationStore: history]
+    S --> M[ConversationStore: historial]
     S --> A[AIClient]
-    A --> G1[input guardrails]
-    G1 --> H[credit hold]
-    H --> P[provider: Adapter]
-    P --> G2[output guardrails]
-    G2 --> U[ai_usage row + charge]
+    A --> G1[guardrails de entrada]
+    G1 --> H[reserva de créditos]
+    H --> P[proveedor: Adapter]
+    P --> G2[guardrails de salida]
+    G2 --> U[fila en ai_usage + cobro]
 ```
 
 1. La ruta revisa el JWT, el rol del módulo `AI` y el límite de peticiones («rate limit») por usuario de las llamadas a un modelo (`AI.RATE_LIMIT`, 30 peticiones cada 60 s por defecto; 3.1.20: las lecturas y los ajustes de `/ai` no lo gastan, solo tienen `SERVER.RATE_LIMIT`).
@@ -1192,26 +1195,26 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant U as User
+    participant U as Usuario
     participant API as POST /ai/runs
-    participant Q as Queue (job ai.run)
+    participant Q as Cola (job ai.run)
     participant W as Worker
     participant DB as ai_runs / ai_run_steps
-    U->>API: agent + input
-    API->>DB: run (queued) + conversation + job, one transaction
-    API-->>U: run queued
+    U->>API: agente + entrada
+    API->>DB: ejecución (queued) + conversación + job, una transacción
+    API-->>U: ejecución en cola
     Q->>W: job ai.run
-    W->>DB: take the run with a new lease_token
-    loop each step
-        W->>W: model call or verifier
-        W->>DB: checkpoint (lock run, check token, upsert step, add totals)
+    W->>DB: toma la ejecución con un lease_token nuevo
+    loop cada paso
+        W->>W: llamada al modelo o verificador
+        W->>DB: punto de control (bloquea la ejecución, revisa el token, guarda el paso, suma los totales)
     end
-    alt budget, approval, question, limit
-        W->>DB: status paused + reason
+    alt presupuesto, aprobación, pregunta, límite
+        W->>DB: estado paused + motivo
         U->>API: POST /ai/runs/id/continue
-        API->>Q: new job
-    else done
-        W->>DB: status completed + output
+        API->>Q: job nuevo
+    else terminó
+        W->>DB: estado completed + salida
     end
 ```
 

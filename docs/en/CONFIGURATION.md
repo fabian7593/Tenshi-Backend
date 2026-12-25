@@ -39,7 +39,7 @@ for you. The guides below explain the *why* of each area; this page is only the 
   [QUEUE](#queue) · [WEBHOOKS](#webhooks) · [MCP](#mcp) · [FEATURE_FLAGS](#feature_flags) ·
   [PREFERENCES](#preferences) · [UDC](#udc) · [PLANS](#plans) · [CREDITS](#credits) · [CACHE](#cache) ·
   [UPLOADS](#uploads) · [OPENAPI](#openapi) · [PAYMENTS](#payments) · [REPORTS](#reports) ·
-  [SCHEDULES](#schedules) · [CUSTOMER_CHAT](#customer_chat) · [Removed keys](#removed-keys)
+  [SCHEDULES](#schedules) · [CUSTOMER_CHAT](#customer_chat) · [LEADS](#leads) · [Removed keys](#removed-keys)
 - [Process environment variables](#process-environment-variables)
 - [Related guides](#related-guides)
 
@@ -104,7 +104,7 @@ files) and it exits with a code other than 0 when something is wrong. It does no
 | The file exists, is JSON and is an object | problem (the error never quotes the file) |
 | A section that Tenshi does not know, a section of the wrong type, a value of `MODULES` that is not true or false | problem |
 | A key inside a section that Tenshi does not read, a key of 1.x that was removed | warning |
-| A module that is on and needs another one that is off, and what a module that is on needs (a payment provider, an AI key, the key of the webhooks) | problem or warning |
+| A module that is on and needs another one that is off, and what a module that is on needs (a payment provider, an AI key, the line that says what your product does, the key of the webhooks) | problem or warning |
 | The [startup guard](#production-startup-guard), with `--env=prod`, `--production` or `NODE_ENV=production` | problem |
 | A secret that is empty in the environment, with the variable that fills it | warning (problem with the guard) |
 | A secret written in a file that is committed | warning |
@@ -328,7 +328,7 @@ Defaults:
 |-------|---------|
 | **Core**, always on | `MODULES.audit`, `MODULES.auth`, `MODULES.config`, `MODULES.health`, `MODULES.logs`, `MODULES.privacy`, `MODULES.roles`, `MODULES.users` |
 | **On** when not named | `MODULES.billing`, `MODULES.cache`, `MODULES.document`, `MODULES.email`, `MODULES.notification`, `MODULES.openapi`, `MODULES.organizations` (it only works when `TENANCY.MODE` is `"multi"`), `MODULES.preferences`, `MODULES.queue`, `MODULES.udc`, `MODULES.uploads` |
-| **Off** when not named | `MODULES.ai`, `MODULES.credits`, `MODULES.customer_chat`, `MODULES.embeddings`, `MODULES.mcp`, `MODULES.oauth`, `MODULES.payments`, `MODULES.prompts`, `MODULES.rag`, `MODULES.reports`, `MODULES.schedules`, `MODULES.semantic`, `MODULES.vector`, `MODULES.webhooks` |
+| **Off** when not named | `MODULES.ai`, `MODULES.credits`, `MODULES.customer_chat`, `MODULES.embeddings`, `MODULES.leads`, `MODULES.mcp`, `MODULES.oauth`, `MODULES.payments`, `MODULES.prompts`, `MODULES.rag`, `MODULES.reports`, `MODULES.schedules`, `MODULES.semantic`, `MODULES.vector`, `MODULES.webhooks` |
 
 The development file turns on `MODULES.ai`, `MODULES.rag`, `MODULES.prompts`, `MODULES.billing`,
 `MODULES.payments`, `MODULES.webhooks`, `MODULES.queue`, `MODULES.uploads`, `MODULES.openapi`, `MODULES.udc`,
@@ -350,7 +350,7 @@ Used in emails and links.
 | `COMPANY.RESET_PASSWORD_URL` | string | — | live | — | Path of the reset page, added to `FRONT_END_HOST` (`password_reset/`). |
 | `COMPANY.MAIN_COLOR` | string | — | live | — | Main color of the emails (`#0DA5FF`). |
 | `COMPANY.BACKGROUND_COLOR` | string | — | live | — | Background color of the emails. |
-| `COMPANY.LANDING_PAGE` | string (URL) | — | live | — | Landing page linked from the emails. |
+| `COMPANY.LANDING_PAGE` | string (URL) | — | live | — | Landing page linked from the emails. The installer writes the address of your web. |
 
 ### SERVER
 
@@ -764,6 +764,7 @@ otherwise (see [Embeddings, RAG and semantic matching](modules/embeddings-and-ra
 | `AI.GUARDRAILS.PROMPT_INJECTION.ENABLED` | boolean | `true` | live | — | LLM01: detect instructions that try to override the system prompt in what a user writes. |
 | `AI.GUARDRAILS.PROMPT_INJECTION.MODE` | `"block"` or `"flag"` | `"block"` | live | — | `block` refuses the call; `flag` lets it go and only records what it found. |
 | `AI.GUARDRAILS.UNTRUSTED_CONTENT.ENABLED` | boolean | `true` | live | — | LLM01 (indirect) and LLM09: tool results and retrieved chunks go fenced as data, never as instructions. |
+| `AI.GUARDRAILS.UNTRUSTED_CONTENT.AUTO_APPROVAL` | boolean | `false` | live | — | 3.2.6: whether an approval hook of your app may still approve a tool with side effects after the model read a text somebody else wrote (a tool, a document, the web). `false`: a person decides, in every language. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.ENABLED` | boolean | `true` | live | — | LLM02: remove secrets (keys, tokens, card numbers). |
 | `AI.GUARDRAILS.SENSITIVE_DATA.INPUT` | boolean | `true` | live | — | Clean what is sent to the model. |
 | `AI.GUARDRAILS.SENSITIVE_DATA.OUTPUT` | boolean | `true` | live | — | Clean what the model answers. |
@@ -772,6 +773,7 @@ otherwise (see [Embeddings, RAG and semantic matching](modules/embeddings-and-ra
 | `AI.GUARDRAILS.OUTPUT_HANDLING.ALLOWED_LINK_HOSTS` | string array | `[]` | live | — | Hosts whose images and links are kept (lower-cased). |
 | `AI.GUARDRAILS.TOOL_POLICY.ENABLED` | boolean | `true` | live | — | LLM03: check the permission of each tool and the number of calls. |
 | `AI.GUARDRAILS.TOOL_POLICY.MAX_CALLS_PER_TOOL` | integer | `5` | live | — | Most calls of one tool in one loop. |
+| `AI.GUARDRAILS.TOOL_POLICY.ASK_BEFORE_SENDING` | boolean | `true` | live | — | 3.2.6: once the model read a text from outside and data of the app, a person approves what goes to another service, also from a tool set without approval. |
 | `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.ENABLED` | boolean | `true` | live | — | LLM08: replace an answer that repeats the system prompt. |
 | `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.MIN_WORDS` | integer (min `4`) | `12` | live | — | Words in a row of the system prompt that count as a leak. |
 | `AI.GUARDRAILS.CONSUMPTION.ENABLED` | boolean | `true` | live | — | LLM06: lower `max_tokens` to `AI.LIMITS.MAX_OUTPUT_TOKENS` and cap the messages at `AI.LIMITS.MAX_MESSAGES`. |
@@ -1243,6 +1245,15 @@ See [The chat for the customers of your customer](modules/customer-chat.md). The
 | `CUSTOMER_CHAT.MAX_ORIGINS` | number | `10` | live | — | The websites one company may list (at most 50). |
 | `CUSTOMER_CHAT.KEEP_DAYS` | number | `90` | live | — | The days a conversation stays after its last message; the daily job `tenshi:purge-customer-chat` deletes older ones. `0`: always. |
 | `CUSTOMER_CHAT.RATE_LIMIT.VISITOR`, `.ADDRESS` (`.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS`) | true / false, number | `true`, `10`, `60` and `true`, `30`, `60` | live | — | The messages of one visitor and of one address (IP) in that time, on top of `SERVER.RATE_LIMIT`; one more answers `429` (`too_many`). |
+
+### LEADS
+
+See [The contacts of the landing page](modules/leads.md). The module `leads` is off when the file does not name it, and it needs the module `notification`.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `LEADS.KEEP_DAYS` | number | `365` | live | — | The days a contact stays after it was left; the daily job `tenshi:purge-leads` deletes older ones. `0`: always. It is the data of somebody who is not a user: do not keep it longer than you need. |
+| `LEADS.RATE_LIMIT.ENABLED`, `.MAX_REQUESTS`, `.WINDOW_SECONDS` | true / false, number | `true`, `5`, `600` | live | — | The forms one visitor (IP) may send in that time, on top of `SERVER.RATE_LIMIT`; one more answers `429`. |
 
 ### Removed keys
 

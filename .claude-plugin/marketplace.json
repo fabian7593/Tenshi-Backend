@@ -17,7 +17,7 @@
         "source": "git-subdir",
         "url": "https://github.com/fabian7593/Tenshi-Frontend.git",
         "path": ".claude",
-        "ref": "v2.1.0"
+        "ref": "v2.2.0"
       },
       "description": "Build and check the screens of a SaaS made with Tenshi",
       "category": "development"

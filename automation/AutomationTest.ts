@@ -33,13 +33,16 @@ export function extractTestFields(entityFilePath: string, entityName: string): T
     const fields: TestField[] = [];
     ts.forEachChild(sourceFile, (node) => {
         if (ts.isClassDeclaration(node) && node.name?.escapedText === entityName) {
+            const uniqueIndexes = (ts.getDecorators(node) ?? []).map(decorator => decorator.getText()).filter(text => /^@Index\(/.test(text) && /unique:\s*true/.test(text));
             node.members.forEach(member => {
                 if (ts.isPropertyDeclaration(member) && member.name && ts.isIdentifier(member.name)) {
                     const fieldName = member.name.escapedText.toString();
                     const fieldType = member.type?.getText() || 'any';
                     const decorators = ts.getDecorators(member) ?? [];
                     const columnText = decorators.map(decorator => decorator.getText()).join(' ');
-                    const isUnique = decorators.some(decorator =>
+                    // A column the database writes (generatedType) is never sent. A unique value inside its owner is an index of the class.
+                    if (/generatedType:/.test(columnText)) return;
+                    const isUnique = uniqueIndexes.some(index => index.includes(`"${fieldName}"`)) || decorators.some(decorator =>
                         ts.isCallExpression(decorator.expression) && decorator.expression.expression.getText() === 'Unique') ||
                         /unique:\s*true/.test(columnText);
                     const isNullable = /\bnull\b/.test(fieldType) || /nullable:\s*true/.test(columnText) || member.questionToken !== undefined;

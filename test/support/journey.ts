@@ -46,8 +46,9 @@ export async function eraseJourney(ds: DataSource, userIds: string[], run: strin
     await ds.getRepository(Subscription).delete({ user_id: In(ids) });
     await ds.getRepository(UsageCounter).delete({ owner_id: In(ids) });
 
-    // Credits
-    const wallets = (await ds.getRepository(CreditWallet).find({ where: { owner_id: In(ids) } })).map(wallet => wallet.id);
+    // Credits: on a new database the module may have never been on, and then the connection does not know its tables
+    const wallets = ds.hasMetadata(CreditWallet)
+        ? (await ds.getRepository(CreditWallet).find({ where: { owner_id: In(ids) } })).map(wallet => wallet.id) : [];
     if (wallets.length > 0) {
         await ds.getRepository(CreditLedgerEntry).delete({ wallet_id: In(wallets) });
         await ds.getRepository(CreditReservation).delete({ wallet_id: In(wallets) });

@@ -97,12 +97,12 @@ npm run tenshi init
 El instalador hace una pregunta a la vez y siempre te recomienda una respuesta. Cuando termina, tienes un proyecto que funciona. Esto es lo que hace:
 
 1. te hace la **primera pregunta, un atajo** que elige los módulos por ti (la tabla de abajo);
-2. te pide la identidad del proyecto (nombre, descripción);
+2. te pide la identidad del proyecto (nombre, y en una línea qué hace el producto: sin empresas, la IA se limita a eso);
 3. te pide la base de datos (tipo, host, puerto, nombre, usuario) y después la **contraseña en un campo oculto**;
 4. con «Elegir uno por uno» te pregunta qué módulos opcionales quieres (sus dependencias se activan por ti); luego qué tipo de SaaS es (un SaaS normal con una cuenta por persona, o uno con empresas: ver [Elige la forma de tu producto](PRODUCT-SHAPES.md)), proveedores de pago, proveedor de IA y créditos, «embeddings» (te avisa del costo), driver de caché, almacenamiento de archivos y proveedor de correo;
 5. te pregunta **qué entornos** quieres tener como archivos (`local`, `dev`, `staging`, `prod`);
 6. te pide el correo del super administrador y una contraseña oculta;
-7. escribe un `tenshi-config.json` **pequeño** (el núcleo y lo que elegiste, sin ningún secreto), un `tenshi-config.<entorno>.json` por cada entorno y un archivo `.env` (lo que escribiste, más llaves aleatorias para los tokens y el cifrado; `CHANGE_ME` donde solo tú tienes el valor, como la API key de un proveedor);
+7. escribe un `tenshi-config.json` **pequeño** (el núcleo y lo que elegiste, sin ningún secreto), un `tenshi-config.<entorno>.json` por cada entorno y un archivo `.env` (lo que escribiste, más llaves aleatorias para los tokens y el cifrado; `CHANGE_ME` donde solo tú tienes el valor, como la API key de un proveedor: hasta que lo escribas, Tenshi lo trata como faltante, así que ese proveedor no se ofrece y `npm run tenshi config check` lo nombra);
 8. ejecuta `npm run setup`, que crea la base de datos, corre las migraciones y crea el super administrador;
 9. imprime los siguientes pasos.
 
@@ -112,9 +112,9 @@ Si tu producto tiene empresas es una pregunta aparte, que se hace después del a
 
 | Atajo | Qué prende (además del núcleo: login, usuarios, roles, auditoría, privacidad) | `--preset=` |
 |-------|-------------------------------------------------------------------------------|-------------|
-| **Básico** | correo, notificaciones y el documento OpenAPI | `basic` |
+| **Básico** | correo, notificaciones, las preferencias de cada persona (idioma, tema, qué avisos quiere) y el documento OpenAPI | `basic` |
 | **SaaS** | Básico, más facturación (planes, suscripciones), pagos y organizaciones. Igual pregunta single o multi tenancy: **multi-tenant siempre es opcional** | `saas` |
-| **SaaS con IA** | SaaS, más `ai`, `credits` (uso por usuario), `prompts` y `rag` | `saas-ai` |
+| **SaaS con IA** | SaaS, más `ai`, `credits` (uso por usuario), `prompts`, `rag` (respuestas a partir de sus documentos) y `uploads` (sus archivos PDF y Word) | `saas-ai` |
 | **Elegir uno por uno** | nada: cada módulo es una pregunta (lo que el instalador siempre hizo) | `custom` |
 
 Lo que un módulo necesita también se prende (pagos necesita facturación y la cola, por ejemplo) y el instalador lo dice. Lo mismo pasa con `--tenancy=multi` (o al elegir una forma con empresas): prende `organizations`, con lo que necesita, incluso con el atajo Básico o el de uno por uno; si el proyecto no tiene ese módulo se detiene con un mensaje claro. El documento OpenAPI solo está abierto en desarrollo; en producción solo se entrega a quien tenga el permiso `openapi.read` (`OPENAPI.PRODUCTION: "protected"`), nunca al público.

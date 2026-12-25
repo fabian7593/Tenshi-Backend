@@ -1,6 +1,6 @@
 {
     "name": "tenshijs",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "description": "Tenshi: a TypeScript backend framework on Express and TypeORM (routes, controllers, services, repositories and adapters).",
     "main": "build/tenshi/index.js",
     "engines": {

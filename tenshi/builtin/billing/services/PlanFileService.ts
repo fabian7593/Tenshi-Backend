@@ -116,8 +116,11 @@ export class PlanFileService implements PlanFilePart {
             if (now?.deleted) review.problems.push(`${plan.where}: a plan with that code was deleted, and a code is not used again: use another one`);
             else if (now?.status === "archived") review.problems.push(`${plan.where}: that plan is archived and is not sold again: use another code, or "status": "archived" to leave it as it is`);
         }
-        const missing = stored.filter(plan => !plan.deleted && plan.status === "active" && !codes.includes(plan.code)).map(plan => `"${plan.code}"`);
-        if (missing.length > 0) review.notes.push(`plans of the database that are not in the file: ${missing.join(", ")}. They stay as they are ("status": "archived" stops selling one)`);
+        const missing = stored.filter(plan => !plan.deleted && plan.status === "active" && !codes.includes(plan.code)).map(plan => plan.code);
+        if (missing.length > 0) {
+            review.notes.push(`plans of the database that are not in the file: ${missing.map(code => `"${code}"`).join(", ")}. They stay as they are, still on sale. ` +
+                              `To stop selling one, add { "code": "${missing[0]}", "status": "archived" } to the file`);
+        }
     }
 
     /** One plan is the default one when the file is applied, and it limits what the others limit. */

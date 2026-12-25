@@ -201,11 +201,11 @@ Result: PASSED
 ```mermaid
 stateDiagram-v2
     [*] --> draft: POST versions
-    draft --> draft: PUT version (edit)
-    draft --> published: publish
-    published --> archived: archive
-    note right of published: never edited
-    published --> published: activate / A-B / rollback change which one is live
+    draft --> draft: PUT version (editar)
+    draft --> published: publicar
+    published --> archived: archivar
+    note right of published: nunca se edita
+    published --> published: activar / A-B / volver atrás cambian cuál está en uso
 ```
 
 1. **Primero los archivos (versión 0).** Los prompts viven como archivos Markdown con un frontmatter (`key`, `description`, `model`, `temperature`, `notes`, `output_schema`): los de Tenshi en `tenshi/ai/prompts/seeds/` y los tuyos en las carpetas de `AI.PROMPTS.SEED_DIRS` (por defecto `src/prompts`). Sin el módulo `prompts` (o sin base de datos: pruebas unitarias, CI, scripts) el registro simplemente lee los archivos como versión 0.

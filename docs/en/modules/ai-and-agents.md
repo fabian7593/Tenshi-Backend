@@ -602,7 +602,7 @@ topics, word filters) and Salesforce Agentforce (topics with a scope) do it.
 | Rule | What it does | By default |
 |---|---|---|
 | Only topics of the company (3.1.25) | The AI helps with the business, the everyday work of the team (emails, summaries, translations, plans), what a business needs to know (holidays, wages, taxes, terms) and the app. The rest gets the message for out of bounds. | on |
-| What the company does | One line on the business. It tells the check which questions are of the work. | empty (it has the name of the company) |
+| What the company does | One line on the business. It tells the check which questions are of the work. **Without companies, write it in `AI.RULES.DEFAULTS.BUSINESS`** (the installer puts the description of your product there). | empty (it has the name of the company) |
 | Competitors | Names the AI never recommends, compares nor criticizes. A question or an answer that names one is out of bounds. | empty |
 | Speak well of the company | It never criticizes the business nor its products. | on |
 | Forbidden topics | Each one with a line and an example question. | empty |
@@ -636,6 +636,9 @@ They are checked in layers (the usual "defense in depth"):
 - **An answer stopped after the model** is stored as the message (`stopped.stage: "answer"`); its tokens are charged.
 - **A check that cannot answer** (the model is down, it never wrote valid JSON) lets the question go on with the rules of
   the prompt, and the log says it. A question is never stopped by mistake.
+- **Nobody wrote what the business does (2.2).** With companies, the check knows at least the name of the company. Without them and with
+  `AI.RULES.DEFAULTS.BUSINESS` empty it knows nothing, so the model does not decide what is outside: only the obvious topics are
+  stopped, in code. `npm run tenshi config check` says so.
 - **Questions stopped.** Each stop is recorded with the rule, what of the rules it matched (the word, the name, the
   topic), the stage, the person and the date, never the text. `GET /ai/rules/stopped?days=30` lists them with a count
   per rule, so the owner can tune the rules. Erasing a person keeps the rows without them.

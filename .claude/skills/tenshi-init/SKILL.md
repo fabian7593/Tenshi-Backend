@@ -26,10 +26,10 @@ questions, write an answers file, run the commands and keep the secrets out of e
    MySQL server the user can reach. Ask where it runs. Do not start or change database servers yourself unless the user asks.
 2. **Interview, one topic at a time.** Ask a single question, give your recommendation and the reason, wait for the
    answer. Talk in the language of the user. Topics, in this order:
-   - **The shortcut (always the first question):** `basic` (the core plus email, notifications and the OpenAPI document),
-     `saas` (basic plus billing, payments and organizations), `saas-ai` (saas plus ai, credits, prompts and rag) or `custom`
+   - **The shortcut (always the first question):** `basic` (the core plus email, notifications, preferences and the OpenAPI document),
+     `saas` (basic plus billing, payments and organizations), `saas-ai` (saas plus ai, credits, prompts, rag and uploads) or `custom`
      (one by one). Recommend the smallest that fits; modules can be turned on later. Multi-tenant stays optional in all of them.
-   - **Identity:** project name, a one-line description, and the time zone of their customers (`timeZone`, like `America/Costa_Rica`;
+   - **Identity:** project name, one line that says what the product does (without companies the AI keeps to it: write it for a customer), and the time zone of their customers (`timeZone`, like `America/Costa_Rica`;
      recommend the one of this computer): the web, the emails and the reports write every date with it.
    - **The web** (if they have not said it): with the web of Tenshi, which you always recommend (sign-in, companies, plans, payments and
      the admin area already made, and a script writes the screens of each new table), or only the backend, for who has their own web

@@ -67,6 +67,7 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 | `reports` | Questions about the data in words, dashboards, Excel, PDF and PowerPoint | [Reports](docs/en/modules/reports.md) |
 | `schedules` | Tasks of the AI and dashboards that run by themselves, as each person | [Schedules](docs/en/modules/schedules.md) |
 | `customer_chat` | A chat on the website of each company that answers its customers from the company's files | [Customer chat](docs/en/modules/customer-chat.md) |
+| `leads` | The contacts of the landing page: who asked for a demo or joined the waiting list | [Contacts](docs/en/modules/leads.md) |
 | `prompts` | Versioned prompts, A/B, evals | [Prompts and evals](docs/en/modules/prompts-and-evals.md) |
 | `webhooks` | Signed outgoing webhooks | [Webhooks](docs/en/modules/webhooks.md) |
 | `uploads`, `document` | Resumable uploads (tus), downloads, CSV, PDF text | [Uploads](docs/en/modules/uploads.md) |

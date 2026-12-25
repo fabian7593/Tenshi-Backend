@@ -161,8 +161,8 @@ curl -X POST http://localhost:3000/log/add \
 ```mermaid
 flowchart LR
     A[Endpoint] --> B[GenericService]
-    B -->|publishes entity.updated| C[EventBus]
-    C -->|after the commit| D[AuditSubscribers]
+    B -->|publica entity.updated| C[EventBus]
+    C -->|después del commit| D[AuditSubscribers]
     D --> E[recordAudit]
     E --> F[(audit_logs)]
     G[GET /audit] --> F

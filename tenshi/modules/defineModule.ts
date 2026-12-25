@@ -8,6 +8,7 @@ import type { AppConfig } from "tenshi/config/ConfigManager";
 import type { JsonSchema } from "tenshi/ai/json/JsonSchema";
 import { DatasetDefinition, checkDataset } from "tenshi/reports/DatasetDefinition";
 import { CreditTypeDeclaration, PlanFeatureDeclaration, PlanLimitDeclaration, checkPlanOptions } from "tenshi/billing/PlanOptionDefinition";
+import { UDC_TYPE_NAME, UdcListDeclaration, checkUdcLists } from "tenshi/modules/UdcListDefinition";
 import { Language, SUPPORTED_LANGUAGES, isSupportedLanguage } from "tenshi/i18n/Languages";
 
 /*
@@ -126,6 +127,12 @@ export interface ModulePermission {
      * the client gets.
      */
     grantTo?: Array<"admin" | "client" | "owner">;
+    /**
+     * The system roles that get it only for their own rows (scope "own") when it is first seeded: a client that creates,
+     * reads and changes its own habits and never sees the ones of another client. The routes say whose a row is with
+     * setOwnerField("user_id"). A role in both lists gets every row. "owner" gets what the client gets, as in grantTo.
+     */
+    grantOwn?: Array<"admin" | "client" | "owner">;
     /**
      * Where the permission reaches (multi-tenant): "platform" = the whole application (every organization, the
      * catalogs, the audit...), only for the super admin; "organization" = inside the active organization, so the
@@ -303,6 +310,11 @@ export interface TenshiModuleDefinition {
     creditTypes?: CreditTypeDeclaration[];
     /** The types of the UDC lists the module uses (units_dynamic_central.type) */
     udcTypes?: string[];
+    /**
+     * The same lists with a name for people and the options they start with (tenshi/modules/UdcListDefinition.ts): a field uses one with
+     * `static choices = { kind: udcList("PET_KIND") }`, and whoever runs the SaaS edits it on a screen. Their types need not be in udcTypes.
+     */
+    udcLists?: UdcListDeclaration[];
     /** The actions it always writes to the audit trail ("payment.refunded") */
     auditedActions?: string[];
     /**
@@ -313,6 +325,15 @@ export interface TenshiModuleDefinition {
      * needs it to put the rows of every account in its own organization.
      */
     tenantEntities?: TenantEntity[];
+    /**
+     * Its entities whose rows belong to a person (the column user_id): a habit, a note, a deck of cards. Three things come with it:
+     *  - a row can only point to rows of the same person (400 invalid_reference, as for an id that does not exist);
+     *  - GET /privacy/export has them, and DELETE /privacy/account erases them (a handler of `privacy` with the name of the
+     *    module takes the place of this one);
+     *  - with grantOwn and setOwnerField("user_id"), a client only reaches its own.
+     * List the parents first: they are erased from the last one to the first one.
+     */
+    personalEntities?: ModuleEntity[];
     /**
      * Phase 4: what the module rewrites itself when `tenancy:to-multi` or `tenancy:to-single` moves the data, after the
      * tenant columns are filled and the sources of the RAG moved, in the same transaction (a key that names the account
@@ -362,8 +383,6 @@ function checkRowOwner(owner: TenantRowOwner | undefined, moduleName: string): v
 /** A module name: lowercase letters, digits, "_" and "-", starting with a letter. */
 export const MODULE_NAME = /^[a-z][a-z0-9_-]{0,59}$/;
 
-/** A UDC type: letters, digits and "_" (they are upper case by convention). */
-export const UDC_TYPE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,99}$/;
 
 function textList(value: unknown, what: string, moduleName: string): string[] {
     if (value === undefined) return [];
@@ -486,6 +505,17 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
             (!Array.isArray(permission.grantTo) || permission.grantTo.some(role => role !== "admin" && role !== "client" && role !== "owner"))) {
             throw new Error(`The module "${name}": grantTo lists only "admin", "client" and "owner"`);
         }
+        if (permission.grantOwn !== undefined &&
+            (!Array.isArray(permission.grantOwn) || permission.grantOwn.some(role => role !== "admin" && role !== "client" && role !== "owner"))) {
+            throw new Error(`The module "${name}": grantOwn lists only "admin", "client" and "owner"`);
+        }
+        const scoped = permission.key !== undefined ? permission.scoped === true : permission.scoped !== false;
+        if ((permission.grantOwn ?? []).length > 0 && !scoped) {
+            throw new Error(`The module "${name}": a permission with grantOwn must be scoped (it can be given for the rows of the user only)`);
+        }
+    }
+    if (definition.personalEntities !== undefined && (!Array.isArray(definition.personalEntities) || definition.personalEntities.some(entity => !entity))) {
+        throw new Error(`The module "${name}": personalEntities must be a list of entities`);
     }
     if (definition.tenantEntities !== undefined && !Array.isArray(definition.tenantEntities)) {
         throw new Error(`The module "${name}": tenantEntities must be a list of entities`);
@@ -498,7 +528,8 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         checkRowOwner(tenant.ownedBy, name);
         return tenant;
     });
-    const udcTypes = textList(definition.udcTypes, "udcTypes", name);
+    const udcLists = checkUdcLists(definition.udcLists, name);
+    const udcTypes = [...new Set([...textList(definition.udcTypes, "udcTypes", name), ...udcLists.map(list => list.type)])];
     const badType = udcTypes.find(type => !UDC_TYPE_NAME.test(type));
     if (badType !== undefined) {
         throw new Error(`The module "${name}": the UDC type "${badType.slice(0, 100)}" must be letters, digits or "_"`);
@@ -512,6 +543,7 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         name,
         dependsOn,
         udcTypes,
+        udcLists,
         mcpTools,
         mcpPrompts,
         datasets: [...(definition.datasets ?? [])],
@@ -520,6 +552,7 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         tables: textList(definition.tables, "tables", name),
         entities: [...(definition.entities ?? [])],
         tenantEntities,
+        personalEntities: [...(definition.personalEntities ?? [])],
         enabledByDefault: definition.core === true ? true : definition.enabledByDefault === true,
     });
 }

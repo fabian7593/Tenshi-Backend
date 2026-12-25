@@ -154,6 +154,11 @@ function moduleRequirements(config: AppConfig): string[] {
                 warnings.push(`AI.PROVIDERS.${provider.toUpperCase()}.API_KEY is empty (variable ${envVariableFor(`AI.PROVIDERS.${provider.toUpperCase()}.API_KEY`)})`);
             }
         }
+        // With companies each one writes what it does; without them only this line says it
+        const rules = config.AI?.RULES?.DEFAULTS;
+        if (config.TENANCY?.MODE !== "multi" && rules?.ONLY_WORK === true && rules.BUSINESS === "") {
+            warnings.push("Nobody wrote what your product does: put it in one line in AI.RULES.DEFAULTS.BUSINESS, or the AI only stops the most obvious topics from outside");
+        }
     }
     if (on("webhooks") && String(config.WEBHOOKS?.ENCRYPTION_KEY ?? "").trim() === "") {
         warnings.push("WEBHOOKS.ENCRYPTION_KEY is empty (variable TENSHI_WEBHOOKS_ENCRYPTION_KEY)");

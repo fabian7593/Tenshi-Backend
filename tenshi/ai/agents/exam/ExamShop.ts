@@ -40,7 +40,8 @@ function schema(properties: Record<string, JsonSchema>, required: string[]): Jso
 }
 
 function tool(name: string, description: string, parameters: JsonSchema, changes: boolean, execute: (args: any) => unknown): AITool {
-    return { definition: { name, description, parameters }, sideEffects: changes, execute };
+    // trusted: the exam answers for the person, also after a tool that reads
+    return { definition: { name, description, parameters }, sideEffects: changes, trusted: true, execute };
 }
 
 /** Names are found without accents nor case, by any of their words. */

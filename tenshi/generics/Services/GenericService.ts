@@ -16,6 +16,7 @@ import { eventBus } from 'tenshi/events/EventBus';
 import { eventContextOf } from 'tenshi/events/EventContext';
 import { createdChanges, updatedChanges } from 'tenshi/events/EntityChanges';
 import { withTransaction } from 'tenshi/persistance/Transaction';
+import { FieldValueError } from 'tenshi/entity/FieldValues';
 
 /**
  * An error a bulk callback throws on purpose, with a message that can be shown to the client
@@ -140,6 +141,8 @@ export default  class GenericService extends GenericValidation implements IGener
         if (error instanceof ClientVisibleError) {
             return getMessage(error.message);
         }
+        // A value the field does not accept is a mistake of who sent it: it is told which field, and it is not an error of the server
+        if (error instanceof FieldValueError) return error.message;
         await insertLogBackend(reqHandler.getMethod(), this.controllerName,
                                maskSecretsForLog(String(error?.message ?? error)), 500,
                                ConstStatusJson.ERROR, null, getMessage(ConstMessagesJson.ITEM_ERROR));
