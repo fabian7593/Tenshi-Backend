@@ -593,6 +593,20 @@ The payer (the person in single mode, the owner or whoever has `organization.bil
 - `expired` and `expires_soon` (30 days or less) are computed from `exp_month`/`exp_year`. `GET /me/subscription` shows the principal in `payment_method` (with `wallet` and `expired`) when it is of the provider of the subscription.
 - PayPal and manual payments have no saved methods: they are not in `providers`.
 
+**The company changes hands: the card of who leaves stops paying.** A new owner (`POST /organization_member/{id}/transfer_ownership`), or an agency that hands a workspace over (`POST /organization/clients/{id}/transfer`), changes who pays in the same transaction: a hand-over that is refused changes nothing.
+
+- The cards of who leaves are removed, the one that was being saved too, and their provider forgets them. Who leaves is the old owner; in a workspace, all the people of the agency.
+- **The plan goes on until the day it is paid.** Nobody is charged for the next period: the plan waits for the new owner, with the reminders of any plan paid by hand. A renewal Stripe or PayPal made with the account of who left is ended there; if the provider does not answer, the billing job asks again.
+- A card the new owner had already saved in the company becomes the principal, and the plan renews with it.
+- The card of another person who manages the billing stays, with its role.
+- The automatic purchase of AI credits is turned off when it charged that card ([credits](credits.md)).
+- **What the new owner does.** With a provider that Tenshi charges (Tilopay), saving their card is enough: the plan renews with it. With Stripe, PayPal or a bank transfer, they pay the next period in the billing page before the last day, and Stripe or PayPal renew it by themselves again. The notice asks for one or the other.
+- They read it in `ORGANIZATION_OWNER_NOW`, with the last day and the button to the billing page; the old one, in `ORGANIZATION_OWNER_BEFORE`.
+
+> **Example.** A bakery pays a monthly plan with Ana's card (Tilopay), and the period ends on the 30th. On the 12th Ana hands the company over to Luis. Ana's card is gone that same day. Luis reads "The plan runs until the 30th: add your card so it renews, or pay before that day". He adds his card on the 20th, and the 30th is charged to it.
+>
+> *Does Ana keep paying on purpose?* She can: if she stays in the company with a role that manages the billing, she adds her card again in Payment methods.
+
 **The renewal falls back to the backup.** When Tenshi charges a renewal (Tilopay, the fake provider) and the principal is declined, it charges the backup **once**, with its own idempotency key. If the backup pays, the period renews, the payment says `paid_with_backup` in its metadata, `payment_method.backup_charged` is published and the payer gets a notice in their language: the principal was declined and the backup paid. If the backup is declined too, the retries go on as always. When **Stripe** renews (its subscription), making a method principal sets it as the `default_payment_method` of the subscription; when Stripe reports `invoice.payment_failed`, Tenshi pays that invoice with the backup once (`POST /v1/invoices/{id}/pay`), and the notice is the same.
 
 **Audit and privacy.** Adding, removing and every change of role are audited (`payment_method.added`, `payment_method.removed`, `payment_method.role_changed`, `payment_method.backup_charged`). The privacy export lists the methods (brand, last 4, expiry, role: never a token), and the erasure removes the methods of a person at the provider and clears them here. The migration `PaymentMethods` creates the table and registers the card of every subscription that has one as its principal (it deletes nothing).

@@ -1,15 +1,18 @@
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
-import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
+import ConfigManager from "@TenshiJS/config/ConfigManager";
+import { PayerChangePayload, TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
+import { Language, joinSentences } from "@TenshiJS/i18n/Languages";
 import { textsFor } from "@TenshiJS/i18n/Texts";
-import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
-import { SystemNotice, inEveryLanguage, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
+import { companyNoticeLink, emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
+import { SystemNotice, inEveryLanguage, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
 /*
     3.1.27: somebody else changed what a person can do in a company, and that person was not looking:
 
-      ORGANIZATION_OWNER_NOW       the company (or the workspace an agency hands over) is theirs now: they decide and they pay
-      ORGANIZATION_OWNER_BEFORE    they handed it over. They know it, but if it was not them this email is how they find out
+      ORGANIZATION_OWNER_NOW       the company (or the workspace an agency hands over) is theirs now: they decide and they pay. When the plan
+                                   was paid with the card of who left, until when it runs and that they have to add theirs (PayerChange.ts)
+      ORGANIZATION_OWNER_BEFORE    they handed it over. They know it, but if it was not them this email is how they find out. Their card is out
       ORGANIZATION_ACCESS_ADDED    they were added without an invitation
       ORGANIZATION_ACCESS_PAUSED   their access was put on pause by a person (the pause of the plan has its own notice: PlanFitNotices)
       ORGANIZATION_ACCESS_BACK     it came back, by a person or because the plan has room again
@@ -32,25 +35,51 @@ const ACCESS_TEXTS = Object.freeze({ ADDED: "accessAdded", PAUSED: "accessPaused
 const buttonOf = (companiesUrl: string): Pick<SystemNotice, "button"> =>
     companiesUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.myCompanies")), url: companiesUrl } } : {};
 
-/** {name} (the company) and {from} (the person, or the agency, that handed it over). */
-export function ownerNowNotice(name: string, from: string, organizationId: string, companiesUrl: string): SystemNotice {
+/** What the new owner has to know about the payments ("" when nothing changed): {from} and {date}, the day the plan runs until. */
+function paymentSentences(language: Language, from: string, payment: PayerChangePayload, timeZone: string): string {
+    return joinSentences(language, [
+        ...(payment.cardsRemoved > 0 ? [say(language, "ownerNow.cardOut", { from })] : []),
+        ...(payment.payBefore !== null ? [say(language, payment.cardRenews ? "ownerNow.addCard" : "ownerNow.payBefore", { date: noticeDate(payment.payBefore, language, timeZone) })] : []),
+        ...(payment.autoPayStopped ? [say(language, "ownerNow.autoPayOff")] : []),
+    ]);
+}
+
+/**
+ * {name} (the company) and {from} (the person, or the agency, that handed it over). [payment]: the card that left and until when the plan runs;
+ * with something to pay the button opens the billing of the company.
+ */
+export function ownerNowNotice(name: string, from: string, organizationId: string, companiesUrl: string,
+                               payment: PayerChangePayload | null = null, billingUrl: string = "", timeZone: string = "UTC"): SystemNotice {
+    const pays = payment !== null && payment.payBefore !== null && billingUrl !== "";
     return {
         code: ORGANIZATION_ACCESS_NOTICES.OWNER_NOW, type: "SYSTEM",
         texts: inEveryLanguage(language => {
             const variables = { name, from };
-            return { subject: say(language, "ownerNow.subject", variables), message: say(language, "ownerNow.message", variables), variables };
+            const toPay = payment === null ? "" : paymentSentences(language, from, payment, timeZone);
+            const message = say(language, "ownerNow.message", variables);
+            return {
+                subject: say(language, "ownerNow.subject", variables),
+                message: toPay === "" ? message : joinSentences(language, [message, toPay]), variables,
+                // The bell shows one short text: what there is to do, not the title again
+                ...(toPay === "" ? {} : { short: toPay }),
+            };
         }),
-        payload: { organization_id: organizationId }, ...buttonOf(companiesUrl),
+        payload: { organization_id: organizationId, ...(payment?.payBefore ? { pay_before: payment.payBefore } : {}) },
+        ...(pays ? { button: { label: inEveryLanguage(language => say(language, "button.openBilling")), url: billingUrl } } : buttonOf(companiesUrl)),
     };
 }
 
-/** {name} (the company) and {to} (its new owner). */
-export function ownerBeforeNotice(name: string, to: string, organizationId: string, companiesUrl: string): SystemNotice {
+/** {name} (the company) and {to} (its new owner). [cardOut]: a card of theirs was taken out of the company. */
+export function ownerBeforeNotice(name: string, to: string, organizationId: string, companiesUrl: string, cardOut: boolean = false): SystemNotice {
     return {
         code: ORGANIZATION_ACCESS_NOTICES.OWNER_BEFORE, type: "SECURITY", always: true,
         texts: inEveryLanguage(language => {
             const variables = { name, to };
-            return { subject: say(language, "ownerBefore.subject", variables), message: say(language, "ownerBefore.message", variables), variables };
+            return {
+                subject: say(language, "ownerBefore.subject", variables),
+                message: say(language, cardOut ? "ownerBefore.messageCard" : "ownerBefore.message", variables), variables,
+                ...(cardOut ? { short: say(language, "ownerBefore.cardOut") } : {}),
+            };
         }),
         payload: { organization_id: organizationId }, ...buttonOf(companiesUrl),
     };
@@ -90,14 +119,20 @@ export function registerOrganizationAccessNotices(bus: Pick<EventBus<TenshiEvent
         await noticeUsers([userId], accessNotice(change, await nameOfCompany(organizationId), organizationId, emailLink("companies")));
     };
 
+    const tellNewOwner = async (userId: string, name: string, from: string, organizationId: string, payment: PayerChangePayload) => {
+        await noticeUsers([userId], ownerNowNotice(name, from, organizationId, emailLink("companies"), payment, companyNoticeLink("billing", organizationId),
+            ConfigManager.getInstance().getConfig().PLANS.TIMEZONE));
+    };
+
     bus.on("organization.ownership_transferred", async (event) => {
         const name = await nameOfCompany(event.organizationId);
-        await noticeUsers([event.toUserId], ownerNowNotice(name, await nameOfPerson(event.fromUserId), event.organizationId, emailLink("companies")));
-        await noticeUsers([event.fromUserId], ownerBeforeNotice(name, await nameOfPerson(event.toUserId), event.organizationId, emailLink("companies")));
+        await tellNewOwner(event.toUserId, name, await nameOfPerson(event.fromUserId), event.organizationId, event.payment);
+        await noticeUsers([event.fromUserId], ownerBeforeNotice(name, await nameOfPerson(event.toUserId), event.organizationId, emailLink("companies"),
+            event.payment.cardsRemoved > 0));
     }, { mode: "async", name: "notification:organization-owner-changed" });
 
     bus.on("organization.client_transferred", async (event) => {
-        await noticeUsers([event.toUserId], ownerNowNotice(await nameOfCompany(event.organizationId), await nameOfCompany(event.agencyId), event.organizationId, emailLink("companies")));
+        await tellNewOwner(event.toUserId, await nameOfCompany(event.organizationId), await nameOfCompany(event.agencyId), event.organizationId, event.payment);
     }, { mode: "async", name: "notification:organization-client-handed-over" });
 
     bus.on("organization.member_added", async (event) => {

@@ -54,7 +54,7 @@ Three ideas to remember:
 
 **Is your SaaS for one person?** Then there is no step 2: the person has the plan and pays it.
 
-**Does the owner leave?** First they hand the company over to another person of the team (Members › Hand over the company). The plan and the data stay. **The saved card stays too, and it keeps being charged**: change it in Payment methods the same day.
+**Does the owner leave?** First they hand the company over to another person of the team (Members › Hand over the company). The plan and the data stay. **The card of who leaves is taken out and never charged again.** The plan goes on until the day it is already paid for, and from then on the new owner pays it: a notice tells them until when and what to do.
 
 ### Who pays whom
 

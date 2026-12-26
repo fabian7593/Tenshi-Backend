@@ -179,6 +179,24 @@ export class AutoPayService implements AutoPayHooks {
     }
 
     /**
+     * The company of [owner] changed hands: the payer of the charges is [to] when it was one of [from]. When the card that paid them left
+     * ([cardLeft]) it is turned off: the new owner did not choose it, and their card would pay it. A debt of the overage stays, as in turnOff.
+     * Answers whether it was turned off. Inside the transaction [manager].
+     */
+    async payerLeft(owner: CreditOwner, from: string[], to: string, cardLeft: boolean, manager: EntityManager): Promise<boolean> {
+        const wallet = await this.credits.findWallet(owner);
+        const row = wallet === null ? null : await this.lockRow(manager, wallet.id);
+        if (row === null) return false;
+        const theirs = from.includes(String(row.payer_id));
+        const stops = cardLeft && row.is_active;
+        if (!theirs && !stops) return false;
+        if (theirs) row.payer_id = to;
+        if (stops) row.is_active = false;
+        await manager.save(CreditAutoPay, row);
+        return stops;
+    }
+
+    /**
      * After a failed charge (paused): charges again now what failed, the whole debt of the overage or the pack
      * of the top-up. Answers the payment; when it succeeds the pause ends (and the AI goes on).
      */

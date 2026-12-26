@@ -6,7 +6,7 @@
 
 | Tienes | Lee |
 |---|---|
-| La 2.1, la 2.2 o la 2.3 | [Cómo traer la versión nueva](#17-un-proyecto-hecho-con-tenshi-recibir-las-versiones-nuevas), y después qué cambia: [de 2.1 a 2.2](#18-de-21-a-22), [de 2.2 a 2.3](#19-de-22-a-23), [de 2.3 a 2.4](#20-de-23-a-24) |
+| De la 2.1 a la 2.4.0 | [Cómo traer la versión nueva](#17-un-proyecto-hecho-con-tenshi-recibir-las-versiones-nuevas), y después qué cambia: [de 2.1 a 2.2](#18-de-21-a-22), [de 2.2 a 2.3](#19-de-22-a-23), [de 2.3 a 2.4](#20-de-23-a-24), [de 2.4.0 a 2.4.1](#21-de-240-a-241) |
 | La 2.0 | [De 2.0 a 2.1](#16-de-20-a-21) primero, y después la fila de arriba |
 | La 1.x, o una versión de desarrollo temprana de la 2.0 | Desde la [sección 0](#0-orden-recomendado) hasta el final |
 
@@ -34,6 +34,7 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú. El [CHANGELOG](.
 - [18. De 2.1 a 2.2](#18-de-21-a-22)
 - [19. De 2.2 a 2.3](#19-de-22-a-23)
 - [20. De 2.3 a 2.4](#20-de-23-a-24)
+- [21. De 2.4.0 a 2.4.1](#21-de-240-a-241)
 
 ## 0. Orden recomendado
 1. Actualiza el código y ejecuta `npm install` (pm2 ya no es una dependencia: mira la sección 11).
@@ -273,8 +274,8 @@ Guarda antes tu trabajo en un commit, y hazlo en una rama:
 ```bash
 git fetch tenshi --tags
 git tag --sort=-v:refname        # la versión más nueva es la primera
-git switch -c tenshi-2.4.0
-git merge v2.4.0
+git switch -c tenshi-2.4.1
+git merge v2.4.1
 npm ci
 npm run tenshi migrate status    # lo que la versión nueva agrega a la base de datos
 npm run tenshi migrate run
@@ -346,6 +347,21 @@ Después pon su número en cada plan ([la guía](core/modules-and-generator.md#c
 **`--tenant` da a sus miembros el acceso `read` desde ahora.** Antes, una persona invitada no veía la tabla nueva. Si quieres lo de antes, agrega `--member-access=none`.
 
 **¿Tienes un módulo con tablas de la empresa y tablas de todos?** Escribe `scope: "organization"` o `scope: "platform"` en cada permiso de su `defineModule`. El generador lo escribe desde ahora. Sin eso, los permisos de un módulo que tiene una tabla de la empresa les llegan todos a los administradores de las empresas.
+
+## 21. De 2.4.0 a 2.4.1
+
+La 2.4.1 corrige una cosa: una empresa que cambiaba de dueño seguía cobrando la tarjeta de quien se fue. No trae migraciones nuevas. Desde ahora esa tarjeta se quita en el traspaso, el plan sigue hasta el día ya pagado y al dueño nuevo le llega un aviso ([cómo funciona](modules/payments.md#36-métodos-de-pago-guardados-principal-y-respaldo)).
+
+**Las empresas que cambiaron de dueño antes.** La actualización no las toca, así que míralas una vez: en **Plataforma › Auditoría** salen como «Traspasó una empresa». En cada una, su dueño de hoy hace esto en **Suscripción › Métodos de pago**:
+
+1. Agrega su tarjeta y la pone como principal.
+2. Quita la del dueño anterior.
+
+Si Stripe o PayPal renuevan solos ese plan, cobran a la cuenta de quien lo pagó la primera vez. Ahí, el dueño de hoy cancela la suscripción, que sigue hasta el día ya pagado, y se suscribe otra vez con la suya.
+
+**¿Escribiste tu propio texto para `ORGANIZATION_OWNER_NOW` u `ORGANIZATION_OWNER_BEFORE`?** Pon `{details}` en él. Ahí Tenshi dice qué pasó con la tarjeta y hasta cuándo sigue el plan.
+
+**¿Escuchas `organization.ownership_transferred` u `organization.client_transferred`?** Tienen un campo más, `payment`. Lo demás es igual.
 
 ---
 **Anterior:** [Ruta de aprendizaje](LEARNING-PATH.md) · **Siguiente:** [Trabajar con Claude](WORKING-WITH-CLAUDE.md) · **Índice:** [Índice de la documentación](README.md)

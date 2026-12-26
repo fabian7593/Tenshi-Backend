@@ -6,6 +6,18 @@ How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-26
+
+It corrects who pays when a company changes hands. A 2.4.0 project keeps working without a change. What to look at: [UPGRADING, section 21](docs/en/UPGRADING.md#21-from-240-to-241).
+
+### Fixed
+
+- **A company that changes hands stops charging the card of who leaves.** Before, the saved card stayed in the company and went on paying. Now, in the same operation as the hand-over: ([The company changes hands](docs/en/modules/payments.md#36-saved-payment-methods-principal-and-backup))
+  - The cards the old owner saved there are removed, here and at the provider. When an agency hands a workspace over, the ones of all its people.
+  - The plan goes on until the day it is paid. The renewal at Stripe or PayPal ends, and the automatic purchase of AI credits is turned off.
+  - The new owner is told what happened and until when it is paid, with the button to pay it or add a card. If they had already saved one there, it becomes the principal and nothing is asked. If you wrote your own text for `ORGANIZATION_OWNER_NOW` or `ORGANIZATION_OWNER_BEFORE`, put `{details}` in it: it has all of this.
+  - `organization.ownership_transferred` and `organization.client_transferred` carry `payment` (`cardsRemoved`, `payBefore`, `cardRenews`, `autoPayStopped`), and the audit says how many cards were removed.
+
 ## [2.4.0] - 2026-12-26
 
 The limits of your plans and what your team sees, chosen when you create a table. It is a minor version: a 2.3 project keeps working without a change. How to move: [UPGRADING, section 20](docs/en/UPGRADING.md#20-from-23-to-24).

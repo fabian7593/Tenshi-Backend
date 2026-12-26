@@ -1,5 +1,5 @@
 import { EventBus, eventBus } from "tenshi/events/EventBus";
-import { TenshiEventMap, TenshiEventName } from "tenshi/events/TenshiEvents";
+import { PayerChangePayload, TenshiEventMap, TenshiEventName } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { AuditEntry, recordAudit } from "tenshi/audit/AuditRecorder";
 import { isModuleEnabled, moduleRegistry } from "tenshi/modules/ModuleRegistry";
@@ -27,6 +27,14 @@ import { isModuleEnabled, moduleRegistry } from "tenshi/modules/ModuleRegistry";
 */
 
 type EntryOf = (event: any) => Omit<AuditEntry, "action" | "context">;
+
+/** What stopped paying when a company changed hands: only when there was something. */
+function payerChangeOf(payment: PayerChangePayload | undefined): Record<string, unknown> {
+    return {
+        ...(payment && payment.cardsRemoved > 0 ? { cards_removed: payment.cardsRemoved } : {}),
+        ...(payment?.autoPayStopped ? { auto_pay_stopped: true } : {}),
+    };
+}
 
 /** How each audited event becomes an audit entry. */
 const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<AuditEntry, "action" | "context"> } = {
@@ -85,7 +93,7 @@ const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<Aud
                                                  changes: { user_id: event.userId, ...event.changes, ...(event.via ? { via: event.via } : {}) } }),
     "organization.ownership_transferred": (event) => ({ entity: "Organization", entityId: event.organizationId,
                                                         changes: { from_user_id: event.fromUserId, to_user_id: event.toUserId,
-                                                                   previous_owner_role: event.previousOwnerRole } }),
+                                                                   previous_owner_role: event.previousOwnerRole, ...payerChangeOf(event.payment) } }),
     "organization.member_removed": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: event.via ? { user_id: event.userId, via: event.via } : { user_id: event.userId } }),
     "organization.invitation_created": (event) => ({ entity: "Organization", entityId: event.organizationId,
                                                      changes: { invitation_id: event.invitationId, role_code: event.roleCode, expires_at: event.expiresAt, send_email: event.sendEmail } }),
@@ -114,7 +122,7 @@ const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<Aud
     "organization.client_resumed": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { agency_id: event.agencyId, via: event.via } }),
     "organization.client_assignment_changed": (event) => ({ entity: "Organization", entityId: event.organizationId,
                                                             changes: { action: event.action, client_id: event.clientId, user_id: event.userId } }),
-    "organization.client_transferred": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { agency_id: event.agencyId, to_user_id: event.toUserId } }),
+    "organization.client_transferred": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { agency_id: event.agencyId, to_user_id: event.toUserId, ...payerChangeOf(event.payment) } }),
     "organization.agency_access_changed": (event) => ({ entity: "Organization", entityId: event.organizationId,
                                                         changes: { agency_id: event.agencyId, action: event.action, collaborator_role: event.collaboratorRole } }),
     "tenant.bypassed": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { reason: event.reason } }),
@@ -126,7 +134,8 @@ const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<Aud
                                           changes: { owner_id: event.ownerId, provider: event.provider, type: event.type, brand: event.brand, last4: event.last4,
                                                      wallet: event.wallet, role: event.role, via: event.via } }),
     "payment_method.removed": (event) => ({ entity: "PaymentMethod", entityId: event.paymentMethodId,
-                                            changes: { owner_id: event.ownerId, provider: event.provider, brand: event.brand, last4: event.last4, role: event.role } }),
+                                            changes: { owner_id: event.ownerId, provider: event.provider, brand: event.brand, last4: event.last4, role: event.role,
+                                                       ...(event.reason ? { reason: event.reason } : {}) } }),
     "payment_method.role_changed": (event) => ({ entity: "PaymentMethod", entityId: event.paymentMethodId,
                                                  changes: { owner_id: event.ownerId, brand: event.brand, last4: event.last4, role: { from: event.from, to: event.to } } }),
     "payment_method.backup_charged": (event) => ({ entity: "Subscription", entityId: event.subscriptionId,

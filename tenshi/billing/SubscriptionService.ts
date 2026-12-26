@@ -20,6 +20,7 @@ import { fieldError } from "@TenshiJS/errors/FieldErrors";
 import { graceEndsAt, nextRetryAt, renewsAutomatically, retryDaysOf } from "tenshi/billing/RetrySchedule";
 import { useCouponRedemption } from "tenshi/billing/CouponService";
 import { PaymentMethodSummary } from "tenshi/payments/PaymentTypes";
+import type { ReleasedCards } from "tenshi/payments/PaymentMethodService";
 import { isAmbiguousProviderError } from "tenshi/payments/PaymentErrors";
 import { PaymentProviderFactory } from "tenshi/payments/PaymentProviderFactory";
 import { returnUrlsOf } from "tenshi/payments/ReturnUrls";
@@ -1139,6 +1140,39 @@ export class SubscriptionService {
         await this.endRenewalAtProvider(subscription);
         events.add("subscription.provider_changed", this.providerEndedEvent(subscription, providerSubscriptionId, context));
         return events;
+    }
+
+    /** The current subscription of [ownerId], locked in the transaction [manager], or null. */
+    async lockCurrent(ownerId: string, manager: EntityManager): Promise<Subscription | null> {
+        return this.repository.currentOf(ownerId, manager);
+    }
+
+    /**
+     * The company of [current] changed hands: what the people in [from] put to pay it stops paying it, and its payer is [to] ([cards]: what
+     * PaymentMethodService.releaseCardsOf took out). The plan goes on until the day it is paid. Inside the transaction [manager]:
+     *   - a card that Tenshi charges (Tilopay, the fake one) and left: the new principal pays, or nobody does and the period is paid by hand;
+     *   - a provider that renews by itself (Stripe, PayPal "automatic") charges the account of who opened it: it is told to end it, unless the
+     *     principal it charges is of somebody who stays.
+     * [payBefore]: the day the plan runs until, when nobody pays the next period by itself. [cardRenews]: then a card saved for the company pays it.
+     */
+    async payerLeft(current: Subscription | null, from: string[], to: string, cards: Pick<ReleasedCards, "gone" | "kept" | "principalLeft" | "principal">,
+                    manager: EntityManager, context: EventContext = systemContext()): Promise<{ payBefore: string | null; cardRenews: boolean; events: PendingEvents }> {
+        const events = new PendingEvents();
+        if (current === null) return { payBefore: null, cardRenews: false, events };
+        const { provider, payment_method_ref: ref } = current;
+        const theirs = from.includes(String(current.user_id));
+        const principalHere = cards.principal !== null && cards.principal.provider === provider;
+        if (ref && (cards.gone.some(card => card.provider_ref === ref) || (theirs && !cards.kept.includes(ref)))) {
+            current.payment_method_ref = principalHere && this.canChargeRecurring(provider as string) ? cards.principal?.provider_ref ?? null : null;
+        }
+        if (theirs) current.user_id = to;
+        await manager.query("UPDATE subscriptions SET user_id = ?, payment_method_ref = ? WHERE id = ?", [current.user_id, current.payment_method_ref, current.id]);
+        const chargedThere = cards.principalLeft?.provider === provider || (theirs && (!principalHere || cards.gone.some(card => card.provider === provider)));
+        if (provider && current.provider_subscription_id && chargedThere) events.addAll(await this.endProviderRenewal(current, context));
+        const running = current.status === "active" || current.status === "trialing" || current.status === "past_due";
+        if (!running || current.cancel_at_period_end || !(await this.paidByHand(current))) return { payBefore: null, cardRenews: false, events };
+        const until = graceEndsAt(current, ConfigManager.getInstance().getConfig().PLANS) ?? new Date(current.current_period_end);
+        return { payBefore: until > new Date() ? until.toISOString() : null, cardRenews: Boolean(provider) && this.canChargeRecurring(provider as string), events };
     }
 
     /** The provider does not renew [subscription] any more (its id there was [providerSubscriptionId]). */

@@ -34,6 +34,7 @@ import { planOf } from "@TenshiJS/builtin/organization/services/OrganizationSeat
 import { endAgencyTeamSessions } from "@TenshiJS/builtin/organization/services/AgencySessions";
 import { organizationNumbers } from "@TenshiJS/builtin/organization/utils/OrganizationCounts";
 import { assertCanOwnAnother } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
+import { releasePayers } from "@TenshiJS/payments/PayerChange";
 
 /*
     The agency shape (2.1l.2, TENANCY.SUB_ACCOUNTS; spec 110 section 7): a company that is an AGENCY has CLIENT WORKSPACES. A workspace is a
@@ -646,7 +647,8 @@ export class AgencyService {
      * The new owner counts one more company against TENANCY.MAX_OWNED_ORGANIZATIONS (409 organization_limit). Nothing is deleted. The agency
      * has no access until the new owner decides (PUT or DELETE /organization/agency_access): its team's sessions in the workspace end now.
      * From now the workspace pays for itself (the subscription of the agency no longer covers it), does not count against the plan limit and
-     * no longer inherits the brand. A paused workspace can be handed over: the transfer resumes it (2.1p).
+     * no longer inherits the brand. A paused workspace can be handed over: the transfer resumes it (2.1p). A card that somebody of the agency
+     * saved in the workspace is taken out and never charged again (tenshi/payments/PayerChange.ts).
      */
     async transfer(actor: RoleActor, agencyId: string, clientId: string, input: { userId: string | null; email: string | null; confirm: string }, context: EventContext): Promise<ClientView> {
         await this.agencyRow(null, agencyId, true);
@@ -709,7 +711,10 @@ export class AgencyService {
             await eventBus.publish("organization.member_changed", {
                 organizationId: clientId, userId: newOwnerId, changes: { role_code: { from: String(rows[0].role_code), to: ownerRole } }, context,
             });
-            await eventBus.publish("organization.client_transferred", { organizationId: clientId, agencyId, toUserId: newOwnerId, context });
+            // The cards that anybody of the agency saved in the workspace, now or before, stop paying it
+            const team: Array<{ user_id: string }> = await manager.query("SELECT DISTINCT user_id FROM organization_members WHERE organization_id = ?", [agencyId]);
+            const payment = await releasePayers({ organizationId: clientId, from: team.map(row => String(row.user_id)), to: newOwnerId }, context);
+            await eventBus.publish("organization.client_transferred", { organizationId: clientId, agencyId, toUserId: newOwnerId, payment, context });
             return sessions;
         });
         await markSessionsEnded(ended);

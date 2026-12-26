@@ -97,7 +97,8 @@ export interface TenshiEventMap {
     "organization.closing_scheduled": { organizationId: string; closesAt: string; recurringStopped: boolean; context: EventContext };
     "organization.closing_canceled": { organizationId: string; subscriptionResumed: boolean; context: EventContext };
     "organization.member_added": { organizationId: string; userId: string; roleCode: string; via: "creator" | "direct" | "invitation" | "migration"; context: EventContext };
-    "organization.ownership_transferred": { organizationId: string; fromUserId: string; toUserId: string; previousOwnerRole: string; context: EventContext };
+    // [payment]: what stopped paying with the person who left (see tenshi/payments/PayerChange.ts)
+    "organization.ownership_transferred": { organizationId: string; fromUserId: string; toUserId: string; previousOwnerRole: string; payment: PayerChangePayload; context: EventContext };
     // [via] "plan_limit" (2.1p): the plan of the company shrank (the member was suspended) or grew (it came back), not a person
     "organization.member_changed": { organizationId: string; userId: string; changes: Record<string, { from: unknown; to: unknown }>; via?: "plan_limit"; context: EventContext };
     "organization.member_removed": { organizationId: string; userId: string; via?: "leave" | "agency_transfer"; context: EventContext };
@@ -127,7 +128,7 @@ export interface TenshiEventMap {
                                          workspacesPaused: number; suspended: Array<{ userId: string; organizationId: string; organizationName: string }>; context: EventContext };
     "organization.client_assignment_changed": { organizationId: string; clientId: string; userId: string; action: "assigned" | "unassigned"; context: EventContext };
     // The agency handed a workspace over to [toUserId]; later the client decides if the agency stays ("kept", with [collaboratorRole]) or leaves ("left")
-    "organization.client_transferred": { organizationId: string; agencyId: string; toUserId: string; context: EventContext };
+    "organization.client_transferred": { organizationId: string; agencyId: string; toUserId: string; payment: PayerChangePayload; context: EventContext };
     "organization.agency_access_changed": { organizationId: string; agencyId: string; action: "kept" | "changed" | "left"; collaboratorRole: string | null; context: EventContext };
     "organization.switched": { userId: string; from: string | null; to: string | null; platformAdmin: boolean; context: EventContext };
     // The filter of the organizations was skipped on purpose (withoutTenant), inside a request
@@ -203,7 +204,8 @@ export interface TenshiEventMap {
                          organizationId: string | null; context: EventContext };
     // 2.1x: the saved payment methods of an owner (audited; never a ref of the provider nor a card number: the brand and the last 4)
     "payment_method.added": PaymentMethodEventPayload & { via: "setup" | "checkout" };
-    "payment_method.removed": PaymentMethodEventPayload;
+    // [reason] "owner_changed": the company changed hands and the card was of who left, not a person who took it out
+    "payment_method.removed": PaymentMethodEventPayload & { reason?: "owner_changed" };
     "payment_method.role_changed": PaymentMethodEventPayload & { from: "principal" | "backup" | null; to: "principal" | "backup" | null };
     // A renewal the principal could not pay was paid by the backup (Tilopay and the fake one: in the same try; Stripe: its open invoice)
     "payment_method.backup_charged": {
@@ -415,6 +417,18 @@ export interface PaymentMethodEventPayload {
     wallet: "apple_pay" | "google_pay" | null;
     role: "principal" | "backup" | null;
     context: EventContext;
+}
+
+/** What a company that changed hands stopped charging (the hand-over of its owner, or of an agency). */
+export interface PayerChangePayload {
+    /** The saved cards of who left that were taken out */
+    cardsRemoved: number;
+    /** The plan runs until this day (ISO) and nobody pays the next period by itself: the new owner adds a card or pays before; null = nothing to pay */
+    payBefore: string | null;
+    /** A saved card pays the next period by itself: the new owner may only add theirs. False: they pay it (Stripe, PayPal, a trial with no card) */
+    cardRenews: boolean;
+    /** The automatic purchase of AI credits was turned off */
+    autoPayStopped: boolean;
 }
 
 export interface PaymentEventPayload {

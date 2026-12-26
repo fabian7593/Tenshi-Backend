@@ -30,7 +30,7 @@ const ONE_TEXT: Readonly<Record<string, string>> = Object.freeze({
     PLAN_FIT_PAUSED: "planFit", PLAN_FIT_MEMBER_PAUSED: "memberPaused", CUSTOM_DOMAIN_FAILED: "domainFailed",
     CUSTOM_DOMAIN_RECOVERED: "domainRecovered", ORGANIZATION_CLOSING_SCHEDULED: "closingScheduled", ORGANIZATION_CLOSING_CANCELED: "closingCanceled",
     ORGANIZATION_CLOSED: "closed", ORGANIZATION_SUSPENDED: "suspended", ORGANIZATION_REACTIVATED: "reactivated",
-    ORGANIZATION_OWNER_NOW: "ownerNow", ORGANIZATION_OWNER_BEFORE: "ownerBefore", ORGANIZATION_ACCESS_ADDED: "accessAdded",
+    ORGANIZATION_ACCESS_ADDED: "accessAdded",
     ORGANIZATION_ACCESS_PAUSED: "accessPaused", ORGANIZATION_ACCESS_BACK: "accessBack", ORGANIZATION_ACCESS_REMOVED: "accessRemoved",
     SUBSCRIPTION_ENDS_SOON: "endsSoon", SUBSCRIPTION_RENEWS_SOON: "renewsSoon", CREDITS_EXPIRING: "creditsExpiring", AI_CONVERSATION_SHARED: "conversationShared",
 });

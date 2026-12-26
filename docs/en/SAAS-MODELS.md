@@ -211,7 +211,7 @@ When that person wants help, they move up to the team plan: the data is already 
 - **The team of the agency enters by rules, not by copies.** "The admin role of the agency enters every client as admin" is one rule. "The member role enters only the clients assigned to that person" is another. Take the person out of the agency, and they are out of every client at once. From the first client, the owner of the agency enters all of them (`AGENCY_OWNER_ACCESS`, `"all"` by default).
 - **The team of the agency does not use seats in the clients.** A person of the agency takes one seat in the agency and enters its clients without taking more.
 - **The people of the client never see the agency**, nor its other clients.
-- **A client can be handed over.** The client becomes the owner, starts paying for itself, and the agency can stay as a collaborator or leave.
+- **A client can be handed over.** The client becomes the owner, starts paying for itself (the cards the agency saved in it are taken out), and the agency can stay as a collaborator or leave.
 
 | Switch | Default | When to change it |
 |---|---|---|

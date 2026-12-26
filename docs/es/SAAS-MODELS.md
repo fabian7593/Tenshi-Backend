@@ -211,7 +211,7 @@ Cuando esa persona quiere ayuda, sube al plan de equipo: los datos ya están en 
 - **El equipo de la agencia entra por reglas, no por copias.** «El rol administrador de la agencia entra a todos los clientes como administrador» es una regla. «El rol miembro entra solo a los clientes que tiene asignados» es otra. Sacas a la persona de la agencia y sale de todos los clientes en ese momento. Desde el primer cliente, el dueño de la agencia entra a todos (`AGENCY_OWNER_ACCESS`, `"all"` por defecto).
 - **El equipo de la agencia no gasta asientos en los clientes.** Una persona de la agencia ocupa un asiento en la agencia y entra a sus clientes sin ocupar más.
 - **La gente del cliente nunca ve la agencia**, ni a sus otros clientes.
-- **Un cliente se puede entregar.** El cliente pasa a ser el dueño, empieza a pagar lo suyo, y la agencia puede quedarse como colaboradora o salir.
+- **Un cliente se puede entregar.** El cliente pasa a ser el dueño, empieza a pagar lo suyo (las tarjetas que la agencia guardó en él se quitan), y la agencia puede quedarse como colaboradora o salir.
 
 | Interruptor | Por defecto | Cuándo cambiarlo |
 |---|---|---|

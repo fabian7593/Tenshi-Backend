@@ -55,7 +55,9 @@ class OrganizationMemberRoutes extends GenericRoutes {
                 "can give, below the owner (else 403 not_assignable or forbidden_level; an unknown code answers 400 unknown_role). Without it the " +
                 "owner becomes an admin when the organization can give that role, else a member. The new owner counts one more company of theirs: " +
                 "409 organization_limit when they own TENANCY.MAX_OWNED_ORGANIZATIONS already (the platform super admin has no limit). " +
-                "The sessions of both in the organization end: they enter again with the new role.",
+                "The sessions of both in the organization end: they enter again with the new role. The cards the owner saved there are removed and never charged " +
+                "again: the plan goes on until the day it is paid, the renewal at the provider and the automatic purchase of credits end, and the new owner is told " +
+                "what to do to keep it. One the new owner had already saved becomes the principal.",
             body: { type: "object", properties: { previous_owner_role: { type: "string" } } },
             example: { previous_owner_role: "member" },
             response: ORGANIZATION_MEMBER,

@@ -20,6 +20,7 @@ import { assertSeatFree } from "@TenshiJS/builtin/organization/services/Organiza
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { endAgencyTeamSessions } from "@TenshiJS/builtin/organization/services/AgencySessions";
 import { isAgencyTeamOf } from "@TenshiJS/tenancy/AgencyAccess";
+import { releasePayers } from "@TenshiJS/payments/PayerChange";
 
 /*
     The members of an organization (multi-tenant): add one, change its role or state,
@@ -183,7 +184,8 @@ export class MemberService {
      * the active member [memberId] and keeps [previousOwnerRole] (or the role previousOwnerRole() chooses), in one
      * transaction: the organization always keeps an owner. The sessions of both in the organization end (they enter
      * again with the new role). Only an owner transfers (the permission organization.transfer is only theirs). The new owner must be
-     * under TENANCY.MAX_OWNED_ORGANIZATIONS (409 organization_limit), as when creating a company.
+     * under TENANCY.MAX_OWNED_ORGANIZATIONS (409 organization_limit), as when creating a company. The cards that [actor] saved in the
+     * company are taken out and never charged again: the plan goes on until the day it is paid (tenshi/payments/PayerChange.ts).
      */
     async transferOwnership(actor: RoleActor, organizationId: string, memberId: number, context: EventContext,
                             previousOwnerRole: string | null = null): Promise<OrganizationMember> {
@@ -220,8 +222,9 @@ export class MemberService {
                 ...await endAgencyTeamSessions(this.sessions, organizationId, target.user_id, "organization_role_changed", actor.userId),
                 ...await endAgencyTeamSessions(this.sessions, organizationId, actor.userId, "organization_role_changed", actor.userId),
             ];
+            const payment = await releasePayers({ organizationId, from: [actor.userId], to: target.user_id }, context);
             await eventBus.publish("organization.ownership_transferred",
-                { organizationId, fromUserId: actor.userId, toUserId: target.user_id, previousOwnerRole: keptRole, context });
+                { organizationId, fromUserId: actor.userId, toUserId: target.user_id, previousOwnerRole: keptRole, payment, context });
             return sessions;
         }));
         await markSessionsEnded(ended);

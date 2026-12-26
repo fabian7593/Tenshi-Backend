@@ -723,8 +723,12 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         // A person of the agency is inside the workspace when it is handed over; from inside, it invites the person of the client, who accepts
         expect((await enter('agAdmin', orgs.W2)).status).toBe(200);
         await inviteAndAccept('agAdmin', 'cOwner');
+        // The workspace has the card of the person of the agency who works in it (not of its owner): it goes with the agency
+        const card = await api().post('/me/payment_methods').set(as('agAdmin')).set('Idempotency-Key', `${run}-card`).send({ provider: 'fake' });
+        expect((await api().post(`/me/payment_methods/${card.body.data.id}/confirm`).set(as('agAdmin')).send({ return: { token: 'fake_tok_success' } })).status).toBe(200);
         const done = await api().post(url).set(as('agOwner')).send({ user_id: ids.cOwner, confirm: name });
         expect(done.status).toBe(200);
+        expect(await sql('SELECT user_id, role, removed_at FROM payment_methods WHERE owner_id = ?', [orgs.W2])).toEqual([{ user_id: ids.agAdmin, role: null, removed_at: expect.anything() }]);
         expect(done.body.data.transferred).toBe(true);
         fits(done.body, '/organization/clients/{id}/transfer', 'post');
         expect((await sql('SELECT role_code, status FROM organization_members WHERE organization_id = ? AND user_id = ?', [orgs.W2, ids.cOwner]))[0]).toEqual({ role_code: OWNER, status: 'active' });

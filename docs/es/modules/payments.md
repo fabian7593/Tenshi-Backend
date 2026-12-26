@@ -596,6 +596,20 @@ Quien paga (la persona en modo single, el dueño o quien tenga `organization.bil
 - `expired` y `expires_soon` (30 días o menos) se calculan de `exp_month`/`exp_year`. `GET /me/subscription` muestra la principal en `payment_method` (con `wallet` y `expired`) cuando es del proveedor de la suscripción.
 - PayPal y los pagos manuales no tienen métodos guardados: no salen en `providers`.
 
+**La empresa cambia de manos: la tarjeta de quien se va deja de pagar.** Un dueño nuevo (`POST /organization_member/{id}/transfer_ownership`), o una agencia que entrega un espacio (`POST /organization/clients/{id}/transfer`), cambia quién paga en la misma transacción: un traspaso que se rechaza no cambia nada.
+
+- Las tarjetas de quien se va se quitan, también la que se estaba guardando, y su proveedor las olvida. Quien se va es el dueño anterior; en un espacio, toda la gente de la agencia.
+- **El plan sigue hasta el día que está pagado.** El próximo periodo no se le cobra a nadie: el plan espera al dueño nuevo, con los recordatorios de cualquier plan que se paga a mano. Una renovación que Stripe o PayPal hacían con la cuenta de quien se fue se termina allá; si el proveedor no responde, la tarea de cobros se lo vuelve a pedir.
+- Una tarjeta que el dueño nuevo ya había guardado en la empresa pasa a ser la principal, y el plan se renueva con ella.
+- La tarjeta de otra persona que maneja los cobros se queda, con su papel.
+- La compra automática de créditos de IA se apaga cuando le cobraba a esa tarjeta ([créditos](credits.md)).
+- **Qué hace el dueño nuevo.** Con un proveedor que cobra Tenshi (Tilopay), le basta guardar su tarjeta: el plan se renueva con ella. Con Stripe, PayPal o una transferencia, paga el próximo periodo en la página de cobros antes del último día, y Stripe o PayPal vuelven a renovarlo solos. El aviso le pide una cosa o la otra.
+- Lo lee en `ORGANIZATION_OWNER_NOW`, con el último día y el botón a la página de cobros; el anterior, en `ORGANIZATION_OWNER_BEFORE`.
+
+> **Ejemplo.** Una panadería paga un plan mensual con la tarjeta de Ana (Tilopay), y el periodo termina el 30. El 12, Ana le traspasa la empresa a Luis. La tarjeta de Ana se quita ese mismo día. Luis lee «El plan sigue hasta el 30: agrega tu tarjeta para que se renueve, o paga antes de ese día». Agrega su tarjeta el 20, y el 30 se le cobra a ella.
+>
+> *¿Ana quiere seguir pagando?* Puede: si se queda en la empresa con un rol que maneja los cobros, agrega su tarjeta otra vez en Métodos de pago.
+
 **La renovación cae en el respaldo.** Cuando Tenshi cobra una renovación (Tilopay, el proveedor fake) y la principal es rechazada, cobra la de respaldo **una vez**, con su propia llave de idempotencia. Si el respaldo paga, el periodo se renueva, el pago dice `paid_with_backup` en su metadata, se publica `payment_method.backup_charged` y quien paga recibe un aviso en su idioma: la principal fue rechazada y pagó la de respaldo. Si el respaldo también es rechazado, los reintentos siguen como siempre. Cuando **Stripe** renueva (su suscripción), hacer principal un método lo pone como `default_payment_method` de la suscripción; cuando Stripe avisa `invoice.payment_failed`, Tenshi paga esa factura con el respaldo una vez (`POST /v1/invoices/{id}/pay`), y el aviso es el mismo.
 
 **Auditoría y privacidad.** Agregar, quitar y cada cambio de papel quedan auditados (`payment_method.added`, `payment_method.removed`, `payment_method.role_changed`, `payment_method.backup_charged`). La exportación de privacidad lista los métodos (marca, últimos 4, vencimiento, papel: nunca un token), y el borrado quita los métodos de una persona en el proveedor y los limpia aquí. La migración `PaymentMethods` crea la tabla y registra como principal la tarjeta de cada suscripción que tiene una (no borra nada).

@@ -54,7 +54,7 @@ Tres ideas para recordar:
 
 **¿Tu SaaS es para una sola persona?** Entonces no hay paso 2: la persona tiene el plan y lo paga.
 
-**¿El dueño se va?** Primero le traspasa la empresa a otra persona del equipo (Miembros › Traspasar la empresa). El plan y los datos se quedan. **La tarjeta guardada también se queda, y se le sigue cobrando**: cámbiala en Métodos de pago ese mismo día.
+**¿El dueño se va?** Primero le traspasa la empresa a otra persona del equipo (Miembros › Traspasar la empresa). El plan y los datos se quedan. **La tarjeta de quien se va se quita y no se vuelve a cobrar.** El plan sigue hasta el día que ya está pagado, y desde ahí lo paga el dueño nuevo: un aviso le dice hasta cuándo y qué hacer.
 
 ### Quién le paga a quién
 

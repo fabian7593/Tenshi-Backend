@@ -66,6 +66,39 @@ describe('the notices that were missing (3.1.27)', () => {
         expect(subjects).toEqual(['Ya tienes acceso a Luna', 'Tu acceso a Luna está en pausa', 'Vuelves a tener acceso a Luna', 'Ya no tienes acceso a Luna']);
     });
 
+    it('the new owner reads what happened to the saved card and until when the plan is paid; the button goes to pay it', () => {
+        const BILLING = 'https://app.test/billing';
+        const payBefore = '2026-02-15T03:00:00.000Z';
+        const to = (payment: { cardsRemoved: number; payBefore: string | null; cardRenews: boolean; autoPayStopped: boolean }) => ownerNowNotice('Luna', 'Ana Rojas', 'o1', URL, payment, BILLING, 'America/Costa_Rica');
+        const all = to({ cardsRemoved: 2, payBefore, cardRenews: true, autoPayStopped: true });
+        // The day of the company, not the one of the server
+        expect(all.texts.es.message).toBe('Ana Rojas te entregó Luna. Desde ahora tú decides sobre sus personas, su plan y sus pagos. ' +
+            'La tarjeta que Ana Rojas tenía guardada se quitó y no se volverá a cobrar. El plan sigue hasta el 14 de febrero de 2026: agrega tu tarjeta para que se renueve, o paga antes de ese día. ' +
+            'La compra automática de créditos de IA quedó apagada; vuelve a encenderla si la quieres.');
+        // The bell says it too: it shows one short text, not the whole message
+        expect(all.texts.es.short).toMatch(/^La tarjeta que Ana Rojas tenía guardada se quitó.*El plan sigue hasta el 14 de febrero/);
+        expect(ownerNowNotice('Luna', 'Ana Rojas', 'o1', URL).texts.es.short).toBeUndefined();
+        expect(all.payload).toEqual(expect.objectContaining({ pay_before: payBefore }));
+        expect(all.button?.url).toBe(BILLING);
+        for (const texts of Object.values(all.texts)) expect(texts.message).not.toMatch(/[{}]|  /);
+        // Where a saved card does not renew the plan (Stripe, PayPal), it is not offered as if it did
+        const byHand = to({ cardsRemoved: 1, payBefore, cardRenews: false, autoPayStopped: false }).texts.es.message;
+        expect(byHand).toContain('El plan sigue hasta el 14 de febrero de 2026: paga antes de ese día para conservarlo.');
+        expect(byHand).not.toContain('agrega tu tarjeta');
+        // Theirs pays from now on: nothing to do, so the button is the one of always
+        const nothingToPay = to({ cardsRemoved: 1, payBefore: null, cardRenews: false, autoPayStopped: false });
+        expect(nothingToPay.texts.en.message).toMatch(/had saved here was taken out and will not be charged\.$/);
+        expect(nothingToPay.button?.url).toBe(URL);
+        // No card was there: the plain notice
+        expect(to({ cardsRemoved: 0, payBefore: null, cardRenews: false, autoPayStopped: false }).texts).toEqual(ownerNowNotice('Luna', 'Ana Rojas', 'o1', URL).texts);
+    });
+
+    it('the owner before reads that their card is out, only when they had one', () => {
+        expect(ownerBeforeNotice('Luna', 'Ana Rojas', 'o1', URL, true).texts.es.message).toContain('La tarjeta que tenías guardada ahí se quitó y no se te volverá a cobrar.');
+        expect(ownerBeforeNotice('Luna', 'Ana Rojas', 'o1', URL).texts.es.message).not.toContain('tarjeta');
+        for (const texts of Object.values(ownerBeforeNotice('Luna', 'Ana Rojas', 'o1', URL, true).texts)) expect(texts.message).toContain(texts.short);
+    });
+
     it('only a change of the state of a member is told: another role is not', () => {
         expect(accessChangeOf({ status: { from: 'active', to: 'suspended' } })).toBe('PAUSED');
         expect(accessChangeOf({ status: { from: 'suspended', to: 'active' } })).toBe('BACK');

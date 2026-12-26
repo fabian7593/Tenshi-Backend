@@ -6,7 +6,7 @@
 
 | You have | Read |
 |---|---|
-| 2.1, 2.2 or 2.3 | [How to bring the new version](#17-a-project-made-from-tenshi-get-the-next-versions), and then what changes: [from 2.1 to 2.2](#18-from-21-to-22), [from 2.2 to 2.3](#19-from-22-to-23), [from 2.3 to 2.4](#20-from-23-to-24) |
+| 2.1 to 2.4.0 | [How to bring the new version](#17-a-project-made-from-tenshi-get-the-next-versions), and then what changes: [from 2.1 to 2.2](#18-from-21-to-22), [from 2.2 to 2.3](#19-from-22-to-23), [from 2.3 to 2.4](#20-from-23-to-24), [from 2.4.0 to 2.4.1](#21-from-240-to-241) |
 | 2.0 | [From 2.0 to 2.1](#16-from-20-to-21) first, and then the row above |
 | 1.x, or an early 2.0 development build | From [section 0](#0-recommended-order) to the end |
 
@@ -34,6 +34,7 @@ Each line says: what it was, what replaces it, and what you do. The [CHANGELOG](
 - [18. From 2.1 to 2.2](#18-from-21-to-22)
 - [19. From 2.2 to 2.3](#19-from-22-to-23)
 - [20. From 2.3 to 2.4](#20-from-23-to-24)
+- [21. From 2.4.0 to 2.4.1](#21-from-240-to-241)
 
 ## 0. Recommended order
 1. Update the code and run `npm install` (pm2 is no longer a dependency: see section 11).
@@ -273,8 +274,8 @@ Commit your work first, and do it on a branch:
 ```bash
 git fetch tenshi --tags
 git tag --sort=-v:refname        # the newest version is the first one
-git switch -c tenshi-2.4.0
-git merge v2.4.0
+git switch -c tenshi-2.4.1
+git merge v2.4.1
 npm ci
 npm run tenshi migrate status    # what the new version adds to the database
 npm run tenshi migrate run
@@ -346,6 +347,21 @@ Then put its number in each plan ([the guide](core/modules-and-generator.md#how-
 **`--tenant` gives its members the access `read` from now on.** Before, an invited person did not see the new table. If you want the old way, add `--member-access=none`.
 
 **A module of yours with tables of the company and tables of everybody?** Write `scope: "organization"` or `scope: "platform"` in each permission of its `defineModule`. The generator writes it from now on. Without it, the permissions of a module with a table of the company all reach the administrators of the companies.
+
+## 21. From 2.4.0 to 2.4.1
+
+2.4.1 corrects one thing: a company that changed hands went on charging the card of who left. It has no new migration. From now on that card is removed in the hand-over, the plan goes on until the day it is paid, and the new owner is told ([how it works](modules/payments.md#36-saved-payment-methods-principal-and-backup)).
+
+**Companies that changed hands before.** The update does not touch them, so look at them once: **Platform › Audit log** has them as "Handed over a company". In each one, its owner of today does this in **Subscription › Payment methods**:
+
+1. They add their card and make it the principal.
+2. They remove the one of the owner before.
+
+If Stripe or PayPal renews that plan by itself, it charges the account of who paid it the first time. There, the owner of today cancels the subscription, which runs until the day already paid, and subscribes again with theirs.
+
+**You wrote your own text for `ORGANIZATION_OWNER_NOW` or `ORGANIZATION_OWNER_BEFORE`?** Put `{details}` in it. Tenshi says there what happened to the card and until when the plan runs.
+
+**You listen to `organization.ownership_transferred` or `organization.client_transferred`?** They have one field more, `payment`. The rest is the same.
 
 ---
 **Previous:** [Learning path](LEARNING-PATH.md) · **Next:** [Working with Claude](WORKING-WITH-CLAUDE.md) · **Index:** [Documentation index](README.md)

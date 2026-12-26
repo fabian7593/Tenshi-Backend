@@ -14,6 +14,8 @@ const LIST_ORDER = "CASE `role` WHEN 'principal' THEN 0 WHEN 'backup' THEN 1 ELS
 /** The active methods of an owner, principal first (the locked one inside a transaction). */
 const ACTIVE = `SELECT * FROM payment_methods WHERE owner_id = ? AND status = 'active' AND removed_at IS NULL ORDER BY ${LIST_ORDER}`;
 const ACTIVE_LOCKED = `${ACTIVE} FOR UPDATE`;
+/** The ones of an owner that are not removed, the ones being saved too. */
+const NOT_REMOVED = `SELECT * FROM payment_methods WHERE owner_id = ? AND removed_at IS NULL ORDER BY ${LIST_ORDER} FOR UPDATE`;
 /** One method of an owner that is not removed. */
 const ONE = "SELECT * FROM payment_methods WHERE id = ? AND owner_id = ? AND removed_at IS NULL LIMIT 1";
 const ONE_LOCKED = `${ONE} FOR UPDATE`;
@@ -32,6 +34,12 @@ export class PaymentMethodRepository extends GenericRepository {
         const target = await this.target(manager);
         const rows = await target.query(manager ? ACTIVE_LOCKED : ACTIVE, [ownerId]);
         return rows.map((row: any) => target.create(PaymentMethod, row));
+    }
+
+    /** The methods of [ownerId] that are not removed (pending or active), principal first, locked in the transaction [manager]. */
+    async notRemovedOf(ownerId: string, manager: EntityManager): Promise<PaymentMethod[]> {
+        const rows = await manager.query(NOT_REMOVED, [ownerId]);
+        return rows.map((row: any) => manager.create(PaymentMethod, row));
     }
 
     /** One method of [ownerId] that is not removed (pending or active), or null; FOR UPDATE inside a transaction. */

@@ -32,6 +32,7 @@ import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
         confirm(owner, id, params, customer, ...)    reads the method at the provider: brand, last 4, expiry, wallet; the first one is the principal
         setRole(owner, id, role, ...)                principal (the old one becomes plain), backup (never the principal), or none
         remove(owner, id, ...)                       the row is kept with removed_at; the provider forgets the card after the commit
+        releaseCardsOf(owner, people, ...)           the company changed hands: the cards those people saved are taken out (see PayerChange.ts)
         registerFromCheckout(payment, ref, ...)      a checkout that saved a card (Tilopay, the fake one): it becomes the principal
         registerSavedAtProvider(owner, ...)          a card the provider keeps for a subscription (Stripe): the principal only when none
         backupFor(subscription)                      the backup a renewal may try once (same provider, not expired)
@@ -48,6 +49,19 @@ export type PaymentMethodErrorCode = "not_found" | "invalid_request" | "principa
 export class PaymentMethodError extends RuleError<PaymentMethodErrorCode> {}
 
 export type PaymentMethodRole = "principal" | "backup";
+
+/** What releaseCardsOf took out of a company, and the principal it has now. */
+export interface ReleasedCards {
+    /** The saved cards that left */
+    gone: PaymentMethod[];
+    /** The refs of the ones that stay */
+    kept: string[];
+    /** The principal that left, or null */
+    principalLeft: PaymentMethod | null;
+    /** The principal now: one that stayed, or a card of the new owner; null: none */
+    principal: PaymentMethod | null;
+    events: PendingEvents;
+}
 
 /** A card that expires within these days is "expires_soon". */
 export const EXPIRES_SOON_DAYS = 30;
@@ -390,6 +404,46 @@ export class PaymentMethodService {
         const gone: PaymentMethod | null = forget;
         if (gone) await this.afterCommit(() => this.forgetAtProvider(gone));
         return this.list(owner);
+    }
+
+    /**
+     * The company of [owner] changed hands ([owner].userId is its new owner): the cards that [people] saved are taken out, and their providers
+     * forget them after the commit. Nothing is refused, not even for the one that pays the renewals (remove() refuses it): who calls it looks
+     * after the subscription. When the principal left, a card the new owner had already saved here is the principal; the cards of other people
+     * keep their role. What was being saved is closed too, so no card of theirs arrives later. The customer the provider knows them by is not
+     * used for the next card of the company.
+     */
+    async releaseCardsOf(owner: BillingOwner, people: string[], manager: EntityManager, context: EventContext = systemContext()): Promise<ReleasedCards> {
+        const released: ReleasedCards = { gone: [], kept: [], principalLeft: null, principal: null, events: new PendingEvents() };
+        const staying: PaymentMethod[] = [];
+        for (const row of await this.methods.notRemovedOf(owner.ownerId, manager)) {
+            if (!people.includes(String(row.user_id))) {
+                if (row.status === "active") staying.push(row);
+                continue;
+            }
+            await this.methods.saveMethod({ ...row, role: null, removed_at: new Date(), next_action: null, provider_customer_ref: null }, manager);
+            if (row.status !== "active") continue;
+            released.gone.push(row);
+            if (row.role === "principal") released.principalLeft = row;
+            released.events.add("payment_method.removed", { ...this.eventOf(row, owner, context), role: row.role ?? null, reason: "owner_changed" });
+        }
+        released.kept = staying.map(row => row.provider_ref).filter((ref): ref is string => Boolean(ref));
+        released.principal = staying.find(row => row.role === "principal") ?? null;
+        if (released.principalLeft !== null) {
+            const own = staying.find(row => String(row.user_id) === owner.userId && row.provider_ref && !isExpired(row)) ?? null;
+            if (own !== null) {
+                const from = own.role ?? null;
+                own.role = "principal";
+                released.principal = await this.methods.saveMethod(own, manager);
+                released.events.add("payment_method.role_changed", { ...this.eventOf(own, owner, context), from, to: "principal" });
+            }
+        }
+        for (const card of released.gone) {
+            if (card.provider_ref && !(await this.methods.refInUse(card.provider, card.provider_ref, card.id, manager))) {
+                await this.afterCommit(() => this.forgetAtProvider(card));
+            }
+        }
+        return released;
     }
 
     /** The principal may stop being one only when the plan does not renew by itself with its provider. */

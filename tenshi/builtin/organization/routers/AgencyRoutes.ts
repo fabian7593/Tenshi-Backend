@@ -158,6 +158,7 @@ class AgencyRoutes extends GenericRoutes {
                 "a person of the agency answers 400 reason agency_member. Their membership becomes the owner's; 409 organization_limit when they own " +
                 "TENANCY.MAX_OWNED_ORGANIZATIONS companies already. Nothing is deleted. The agency has NO access until the new owner decides (PUT or DELETE /organization/agency_access): its team's sessions in the workspace end now. " +
                 "From then on the workspace is not covered by the subscription of the agency (it uses its own plan, or the default), does not count against client_workspaces and no longer inherits the brand of the agency. " +
+                "The cards the agency saved in it are removed and never charged again: a plan it paid goes on until the day it is paid, and the new owner is told what to do to keep it. " +
                 "A paused workspace can be handed over: the transfer resumes it.",
             path: { id: pathId },
             body: {
