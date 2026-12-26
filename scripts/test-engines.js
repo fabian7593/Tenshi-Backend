@@ -14,6 +14,8 @@
 const path = require("path");
 const { spawnSync } = require("child_process");
 
+const JEST = require.resolve("jest/bin/jest");
+
 const SUITES = {
     integration: ["Migrations", "EngineValues", "GenericRepository", "TransactionScope", "Transactions", "JobLock", "JobQueue", "UserAndLogs", "RbacAndSessions",
         "Tenancy", "Billing", "Credits", "UniquePerOwner", "Modules", "RagWords"],
@@ -32,9 +34,8 @@ function main(args) {
         chosen.forEach(level => console.log(`${level}: ${SUITES[level].join(", ")}`));
         return 0;
     }
-    const jest = require.resolve("jest/bin/jest.js");
     // Each level apart, always one process at a time: the suites of a level share a database
-    const failed = chosen.filter(level => spawnSync(process.execPath, [jest, "--selectProjects", level, "--coverage=false", "--maxWorkers=1",
+    const failed = chosen.filter(level => spawnSync(process.execPath, [JEST, "--selectProjects", level, "--coverage=false", "--maxWorkers=1",
         "--workerIdleMemoryLimit=1024MB", "--testPathPatterns", `[\\\\/]${level}[\\\\/](${SUITES[level].join("|")})\\.(e2e\\.)?test\\.ts$`],
         { cwd: path.join(__dirname, ".."), stdio: "inherit", env: { ...process.env, TENSHI_REQUIRE_DB_TESTS: "1" } }).status !== 0);
     if (failed.length > 0) console.error(`FAILED: ${failed.join(" and ")}`);

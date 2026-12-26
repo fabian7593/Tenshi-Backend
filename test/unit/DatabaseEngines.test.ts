@@ -1,3 +1,6 @@
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+import path from 'path';
 import {
     createDatabaseAdvice, databaseFamily, DatabaseTarget, explainDatabaseError, isMissingDatabaseError, isMissingRightError
 } from '@TenshiJS/persistance/DatabaseErrors';
@@ -132,5 +135,18 @@ describe('the installer and the engine', () => {
         const problems = (type: string) => validateAnswers(mergeAnswers(defaultAnswers(), {}, { name: 'Shop', 'db-type': type }), []).filter(problem => problem.startsWith('db.'));
         for (const type of DB_TYPES) expect(problems(type)).toEqual([]);
         expect(problems('oracle')).toEqual(['db.type must be one of mariadb, mysql, postgres, mssql']);
+    });
+});
+
+describe('npm run test:engines', () => {
+    it('starts, and every suite it names is there', () => {
+        const root = path.resolve(__dirname, '../..');
+        const listed = execFileSync(process.execPath, ['scripts/test-engines.js', '--list'], { cwd: root, encoding: 'utf8' });
+        const names = listed.trim().split('\n').flatMap(line => {
+            const [level, suites] = line.split(': ');
+            return suites.split(', ').map(name => `test/${level}/${name}${level === 'e2e' ? '.e2e' : ''}.test.ts`);
+        });
+        expect(names.length).toBeGreaterThan(20);
+        expect(names.filter(name => !fs.existsSync(path.join(root, name)))).toEqual([]);
     });
 });

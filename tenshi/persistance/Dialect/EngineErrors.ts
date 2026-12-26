@@ -45,6 +45,13 @@ function mysqlErrorOf(engine: TranslatedEngine, driver: any): MySqlError | null 
 export function asMySqlError(engine: TranslatedEngine, error: any): any {
     const driver = error?.driverError ?? error;
     if (driver?.engineCode !== undefined) return error;
+    // Only an administrator of the server installs pgvector: the message says what to ask for
+    const extension = engine === "postgres" ? /^permission denied to create extension "(\w+)"$/.exec(String(driver?.message ?? ""))?.[1] : undefined;
+    if (extension !== undefined) {
+        error.message = `${driver.message}. An administrator of the server runs this once in this database, and then you repeat the command: ` +
+            `CREATE EXTENSION IF NOT EXISTS ${extension};`;
+        return error;
+    }
     const found = mysqlErrorOf(engine, driver);
     if (found === null) return error;
     const engineCode = driver.code === "EREQUEST" ? driver.number : driver.code;

@@ -16,6 +16,7 @@ const fs = require("fs");
 const { spawnSync } = require("child_process");
 
 const USER = "tenshi_ci";
+const DATABASES = [process.env.TENSHI_TEST_DB_NAME, process.env.TENSHI_TEST_DB_NAME_E2E].filter(Boolean);
 // SQL Server asks for capital letters, small letters and digits
 const password = () => `Aa1${crypto.randomBytes(24).toString("hex")}`;
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -31,8 +32,15 @@ const ENGINES = {
             try {
                 // The password is hexadecimal: it cannot close the quotes
                 await client.query(`CREATE ROLE ${USER} LOGIN CREATEDB PASSWORD '${user}'`);
+                for (const name of DATABASES) await client.query(`CREATE DATABASE "${name}" OWNER ${USER} ENCODING 'UTF8' TEMPLATE template0`);
             } finally {
                 await client.end();
+            }
+            // Only an administrator creates the extension pgvector, so the databases come with it, like the ones an administrator hands over
+            for (const database of DATABASES) {
+                const inside = new Client({ host: "127.0.0.1", port: 5432, user: "postgres", password: admin, database });
+                await inside.connect();
+                await inside.query("CREATE EXTENSION vector").finally(() => inside.end());
             }
         },
     },

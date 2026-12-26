@@ -113,7 +113,7 @@ jobs:
         timeout-minutes: 35
 
   # ---------------------------------------------------------------------------------------------
-  # The other engines: a new database made by npm run setup (every migration) and the short set of tests of npm run test:engines
+  # The other engines: an empty database prepared by npm run setup (every migration) and the short set of tests of npm run test:engines
   # ---------------------------------------------------------------------------------------------
   engines:
     runs-on: ubuntu-latest
@@ -142,7 +142,7 @@ jobs:
       - name: The database server, with generated passwords
         run: node .github/scripts/ci-engine.js ${{ matrix.engine }}
 
-      # The same command a new installation runs: it creates the database, runs the migrations and the seeds
+      # The same command a new installation runs: the migrations and the seeds (and in SQL Server it also creates the database)
       - name: Setup of the test databases (npm run setup)
         run: |
           TENSHI_DB_NAME=tenshi_ci npm run setup -- --yes

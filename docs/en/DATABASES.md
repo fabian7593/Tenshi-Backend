@@ -108,7 +108,7 @@ npm run tenshi init -- --db-type=mssql --db-user=tenshi
 **PostgreSQL**
 - **The extension `citext`.** It makes `Ana@example.com` and `ana@example.com` the same email, as in the other engines. The owner of the database can create it.
 - **The user must be the owner of the database.** Since PostgreSQL 15, only the owner creates tables.
-- **The extension `vector` (pgvector)** only if you turn on the module `vector`.
+- **The extension `vector` (pgvector)** only if you turn on the module `vector`. PostgreSQL lets only an administrator of the server create it. If your user is not one, `npm run setup` stops and says so: the administrator runs `CREATE EXTENSION IF NOT EXISTS vector;` once in your database, and you repeat the setup.
 
 **SQL Server**
 - **A collation that ends in `CI_AS`** (it does not tell capital letters apart). It is the usual one. If your server has another, the setup gives a correct one to the database it creates.

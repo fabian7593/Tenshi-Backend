@@ -129,6 +129,13 @@ describe('the answers of the engines', () => {
         expect(asMySqlError('mssql', Object.assign(new Error('time out'), { number: 1222, code: 'EREQUEST' })).code).toBe('ER_LOCK_WAIT_TIMEOUT');
     });
 
+    it('without the right to install pgvector, the message says who does it and how', () => {
+        const refused = asMySqlError('postgres', Object.assign(new Error('permission denied to create extension "vector"'), { code: '42501' }));
+        expect(refused.code).toBe('42501');
+        expect(refused.message).toContain('An administrator of the server');
+        expect(refused.message).toContain('CREATE EXTENSION IF NOT EXISTS vector;');
+    });
+
     it('the columns of an entity get the type of the engine and give the values as MySQL does', () => {
         expect(columnFor('postgres', { type: 'datetime' }).type).toBe('timestamptz');
         expect(columnFor('mssql', { type: 'text' })).toEqual(expect.objectContaining({ type: 'nvarchar', length: 'max' }));
