@@ -46,12 +46,17 @@ const emailOf = (who: string) => `${run}-${who}@example.com`;
 
 moduleRegistry.register(defineModule({ name: 'test_tenant_notes', version: '1.0.0', description: 'test', tenantEntities: [TestTenantNote] }));
 
+const SEEN_BY_MEMBERS = 'tenancy_probe.see';
+
 // The move to multi also sees the uploads (their quota owner, owner_id, goes to the organization), without
 // registering the whole module in this file
 const withUploads = {
     tenantEntities: () => [...moduleRegistry.tenantEntities(),
         ...(uploadsModule.tenantEntities ?? []).map(item => ({ ...tenantEntityOf(item), declaredBy: 'uploads' }))],
-    permissions: () => moduleRegistry.permissions(),
+    // And a module that gives its members a permission over the rows of the company (grantMembers)
+    permissions: () => [...moduleRegistry.permissions(), {
+        key: SEEN_BY_MEMBERS, module: 'test', scope: 'organization' as const, grantTo: ['admin' as const, 'owner' as const], grantMembers: true, declaredBy: 'uploads', tenant: true,
+    }],
 };
 
 describeWithDb('integration: the tenant filter, the last owner and the move between single and multi-tenant', () => {
@@ -240,6 +245,11 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         await ds.query("INSERT INTO uploads (upload_id, storage_key, owner_id, user_id, file_name, size, expires_at) VALUES (?, 'k', ?, ?, 'f', 1, NOW())",
             [`${run}-up`, users.second, users.second]);
 
+        await ds.query("INSERT IGNORE INTO permissions (code, module, is_scoped, scope) VALUES (?, 'test', 0, 'organization')", [SEEN_BY_MEMBERS]);
+        const membersSeeIt = async () => (await ds.query("SELECT rp.scope FROM role_permissions rp INNER JOIN roles r ON r.id = rp.role_id AND r.system_key = 'client' " +
+            'INNER JOIN permissions p ON p.id = rp.permission_id WHERE p.code = ?', [SEEN_BY_MEMBERS])).map((row: any) => row.scope);
+        expect(await membersSeeIt()).toEqual([]);
+
         const plan = await planToMulti(ds, moduleRegistry, { ownerEmail: emailOf('first') });
         expect(plan.problems).toEqual([]);
         expect(plan.reuse).toBeNull();
@@ -274,10 +284,15 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         expect((await ds.query('SELECT tenant_id, owner_id, user_id FROM uploads WHERE upload_id = ?', [`${run}-up`]))[0])
             .toEqual({ tenant_id: result.organizationId, owner_id: result.organizationId, user_id: users.second });
 
+        // The members of the companies have it now. Taken from them and run again, it stays taken
+        expect(await membersSeeIt()).toEqual(['all']);
+        await ds.query('DELETE FROM role_permissions WHERE permission_id IN (SELECT id FROM permissions WHERE code = ?)', [SEEN_BY_MEMBERS]);
+
         // Again: the only organization is reused, nothing is missing any more
-        const again = await migrateToMulti(ds, moduleRegistry, multiConfig, { confirmation: TO_MULTI_CONFIRMATION, backupDir: BACKUP_DIR, ownerEmail: emailOf('first') });
+        const again = await migrateToMulti(ds, withUploads, multiConfig, { confirmation: TO_MULTI_CONFIRMATION, backupDir: BACKUP_DIR, ownerEmail: emailOf('first') });
         expect(again).toEqual(expect.objectContaining({ organizationId: result.organizationId, organizationCreated: false, membershipsCreated: 0 }));
         expect((await planToSingle(ds)).problems).toEqual([]);
+        expect(await membersSeeIt()).toEqual([]);
         expect(again.adminRole).toEqual(expect.objectContaining({ mode: 'multi', roleChanged: false, grantsRemoved: 0 }));
     });
 
@@ -315,8 +330,14 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
     it('multi -> single: it needs its confirmation, gives the admin its single-mode shape back and the owner keeps its permissions', async () => {
         // Organizations of other tests are gone: there is only the default one of the move above
         await expect(migrateToSingle(ds, moduleRegistry, { confirmation: 'yes', backupDir: BACKUP_DIR })).rejects.toThrow(TO_SINGLE_CONFIRMATION);
-        const back = await migrateToSingle(ds, moduleRegistry, { confirmation: TO_SINGLE_CONFIRMATION, backupDir: BACKUP_DIR });
+        // The members have a permission over the rows of the company: without companies it would open the rows of everybody
+        await ds.query("INSERT INTO role_permissions (role_id, permission_id, scope) SELECT r.id, p.id, 'all' FROM roles r INNER JOIN permissions p ON p.code = ? " +
+            "WHERE r.system_key = 'client'", [SEEN_BY_MEMBERS]);
+        const back = await migrateToSingle(ds, withUploads, { confirmation: TO_SINGLE_CONFIRMATION, backupDir: BACKUP_DIR });
         expect(back.result.mode).toBe('single');
+        expect(await clientHolds()).not.toContain(SEEN_BY_MEMBERS);
+        await ds.query('DELETE FROM role_permissions WHERE permission_id IN (SELECT id FROM permissions WHERE code = ?)', [SEEN_BY_MEMBERS]);
+        await ds.query('DELETE FROM permissions WHERE code = ?', [SEEN_BY_MEMBERS]);
         expect(back.billing.direction).toBe('to-user');
         expect(fs.readFileSync(back.backupFile, 'utf8')).toContain('role_permissions');
         expect(await admin()).toEqual(expect.objectContaining({ level: 80, is_org_assignable: 0 }));

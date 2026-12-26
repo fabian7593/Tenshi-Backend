@@ -35,6 +35,6 @@ Un plan recurrente se paga cada periodo, y los proveedores son distintos. Stripe
 
 ## Guías y pruebas relacionadas
 
-- [Pagos](../modules/payments.md#33-la-tarjeta-guardada-y-las-renovaciones-21k2) (la tarjeta guardada, los 0.10 USD de la validación, `RENEWAL` de PayPal y «¿Cuál elijo?») y [Facturación](../modules/billing.md#33-lo-que-la-fase-21k2-agregó-a-la-facturación) (las dos formas de renovar, el aviso, pagar antes, los días de gracia).
+- [Pagos](../modules/payments.md#33-la-tarjeta-guardada-y-las-renovaciones) (la tarjeta guardada, los 0.10 USD de la validación, `RENEWAL` de PayPal y «¿Cuál elijo?») y [Facturación](../modules/billing.md#33-las-renovaciones-quién-cobra-y-cómo-lo-sabe-el-dueño) (las dos formas de renovar, el aviso, pagar antes, los días de gracia).
 - [ADR 0004](0004-unknown-payment-state.md) y [ADR 0005](0005-mandatory-idempotency-key.md): el estado `unknown` y las llaves en que se apoya esta decisión.
 - `test/unit/TilopayProvider.test.ts`, `test/unit/PayPalProvider.test.ts`, `test/e2e/RenewalNotices.e2e.test.ts`.

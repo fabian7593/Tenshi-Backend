@@ -60,7 +60,7 @@ curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
 | Campo | Significado |
 |-------|-------------|
 | `price` | **Entero en unidades menores** (centavos): `700` es US$7.00. Nunca un número decimal. `price_display` es solo para mostrar. |
-| `per_seat` (del plan y de cada precio) | `true`: el monto es de **una persona**, y la empresa paga `monto × asientos` ([3.12](#312-cobro-por-asiento-21r)). En los ejemplos es `false`. |
+| `per_seat` (del plan y de cada precio) | `true`: el monto es de **una persona**, y la empresa paga `monto × asientos` ([3.12](#312-cobro-por-asiento)). En los ejemplos es `false`. |
 | `prices[].type` | `recurring` (se renueva), `prepaid` (N períodos pagados de una vez) o `lifetime` (un solo pago). |
 | `limits[]` | Cuotas. `metric` termina con el período: `exports_per_month`. Una métrica sin período (`members`, `client_workspaces`) es un conteo de lo que existe ahora (`period: "lifetime"`). |
 | `features[]` | «Feature flags» (interruptores de función) que incluye el plan. |
@@ -133,8 +133,7 @@ la organización, contado como está ahora: `members` (sus asientos: miembros ac
 `GET /me/usage` muestra esa misma cuenta: el módulo dueño de las filas registra cómo contarlas (`registerLiveUsage` en
 `tenshi/billing/LiveUsage.ts`). Una métrica tuya que sea un inventario (los proyectos que existen, por ejemplo) puede hacer
 lo mismo; sin contador se lee de los contadores de consumo. El modo single no tiene organización, así que ahí toda métrica
-es un contador, salvo un inventario que también tiene una persona: las fuentes del RAG (`rag.documents`, `rag.storage_mb`,
-3.1.9) se registran con `{ everyMode: true }` y cuentan para la persona.
+es un contador, salvo un inventario que también tiene una persona: las fuentes del RAG (`rag.documents`, `rag.storage_mb`) se registran con `{ everyMode: true }` y cuentan para la persona.
 
 **Admin: un plan y un precio.** El admin necesita los permisos `plan.*` y `plan_price.*` (un cliente recibe `403`).
 
@@ -272,7 +271,7 @@ Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many ti
 
 **Tipos de precio** (`tenshi/billing/Periods.ts`): `recurring` tiene `interval` (day, week, month, year) e `interval_count`; `prepaid` paga `period_count` períodos de una vez, el siguiente período empieza solo y la suscripción **expira** al final (un evento de aviso `subscription.expiring` sale `PLANS.EXPIRY_NOTICE_DAYS` días antes); `lifetime` es un solo pago y nunca termina, con períodos mensuales por dentro (para que un sistema de créditos pueda dar créditos cada mes). Los finales de período respetan el calendario: un mes después del 31 de enero es el último día de febrero, y la zona horaria es `PLANS.TIMEZONE`.
 
-**Varios meses de una vez, con descuento (3.1.27).** Un precio es siempre el monto final, y un plan puede tener varios. Así que «15 % menos si pagan 6 meses» no es un cupón ni una regla: es un precio más. Con un mes de 10.00, seis meses con 15 % menos son 10.00 × 6 × 0.85 = 51.00:
+**Varios meses de una vez, con descuento.** Un precio es siempre el monto final, y un plan puede tener varios. Así que «15 % menos si pagan 6 meses» no es un cupón ni una regla: es un precio más. Con un mes de 10.00, seis meses con 15 % menos son 10.00 × 6 × 0.85 = 51.00:
 
 ```bash
 curl -X POST http://localhost:3000/plan_price/add ... \
@@ -294,39 +293,60 @@ curl -X POST http://localhost:3000/plan_price/add ... \
 
 **Comprar** (`POST /me/subscription`): el controlador lee el dueño (el usuario, o la organización en multi; con `organization.billing`), elige el precio (`price_id`, o el precio por defecto del plan), aplica el cupón si hay uno y llama a `PaymentService.startPayment` con la Idempotency-Key del dueño. Si el cobro final es **0** (un cupón de 100 %, o crédito que sobra), el plan empieza sin un pago (`SUBSCRIPTION_STARTED_FREE`). Si no, la suscripción empieza **cuando el pago tiene éxito** (incluso más tarde, por «webhook»).
 
-**Prueba una vez por dueño.** La fila de `billing_trials` tiene un `owner_id` único, así que la segunda petición del mismo dueño no puede crear otra, ni siquiera con 10 peticiones a la vez (decide la base de datos). Cancelar y suscribirse otra vez es una suscripción de pago. En `multi` la prueba pertenece a la organización. Que la tarjeta se pida al inicio o al final de la prueba es un ajuste: mira la [sección 3.2](#32-lo-que-la-fase-21k-agregó-a-la-facturación).
+**Prueba una vez por dueño.** La fila de `billing_trials` tiene un `owner_id` único, así que la segunda petición del mismo dueño no puede crear otra, ni siquiera con 10 peticiones a la vez (decide la base de datos). Cancelar y suscribirse otra vez es una suscripción de pago. En `multi` la prueba pertenece a la organización. Que la tarjeta se pida al inicio o al final de la prueba es un ajuste: mira la [sección 3.2](#32-la-prueba-la-tarjeta-al-inicio-o-al-final).
 
 **Cambio de plan** (`PlanChangeService`, reglas en `Proration.ts`, enteros y `BigInt`, nunca punto flotante):
 1. Solo entre precios `recurring` de la **misma moneda**.
 2. Es un **upgrade** si el precio nuevo cuesta más *por unidad de tiempo* (se compara multiplicando en cruz, sin división).
-3. Upgrade: se aplica ahora y el período vuelve a empezar; `credit` es la parte sin usar de **lo que de verdad se pagó** por el período (pagado completo: `floor(precio viejo × tiempo sin usar / período)`; con un cupón, una devolución o saldo: [3.15](#315-el-dinero-cuadra-siempre-21v)); `charge = precio nuevo − credit`. Si el crédito es mayor que el precio, el resto es saldo del dueño para los siguientes cobros. Una excepción: **más asientos en el mismo precio** no empiezan un período, pagan solo los asientos agregados por el tiempo que queda ([3.12](#312-cobro-por-asiento-21r)). Un cobro proporcional por debajo de `PLANS.MIN_PRORATED_CHARGE` (0.50 USD por defecto) no se cobra y el cambio se aplica.
+3. Upgrade: se aplica ahora y el período vuelve a empezar; `credit` es la parte sin usar de **lo que de verdad se pagó** por el período (pagado completo: `floor(precio viejo × tiempo sin usar / período)`; con un cupón, una devolución o saldo: [3.15](#315-el-dinero-cuadra-siempre)); `charge = precio nuevo − credit`. Si el crédito es mayor que el precio, el resto es saldo del dueño para los siguientes cobros. Una excepción: **más asientos en el mismo precio** no empiezan un período, pagan solo los asientos agregados por el tiempo que queda ([3.12](#312-cobro-por-asiento)). Un cobro proporcional por debajo de `PLANS.MIN_PRORATED_CHARGE` (0.50 USD por defecto) no se cobra y el cambio se aplica.
 4. Downgrade: se programa para el final del período (`PLANS.DOWNGRADE_AT_PERIOD_END`, true); la renovación cobra el precio nuevo.
 5. En una prueba gratis cambia sin dinero.
 6. Un cambio por petición: una fila en `subscription_changes` con la llave única `<owner>:<Idempotency-Key>`, la suscripción bloqueada (`FOR UPDATE`) y la llave revisada otra vez bajo el bloqueo. Diez peticiones idénticas hacen 1 cambio y 1 pago.
 
 **Cupones** (`CouponService`): canjear bloquea la fila del cupón (`SELECT ... FOR UPDATE`) y revisa el límite total y el límite por dueño **dentro del mismo bloqueo**, así que la cuota es exacta bajo concurrencia. Un cupón baja el **siguiente** cobro (alta o renovación); el uso se cuenta cuando el pago tiene éxito. Así, un pago que falla le deja el cupón al dueño: escrito de nuevo cuando vuelve a pagar, es ese mismo cupón (la cotización y la compra lo tienen, y se cuenta una vez), no «ya canjeado». Un cupón no descuenta un cobro prorrateado de un cambio de plan (se dejó simple a propósito). En un precio por asiento se resta una sola vez del total, nunca una vez por asiento.
 
-**Un cupón y un proveedor que renueva solo** (Stripe, PayPal «automatic»). Ese proveedor cobra **su** precio completo y no conoce el cupón, así que solo lleva una suscripción cuyo próximo cobro es el precio completo. Con un cupón **renueva Tenshi**, por el monto con descuento: una compra con cupón es un solo pago; un cupón canjeado después (`POST /me/coupons/redeem`) termina la suscripción en el proveedor, no cobra nada y deja las fechas igual. Desde ahí `renews_automatically` es `false`, `next_charge` dice el total con descuento y el dueño recibe el aviso para pagar. A nadie se le cobra más de lo que dijo la pantalla; el costo es que el dueño paga cada renovación a mano. Si el proveedor no responde en ese momento, Tenshi renueva igual y el job se lo vuelve a pedir hasta que termine la suya ([3.15](#315-el-dinero-cuadra-siempre-21v)); si cobra mientras tanto, ese cobro queda como saldo del dueño.
+**Un cupón y un proveedor que renueva solo** (Stripe, PayPal «automatic»). Ese proveedor cobra **su** precio completo y no conoce el cupón, así que solo lleva una suscripción cuyo próximo cobro es el precio completo. Con un cupón **renueva Tenshi**, por el monto con descuento: una compra con cupón es un solo pago; un cupón canjeado después (`POST /me/coupons/redeem`) termina la suscripción en el proveedor, no cobra nada y deja las fechas igual. Desde ahí `renews_automatically` es `false`, `next_charge` dice el total con descuento y el dueño recibe el aviso para pagar. A nadie se le cobra más de lo que dijo la pantalla; el costo es que el dueño paga cada renovación a mano. Si el proveedor no responde en ese momento, Tenshi renueva igual y el job se lo vuelve a pedir hasta que termine la suya ([3.15](#315-el-dinero-cuadra-siempre)); si cobra mientras tanto, ese cobro queda como saldo del dueño.
 
-**Mantenimiento.** El trabajo («job») `tenshi:subscriptions` corre cada `PLANS.MAINTENANCE_INTERVAL_MINUTES` (60 por defecto, live): le pide al proveedor que termine lo que ya no debe cobrar, libera los cambios cuyo pago se cerró, renueva con un método de pago guardado (un trabajo de cola), pone `past_due` cuando falla el cobro (una suscripción que renueva el proveedor lo espera: [3.15](#315-el-dinero-cuadra-siempre-21v)), expira después de `PLANS.GRACE_DAYS` (3), cancela las marcadas con `cancel_at_period_end`, avanza los períodos prepaid y lifetime, aplica los downgrades programados y arranca en su fecha los periodos pagados por adelantado (3.7). Cada suscripción corre dentro de `runWithTenant` de su organización.
+**Mantenimiento.** El trabajo («job») `tenshi:subscriptions` corre cada `PLANS.MAINTENANCE_INTERVAL_MINUTES` (60 por defecto, live): le pide al proveedor que termine lo que ya no debe cobrar, libera los cambios cuyo pago se cerró, renueva con un método de pago guardado (un trabajo de cola), pone `past_due` cuando falla el cobro (una suscripción que renueva el proveedor lo espera: [3.15](#315-el-dinero-cuadra-siempre)), expira después de `PLANS.GRACE_DAYS` (3), cancela las marcadas con `cancel_at_period_end`, avanza los períodos prepaid y lifetime, aplica los downgrades programados y arranca en su fecha los periodos pagados por adelantado (3.7). Cada suscripción corre dentro de `runWithTenant` de su organización.
 
 **El evento `billing.period_started`** sale **una sola vez** por período (fila única en `subscription_periods`), con `periodId`, plan, precio, dueño y organización. Un oyente, como el módulo de créditos de IA, usa `periodId` como su idempotency key.
 
 **Cuotas.** Una ruta protegida con `requireQuota("exports_per_month", 1)` consume la cuota con un único `UPDATE` atómico cuya condición contiene el límite, así que 30 peticiones en paralelo nunca lo pasan. La respuesta trae los encabezados `X-Quota-Limit`, `X-Quota-Remaining` y `X-Quota-Reset`. Al pasarse del límite responde `402` ("mejora tu plan") cuando existe un plan mejor, o `429` cuando no (con `Retry-After`). Ambos traen `data: { reason: "quota_exceeded", metric, limit, resets_at }` (`resets_at` es una fecha ISO, `null` cuando la cuota nunca se reinicia).
 
-**Llamadas rechazadas (402 y 429): la razón estable (2.1m.2).**
+**Las filas de una tabla.** El generador escribe este límite por ti con `--plan-limit` ([cuántas permite un plan](../core/modules-and-generator.md#cuántas-permite-un-plan)). Es una línea en cada ruta, y puedes escribirla en una ruta tuya:
+
+```ts
+const requestHandler = new RequestHandlerBuilder(res, req)
+    .setMethod("addOrder")
+    .isValidateRole("ORDER")
+    .spendQuota("orders_per_month")   // una por cada fila que se guarda, en /add y en /add_multiple
+    .build();
+// .returnQuota("brands") en las rutas que borran: solo para un límite sin periodo
+```
+
+Se revisa después del permiso, así que una llamada rechazada no gasta nada, y lo que no se guardó se devuelve antes de la respuesta. El rechazo de una lista trae dos números más: `requested` y `remaining`.
+
+| ¿Cuál elijo? | Usa | Ejemplo |
+|---|---|---|
+| Cuenta cada fila que se guarda | `spendQuota` en el builder (lo escribe el generador) | Pedidos, marcas, proyectos |
+| Cuenta cada llamada, haga lo que haga | `requireQuota` antes del manejador | Una exportación, un reporte |
+| Tu propio código crea las filas, fuera de esas rutas (una tarea, una importación) | `consumeQuota` antes, `releaseQuota` si falla | Pedidos que llegan de otro sistema |
+
+Un límite que se agrega a una tabla que ya tiene filas empieza de cero: las filas viejas no se cuentan.
+
+**Llamadas rechazadas (402 y 429): la razón estable.**
 
 Un cliente decide qué mostrar por `data.reason`, nunca por el texto de `info`: el texto es para las personas y puede cambiar o traducirse, un código estable no (es el estándar de la industria en errores de API). Todo `402` y todo `429` de una cuota o de un límite de peticiones tiene una. `data` nunca lleva el valor de una fila, una clave ni un mensaje del proveedor de IA.
 
 | Estado | `data.reason` | `data` extra | Qué muestra el cliente |
 |---|---|---|---|
 | 402 | `insufficient_credits` | ninguno (una corrida: también el saldo) | Comprar créditos |
-| 400 | `ai_at_a_loss` | ninguno (`info` trae las cifras) | A quien edita los planes: subir el precio, o dar menos créditos (3.1.27, ver [créditos](credits.md)) |
-| 402 | `credit_cap` | `cap` (`wallet` o `person`), `source`, `limit`, `used`, `resets_at` | Esperar hasta `resets_at`, o pedirle a quien maneja la facturación que suba el tope (3.1.5, ver [créditos](credits.md)) |
+| 400 | `ai_at_a_loss` | ninguno (`info` trae las cifras) | A quien edita los planes: subir el precio, o dar menos créditos (ver [créditos](credits.md)) |
+| 402 | `credit_cap` | `cap` (`wallet` o `person`), `source`, `limit`, `used`, `resets_at` | Esperar hasta `resets_at`, o pedirle a quien maneja la facturación que suba el tope (ver [créditos](credits.md)) |
 | 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Cambiar de plan (un plan mejor permite más) |
 | 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; encabezado `Retry-After` | Esperar hasta `resets_at` (ningún plan permite más) |
-| 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... y `per_seat` en `seats_limit` | Cambiar de plan; con `per_seat: true`, comprar más asientos (`POST /me/subscription/seats`, [3.12](#312-cobro-por-asiento-21r)) |
-| 402 | `rag_limit` | `metric` (`rag.documents` o `rag.storage_mb`), `limit`, `used`, `plan`, `upgrade_available` | Borrar una fuente, o cambiar de plan (3.1.9, ver [embeddings-and-rag](embeddings-and-rag.md)) |
+| 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... y `per_seat` en `seats_limit` | Cambiar de plan; con `per_seat: true`, comprar más asientos (`POST /me/subscription/seats`, [3.12](#312-cobro-por-asiento)) |
+| 402 | `rag_limit` | `metric` (`rag.documents` o `rag.storage_mb`), `limit`, `used`, `plan`, `upgrade_available` | Borrar una fuente, o cambiar de plan (ver [embeddings-and-rag](embeddings-and-rag.md)) |
 | 402 | `feature_not_in_plan` | `feature`, `plan`, `upgrade_available` | Cambiar de plan |
 | 429 | `rate_limited` | encabezado `Retry-After` | Esperar un momento (demasiadas peticiones) |
 | 429 | `provider_rate_limited` | ninguno | Reintentar más tarde (el proveedor de IA está limitando; no es la cuota de la persona) |
@@ -340,19 +360,19 @@ Las demás respuestas de una llamada de IA que falla (`limit`, `structured_outpu
 |------|-------|
 | `GET /plans` | Solo API key |
 | `GET /me/subscription`, `GET /me/usage`, `GET /me/coupons` | cualquier usuario (en multi, de la organización) |
-| `GET /me/subscription/quote` (2.1v), `GET /me/coupons/quote`, `GET` y `PUT /me/billing_details` | cualquier usuario; en multi `organization.billing` |
+| `GET /me/subscription/quote`, `GET /me/coupons/quote`, `GET` y `PUT /me/billing_details` | cualquier usuario; en multi `organization.billing` |
 | `POST /me/subscription`, `/me/subscription/cancel`, `/me/subscription/change`, `/me/coupons/redeem` | cualquier usuario; en multi `organization.billing` |
-| `POST /me/subscription/seats`, `GET /me/subscription/seats/quote` (2.1r, solo en multi) | `organization.billing` |
+| `POST /me/subscription/seats`, `GET /me/subscription/seats/quote` (solo en multi) | `organization.billing` |
 | `/plan/*`, `/plan_price/*`, `/coupon/*` | permisos de admin `plan.*`, `plan_price.*`, `coupon.*` |
 | `GET/POST/PUT /subscriptions` | permiso de admin `subscription.*` (asignar un plan a mano) |
 
 **Configuración** (`PLANS`, todo en vivo): `GRACE_DAYS` 3, `CACHE_CHECK_SECONDS` 1, `DOWNGRADE_AT_PERIOD_END` true, `EXPIRY_NOTICE_DAYS` 7, `AUTO_RENEWAL_NOTICE_DAYS` 15, `TIMEZONE` `UTC`. Mira [la referencia de configuración](../CONFIGURATION.md). **Si vienes de una versión 2.0 antigua:** `PLANS.CATALOG` y `PLANS.DEFAULT_PLAN` pasaron a la base de datos; el primer arranque importa el catálogo viejo una vez y avisa hasta que quites las llaves ([UPGRADING](../UPGRADING.md)).
 
 
-### 3.1 Lo que la fase 2.1i agregó a la facturación
+### 3.1 Reanudar, cotizar un cambio y qué pasa cuando un cobro falla
 
 - **Reanudar** (`POST /me/subscription/resume`; en multi-tenant pide `organization.billing`). Deshace el cancelar al fin del período mientras el período no haya terminado; no cobra nada. `409` con `reason` `nothing_to_resume` (no hay suscripción vigente, o su período ya terminó) o `closing_scheduled` (la organización está por cerrarse: deshaz eso primero). Una suscripción que no estaba marcada para terminar responde `200` con `resumed: false`, así que reintentar tras un timeout es seguro. El evento `subscription.resumed` se audita.
-- **Cotizar una compra** (`GET /me/subscription/quote?plan_code=&price_id=&quantity=&coupon_code=`, 2.1v). Lo que cobraría ahora `POST /me/subscription` a quien todavía no tiene el plan: mira [3.15](#315-el-dinero-cuadra-siempre-21v).
+- **Cotizar una compra** (`GET /me/subscription/quote?plan_code=&price_id=&quantity=&coupon_code=`). Lo que cobraría ahora `POST /me/subscription` a quien todavía no tiene el plan: mira [3.15](#315-el-dinero-cuadra-siempre).
 - **Cotizar un cambio** (`GET /me/subscription/change/quote?price_id=`). No escribe nada: ni cambio, ni pago, ni suscripción. Responde `kind`, `applies` (`now` o `period_end`), `in_trial`, los dos precios, `credit`, `charge_now`, `leftover_credit`, los textos `*_display`, las fechas del período nuevo y `added_seats_until` (solo al sumar asientos en el mismo precio, 3.12). Corre la misma función que el cambio real (`tenshi/billing/ChangeDecision.ts`, sobre `Proration.ts`) y un test comprueba que `charge_now` y `credit` son iguales a lo que cobra `POST /me/subscription/change`.
 - **Fechas claras en `GET /me/subscription`:** `trial_ends_at` (prueba gratis), `past_due_since` (cuándo falló por primera vez el cobro de la renovación), `next_retry_at` (cuándo se vuelve a intentar; `null` si no quedan reintentos o Tenshi no puede cobrarla solo: sin método guardado, o el proveedor la renueva) y `grace_ends_at` (`past_due_since` + `PLANS.GRACE_DAYS`: el plan sigue funcionando hasta entonces y luego expira), más `renewal_attempts`. Todas se calculan desde fechas guardadas.
 - **Reintentos de un cobro fallido.** Antes, una renovación fallida pasaba a `past_due` y nunca se volvía a intentar. Ahora `PLANS.RETRY_DAYS` (por defecto `[1, 2]`) lista los días después de `past_due_since` en que se vuelve a cobrar el método guardado; solo cuentan los días menores que `PLANS.GRACE_DAYS` y `[]` apaga los reintentos. El reintento número *i* vence cuando `past_due_since <= ahora - RETRY_DAYS[i]`; el job lo **reclama** con `UPDATE ... SET renewal_attempts = i + 1 WHERE renewal_attempts = i` (gana un solo proceso) y encola el cobro con su propia clave de job y de pago (`...:r<i+1>`). Un job que corre tarde, o dos veces, hace el reintento una sola vez. Si un reintento funciona, la suscripción se renueva y se limpia el estado de atraso.
@@ -368,7 +388,7 @@ Las demás respuestas de una llamada de IA que falla (`limit`, `structured_outpu
 | `test/unit/ChangeDecision.test.ts`, `test/unit/RetrySchedule.test.ts`, `test/unit/JobInterval.test.ts` | las reglas puras |
 | `test/e2e/ContractResponsesBilling.e2e.test.ts` | respuestas reales contra los schemas |
 
-### 3.2 Lo que la fase 2.1k agregó a la facturación
+### 3.2 La prueba: la tarjeta al inicio o al final
 
 **La prueba con la tarjeta al inicio o al final** (`PLANS.TRIAL_PAYMENT_METHOD`, en vivo; `GET /app/capabilities` la muestra como `billing.trial_payment_method` para que la web sepa qué pantalla dibujar). El modo se guarda en la prueba (`billing_trials.card_mode`), así que cambiar el ajuste después nunca cambia una prueba que ya empezó.
 
@@ -394,7 +414,7 @@ Los dos son estándar de la industria: muchos SaaS empiezan la prueba sin tarjet
 
 **Datos de facturación** (`GET` y `PUT /me/billing_details`): el nombre legal, la identificación fiscal, la dirección (dos líneas, ciudad, estado, código postal, país en ISO 3166-1) y el correo que los recibos muestran como comprador. Pertenecen al dueño (la organización en modo multiempresa, así que necesita `organization.billing`). `PUT` es una actualización parcial: un campo que falta conserva su valor y `""` o `null` lo borra; un campo malo responde `400` con `data.errors`. Cada cambio se audita como `billing_details.updated` con los **nombres** de los campos, nunca sus valores, y la exportación y el borrado de privacidad los incluyen ([Privacidad](privacy.md)). Un recibo que ya se emitió conserva los datos que tenía; solo los siguientes usan los datos nuevos.
 
-Los recibos de cada pago están en la [guía de pagos](payments.md#32-recibos-y-la-configuración-de-la-prueba-21k).
+Los recibos de cada pago están en la [guía de pagos](payments.md#32-recibos-y-la-configuración-de-la-prueba).
 
 | Archivo | Qué mirar |
 |---------|-----------|
@@ -403,7 +423,7 @@ Los recibos de cada pago están en la [guía de pagos](payments.md#32-recibos-y-
 | `test/e2e/BillingDetailsMulti.e2e.test.ts` | los datos, los recibos y la cotización de una organización; el miembro sin `organization.billing` recibe `403`; otra organización nunca los ve |
 | `test/e2e/Receipts.e2e.test.ts` | los datos de facturación (actualización parcial, auditoría sin valores) y los recibos |
 
-### 3.3 Lo que la fase 2.1k2 agregó a la facturación
+### 3.3 Las renovaciones: quién cobra y cómo lo sabe el dueño
 
 **Dos formas de renovar, y el dueño siempre sabe cuál.** Un plan recurrente se renueva de una de dos formas, y `GET /me/subscription` dice cuál: `renews_automatically`.
 
@@ -411,21 +431,21 @@ Los recibos de cada pago están en la [guía de pagos](payments.md#32-recibos-y-
 |---|---|---|
 | Quién cobra | el proveedor (una suscripción de Stripe o PayPal) o Tenshi (un método guardado: `stripe`, `tilopay`, `fake`) | el cliente, cada periodo |
 | Proveedores | Stripe, PayPal con `RENEWAL: "automatic"`, Tilopay con su tarjeta guardada | PayPal con `RENEWAL: "manual"` (por defecto), transferencias `manual` |
-| Antes del fin | un período de 6 meses o más: un aviso `PLANS.AUTO_RENEWAL_NOTICE_DAYS` días antes (por defecto 15; 3.1.27). Uno más corto: nada que avisar (el aviso de la prueba sigue aplicando) | un aviso a `PLANS.RENEWAL_NOTICE_DAYS` días (7 por defecto) y un recordatorio el último día |
+| Antes del fin | un período de 6 meses o más: un aviso `PLANS.AUTO_RENEWAL_NOTICE_DAYS` días antes (por defecto 15). Uno más corto: nada que avisar (el aviso de la prueba sigue aplicando) | un aviso a `PLANS.RENEWAL_NOTICE_DAYS` días (7 por defecto) y un recordatorio el último día |
 | Si no se paga | el cobro se reintenta en `PLANS.RETRY_DAYS`, luego `past_due` | `past_due` de inmediato, el aviso «paga para seguir» |
 | Después | tras `PLANS.GRACE_DAYS` expira | tras `PLANS.GRACE_DAYS` expira |
 
-**El aviso de pago de cada periodo** (`PLANS.RENEWAL_NOTICE_DAYS`, en vivo, `0` = apagado). El job de las suscripciones busca las suscripciones activas de un precio recurrente de pago que nadie cobra solo y publica el evento `subscription.renewal_due` (el módulo de notificaciones lo convierte en una notificación y un correo con un botón «Pagar ahora» que lleva a `EMAIL.LINKS.BILLING`). Sale **una vez** cuando faltan `PLANS.RENEWAL_NOTICE_DAYS` días para el fin y **una vez más** el último día (las últimas 24 horas); cada uno se reclama una sola vez por fin de periodo (`renewal_notified_for`, `renewal_reminded_for`), así que dos corridas del job, o un job caído un día, nunca lo envían dos veces, y una renovación (un fin nuevo) empieza de nuevo. Un job que corre tarde (ya es el último día) envía solo el recordatorio. Una suscripción marcada para terminar al fin del periodo no recibe aviso. El monto es el precio siguiente menos el cupón y el crédito del dueño. Cuando eso es 0, el aviso no pide nada: dice que el plan se renueva solo y que no hay nada que pagar, sin botón (mira [3.15](#315-el-dinero-cuadra-siempre-21v)). `GET /me/subscription` muestra cuándo sale el aviso como `renewal_notice_at` (`null` cuando se renueva sola, termina al fin del periodo, o el aviso está apagado).
+**El aviso de pago de cada periodo** (`PLANS.RENEWAL_NOTICE_DAYS`, en vivo, `0` = apagado). El job de las suscripciones busca las suscripciones activas de un precio recurrente de pago que nadie cobra solo y publica el evento `subscription.renewal_due` (el módulo de notificaciones lo convierte en una notificación y un correo con un botón «Pagar ahora» que lleva a `EMAIL.LINKS.BILLING`). Sale **una vez** cuando faltan `PLANS.RENEWAL_NOTICE_DAYS` días para el fin y **una vez más** el último día (las últimas 24 horas); cada uno se reclama una sola vez por fin de periodo (`renewal_notified_for`, `renewal_reminded_for`), así que dos corridas del job, o un job caído un día, nunca lo envían dos veces, y una renovación (un fin nuevo) empieza de nuevo. Un job que corre tarde (ya es el último día) envía solo el recordatorio. Una suscripción marcada para terminar al fin del periodo no recibe aviso. El monto es el precio siguiente menos el cupón y el crédito del dueño. Cuando eso es 0, el aviso no pide nada: dice que el plan se renueva solo y que no hay nada que pagar, sin botón (mira [3.15](#315-el-dinero-cuadra-siempre)). `GET /me/subscription` muestra cuándo sale el aviso como `renewal_notice_at` (`null` cuando se renueva sola, termina al fin del periodo, o el aviso está apagado).
 
 *Ejemplo, con los valores por defecto.* Un plan que se paga a mano termina el **30 de junio**. El **23 de junio** el dueño recibe «Paga tu plan pro antes del 30 de junio» y, si no hay pago, cuando faltan menos de 24 horas (durante el **29 de junio**) «Último día para pagar tu plan». Si nadie paga, el periodo termina y la suscripción pasa a `past_due` con el aviso «Tu periodo terminó: paga para seguir con pro» (dice que el plan sigue funcionando hasta el **3 de julio**, el fin de los días de gracia); el dueño todavía puede pagar hasta entonces, y el **3 de julio** expira. Una tarjeta que cobra Tenshi o el proveedor no tiene nada de esto: se cobra el **30 de junio**, un rechazo da `past_due`, y los reintentos de `PLANS.RETRY_DAYS` corren el 1 y el 2 de julio (los reintentos de una suscripción que renueva el proveedor son los del proveedor).
 
 **Pagar antes del fin** (`POST /me/subscription/renew`, encabezado `Idempotency-Key`, el mismo cuerpo de una compra sin el plan: `provider`, `flow`, `payment_method_token`, `manual_method`, `coupon_code`). Paga un periodo más de la suscripción **actual** (la web no envía plan ni precio) por lo que dijo el aviso y muestra `subscription.next_charge` (3.7), y lo agrega **desde el fin actual, nunca desde ahora**, así que pagar el 23 de junio un plan que termina el 30 hace que el periodo siguiente corra del 30 de junio al 30 de julio y no se pierde nada. También funciona mientras la suscripción está `past_due` (los días de gracia): vuelve a `active`. Respuestas: `404` sin suscripción y `400` cuando el proveedor ya la renueva solo (una suscripción del proveedor que no está marcada para cancelar). Pagar con un método que Tenshi puede cobrar lo guarda, y desde entonces el plan se renueva solo.
 
-**Cancelar y reanudar llegan al proveedor en toda suscripción que el proveedor renueva**, no solo en una prueba. Antes de 2.1k2 cancelar una suscripción activa de Stripe dejaba a Stripe cobrando; ahora:
+**Cancelar y reanudar llegan al proveedor en toda suscripción que el proveedor renueva**, no solo en una prueba. Antes de 2.1 cancelar una suscripción activa de Stripe dejaba a Stripe cobrando; ahora:
 
 - *Stripe*: cancelar le pide a Stripe cancelar **al fin del periodo** (el acceso sigue), reanudar lo deshace, y cuando el periodo termina la suscripción termina aquí y también se termina en Stripe (por si su cancelación no llegó).
 - *PayPal (automatic)*: PayPal solo puede cancelar **de inmediato**; el acceso sigue hasta que el periodo termina y Tenshi olvida el vínculo. PayPal no puede deshacerlo: **reanudar** conserva el plan, y desde entonces el plan se paga a mano (aplica el aviso de pago).
-- Un proveedor que no contesta al reanudar no cambia nada aquí y la respuesta es `502`; se intenta de nuevo. Uno que contesta que ya no puede seguir le deja la renovación a Tenshi, y uno caído nunca impide cancelar ([3.15](#315-el-dinero-cuadra-siempre-21v)).
+- Un proveedor que no contesta al reanudar no cambia nada aquí y la respuesta es `502`; se intenta de nuevo. Uno que contesta que ya no puede seguir le deja la renovación a Tenshi, y uno caído nunca impide cancelar ([3.15](#315-el-dinero-cuadra-siempre)).
 
 **El primer cobro de una suscripción de PayPal no es una renovación.** Una suscripción de PayPal sin prueba cobra en el momento en que el cliente la aprueba, y PayPal avisa con el mismo evento que usa en cada renovación. Ese cobro es el que abrió el periodo, así que no renueva nada: mientras una suscripción activa está en la primera mitad de su periodo, un evento que el adaptador marca como posible apertura se ignora (Stripe y el proveedor falso no marcan nada, así que se comportan como antes).
 
@@ -448,7 +468,7 @@ Los dos son estándar de la industria. Con `"manual"` algunos clientes olvidan p
 | `test/e2e/RenewalNotices.e2e.test.ts` | el aviso y el recordatorio una vez cada uno, pagar antes desde el fin, `past_due` con el texto «paga para seguir», cancelar y reanudar con Stripe y PayPal, el primer cobro de PayPal, la tarjeta de Tilopay (guardar, cobrar, renovar, rechazo, borrar) |
 | `test/unit/TilopayProvider.test.ts`, `test/unit/PayPalProvider.test.ts` | las peticiones de la tarjeta guardada y de `RENEWAL`, contra un doble de fetch |
 
-### 3.4 Lo que la fase 2.1k3 agregó a la facturación
+### 3.4 Una bajada de plan que espera, la tarjeta guardada y por qué cancela el dueño
 
 Cuatro cosas que la web necesita para la página de la suscripción, más el motivo de una baja.
 
@@ -459,13 +479,13 @@ Cuatro cosas que la web necesita para la página de la suscripción, más el mot
   "currency": "USD", "interval": "month", "applies_at": "2027-01-01T09:00:00.000Z" }
 ```
 
-(`quantity` es la cantidad de asientos que tendrá, en un plan que se paga por asiento; `amount` es entonces el total de todos, mira [3.12](#312-cobro-por-asiento-21r).)
+(`quantity` es la cantidad de asientos que tendrá, en un plan que se paga por asiento; `amount` es entonces el total de todos, mira [3.12](#312-cobro-por-asiento).)
 
 Es `null` cuando nada espera, cuando `PLANS.DOWNGRADE_AT_PERIOD_END` es `false` (la baja se aplica en el acto, con su crédito prorrateado, así que no hay nada que esperar) y mientras la suscripción está marcada para terminar al fin del periodo (ese fin la termina, así que la baja nunca se aplicaría; si el dueño la reanuda, vuelve a aparecer). `POST /me/subscription/change/cancel` (sin cuerpo, sin pago) la deshace: la suscripción conserva el precio en que está, la renovación cobra ese precio y la fila del cambio queda `canceled`. Sin un cambio que espere responde `409` con `data.reason: "no_scheduled_change"` (así un reintento tras un corte es inofensivo). Multiempresa: pide `organization.billing`. Queda en la auditoría como `subscription.change_canceled`. Antes, volver al precio actual se rechazaba (`400`), así que una baja no se podía retirar.
 
 *Ejemplo.* Una suscripción a **Pro** (7.00 USD) renueva el **1 de enero**. El **10 de diciembre** el dueño cambia a **Starter** (3.00 USD): la respuesta dice `status: "scheduled"` y `GET /me/subscription` muestra `scheduled_change.applies_at: "2027-01-01..."` y `amount: 300`. El **20 de diciembre** se arrepiente y llama a `POST /me/subscription/change/cancel`: `scheduled_change` queda en `null`. El **1 de enero** la renovación cobra **7.00**, el precio de Pro. Si no hubiera hecho nada, el 1 de enero habría cobrado **3.00** y el plan sería Starter. Mostrar el cambio que espera y dejar que el cliente lo deshaga es estándar en la facturación de SaaS (las programaciones de suscripción de Stripe y los portales de cliente de casi todos los proveedores lo hacen).
 
-**La tarjeta guardada.** `subscription.payment_method` es `{ "type": "card", "brand": "visa", "last4": "4242" }` o `null`: la tarjeta que pagó la suscripción por última vez (la guardada en una prueba, un plan, una renovación o una mejora) y **solo** lo que el proveedor de pagos dijo, nunca más (ni vencimiento, ni nombre, ni número). El proveedor falso lo dice para su tarjeta de prueba, Tilopay para la tarjeta que guardó (su retorno trae la marca y los últimos cuatro dígitos), y desde la 2.1n también Stripe y PayPal; la billetera de PayPal es `{ "type": "wallet", "brand": "paypal", "last4": null }` (una pantalla no debe mostrar «null»). `null` es normal: una transferencia, un proveedor que no dice nada, o una suscripción que nadie pagó (la dio un admin). Una pantalla muestra «Visa terminada en 4242» cuando está y nada cuando no. Mostrar la marca y los cuatro últimos dígitos es estándar (todo checkout y portal de cliente lo hace) y es lo único que las reglas PCI permiten guardar.
+**La tarjeta guardada.** `subscription.payment_method` es `{ "type": "card", "brand": "visa", "last4": "4242" }` o `null`: la tarjeta que pagó la suscripción por última vez (la guardada en una prueba, un plan, una renovación o una mejora) y **solo** lo que el proveedor de pagos dijo, nunca más (ni vencimiento, ni nombre, ni número). El proveedor falso lo dice para su tarjeta de prueba, Tilopay para la tarjeta que guardó (su retorno trae la marca y los últimos cuatro dígitos), y desde la 2.1 también Stripe y PayPal; la billetera de PayPal es `{ "type": "wallet", "brand": "paypal", "last4": null }` (una pantalla no debe mostrar «null»). `null` es normal: una transferencia, un proveedor que no dice nada, o una suscripción que nadie pagó (la dio un admin). Una pantalla muestra «Visa terminada en 4242» cuando está y nada cuando no. Mostrar la marca y los cuatro últimos dígitos es estándar (todo checkout y portal de cliente lo hace) y es lo único que las reglas PCI permiten guardar.
 
 **El precio en el que está.** `subscription.price` es el precio en el que está la suscripción: `{ "price_id": 12, "amount": 19000, "amount_display": "190.00", "per_seat": false, "total": 19000, "total_display": "190.00", "currency": "USD", "type": "recurring", "interval": "year", "interval_count": 1 }`, o `null` para un plan que asignó un admin sin precio (o un precio que ya no existe). `total` es lo que cuesta todo el periodo: lo mismo que `amount`, o `amount × asientos` cuando el precio es por asiento. Es el precio del periodo en el que está el dueño; lo que cobra el próximo pago (con la bajada programada, el cupón y el crédito) es `subscription.next_charge` (3.7). Úsalo, **no** `plan`, para mostrar «Paga 190.00 cada año»: `plan` en la misma respuesta es el plan como lo vende `GET /plans`, con su **primer** precio, así que una suscripción anual de un plan que se vende primero mensual mostraría ahí el monto mensual. *Ejemplo.* Pro se vende a 19.00 al mes y 190.00 al año; un cliente en el precio anual abre «Pagar ahora»: `plan.price` es `1900`, `subscription.price.amount` es `19000` y la renovación cobra 190.00.
 
@@ -491,7 +511,7 @@ Es `null` cuando nada espera, cuando `PLANS.DOWNGRADE_AT_PERIOD_END` es `false` 
 | `test/e2e/BillingMulti.e2e.test.ts` | el super admin entre empresas, un rol que no es super admin limitado a su empresa, el regalo a la empresa elegida, `400` sin `organization_id`, `409` para una cerrada, los filtros, `trial_available` con `TRIAL_PER_OWNER_ACCOUNT` |
 | `test/e2e/BillingPlans.e2e.test.ts` | `scheduled_change`, deshacerlo, la renovación tras deshacerlo, `payment_method`, `trial_available`, el motivo de una baja en la auditoría |
 
-### 3.5 Lo que la fase 2.1k4 agregó a la facturación
+### 3.5 El plan elegido antes de pagar
 
 **El plan elegido antes de pagar (`plan_intent`).** Un visitante elige un plan en la página de precios, se registra y solo después paga. Para no perder la elección, la persona (no la empresa: existe antes que cualquier empresa) tiene como máximo una elección recordada.
 
@@ -513,20 +533,20 @@ Válida significa: el plan existe, está `active` y es público, y el precio (si
 
 Decirle al servidor lo que quisiste, en vez de dejar que lo adivine por el estado, es la **práctica común** para botones que pueden costar dinero.
 
-### 3.6 Lo que la fase 2.1n agregó a la facturación
+### 3.6 Lo que el proveedor renueva solo
 
 - **Una suscripción que renueva el proveedor por su cuenta** (Stripe, PayPal «automatic») ahora se pausa en el proveedor mientras la empresa está suspendida, se reanuda (o se termina, en PayPal) al reactivarla y se termina cuando la empresa se cierra. El job de mantenimiento termina lo que un proveedor que falló no hizo (`subscriptions.provider_paused_at`; el job responde `providerSynced`). Evento `subscription.provider_changed`, auditado.
 - **Un cambio de plan** con Tilopay se cobra con la tarjeta guardada; con Stripe la suscripción cambia de precio para que su próxima factura sea el precio elegido (una subida después de pagar la diferencia, con el próximo cobro movido al fin del periodo nuevo; una bajada al programarla; y de vuelta si la bajada se deshace), o se termina si cambia el intervalo; con PayPal «automatic» la suscripción de PayPal se termina y Tenshi renueva a mano (el aviso para pagar cada periodo). El proveedor nunca sigue cobrando un precio que el cliente no eligió. `POST /me/subscription/change` tiene el mismo cuerpo y las mismas reglas de `Idempotency-Key`; su `next_action` es `none` cuando no se cobra nada ahora.
 - **`subscription.payment_method`** ahora se llena con Stripe y PayPal y trae `type` (`"card"` o `"wallet"`); `last4` es `null` en la billetera de PayPal.
 - **`GET /plans`** trae `public_config` de cada proveedor (la llave publicable de Stripe, el client id de PayPal).
 
-Los detalles, la tabla de lo que hace cada proveedor y las razones: [Pagos 3.4](payments.md#34-pausar-terminar-y-cambiar-en-el-proveedor-y-qué-recibe-el-front-end-21n) y la [ADR 0027](../adr/0027-pause-and-end-subscriptions-at-the-provider.md).
+Los detalles, la tabla de lo que hace cada proveedor y las razones: [Pagos 3.4](payments.md#34-pausar-terminar-y-cambiar-en-el-proveedor-y-qué-recibe-el-front-end) y la [ADR 0027](../adr/0027-pause-and-end-subscriptions-at-the-provider.md).
 
-### 3.7 Lo que la fase 2.1n.2 agregó a la facturación
+### 3.7 Pagar el próximo periodo, y el próximo cobro
 
 **Pagar el próximo periodo: cobra lo que dijo el aviso.** Hasta ahora `POST /me/subscription/renew` cobraba el precio actual: a un cliente al que le decían «paga 10.00» le cobraban 20.00. Ahora una sola función (`nextChargeOf`) responde «¿cuánto cuesta el próximo periodo?» para el aviso (`subscription.renewal_due`), el cobro que hace Tenshi solo, `/renew` y `subscription.next_charge`: el precio siguiente (la bajada programada, si hay), menos el cupón, menos el crédito del dueño (`total = max(0, amount - discount - credit)`). `/renew` cobra `total`, con `discount_amount = discount`; un total de 0 (un cupón de 100 %, o un crédito que lo cubre todo) renueva sin pago y gasta solo el crédito que usó. `/renew` pide `Idempotency-Key`: la misma llave cobra una vez, y la misma llave con otro cuerpo es `422`.
 
-**`subscription.next_charge`** en `GET /me/subscription`: `{ price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count, charged_by }`, los mismos números que cobrará `/renew`. Es `null` cuando no hay próximo cobro: la suscripción termina al fin del periodo, el precio es vitalicio o no hay precio. Desde la 2.1v también viene cuando renueva el proveedor (mira [3.15](#315-el-dinero-cuadra-siempre-21v)): `charged_by` dice quién lo cobra. Una pantalla muestra «Paga 10.00» con `total_display` y la línea «20.00 - 5.00 cupón - 3.00 crédito» con `amount`, `discount` y `credit`.
+**`subscription.next_charge`** en `GET /me/subscription`: `{ price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count, charged_by }`, los mismos números que cobrará `/renew`. Es `null` cuando no hay próximo cobro: la suscripción termina al fin del periodo, el precio es vitalicio o no hay precio. Desde la 2.1 también viene cuando renueva el proveedor (mira [3.15](#315-el-dinero-cuadra-siempre)): `charged_by` dice quién lo cobra. Una pantalla muestra «Paga 10.00» con `total_display` y la línea «20.00 - 5.00 cupón - 3.00 crédito» con `amount`, `discount` y `credit`.
 
 *Ejemplo.* Un cliente está en **Pro** (20.00 al mes, el periodo termina el 30 de junio) y programó una bajada a **Basic** (10.00). El 23 de junio `next_charge` dice `plan_code: "basic"`, `total: 1000`, y el aviso dice 10.00. Pagar el 23 de junio cobra **10.00** (no 20.00). El cliente **conserva Pro hasta el 30 de junio** (`plan_code` y `price` no cambian; `scheduled_change.applies_at` es el 30 de junio); el periodo pagado empieza el 30 de junio. El 30 de junio el job aplica la bajada: sin cobro, plan Basic, los créditos de Basic una sola vez. Lo mismo pasa cuando la bajada es al **mismo plan con otro intervalo** (Pro mensual a Pro anual): cobra el precio anual y Pro sigue mensual hasta el 30 de junio. Deshacer una bajada que ya se pagó responde `409` con `data.reason: "next_period_paid"` (el plan y el precio pagado quedarían separados); una bajada programada **después** de pagar espera el fin nuevo y se puede deshacer.
 
@@ -550,7 +570,7 @@ Los detalles, la tabla de lo que hace cada proveedor y las razones: [Pagos 3.4](
 
 Razones y alternativas: [ADR 0028](../adr/0028-one-next-charge-and-the-paid-next-period.md).
 
-### 3.8 Lo que la fase 2.1o agregó a la facturación: métricas de negocio
+### 3.8 Métricas de negocio
 
 **El motivo de una cancelación se guarda.** `POST /me/subscription/cancel { reason?, comment? }` mandaba el motivo solo al evento y a la auditoría, así que nadie podía contarlo. Ahora también se escribe en la suscripción (`cancel_reason`, `cancel_comment`, migración `SubscriptionCancelReason`, nulo en lo que se canceló antes). Un resume borra los dos en la fila (el evento y la auditoría guardan la historia). Cuando la **plataforma** termina una suscripción escribe su propio motivo: `organization_closed` (se cerró la empresa, al final del periodo o ya), `admin` (un admin la canceló, la dejó para terminar o la reemplazó asignando un plan), `plan_replaced` (el pago de otro plan la reemplazó; la nueva suscripción guarda `replaces_subscription_id`) y `provider_canceled` (Stripe o PayPal la terminó). Lo que eligió el dueño nunca se reemplaza por uno de estos.
 
@@ -562,12 +582,12 @@ Razones y alternativas: [ADR 0028](../adr/0028-one-next-charge-and-the-paid-next
 
 | Métrica | Definición |
 |---------|------------|
-| `mrr` | Ingreso mensual recurrente **ahora**, por moneda: la suma, sobre cada suscripción `active` (y cada `past_due` que aún está dentro de `PLANS.GRACE_DAYS`, salvo con `mrr_past_due=exclude`), del **precio en el que está ahora** menos el **descuento recurrente** del cupón de su dueño, **normalizado a un mes**: mes / cantidad; año / (12 x cantidad); semana x 52 / (12 x cantidad); día x 365 / (12 x cantidad). Nunca se resta `credit_balance` (un saldo que se usa una vez, no un ingreso que se repite). Un precio por asiento cuenta por los asientos que se pagan ahora (2.1r). Una bajada programada cuenta cuando se aplica, no antes. Sin pruebas, sin empresas pausadas, sin precios vitalicios ni prepagados (no se renuevan). Un cupón `once` no es un descuento recurrente: el MRR conserva el precio completo; `repeating` y `forever` se restan. Una suscripción marcada para terminar al final del periodo todavía paga hasta entonces, así que está en el MRR. Usa `nextChargeOf` (el próximo cobro) con el precio programado y el crédito aparte. Cada plan se redondea una vez y el total de una moneda es la suma de sus planes. |
+| `mrr` | Ingreso mensual recurrente **ahora**, por moneda: la suma, sobre cada suscripción `active` (y cada `past_due` que aún está dentro de `PLANS.GRACE_DAYS`, salvo con `mrr_past_due=exclude`), del **precio en el que está ahora** menos el **descuento recurrente** del cupón de su dueño, **normalizado a un mes**: mes / cantidad; año / (12 x cantidad); semana x 52 / (12 x cantidad); día x 365 / (12 x cantidad). Nunca se resta `credit_balance` (un saldo que se usa una vez, no un ingreso que se repite). Un precio por asiento cuenta por los asientos que se pagan ahora. Una bajada programada cuenta cuando se aplica, no antes. Sin pruebas, sin empresas pausadas, sin precios vitalicios ni prepagados (no se renuevan). Un cupón `once` no es un descuento recurrente: el MRR conserva el precio completo; `repeating` y `forever` se restan. Una suscripción marcada para terminar al final del periodo todavía paga hasta entonces, así que está en el MRR. Usa `nextChargeOf` (el próximo cobro) con el precio programado y el crédito aparte. Cada plan se redondea una vez y el total de una moneda es la suma de sus planes. |
 | `arr` | `mrr` x 12. |
 | `counts` | `active`, `trialing`, `past_due` (sin pausadas), `cancel_scheduled` (`cancel_at_period_end`, también contada en su estado) y `paused`. |
-| `complimentary_active` | Los planes de cortesía activos ahora, sin pausar (2.1p.2, ver [3.11](#311-planes-de-cortesía-y-los-correos-de-cobro-21p2)). No están en ninguna otra métrica: ni en `counts`, `plans`, `mrr`, `new_subscriptions` ni en el churn. |
+| `complimentary_active` | Los planes de cortesía activos ahora, sin pausar (ver [3.11](#311-planes-de-cortesía-y-los-correos-de-cobro)). No están en ninguna otra métrica: ni en `counts`, `plans`, `mrr`, `new_subscriptions` ni en el churn. |
 | `plans` | Por plan: `subscribers` (activas y `past_due`, sin pausadas), los `paid_seats` de las que pagan por asiento y su `mrr`. |
-| `paid_seats` | Cuántos asientos se están pagando ahora (2.1r): la suma de los asientos de las suscripciones activas y `past_due` en un plan que se paga por asiento, sin pausadas. Una cortesía con asientos no cuenta. `0` cuando ningún plan es por asiento. |
+| `paid_seats` | Cuántos asientos se están pagando ahora: la suma de los asientos de las suscripciones activas y `past_due` en un plan que se paga por asiento, sin pausadas. Una cortesía con asientos no cuenta. `0` cuando ningún plan es por asiento. |
 | `new_subscriptions` | **Suscripciones pagadas nuevas** que empezaron en el rango: no una que empezó como prueba gratis (eso es `trials_started`, y `trials_converted` cuando paga) y no una que **reemplaza a otra** porque su dueño compró otro plan (`replaces_subscription_id`). Los **clientes nuevos que pagan en el rango** son `new_subscriptions + trials_converted`. |
 | `trials_started` | Pruebas gratis que empezaron en el rango. |
 | `trials_converted` | Pruebas gratis cuyo **primer periodo pagado empezó** en el rango: el inicio de la segunda fila de `subscription_periods` de la suscripción. Un periodo pagado por adelantado cuenta en su fecha, nunca cuando se paga. Una prueba que pasó a pago con un **cobro de 0** (un cupón de 100 % o un crédito que lo cubre) **también está convertida**: ese cobro no tiene fila en `payments` pero sí empieza un periodo. |
@@ -582,7 +602,7 @@ Razones y alternativas: [ADR 0028](../adr/0028-one-next-charge-and-the-paid-next
 
 **¿Cuál elijo?** *¿Cuento los días de gracia en el MRR?* Por defecto (`mrr_past_due=include`) se cuenta una suscripción `past_due` mientras sigue funcionando: el cliente aún puede pagar, y Stripe también cuenta `past_due`. Usa `exclude` para la vista conservadora (solo lo que se ha pagado). *¿Qué base uso para la tasa de churn?* Por defecto, los suscriptores al inicio del rango, el estándar simple. Stripe divide entre los suscriptores del inicio **más** los nuevos del periodo, lo que da una tasa menor cuando entraron muchos. Tenshi usa solo el inicio porque es la base que puedes comprobar a mano (es `active_at_start`, en la respuesta) y no cambia al mover el final del rango; si quieres el número de Stripe, divide `churned` entre `active_at_start + new_subscriptions + trials_converted`. *¿La conversión es de una cohorte?* No: `conversion_rate` son las pruebas que se convirtieron en el rango entre las que empezaron en él, así que un rango corto puede pasar de 1. *¿Resto un cupón?* El descuento recurrente se resta (es lo que pagará el cliente); un cupón `once` no. Stripe te deja elegir; Tenshi elige el camino conservador para los cupones recurrentes y el precio completo para `once`.
 
-**Características de plan que leen otros módulos (2.1l.1).** La marca de una empresa lee dos banderas cuando `TENANCY.ORG_BRANDING` está encendido: `branding` (logo, color de acento, nombre para mostrar) y `white_label` (ocultar «powered by», un slug, el nombre del remitente). Agrégalas a `features[]` de un plan como cualquier otra bandera (`"features": ["branding"]`). Con `ORG_BRANDING = basic` solo cuenta `branding`; con `white_label` un plan con `white_label` obtiene todo y un plan con solo `branding` obtiene el nivel básico. Una empresa cuyo plan pierde la característica conserva lo que guardó; solo deja de aplicarse. Un guardado que necesita una característica que falta responde `402 feature_not_in_plan` con `data.upgrade_available`, verdadero cuando algún plan del catálogo la tiene. Mira [Multi-tenant 3.6](multi-tenant.md#36-marca-y-marca-blanca-21l1). Una tercera, `custom_domain`, se lee cuando `TENANCY.CUSTOM_DOMAINS` está encendido: el plan la necesita junto a `white_label` para que una empresa use un dominio propio. Mira [Multi-tenant 3.9](multi-tenant.md#39-dominio-propio-21q). Una cuarta, `ai_advanced` (3.1.4), abre la IA avanzada para un plan pago; un plan gratis solo usa los modelos de IA que no cuestan nada. Ver [IA y agentes](ai-and-agents.md).
+**Características de plan que leen otros módulos.** La marca de una empresa lee dos banderas cuando `TENANCY.ORG_BRANDING` está encendido: `branding` (logo, color de acento, nombre para mostrar) y `white_label` (ocultar «powered by», un slug, el nombre del remitente). Agrégalas a `features[]` de un plan como cualquier otra bandera (`"features": ["branding"]`). Con `ORG_BRANDING = basic` solo cuenta `branding`; con `white_label` un plan con `white_label` obtiene todo y un plan con solo `branding` obtiene el nivel básico. Una empresa cuyo plan pierde la característica conserva lo que guardó; solo deja de aplicarse. Un guardado que necesita una característica que falta responde `402 feature_not_in_plan` con `data.upgrade_available`, verdadero cuando algún plan del catálogo la tiene. Mira [Multi-tenant 3.6](multi-tenant.md#36-marca-y-marca-blanca). Una tercera, `custom_domain`, se lee cuando `TENANCY.CUSTOM_DOMAINS` está encendido: el plan la necesita junto a `white_label` para que una empresa use un dominio propio. Mira [Multi-tenant 3.9](multi-tenant.md#39-dominio-propio). Una cuarta, `ai_advanced`, abre la IA avanzada para un plan pago; un plan gratis solo usa los modelos de IA que no cuestan nada. Ver [IA y agentes](ai-and-agents.md).
 
 | Archivo | Qué mirar |
 |---------|-----------|
@@ -590,7 +610,7 @@ Razones y alternativas: [ADR 0028](../adr/0028-one-next-charge-and-the-paid-next
 | `test/integration/BusinessMetrics.test.ts` | los conteos (una compra que reemplaza a otra no es churn ni nueva; una prueba convertida no es nueva), el MRR (cupones, crédito, bajada programada, gracia, pruebas, dos monedas), las pruebas y la conversión (un periodo como prueba), el churn por motivo, un reembolso parcial, un rango vacío y la serie |
 | `test/e2e/SubscriptionMetrics.e2e.test.ts` | `403` para un cliente, `400` por un rango malo, una cancelación con motivo que aparece en las métricas, un resume que lo borra, la lista en `/app/capabilities`; `BillingMulti.e2e.test.ts`: `403` para el admin de una empresa |
 
-### 3.9 Lo que la fase 2.1l.2 agregó a la facturación: agencias
+### 3.9 Agencias: quién paga por cada cliente
 
 Con `TENANCY.SUB_ACCOUNTS` encendido, un espacio de una agencia puede estar cubierto por la **suscripción de la agencia**. La suscripción sigue ligada a la organización: el espacio es un inquilino propio; solo el **plan** viene de la agencia.
 
@@ -602,7 +622,7 @@ Con `TENANCY.SUB_ACCOUNTS` encendido, un espacio de una agencia puede estar cubi
 - **Una agencia cerrada deja de cubrir.** La cobertura lee el estado de la agencia: desde que la agencia se cierra, los espacios que cubría pagan lo suyo (usan el plan predeterminado hasta que su dueño se suscriba).
 - **En un traspaso**, el espacio deja de estar cubierto al instante: ya no cuenta contra `client_workspaces`, usa su propio plan (el predeterminado hasta que su dueño se suscriba) y puede usar la prueba de una empresa nueva. No se borra nada ni se mueve ningún pago; la suscripción de la agencia no se toca.
 
-### 3.10 Cuando lo que tienes no cabe en el plan (2.1p)
+### 3.10 Cuando lo que tienes no cabe en el plan
 
 Dos límites cuentan lo que **existe ahora** (no una cuota de un periodo): `members` (los asientos: miembros activos **más** invitaciones pendientes sin vencer, con `TENANCY.SEATS` encendido) y `client_workspaces` (los espacios de cliente de una agencia que no están en pausa, entregados ni cerrados). Cuando una empresa pasa a un plan con menos espacio, Tenshi distingue **quién eligió** el cambio ([ADR 0031](../adr/0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md)):
 
@@ -632,7 +652,7 @@ Una agencia con cobro `parent` también ajusta los asientos de cada espacio que 
 | `test/unit/PlanFit.test.ts` | el ajuste (igual cabe, un límite que falta, el `client_workspaces` opt-in), el orden de lo que se pausa y de lo que vuelve, los avisos en todos los idiomas |
 | `test/e2e/PlanFit.e2e.test.ts` | `409 plan_over_limit` con el mismo `over` que fit y quote; una cancelación al plan predeterminado con 3 miembros y 1 invitación; una agencia con 3 espacios que pasa a un plan con 1; el intercambio; entrar a un espacio en pausa; el traspaso de uno en pausa; el tipo; la regla por defecto; la consola |
 
-### 3.11 Planes de cortesía y los correos de cobro (2.1p.2)
+### 3.11 Planes de cortesía y los correos de cobro
 
 **Un plan de cortesía** es un plan que la plataforma da sin pago: un socio, alguien que reseña el producto, un cliente al que compensas. `POST /subscriptions` (permiso `subscription.create`) siempre da uno, de tres formas:
 
@@ -642,7 +662,7 @@ Una agencia con cobro `parent` también ajusta los asientos de cada espacio que 
 | `{ "user_id": "...", "plan_code": "pro", "current_period_end": "2027-06-30T00:00:00Z" }` | El plan hasta ese día (debe ser futuro). |
 | `{ "user_id": "...", "plan_code": "pro" }` | Un periodo del plan. |
 
-En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar del usuario. Cualquiera de las tres formas puede llevar `quantity`, los asientos que da (2.1r, [3.12](#312-cobro-por-asiento-21r)). `forever` y `current_period_end` juntos, una fecha pasada o un `forever` que no es booleano responden `400` con `data.errors` nombrando el campo.
+En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar del usuario. Cualquiera de las tres formas puede llevar `quantity`, los asientos que da ([3.12](#312-cobro-por-asiento)). `forever` y `current_period_end` juntos, una fecha pasada o un `forever` que no es booleano responden `400` con `data.errors` nombrando el campo.
 
 - **Nunca se cobra.** No se encola renovación, nunca pasa a `past_due` y no hay recordatorio de renovación: `next_charge` y `renewal_notice_at` son `null`. Al terminar, la plataforma publica `subscription.expired`, el dueño queda en el plan por defecto y el encaje del plan de 3.10 pausa lo que ya no cabe.
 - **Nada que renovar ni cambiar.** `POST /me/subscription/renew`, `POST /me/subscription/change` y la cotización responden `409` con `data.reason: "complimentary"`. **Comprar un plan la reemplaza** (como Chargebee): la compra es una suscripción pagada nueva y la cortesía termina con `cancel_reason: "plan_replaced"`.
@@ -654,7 +674,7 @@ En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar de
 | Evento | Aviso | Qué dice |
 |---|---|---|
 | `subscription.activated` (una compra), `subscription.renewed` con `fromTrial` (una prueba que pasó a pagada) | `SUBSCRIPTION_ACTIVATED` | «Tu plan {plan} está activo» y el próximo pago (monto y fecha) cuando lo hay. Un plan de cortesía: «Tienes el plan {plan}», hasta cuándo, y ni una palabra de pagos. |
-| `subscription.changed` | `SUBSCRIPTION_CHANGED` | Una mejora aplicada: el plan nuevo desde hoy. Una baja programada: «Tu plan cambia a {plan} el {fecha}» y cómo deshacerlo. Si solo cambian los asientos (2.1r): de cuántos a cuántos, y desde cuándo. |
+| `subscription.changed` | `SUBSCRIPTION_CHANGED` | Una mejora aplicada: el plan nuevo desde hoy. Una baja programada: «Tu plan cambia a {plan} el {fecha}» y cómo deshacerlo. Si solo cambian los asientos: de cuántos a cuántos, y desde cuándo. |
 | `subscription.canceled` al final del periodo | `SUBSCRIPTION_CANCELED` | «Cancelaste {plan}; sigue activo hasta el {fecha}», el plan al que pasa la cuenta y cómo reactivarlo. |
 | `subscription.resumed` | `SUBSCRIPTION_RESUMED` | «Tu plan sigue activo», deshaga la cancelación quien la deshaga. Con `paidByHand` (nadie cobra solo el próximo periodo, y hay algo que pagar) también dice que hay que pagarlo antes de su fecha o guardar una tarjeta. |
 | `subscription.expired` | `SUBSCRIPTION_ENDED` | «Tu plan {plan} terminó; ahora estás en {plan por defecto}». No se borró nada. |
@@ -668,8 +688,8 @@ En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar de
 |---|---|---|---|
 | `subscription.trial_ending` | `SUBSCRIPTION_TRIAL_ENDING` | Cuándo termina la prueba, y qué se cobra y a qué tarjeta cuando hay una | `PLANS.TRIAL_NOTICE_DAYS` (3) |
 | `subscription.renewal_due` | `SUBSCRIPTION_RENEWAL_DUE` | El cliente paga a mano: paga el próximo período, con el botón, y una vez más el último día | `PLANS.RENEWAL_NOTICE_DAYS` (7) |
-| `subscription.renewing_soon` (3.1.27) | `SUBSCRIPTION_RENEWS_SOON` | Un período de **6 meses o más** que se cobra solo: el día, el monto, la tarjeta y cómo cancelar antes. Una vez por período; ninguno cuando no hay nada que cobrar | `PLANS.AUTO_RENEWAL_NOTICE_DAYS` (15) |
-| `subscription.expiring` | `SUBSCRIPTION_ENDS_SOON` (3.1.27) | Un plan **pagado por adelantado** (`prepaid`) termina y no se renueva: págalo otra vez, con el botón a los planes. Una vez | `PLANS.EXPIRY_NOTICE_DAYS` (7) |
+| `subscription.renewing_soon` | `SUBSCRIPTION_RENEWS_SOON` | Un período de **6 meses o más** que se cobra solo: el día, el monto, la tarjeta y cómo cancelar antes. Una vez por período; ninguno cuando no hay nada que cobrar | `PLANS.AUTO_RENEWAL_NOTICE_DAYS` (15) |
+| `subscription.expiring` | `SUBSCRIPTION_ENDS_SOON` | Un plan **pagado por adelantado** (`prepaid`) termina y no se renueva: págalo otra vez, con el botón a los planes. Una vez | `PLANS.EXPIRY_NOTICE_DAYS` (7) |
 | `subscription.renewal_failed` | `SUBSCRIPTION_PAYMENT_FAILED` | El cobro falló (en cada intento), o terminó sin pago un período que se paga a mano: hasta cuándo funciona el plan y qué hacer | `PLANS.RETRY_DAYS`, `PLANS.GRACE_DAYS` |
 | `payment_method.backup_charged` | `PAYMENT_METHOD_BACKUP_CHARGED` | La tarjeta principal falló y pagó la de respaldo | ninguno |
 
@@ -677,11 +697,11 @@ En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar de
 
 **¿Cuál elijo? (el aviso de un plan largo)** Deja los 15 días. Las redes de tarjetas piden un recordatorio antes de una renovación larga: Mastercard lo pide entre 7 y 30 días antes, para planes de 6 meses o más. Las fuentes no coinciden en la ventana exacta, así que revisa la regla vigente de tu proveedor. Pon `0` solo cuando tu proveedor ya manda ese recordatorio. Un plan mensual no recibe ninguno a propósito: doce recordatorios al año le enseñan a la gente a ignorarlos, y su recibo ya dice lo que se pagó.
 
-La lista completa, con los avisos que no son de un plan: [qué avisos manda tu SaaS](notifications-and-email.md#qué-avisos-manda-tu-saas-3127).
+La lista completa, con los avisos que no son de un plan: [qué avisos manda tu SaaS](notifications-and-email.md#qué-avisos-manda-tu-saas).
 
 **¿Cuál elijo?** Deja `NOTIFICATIONS.BILLING_UPDATES_ENABLED` en `true` (por defecto) cuando el proveedor de pagos no manda correos propios sobre el plan (Tilopay, una transferencia manual, el proveedor falso). Ponla en `false` cuando el proveedor de pagos ya manda estos correos a tus clientes (Stripe Billing puede, desde su panel), para que nadie reciba dos. Es live: sin reiniciar. `npm run tenshi email preview` muestra cada aviso de cobro en los cinco idiomas, claro y oscuro.
 
-**Con tus palabras (2.1r.2).** Cada uno de estos textos puede ser tuyo, idioma por idioma: «¡Te damos la bienvenida! {plan} ya es tuyo» en vez de «Tu plan {plan} está activo». Cómo, con las variables de cada uno: [avisos del sistema](notifications-and-email.md#los-avisos-del-sistema-con-tu-propio-texto-21r2).
+**Con tus palabras.** Cada uno de estos textos puede ser tuyo, idioma por idioma: «¡Te damos la bienvenida! {plan} ya es tuyo» en vez de «Tu plan {plan} está activo». Cómo, con las variables de cada uno: [avisos del sistema](notifications-and-email.md#los-avisos-del-sistema-con-tu-propio-texto).
 
 | Archivo | Qué mirar |
 |------|-----------------|
@@ -690,7 +710,7 @@ La lista completa, con los avisos que no son de un plan: [qué avisos manda tu S
 | `test/unit/SubscriptionNotices.test.ts` | los textos en todos los idiomas, un plan de cortesía sin una palabra de pagos, la vista previa tiene cada aviso |
 | `test/e2e/SubscriptionNotices.e2e.test.ts` | cada evento manda un aviso y un correo, una vez: una compra, una prueba que pasa a pagada, una mejora y una baja programada, una cancelación y su reactivación, un fin, una cortesía y la compra encima, un reembolso, y nada con la llave apagada |
 
-### 3.12 Cobro por asiento (2.1r)
+### 3.12 Cobro por asiento
 
 **Un asiento es el lugar de una persona que puede entrar a la empresa. Si compras 5 asientos, entran 5 personas.** Un precio puede ser **por asiento** (`plan_prices.per_seat`): su `amount` es lo que cuesta una persona en cada periodo, la empresa dice cuántos asientos quiere (`quantity`) y paga `monto × cantidad`. Es el modelo de GitHub y de Google Workspace. Solo existe en modo `multi` con `TENANCY.SEATS` encendido (tiene que haber personas que contar), y nunca en un precio `lifetime`.
 
@@ -743,7 +763,7 @@ curl -X POST http://localhost:3000/me/subscription ... -H "Idempotency-Key: {{un
 
 - **Al centavo.** El cobro es lo que queda del total nuevo menos lo que queda del actual, cada uno redondeado hacia abajo: `floor(35.00 × 15/30) − floor(21.00 × 15/30) = 17.50 − 10.50 = 7.00`. Dos aumentos el mismo día cuestan lo mismo que uno solo.
 - **El periodo siguiente ya está pagado** (la empresa renovó antes de tiempo): paga los asientos agregados por lo que queda de este periodo y por todo el que ya pagó. Las fechas se quedan igual.
-- **Un cobro muy pequeño es gratis.** Un asiento más el último día son 23 centavos, y ningún proveedor de tarjetas lo acepta (Stripe pide al menos 0.50 USD). Por debajo de `PLANS.MIN_PRORATED_CHARGE` no se cobra nada y los asientos se agregan al momento: la compra nunca falla por unos centavos. El monto se recuerda y la siguiente subida del mismo periodo lo paga también ([3.15](#315-el-dinero-cuadra-siempre-21v)), así que muchas subidas chicas no son una forma de tener asientos gratis. El monto va por moneda ([CONFIGURATION](../CONFIGURATION.md)); la misma regla cubre el cobro proporcional de cualquier cambio de plan.
+- **Un cobro muy pequeño es gratis.** Un asiento más el último día son 23 centavos, y ningún proveedor de tarjetas lo acepta (Stripe pide al menos 0.50 USD). Por debajo de `PLANS.MIN_PRORATED_CHARGE` no se cobra nada y los asientos se agregan al momento: la compra nunca falla por unos centavos. El monto se recuerda y la siguiente subida del mismo periodo lo paga también ([3.15](#315-el-dinero-cuadra-siempre)), así que muchas subidas chicas no son una forma de tener asientos gratis. El monto va por moneda ([CONFIGURATION](../CONFIGURATION.md)); la misma regla cubre el cobro proporcional de cualquier cambio de plan.
 - **Un pago que llega tarde** (una transferencia aprobada después de esa fecha) no agrega los asientos, porque los días que pagaba ya pasaron: el dinero queda como crédito para el próximo cobro.
 - **Sí empieza un periodo nuevo** cuando el cambio es a otro plan, intervalo o precio. El crédito de ese cambio es de todos los asientos que la empresa tiene en ese momento, también los agregados.
 
@@ -757,7 +777,7 @@ Es un cambio de plan al mismo precio con otra cantidad, así que tiene las misma
 
 `per_seat: true` es la señal para la pantalla: muestra «Comprar más asientos» en vez de «Cambiar de plan». `limit` y `used` están en todos los planes, por asiento o no.
 
-**Una sola función calcula el dinero.** `periodTotal` (`tenshi/billing/SeatPricing.ts`) es el único lugar que multiplica. La compra, las renovaciones, el prorrateo, las cotizaciones, `next_charge`, el cupón, el recibo, el MRR y los proveedores de pago se lo preguntan, así que dos de ellos no pueden diferir ni en un centavo. El recibo lo dice con palabras (`Team (mensual): 5 asientos × USD 7.00`, y los agregados `Team: 2 asientos agregados × USD 7.00, hasta el 31 de enero de 2027 (proporcional)`) y `GET /subscriptions/metrics` suma `paid_seats`. Cómo lo cobra cada proveedor: [pagos 3.5](payments.md#35-precios-por-asiento-en-cada-proveedor-21r).
+**Una sola función calcula el dinero.** `periodTotal` (`tenshi/billing/SeatPricing.ts`) es el único lugar que multiplica. La compra, las renovaciones, el prorrateo, las cotizaciones, `next_charge`, el cupón, el recibo, el MRR y los proveedores de pago se lo preguntan, así que dos de ellos no pueden diferir ni en un centavo. El recibo lo dice con palabras (`Team (mensual): 5 asientos × USD 7.00`, y los agregados `Team: 2 asientos agregados × USD 7.00, hasta el 31 de enero de 2027 (proporcional)`) y `GET /subscriptions/metrics` suma `paid_seats`. Cómo lo cobra cada proveedor: [pagos 3.5](payments.md#35-precios-por-asiento-en-cada-proveedor).
 
 **Una cortesía con asientos.** `POST /subscriptions` también recibe `quantity`: un plan de cortesía con 10 asientos deja entrar a 10 personas, en cualquier plan. Sin ella vale el límite del plan. Solo la plataforma la cambia (`PUT /subscriptions/:id { "quantity": 15 }`); en una suscripción pagada eso responde `409 paid_subscription`, porque los asientos los compra el dueño.
 
@@ -783,7 +803,7 @@ Los dos son estándar de la industria: GitHub, Slack, Notion y Google Workspace 
 | `test/unit/ChangeDecision.test.ts` | el ejemplo de los asientos agregados (7.00 hoy, misma fecha), subir dos veces, el último minuto de un periodo, los meses de 28 y 31 días, una moneda sin decimales y el periodo siguiente ya pagado |
 | `test/e2e/SeatBilling.e2e.test.ts` | toda la vida: comprar 3, la 4.ª persona recibe `402`, subir a 5, bajar (`409`, programado, deshecho), las renovaciones, los recibos, el cupón, las métricas, una prueba, una cortesía, una agencia |
 
-### 3.13 Los planes en el idioma de cada cliente, y la vuelta a su dominio (2.1r.2)
+### 3.13 Los planes en el idioma de cada cliente, y la vuelta a su dominio
 
 **Los planes.** Escribes el plan una vez. Si vendes en más idiomas, agrega los otros en el mismo plan:
 
@@ -793,7 +813,7 @@ curl -X POST http://localhost:3000/plan/add ... \
         "translations": { "es": { "name": "Equipo", "description": "Para equipos que crecen." } } }'
 ```
 
-Un cliente que lee en español ve **Equipo** en la lista de precios, en su suscripción, en la página donde paga, en los correos y en el recibo. Los demás ven **Team**. El cliente nunca recibe `translations`, solo el texto ya elegido; la consola recibe los dos, para editarlos. Los tres planes de ejemplo vienen en los cinco idiomas. Las reglas de una edición, y cuándo vale la pena traducir: [Idiomas](i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas-21r2).
+Un cliente que lee en español ve **Equipo** en la lista de precios, en su suscripción, en la página donde paga, en los correos y en el recibo. Los demás ven **Team**. El cliente nunca recibe `translations`, solo el texto ya elegido; la consola recibe los dos, para editarlos. Los tres planes de ejemplo vienen en los cinco idiomas. Las reglas de una edición, y cuándo vale la pena traducir: [Idiomas](i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas).
 
 **La vuelta.** Un cliente que trabaja en su propio dominio (`app.agency.com`) paga en la página de Stripe. Sin ayuda volvería a tu dominio principal, donde no tiene sesión. El front end dice dónde está con `return_host`:
 
@@ -801,14 +821,14 @@ Un cliente que lee en español ve **Equipo** en la lista de precios, en su suscr
 { "plan_code": "team", "provider": "stripe", "flow": "redirect", "return_host": "app.agency.com" }
 ```
 
-Es opcional al comprar, renovar, cambiar el plan, los asientos y los paquetes de créditos. Solo cuenta si ese host abre la empresa activa en ese momento; si no, el cliente paga igual y vuelve al dominio principal. Los detalles: [multi-tenant 3.9](multi-tenant.md#39-dominio-propio-21q).
+Es opcional al comprar, renovar, cambiar el plan, los asientos y los paquetes de créditos. Solo cuenta si ese host abre la empresa activa en ese momento; si no, el cliente paga igual y vuelve al dominio principal. Los detalles: [multi-tenant 3.9](multi-tenant.md#39-dominio-propio).
 
 | Archivo | Qué mirar |
 |------|-----------------|
 | `test/e2e/Translations.e2e.test.ts` | los planes, paquetes y acciones en cada idioma, la consola con el original, el recibo que conserva su texto |
 | `test/e2e/ReturnHost.e2e.test.ts` | cada pago vuelve al dominio de la empresa; al de otra empresa, a uno inventado o a uno que dejó de funcionar, nunca |
 
-### 3.14 Los planes en un archivo: `plans apply` y `plans export` (2.1u)
+### 3.14 Los planes en un archivo: `plans apply` y `plans export`
 
 Todo lo que vendes cabe en un archivo sin secretos: los planes con sus precios, límites y funciones, los cupones, los paquetes de créditos y el precio en créditos de cada acción. Lo escribes tú (o la skill `tenshi-billing-setup`, [Skills](../SKILLS.md)), miras qué cambiaría y lo aplicas:
 
@@ -853,7 +873,7 @@ Un archivo completo para copiar: `automation/specs/plans.example.json`. Las clav
 | `test/e2e/PlanFile.e2e.test.ts` | crear todo, la segunda corrida sin cambios, el precio que alguien paga, el plan archivado, las traducciones, todo o nada |
 | `test/unit/PlanFile.test.ts` | las opciones del comando y los secretos que rechaza |
 
-### 3.15 El dinero cuadra siempre (2.1v)
+### 3.15 El dinero cuadra siempre
 
 Una regla está por encima de todas las demás de este módulo: **el dinero que entró nunca se pierde, y nadie paga por algo que no tiene.** Todo lo que sigue es esa regla en un caso. El porqué: [ADR 0033](../adr/0033-money-that-came-in-is-never-lost.md).
 
@@ -995,14 +1015,14 @@ Lo que ya se usó no se vuelve a cobrar solo: la plataforma lee el error y decid
 
 Cuando el número se puede leer de más de una forma, se le pregunta al proveedor por cada devolución abierta. Después de eso, o si no puede contestar, se cierran las más viejas que quepan. Lo devuelto del pago es siempre el total que dice el proveedor, nunca más, y una que ya se cerró no se vuelve a preguntar ni a contar.
 
-**Un cambio sin pagar no traba a nadie.** Cuando su pago falla, se cancela o vence, el cambio se libera y el dueño puede pedir otro. El job libera los que estaban trabados antes de la 2.1v.
+**Un cambio sin pagar no traba a nadie.** Cuando su pago falla, se cancela o vence, el cambio se libera y el dueño puede pedir otro. El job libera los que estaban trabados antes de la 2.1.
 
 *¿Cuál elijo?*
 
 | Si quieres... | Haz esto |
 |---|---|
 | Devolverle su dinero a un cliente | Devuelve el pago. Lo devuelto deja de ser crédito, en el saldo y en un cambio posterior |
-| Darle algo gratis a un cliente | Un cupón, o un plan de regalo ([3.11](#311-planes-de-cortesía-y-los-correos-de-cobro-21p2)). Ninguno se puede convertir en saldo |
+| Darle algo gratis a un cliente | Un cupón, o un plan de regalo ([3.11](#311-planes-de-cortesía-y-los-correos-de-cobro)). Ninguno se puede convertir en saldo |
 | Pasar a un cliente a otro plan sin que pierda lo que pagó | `POST /me/subscription/change`: el tiempo que queda paga el plan nuevo en el mismo cobro |
 
 **Una base que ya tenía clientes.** La migración `MoneyRules` escribe lo que se pagó por los periodos que no han terminado, con los pagos, los cobros de 0, los cambios y los periodos registrados:
@@ -1067,7 +1087,7 @@ export const matchesModule = defineModule({
         texts: { en: { name: "Priority matching", description: "First in the line." }, es: { name: "Prioridad en las partidas" } },
     }],
     planLimits: [{
-        metric: "matches_per_week",                      // lo que cuenta requireQuota("matches_per_week"); el final dice el periodo
+        metric: "matches_per_week",                      // lo que cuentan spendQuota o requireQuota; el final dice el periodo
         texts: { en: { name: "Matches" } },
         // whenEmpty: "unlimited" (el valor por defecto), "none" o "default" con defaultValue: () => number
     }],
@@ -1076,6 +1096,8 @@ export const matchesModule = defineModule({
 ```
 
 El inglés es obligatorio y es lo que lee un idioma sin su texto. `group` lo pone en otro grupo (`company`, `connections`, `files`, `ai`, `app`, o uno tuyo) y `available: () => boolean` dice cuándo cuenta. Una declaración mal hecha detiene el arranque y dice el nombre del módulo. `GET /plans`, `GET /me/subscription` y `GET /me/usage` traen los mismos nombres (`feature_names`, y `name` en cada límite y crédito).
+
+**Declarar un límite no lo hace cumplir**: la ruta tiene que contar. Con `--plan-limit` el generador escribe las dos cosas; en una ruta tuya, mira [Cuotas](#3-cómo-funciona-por-dentro). Un ejemplo completo está en [Modelos de SaaS 2.5](../SAAS-MODELS.md#25-una-empresa-con-sus-propias-marcas). Una función es una línea en la ruta, y quien no la tiene en su plan recibe un `404`: `this.router.get("/reports", requireFeature("reports"), handler)`, de `@TenshiJS/middlewares/FeatureFlagMiddleware`. Los periodos de un límite (`_per_day`, `_per_week`, `_per_month`) empiezan a medianoche **UTC**; la web muestra ese momento en `PLANS.TIMEZONE`.
 
 > **¿Cuál elijo?** Una **función** cuando un plan la tiene o no la tiene (reportes, tu propio dominio). Un **límite** cuando todos los planes lo tienen y los grandes tienen más (personas, exportaciones). Un **tipo de créditos** cuando cada uso te cuesta plata y quieres vender más (IA, SMS).
 
@@ -1086,7 +1108,7 @@ Cada precio de un plan, paquete de créditos y cupón con monto está en **una s
 - **Un cliente paga con cualquier tarjeta.** Un cliente en Costa Rica tiene una tarjeta en colones: el proveedor cobra 7,00 dólares y el banco del cliente los pasa a colones en su estado de cuenta. Es la forma de cobrar de un SaaS que vende en muchos países: GitHub, por ejemplo, cobra en dólares en todas partes.
 - **Los precios en la plata de cada cliente son un ajuste del proveedor, no de Tenshi.** Algunos proveedores pueden mostrar el precio en la moneda local y convertir por debajo, por ejemplo el [Adaptive Pricing](https://docs.stripe.com/payments/checkout/adaptive-pricing) de Stripe. Lo activas en el proveedor: Tenshi sigue cobrando y contando en su única moneda.
 - **La API.** `currency` puede faltar en `POST /plan_price/add`, `PUT /plan_price/edit`, `POST /credit_pack/add` y `POST /coupon/add` (un cupón de monto): es la del proyecto. El mismo código en mayúsculas o minúsculas se acepta. Otra se rechaza con `400`, un mensaje que dice por qué y `data.errors` `[{ "field": "currency", "code": "invalid", "params": { "currency": "USD" } }]`. Las respuestas siguen trayendo su `currency`.
-- **Cambiarla.** `PAYMENTS.CURRENCY` se lee en vivo. Lo que se vendió antes sigue en su moneda (nada se convierte): sus suscripciones se renuevan en ella y el saldo de un dueño en cada moneda queda aparte ([3.15](#315-el-dinero-cuadra-siempre-21v)). Los precios, paquetes y cupones nuevos van en la nueva, así que elígela antes de vender.
+- **Cambiarla.** `PAYMENTS.CURRENCY` se lee en vivo. Lo que se vendió antes sigue en su moneda (nada se convierte): sus suscripciones se renuevan en ella y el saldo de un dueño en cada moneda queda aparte ([3.15](#315-el-dinero-cuadra-siempre)). Los precios, paquetes y cupones nuevos van en la nueva, así que elígela antes de vender.
 
 ```bash
 curl -X POST http://localhost:3000/plan_price/add -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \

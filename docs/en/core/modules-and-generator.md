@@ -84,7 +84,7 @@ export const docsDemoModule = defineModule({
 });
 ```
 
-If the module opens something only some plans have, limits it by plan or spends its own credits, it says so with `planFeatures`, `planLimits` and `creditTypes`: the editor of plans lists them by name ([Billing, 3.16](../modules/billing.md#316-what-a-plan-can-include-by-name)).
+A limit of the plan on the rows of a table is written by the generator ([how many a plan allows](#how-many-a-plan-allows)). If the module opens something only some plans have, limits something else or spends its own credits, it says so with `planFeatures`, `planLimits` and `creditTypes`: the editor of plans lists them by name ([Billing, 3.16](../modules/billing.md#316-what-a-plan-can-include-by-name)).
 
 Turn modules on and off from the CLI. Real messages, from `automation/ModuleCatalog.ts`:
 
@@ -145,13 +145,31 @@ flowchart LR
 
 | Command | What it does |
 |---|---|
-| `generate module <Name> [--personal] [--tenant] [--folder=<f>] [--fields=a:string!,b:int,c:text?]` | One table: all the files above. `--personal` and `--tenant` say [whose the rows are](#whose-the-rows-are). |
+| `generate module <Name> [--personal] [--tenant] [--member-access=<a>] [--plan-limit=<l>] [--folder=<f>] [--fields=a:string!,b:int,c:text?]` | One table: all the files above. `--personal` and `--tenant` say [whose the rows are](#whose-the-rows-are), `--member-access` [what the team does](#what-your-team-can-do-with-a-table) and `--plan-limit` [how many a plan allows](#how-many-a-plan-allows). |
 | `generate -- --spec <file.json>` | Several tables, 1-N and N-N relations, indexes, extra endpoints, permissions. Schema: `automation/specs/tenshi-spec.schema.json`. |
-| `generate entity <module> <Name> [--personal] [--tenant] [--belongs-to=<Table>] [--many-to-many=<Table>]` | Adds a table (with its own migration) to a module that exists. |
+| `generate entity <module> <Name> [--personal] [--tenant] [--member-access=<a>] [--plan-limit=<l>] [--belongs-to=<Table>] [--many-to-many=<Table>]` | Adds a table (with its own migration) to a module that exists. |
 | `generate endpoint <module> <Table> <name> [--method=POST]` | Adds a route with a service method that throws "not written yet" (a `TODO` you fill in). |
 | `--dry-run`, `--no-tests`, `--no-contract` | Show only / do not run the written tests / do not run `npm run contract`. |
 
-Field types: `string, text, int, number, boolean, date, datetime, json, options, list`; `?` optional, `!` unique. The generator **never overwrites** a file (it reports `kept`). When it ends it runs `npm run contract` and the tests it wrote. `generate entity` and `generate endpoint` need the `module.spec.json` of a module the generator made; on a hand-made module they say so and write nothing (real message: *There is no src/modules/<m>/module.spec.json ... Add the table or the route by hand*).
+The generator **never overwrites** a file (it reports `kept`). When it ends it runs `npm run contract` and the tests it wrote. `generate entity` and `generate endpoint` need the `module.spec.json` of a module the generator made; on a hand-made module they say so and write nothing (real message: *There is no src/modules/<m>/module.spec.json ... Add the table or the route by hand*).
+
+#### The types of a field
+
+| Type | What it keeps | Column |
+|---|---|---|
+| `string` | A short text, up to 255 letters: a name, a phone, an email | `varchar(255)` |
+| `text` | A long text: a note, a description | `text` |
+| `int` | A whole number: a quantity, minutes, **money in cents** | `int` |
+| `number` | A number with decimals: a weight, a distance | `double` |
+| `boolean` | Yes or no | `tinyint` |
+| `date`, `datetime` | A day; a day and an hour ([the difference](#dates-and-fields-with-a-fixed-set-of-values)) | `date`, `datetime` |
+| `options` | One value of a fixed set, decided by the program | `varchar(60)` |
+| `list` | One value of a list that whoever runs the SaaS edits | `varchar(100)` |
+| `json` | A small structure without columns of its own | `json` |
+
+`?` makes the field optional and `!` makes it [unique](#values-that-are-not-repeated).
+
+**For money, which one do I choose?** `int`, in the smallest unit: 19.00 is `1900`. A `double` rounds, and after many sums a cent is missing. Tenshi keeps its own prices that way. `number` is fine for an amount that is only shown and never added up.
 
 #### Whose the rows are
 
@@ -159,7 +177,7 @@ Field types: `string, text, int, number, boolean, date, datetime, json, options,
 |---|---|---|
 | Nothing | Only the administrator. A client gets `403` | The catalog of the SaaS, a price list |
 | `--personal` | The person who created it, and the administrator | A habit, a note, a deck of cards |
-| `--tenant` | The company: its owner, and the roles of the company that have the permission | An invoice, a patient of a clinic |
+| `--tenant` | The company: its owner, its administrator, and its members as [you say](#what-your-team-can-do-with-a-table) | An invoice, a patient of a clinic |
 | `--personal --tenant` | The person who created it, inside its company. The owner of the company sees all of them | The expenses each employee reports |
 
 In a spec it is `"personal": true` or `"tenant": true`, for the whole module or for one table.
@@ -168,7 +186,37 @@ In a spec it is `"personal": true` or `"tenant": true`, for the whole module or 
 
 - Another customer: `--personal` if your customer is one person, `--tenant` if it is a company.
 - Another member of the same team: add `--personal` to `--tenant`.
-- Nobody, because everybody reads the same: nothing, and give the client the permission to read (`grantTo` with `"client"`, only in `GET_ALL` and `GET_BY_ID`).
+- Nobody, because everybody reads the same: `--member-access=read` alone. Every account sees the rows, and only the administrator changes them.
+
+#### What your team can do with a table
+
+With `--tenant`, the owner and the administrator of the company do everything. What the people they invite do (the role **Member**) is for you to say, with `--member-access`:
+
+| You write | A member of the company | Example |
+|---|---|---|
+| Nothing, or `--member-access=read` | Sees the rows and changes nothing | The price list of the shop |
+| `--member-access=edit` | Sees, creates and edits. Does not delete | The orders, the customers |
+| `--member-access=full` | Everything, deleting too | The notes of the team |
+| `--member-access=none` | Does not see the table | The salaries, the costs |
+
+In a spec it is `"memberAccess": "edit"`, for the whole module or for one table. When it ends, the generator says who sees each table, and warns you if a member sees a table but not the one its forms choose from.
+
+**Which one do I choose?** Think of an ordinary day: if a member could not do their work without it, `edit`. If deleting by mistake would hurt, never `full`. If you do not know, write nothing: seeing is safe, and you can open more later.
+
+> **You can change it later.** What you choose here is given **once**, the first time the app starts with the table. From then on the screen decides: sign in as super admin and open Platform › Roles › Member, tick what a member may do, and save. It applies at once.
+
+**A company never sees the rows of another one**, whatever you choose. And in an app without companies nothing of this is given: the generator writes it with `grantMembers`, which only counts [with companies](../modules/roles-and-permissions.md#3-how-it-works-inside).
+
+#### How many a plan allows
+
+`--plan-limit=orders_per_month` counts each new row against the plan of who creates it (the company, when there are companies). In a spec it is `"planLimit": "orders_per_month"`, in the table.
+
+| The name ends in | What it counts | Example |
+|---|---|---|
+| `_per_day`, `_per_week`, `_per_month` | How many are created in that time. Deleting one does not give it back | `orders_per_month` |
+| Nothing of that | How many exist now. Deleting one gives its place back | `brands`, `projects` |
+
+The generator puts it in the route that creates one and in the one that creates many at once, so the plan cannot be skipped. Only the rows that are saved count, and a list that does not fit is refused whole. Two things are left for you: give the limit a number in each plan (a plan without it has **no limit**), and have the module `billing` on, because it is the one that knows the plan of each customer.
 
 **What `--personal` writes for you.** A person cannot reach the rows of another one by the id, a filter, the bulk routes or the body:
 
@@ -218,9 +266,50 @@ A deleted row gives its value back: who deletes the patient "Toby" can create an
 
 **How it works.** The table gets the column `scope_key`, which the database fills with the company or the person, and `NULL` when the row is deleted. The unique index is `(scope_key, number)`. The migration writes it with `uniquePerOwner(...)`, and you can use the same helper in a migration of yours.
 
-In PowerShell, `npm.ps1` swallows the first `--`; use `npm.cmd run tenshi -- ...` or the flags after `--` as shown.
+On Windows PowerShell, write the double dash between quotes: `npm run tenshi '--' generate ...`.
 
 **Configuration.** `MODULES` (a boolean per module) and `UDC.TYPES` are in [CONFIGURATION.md](../CONFIGURATION.md). Generated modules are `enabledByDefault: true`.
+
+### Add a column to a table you already have
+
+`generate entity` adds a new **table**. For a new **column** you change three files and let a command write the migration. Example: the allergies of a customer.
+
+**1. The entity**, `src/entity/Customer.ts`. If the table may have rows, the column needs `nullable` or a default value:
+
+```ts
+@Column({ type: "varchar", length: 255, nullable: true, default: null })
+allergies: string | null;
+```
+
+**2. The DTO**, `src/modules/<module>/dtos/CustomerDTO.ts`: one line to read it and one to answer it.
+
+```ts
+entity.allergies = source.allergies;     // in buildEntity
+allergies: entity.allergies,             // in entityToResponse
+```
+
+If it is required, add it to `src/modules/<module>/validations/CustomerValidations.ts`. If people sort or filter by it, add it to the `defineListSpec` of the routes.
+
+**3. The migration and the contract:**
+
+```bash
+npm run migration:generate -- AddAllergiesToCustomer   # writes the difference between your entities and the database
+npm run migration:run
+npm run contract
+```
+
+Read the migration before you run it. It may also replace a foreign key by the same one with another name: that is the name TypeORM gives it, and nothing is lost.
+
+**4. The screens.** In the folder of the web:
+
+```bash
+npx tsx scripts/tf.ts contract sync --from=../my-app
+npx tsx scripts/tf.ts generate feature customer --spec=.tenshi-frontend/specs/customer.json
+```
+
+The list, the form and the detail get the new field. What you wrote by hand stays as it is, and so do the messages: add the name of the field to `columns` and `fields` of `src/features/customer/messages/`, in each language.
+
+**Never edit a migration that already ran**: the other computers and your server would not get the change. Write a new one.
 
 ### Names for people: `labels` and `texts`
 
@@ -256,7 +345,7 @@ texts: {
 
 **Which one do I choose?** Give `labels` in every language you turned on: it is one word per language. Write `texts` when an endpoint has a name of its own ("Complete tasks"), because no pattern can guess it.
 
-### 3.1 A page of a list with its numbers: `enrichPage` (2.1i)
+### 3.1 A page of a list with its numbers: `enrichPage`
 
 An adapter (`IAdapterFromBody`) can implement `enrichPage(rows, entities)`. `GenericController.getAll` calls it once with the whole page, after the rows are read, and the adapter adds the extra fields with grouped queries (`GROUP BY` over the ids of the page), never one query per row. `OrganizationDTO` uses it to add `members_count`, `plan_code`, `plan_name`, `subscription_status` and `credit_balance`; `PlanController` does the same for `active_subscribers` and `trial_subscribers`.
 

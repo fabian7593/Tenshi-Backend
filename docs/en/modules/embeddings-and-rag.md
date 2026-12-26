@@ -256,13 +256,13 @@ A chunk that is first in both lists gets `1/61 + 1/61 = 0.0328`, exactly the fir
 | Route | Permission | Notes |
 |---|---|---|
 | `POST /rag/documents`, `GET /rag/documents`, `GET /rag/documents/:id`, `DELETE /rag/documents/:id` | `rag.create`, `rag.get_all`, `rag.get_by_id`, `rag.delete` (admin, client) | The sources of the space (see below): single mode, each user their own and an admin all; multi-tenant, the ones of the company, and adding or deleting also needs `rag.manage`. Audited: `rag_document.ingested`, `rag_document.deleted`. |
-| `GET /rag/documents/:id/versions`, `PATCH /rag/documents/:id`, `GET /rag/shared` | `rag.get_by_id`, `rag.manage` (admin, owner), `rag.get_all` | Versions of a source; an agency shares a source with its client workspaces; what the agency shares (3.1.8). |
-| `GET /rag/documents/:id/text` (3.1.27) | `rag.get_by_id` | What the AI reads of a source, to show it on the screen. No credits. |
-| `GET /rag/documents/:id/file` (3.1.27) | `rag.get_by_id`; in multi-tenant also `rag.download` (admin, owner) | The file itself. Audited: `rag_document.downloaded`. |
+| `GET /rag/documents/:id/versions`, `PATCH /rag/documents/:id`, `GET /rag/shared` | `rag.get_by_id`, `rag.manage` (admin, owner), `rag.get_all` | Versions of a source; an agency shares a source with its client workspaces; what the agency shares. |
+| `GET /rag/documents/:id/text` | `rag.get_by_id` | What the AI reads of a source, to show it on the screen. No credits. |
+| `GET /rag/documents/:id/file` | `rag.get_by_id`; in multi-tenant also `rag.download` (admin, owner) | The file itself. Audited: `rag_document.downloaded`. |
 | `POST /rag/search` (`rag.get_all`), `POST /rag/ask` (`rag.create`, it calls a model) | `rag.get_all`, `rag.create` | Always over the space of the request (the person, or the company), plus what its agency shares. `/rag/ask` answers 503 if the module `ai` is off. Shares `AI.RATE_LIMIT`. |
 | `GET /embeddings/status`, `POST /embeddings/reindex` | `embeddings.read`, `embeddings.reindex` (admin) | Reindex is audited as `embeddings.reindex_started`. |
 
-**Sources of each space (3.1.8).** The documents of the RAG are the sources of a *space*: the same owner as the wallet of credits, so there is nothing new to set.
+**Sources of each space.** The documents of the RAG are the sources of a *space*: the same owner as the wallet of credits, so there is nothing new to set.
 
 | SaaS shape | Whose sources | Who reads them | Who changes them |
 |---|---|---|---|
@@ -270,7 +270,7 @@ A chunk that is first in both lists gets `1/61 + 1/61 = 0.0328`, exactly the fir
 | Per company (multi-tenant) | The company | Every member with `rag.get_all` | Who also has `rag.manage` (admin and owner by default) |
 | Agency (`TENANCY.SUB_ACCOUNTS`) | The agency, and each client workspace apart | Each one its own; a client workspace also reads, read only, what its agency shares | Each one its own; only the agency shares |
 
-- A new text for the same source is a **version**: `GET /rag/documents/:id/versions` says who added each one and when. Only the current text is kept and searched. `uploaded_by` in a document is who added its current version; in `GET /rag/documents`, `uploaded_by_name` is their name (3.1.17).
+- A new text for the same source is a **version**: `GET /rag/documents/:id/versions` says who added each one and when. Only the current text is kept and searched. `uploaded_by` in a document is who added its current version; in `GET /rag/documents`, `uploaded_by_name` is their name.
 - The agency shares with `PATCH /rag/documents/:id` and `{ "shared_with_clients": true }` (`rag.manage`, audited as `rag_document.sharing_changed`). The client workspaces it still owns (not handed over) find that source in `/rag/search` and `/rag/ask` with `from_agency: true`, list it in `GET /rag/shared`, open it and read its versions. They never change, delete nor share it, and never see who of the agency added it. Anything that is not an agency answers 409.
 - Moving the platform between modes (`tenancy:to-multi`, `tenancy:to-single`) gives each source the space of the new mode: to its company, or back to the person who added it. Moving back undoes it.
 - Erasing an account deletes the sources of its own space. In a company the sources stay; only who added them is forgotten.
@@ -282,7 +282,7 @@ curl -X PATCH https://api.example.com/rag/documents/42 \
   -H "Content-Type: application/json" -d '{"shared_with_clients": true}'
 ```
 
-**See a source, and download it (3.1.27).** An answer cites `policy.pdf`, and the person wants to check it:
+**See a source, and download it.** An answer cites `policy.pdf`, and the person wants to check it:
 
 ```bash
 curl https://api.example.com/rag/documents/42/text -H "Authorization: Bearer $TOKEN" -H "x-api-key: $API_KEY"
@@ -307,7 +307,7 @@ curl -OJ https://api.example.com/rag/documents/42/file -H "Authorization: Bearer
 | Everybody in the company may take the files | Give `rag.download` to their role. |
 | A client must not see a draft of the agency | Do not share it, or stop sharing it: it ends at once. |
 
-**Limits of the sources (3.1.9).** A plan says how much a space keeps, with two plan limits the admin of the plans edits:
+**Limits of the sources.** A plan says how much a space keeps, with two plan limits the admin of the plans edits:
 
 | Plan limit | What it counts | Past it |
 |---|---|---|
@@ -316,7 +316,7 @@ curl -OJ https://api.example.com/rag/documents/42/file -H "Authorization: Bearer
 
 - A plan without one of them has no such limit; without the module `billing` there are none. They are checked when a source is added or replaced (a replacement that does not grow always passes). A plan with a lower limit deletes nothing: it only stops new sources until they fit.
 - Both count what exists now, in both modes, so `GET /me/usage` shows them as they are.
-- The attachments of a conversation never count (see [ai-and-agents](ai-and-agents.md), 3.1.9). One file is limited by `uploads.max_file_mb` and the text of one document by `AI.LIMITS.MAX_DOCUMENT_CHARS`.
+- The attachments of a conversation never count (see [ai-and-agents](ai-and-agents.md)). One file is limited by `uploads.max_file_mb` and the text of one document by `AI.LIMITS.MAX_DOCUMENT_CHARS`.
 - `GET /rag/limits?chars=12000` shows all of it **before** an upload: `documents` and `storage_mb` (`used`, `limit`), `max_file_mb`, `max_document_chars` and `index_credits`, about how many credits indexing that text costs (`0` with local embeddings).
 
 **Which one do I choose? (limits of the sources)**
@@ -328,7 +328,7 @@ curl -OJ https://api.example.com/rag/documents/42/file -H "Authorization: Bearer
 | One plan, few customers | no limit | nothing to explain; `AI.LIMITS.MAX_DOCUMENT_CHARS` still caps one document |
 **Configuration** (see [CONFIGURATION.md](../CONFIGURATION.md)): `MODULES.vector`, `MODULES.embeddings` (off by default; it depends on `vector` and `queue`), `MODULES.rag` (on), `EMBEDDINGS.PROVIDER` (`local`), `EMBEDDINGS.BATCH_SIZE` (32), `EMBEDDINGS.LOCAL.*` (model, path, 384 dimensions, 128 tokens), `VECTOR.DIMENSIONS` (384), `AI.RAG.*`, and `MATCHER.PROFILES.<name>.EMBEDDINGS|KEYWORDS.{COVERS, PARTIAL}` for the matcher thresholds.
 
-**Maintenance CLI.** After an abrupt shutdown of MariaDB the FULLTEXT index can find nothing even if the rows are there. `npm run rag:rebuild-fulltext` rebuilds it (`OPTIMIZE TABLE`), deletes nothing and prints the rows before and after. It works **with the module `ai` turned off** too (it is maintenance of a table that exists). Since 2.1m the damage is found for you: `npm run doctor` checks the index (it takes a word of each of the newest chunks and looks for that same chunk with `MATCH ... AGAINST`; a chunk that is not found by its own word means the index is damaged, even if the old ones are found) and prints the exact command; the server writes the same warning at start without stopping; and the setup of jest (`test/support/globalSetupDb.ts`) repairs the index of the **test databases** (integration and e2e, only the ones of the test settings) when it is damaged, so a hard stop of the MariaDB of the tests does not break `Rag`, `Embeddings` nor `Journey`.
+**Maintenance CLI.** After an abrupt shutdown of MariaDB the FULLTEXT index can find nothing even if the rows are there. `npm run rag:rebuild-fulltext` rebuilds it (`OPTIMIZE TABLE`), deletes nothing and prints the rows before and after. It works **with the module `ai` turned off** too (it is maintenance of a table that exists). Since 2.1 the damage is found for you: `npm run doctor` checks the index (it takes a word of each of the newest chunks and looks for that same chunk with `MATCH ... AGAINST`; a chunk that is not found by its own word means the index is damaged, even if the old ones are found) and prints the exact command; the server writes the same warning at start without stopping; and the setup of jest (`test/support/globalSetupDb.ts`) repairs the index of the **test databases** (integration and e2e, only the ones of the test settings) when it is damaged, so a hard stop of the MariaDB of the tests does not break `Rag`, `Embeddings` nor `Journey`.
 
 **`SemanticMatcher`.** `match(requirements, evidence, context)` uses cosine similarity when embeddings are on, or the part of the requirement's words found in the evidence when they are off. Each mode has its own thresholds. `calibrate(examples)` tries the cut points that best separate labelled examples and returns the pair and its accuracy; it does not write the config.
 
@@ -359,7 +359,7 @@ curl -OJ https://api.example.com/rag/documents/42/file -H "Authorization: Bearer
 | `test/unit/SemanticMatcher.test.ts` | `answers covers, partial or missing with the score of the best evidence`; `describe: calibrateThresholds`. |
 | `test/integration/Rag.test.ts` | `hybrid: the vectors and the keywords merged with Reciprocal Rank Fusion...`; `a new model re-indexes by the queue...`; `rag rebuild-fulltext: rebuilds the FULLTEXT index, loses no row...`; `multi-tenant: the organization A never reaches the chunks nor the vectors of B...`. |
 | `test/integration/Vector.test.ts` | `detects the vector support of the server`. |
-| `test/e2e/Rag.e2e.test.ts` | `a document is queued, a job indexes it, the same text again does nothing...`; `searches and questions keep to the documents of the user, and the answer cites its sources`; the text and the original file of a source, and 404 for another person (3.1.27). |
+| `test/e2e/Rag.e2e.test.ts` | `a document is queued, a job indexes it, the same text again does nothing...`; `searches and questions keep to the documents of the user, and the answer cites its sources`; the text and the original file of a source, and 404 for another person. |
 | `test/e2e/RagSpaces.e2e.test.ts` | Who reads, changes and downloads a source in a company and in an agency, and what stays in the audit log. |
 | `test/e2e/Embeddings.e2e.test.ts` | The warning at start, `the admin sees the model, that the texts leave the server, and the progress`, and `a hot change of the provider re-indexes by the queue`. |
 | `test/unit/LocalEmbeddingsSmoke.test.ts` | Opt-in real-model test (`TENSHI_EMBEDDINGS_REAL_TESTS=1`): same-meaning sentences in two languages end up closer than other topics. Off by default. |

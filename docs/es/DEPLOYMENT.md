@@ -15,6 +15,7 @@ Cómo poner Tenshi en producción: elegir una de dos formas de correrlo (Docker,
 - [Varios procesos: clúster nativo o pm2](#varios-procesos-clúster-nativo-o-pm2)
 - [Migraciones en producción](#migraciones-en-producción)
 - [Los comandos, el archivo de entorno y PowerShell](#los-comandos-el-archivo-de-entorno-y-powershell)
+- [Respaldos](#respaldos)
 - [`openapi.json` debe desplegarse](#openapijson-debe-desplegarse)
 - [HTTPS y un proxy inverso](#https-y-un-proxy-inverso)
 - [Dominios propios de tus clientes](#dominios-propios-de-tus-clientes)
@@ -72,10 +73,13 @@ Revisa la forma del archivo y las claves que conoce, los módulos que necesitan 
 
 ## Camino A: Docker
 
+**El camino fácil, con la web incluida.** Si usas la web de Tenshi, su Docker Compose levanta la base de datos, el backend, la web y el certificado de tu dominio con un solo comando: [la guía de la web](https://github.com/fabian7593/Tenshi-Frontend/blob/main/docs/es/deployment.md#docker-compose). Los pasos de abajo son para el backend solo.
+
 La imagen nunca guarda una configuración ni un secreto. Montas el archivo del entorno y pasas los secretos al ejecutar. Pon los archivos junto al `Dockerfile`, luego construye, revisa y ejecuta:
 
 ```bash
 docker build -t tenshi-backend .
+docker network create tenshi          # una vez: la red que comparten los contenedores
 
 # 1. revisa la configuración dentro de la imagen, con las mismas reglas que aplicará el servidor
 docker run --rm --env-file .env.production \
@@ -84,16 +88,17 @@ docker run --rm --env-file .env.production \
   tenshi-backend node build/tenshi/cli/config.js check
 
 # 2. la primera vez: crea las tablas y el primer administrador
-docker run --rm --network host --env-file .env.production \
+docker run --rm --network tenshi --env-file .env.production \
   -v "$(pwd)/tenshi-config.prod.json:/app/tenshi-config.prod.json:ro" \
   -e TENSHI_ENV=prod \
   tenshi-backend npm run setup:prod -- --yes
 
 # 3. ejecútala
 docker run -d -p 3000:3000 --name tenshi-backend-app \
-  --restart unless-stopped \
+  --restart unless-stopped --network tenshi \
   --env-file .env.production \
   -v "$(pwd)/tenshi-config.prod.json:/app/tenshi-config.prod.json:ro" \
+  -v tenshi-files:/app/storage \
   -e TENSHI_ENV=prod \
   tenshi-backend
 
@@ -103,6 +108,16 @@ curl http://localhost:3000/health
 ```json
 { "status": "ok" }
 ```
+
+**¿Qué escribo en `DB.HOST`?** Dentro de un contenedor, `localhost` es el contenedor mismo, nunca tu servidor:
+
+| Dónde está tu base de datos | `DB.HOST` |
+|---|---|
+| En otro contenedor | Su nombre, y arráncalo también con `--network tenshi` |
+| Instalada en el mismo servidor | `host.docker.internal`, y agrega `--add-host=host.docker.internal:host-gateway` a los pasos 2 y 3. La base de datos tiene que escuchar en esa dirección y aceptar al usuario desde ahí |
+| En otro servidor, o administrada | Su dirección |
+
+**Los archivos de tus usuarios** viven en el volumen `tenshi-files`, así que sobreviven a una versión nueva del contenedor. Sin esa línea se pierden cada vez que lo reemplazas. Con S3 (`FILE_STORAGE.PROVIDER`) no lo necesitas.
 
 Para otro entorno usa su archivo y su nombre (`tenshi-config.staging.json` y `-e TENSHI_ENV=staging`). `deploy-prod.sh` hace los pasos 1 y 3 por ti (mira [el script](#el-script-deploy-prodsh)).
 
@@ -124,7 +139,7 @@ Un servidor Linux que administras tú. Cada paso es un comando que puedes copiar
 1. **Node.js LTS.** Tenshi necesita Node 22.13 o más nuevo. Usa el paquete de tu distribución, NodeSource o `nvm`, y compruébalo:
 
    ```bash
-   node -v        # v22.13 o más nuevo (también se prueban v24 y v26)
+  node -v    # v22.13 o más nuevo (también se prueban v24 y v26)
    ```
 
 2. **PM2**, de forma global (no es una dependencia de Tenshi, mira [ADR 0016](adr/0016-native-cluster-pm2-optional.md)):
@@ -358,16 +373,40 @@ La alternativa es `DB.MIGRATIONS_RUN=true`: cada proceso ejecuta las migraciones
 
 ### Los comandos, el archivo de entorno y PowerShell
 
-Todos los comandos (`setup`, `migration:*`, `module:*`, `tenancy:*`, `rag:*`, `doctor`, `config check`, `test:sandbox`) leen su configuración igual que el servidor: `tenshi-config.json` (o el de `TENSHI_ENV`), luego las variables `TENSHI_*` del proceso, luego el `.env` junto al archivo. Desde la 2.1m también leen **`TENSHI_ENV_FILE`**: la ruta de un archivo `CLAVE=VALOR` (guardado fuera del repositorio) cuyas variables `TENSHI_*` se aplican antes que todo, salvo las que ya estén puestas en el proceso. Los nombres cortos `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` y `DB_NAME` del archivo que usan las pruebas valen por `TENSHI_DB_*`, así que el mismo archivo sirve para las pruebas y para los comandos que trabajan sobre una base de pruebas. Una ruta que no existe detiene el comando (nunca cae a la base del archivo de configuración). `test:sandbox` también lo lee cuando `TENSHI_SANDBOX_ENV_FILE` no está puesta.
+Todos los comandos (`setup`, `migration:*`, `module:*`, `tenancy:*`, `rag:*`, `doctor`, `config check`, `test:sandbox`) leen su configuración igual que el servidor: `tenshi-config.json` (o el de `TENSHI_ENV`), luego las variables `TENSHI_*` del proceso, luego el `.env` junto al archivo. Desde la 2.1 también leen **`TENSHI_ENV_FILE`**: la ruta de un archivo `CLAVE=VALOR` (guardado fuera del repositorio) cuyas variables `TENSHI_*` se aplican antes que todo, salvo las que ya estén puestas en el proceso. Los nombres cortos `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` y `DB_NAME` del archivo que usan las pruebas valen por `TENSHI_DB_*`, así que el mismo archivo sirve para las pruebas y para los comandos que trabajan sobre una base de pruebas. Una ruta que no existe detiene el comando (nunca cae a la base del archivo de configuración). `test:sandbox` también lo lee cuando `TENSHI_SANDBOX_ENV_FILE` no está puesta.
 
 ```powershell
 $env:TENSHI_ENV_FILE = '..\secretos\staging.env'     # PowerShell
-npm.cmd run migration:status
+npm run migration:status
 ```
 
-> **Nota de PowerShell.** Cuando `npm` es `npm.ps1`, PowerShell se come el `--` de `npm run rag:rebuild-fulltext -- --flag` y el flag le llega a npm en vez de al comando. En Windows usa **`npm.cmd run x -- --flag`**, o llama a `node` directo (`node build/tenshi/cli/rag.js rebuild-fulltext`, o `npx.cmd ts-node ... tenshi/cli/rag.ts` desde las fuentes).
+> **En PowerShell de Windows**, escribe el doble guion entre comillas, `npm run rag:rebuild-fulltext '--' --flag`, o el flag puede llegarle a npm en vez de al comando. También puedes llamar a `node` directo (`node build/tenshi/cli/rag.js rebuild-fulltext`, o `npx.cmd ts-node ... tenshi/cli/rag.ts` desde las fuentes).
 
 **`npm run doctor`** lee la base de datos y dice qué está dañado, con el comando exacto que lo repara. Hoy revisa el índice FULLTEXT del RAG (`rag_chunks`): después de un apagado brusco de MariaDB la búsqueda por palabras puede no encontrar nada aunque las filas estén ahí; `doctor` lo dice y nombra `npm run rag:rebuild-fulltext`, que funciona con el módulo `ai` apagado. El servidor también escribe ese aviso al arrancar (nunca detiene el arranque). También dice cuando hay precios por asiento a la venta con `TENANCY.SEATS` apagado (revisión `seat-prices`: quedan ocultos y nadie los puede comprar) y, en PostgreSQL y SQL Server, qué falta en la versión o en los ajustes de la base (revisión `engine`). `doctor` solo lee y sale con 1 si hay un problema, así que un CI puede usarlo.
+
+## Respaldos
+
+Copia cuatro cosas cada día, a **otro** lugar:
+
+| Qué | Dónde está |
+|---|---|
+| La base de datos | Mira los comandos de abajo |
+| Los archivos de tus usuarios | `FILE_STORAGE.LOCAL.PATH` (`storage/files`; con Docker, el volumen `tenshi-files`). Con S3, activa sus versiones |
+| Los secretos | El `.env` del servidor. Sin sus llaves de cifrado nadie puede leer los códigos 2FA ni los secretos de los webhooks de la copia |
+| Los ajustes | `tenshi-config.prod.json` |
+
+| Motor | Copiar | Restaurar, en una base de datos vacía |
+|---|---|---|
+| MariaDB | `mariadb-dump --single-transaction -u <user> -p <database> > backup.sql` | `mariadb -u <user> -p <database> < backup.sql` |
+| MySQL | `mysqldump --single-transaction -u <user> -p <database> > backup.sql` | `mysql -u <user> -p <database> < backup.sql` |
+| PostgreSQL | `pg_dump -Fc -U <user> <database> > backup.dump` | `pg_restore -U <user> -d <database> backup.dump` |
+| SQL Server | `BACKUP DATABASE [<database>] TO DISK = '<file>'` | `RESTORE DATABASE [<database>] FROM DISK = '<file>'` |
+
+En Windows PowerShell 5.1, `>` escribe el archivo con otra codificación: usa `--result-file=backup.sql` con MariaDB y MySQL, y `-f backup.dump` con PostgreSQL. Una base de datos administrada hace sus propias copias: mira cuántos días las guarda.
+
+**Pruébalo una vez.** Restáuralo en tu computadora, arranca Tenshi con él y entra. Un respaldo que nadie restauró no es un respaldo.
+
+**Si una versión nueva falla**, arranca otra vez la anterior. Las migraciones de Tenshi solo agregan tablas y columnas, así que normalmente sigue funcionando con ellas. Si no, restaura la copia que hiciste antes del cambio.
 
 ## `openapi.json` debe desplegarse
 
@@ -387,7 +426,7 @@ Tenshi habla HTTP plano. Pon **un proxy inverso o un balanceador de carga** (Ngi
 
 ## Dominios propios de tus clientes
 
-Solo si enciendes `TENANCY.CUSTOM_DOMAINS`: una empresa abre tu aplicación en `app.agency.com` ([qué es y qué necesita](modules/multi-tenant.md#39-dominio-propio-21q)). Esos nombres no los conoces de antemano, así que el certificado de cada uno se emite la primera vez que alguien lo abre («a pedido»). Lo que lo emita debe **preguntarle primero a Tenshi**: sin esa pregunta, cualquiera podría apuntar mil nombres a tu servidor y gastar el límite de certificados que te da Let's Encrypt.
+Solo si enciendes `TENANCY.CUSTOM_DOMAINS`: una empresa abre tu aplicación en `app.agency.com` ([qué es y qué necesita](modules/multi-tenant.md#39-dominio-propio)). Esos nombres no los conoces de antemano, así que el certificado de cada uno se emite la primera vez que alguien lo abre («a pedido»). Lo que lo emita debe **preguntarle primero a Tenshi**: sin esa pregunta, cualquiera podría apuntar mil nombres a tu servidor y gastar el límite de certificados que te da Let's Encrypt.
 
 **Con Caddy** (gratis). Este archivo es todo lo que hace falta. En el ejemplo el front end está en el puerto 3001 y el backend en el 3000, en la misma máquina:
 
@@ -433,9 +472,9 @@ Cómo funciona: alguien abre `https://app.agency.com`; Caddy no tiene certificad
 
 **Para comprobarlo:** `curl -I https://app.agency.com` responde tu front end, y `curl -I https://no-es-cliente.example.org` (un nombre que apunta a tu servidor y que ninguna empresa tiene) no conecta.
 
-**Con Nginx** no hay certificados a pedido: pon Caddy delante, o usa una de estas dos. **Con Cloudflare for SaaS** («custom hostnames») o **con Vercel** (los dominios de un proyecto), cada dominio se agrega con una llamada a su API. Tenshi no la hace: escucha el evento `organization.domain_verified` para agregar el dominio, y `organization.domain_failed` y `organization.updated` (el cambio `branding.custom_domain`) para quitar el anterior. Cuál elegir está en [multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q).
+**Con Nginx** no hay certificados a pedido: pon Caddy delante, o usa una de estas dos. **Con Cloudflare for SaaS** («custom hostnames») o **con Vercel** (los dominios de un proyecto), cada dominio se agrega con una llamada a su API. Tenshi no la hace: escucha el evento `organization.domain_verified` para agregar el dominio, y `organization.domain_failed` y `organization.updated` (el cambio `branding.custom_domain`) para quitar el anterior. Cuál elegir está en [multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio).
 
-El front end recibe la visita con el nombre del cliente en el encabezado `Host` (los tres lo conservan) y pregunta `GET /public/branding/by-domain?host=` para saber la marca. El backend no necesita nada en `SERVER.CORS.ALLOWED_ORIGINS` mientras el front end lo llame desde su servidor, como hace Tenshi Web. Un front end que llama a la API desde el navegador no funciona en estos dominios: la lista no los conoce, y el navegador rechaza la llamada.
+El front end recibe la visita con el nombre del cliente en el encabezado `Host` (los tres lo conservan) y pregunta `GET /public/branding/by-domain?host=` para saber la marca. El backend no necesita nada en `SERVER.CORS.ALLOWED_ORIGINS` mientras el front end lo llame desde su servidor, como hace Tenshi Frontend. Un front end que llama a la API desde el navegador no funciona en estos dominios: la lista no los conoce, y el navegador rechaza la llamada.
 
 ## Health, ready y apagado ordenado
 
@@ -476,7 +515,7 @@ Mira [Caché](modules/cache.md) para Redis y [Cola y trabajos](modules/queue-and
 ### Varias copias de la web o del backend
 
 - **Refresh tokens.** No hace falta Redis. La sesión vive en la base de datos, así que dos copias de la web (o dos máquinas) que refrescan el mismo token a la vez reciben el mismo sucesor durante `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` (10 por defecto); después, un reuso cierra la sesión. Es la misma idea del *Rotation Overlap Period* de Auth0 y del *Grace period for token rotation* de Okta ([Autenticación](modules/auth.md#varias-copias-de-la-web-o-del-backend)). Deja `JWT.REVOCATION_STORE` en `"database"`.
-- **Trabajos programados.** Cada máquina los programa; corre el primer proceso de cada una, y un candado en la base deja que solo una máquina corra un job a la vez, en todos los motores ([Cola y trabajos](modules/queue-and-jobs.md#32-dos-máquinas-una-sola-corrida-21m)).
+- **Trabajos programados.** Cada máquina los programa; corre el primer proceso de cada una, y un candado en la base deja que solo una máquina corra un job a la vez, en todos los motores ([Cola y trabajos](modules/queue-and-jobs.md#32-dos-máquinas-una-sola-corrida)).
 - **Caché y límites de peticiones.** Redis para la caché y `"database"` para los límites, como en la tabla de arriba.
 
 ## El CI de GitHub
@@ -500,7 +539,7 @@ La colección de Postman se genera desde el OpenAPI, así que sus aserciones viv
 2. construye la imagen `tenshi-backend`;
 3. ejecuta `config check` dentro de la imagen, con los mismos archivos y variables, y se detiene si falla;
 4. elimina el contenedor viejo `tenshi-backend-app`;
-5. ejecuta el nuevo en el puerto 3000 con `--restart unless-stopped`, la configuración montada en **solo lectura**, `TENSHI_ENV` definido, y `./.env.production` como `--env-file` cuando existe.
+5. ejecuta el nuevo en el puerto 3000, en la red `tenshi`, con `--restart unless-stopped`, el volumen `tenshi-files` para los archivos de tus usuarios, la configuración montada en **solo lectura**, `TENSHI_ENV` definido, y `./.env.production` como `--env-file` cuando existe.
 
 **No** ejecuta migraciones, no hace copias de seguridad ni descarga código: agrégalo a tu propio pipeline. Como elimina el contenedor viejo antes de que el nuevo esté listo, tiene una caída corta; para cero caída usa la recarga del clúster (o un orquestador). Toma el archivo como un punto de partida, no como un proceso de publicación terminado.
 

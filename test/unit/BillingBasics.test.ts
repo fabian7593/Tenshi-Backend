@@ -24,6 +24,7 @@ import { SUPPORTED_LANGUAGES } from '@TenshiJS/i18n/Languages';
 import { translationsChange } from '@TenshiJS/i18n/Translations';
 import { PLAN_TEXTS } from '@TenshiJS/builtin/billing/validations/PlanValidations';
 import { fakeRequest, fakeResponse } from '../support/http';
+import { MemoryCounters } from '../support/MemoryCounters';
 
 
 describe('the calendar (UTC)', () => {
@@ -216,25 +217,6 @@ describe('the payment state machine (one place for every transition)', () => {
         expect(storedNextAction({ ...payment, next_action: null } as any)).toEqual({ type: 'none' });
     });
 });
-
-/** A counter in memory with the same rule as QuotaRepository (never over the limit). */
-class MemoryCounters {
-    counts = new Map<string, number>();
-    async consume(userId: string, metric: string, period: string, amount: number, limit: number) {
-        const key = `${userId}|${metric}|${period}`;
-        const current = this.counts.get(key) ?? 0;
-        if (current + amount > limit) return false;
-        this.counts.set(key, current + amount);
-        return true;
-    }
-    async release(userId: string, metric: string, period: string, amount: number) {
-        const key = `${userId}|${metric}|${period}`;
-        this.counts.set(key, Math.max(0, (this.counts.get(key) ?? 0) - amount));
-    }
-    async countOf(userId: string, metric: string, period: string) {
-        return this.counts.get(`${userId}|${metric}|${period}`) ?? 0;
-    }
-}
 
 describe('quotas: the service and requireQuota', () => {
     const service = (plan: string) => {

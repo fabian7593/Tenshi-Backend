@@ -110,6 +110,25 @@ export default  class GenericService extends GenericValidation implements IGener
     }
 
     //*************************************** */
+    //   The limits of the plan (spendQuota and returnQuota: tenshi/billing/RouteQuota.ts)
+    //*************************************** */
+
+    /** The route saved [rows] rows: only they count against the limit of spendQuota. */
+    noteSavedRows(reqHandler: RequestHandler, rows: number): void {
+        if ((reqHandler.getSpentQuota?.() ?? null) === null) return;
+        const locals = reqHandler.getResponse().locals;
+        locals.routeRows = { ...locals.routeRows, saved: rows };
+    }
+
+    /** The route deleted [entity]: its place goes back to the limit of returnQuota. */
+    noteDeletedRow(reqHandler: RequestHandler, entity: any): void {
+        if ((reqHandler.getReturnedQuota?.() ?? null) === null) return;
+        const locals = reqHandler.getResponse().locals;
+        const deleted: Map<unknown, any> = locals.routeRows?.deleted ?? new Map();
+        locals.routeRows = { ...locals.routeRows, deleted: deleted.set(entity?.id, entity) };
+    }
+
+    //*************************************** */
     //   Transactions
     //*************************************** */
 
@@ -494,6 +513,7 @@ export default  class GenericService extends GenericValidation implements IGener
                 }
             }
 
+            this.noteSavedRows(reqHandler, successList.length);
             return httpExec.successAction(
                 { success: successList, errors: errorList },
                 ConstHTTPRequest.INSERT_ENTRIES_SUCCESS

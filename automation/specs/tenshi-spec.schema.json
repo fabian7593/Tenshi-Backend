@@ -13,6 +13,7 @@
         "description": { "type": "string" },
         "tenant": { "type": "boolean", "default": false, "description": "The tables belong to an organization (multi-tenant)" },
         "personal": { "type": "boolean", "default": false, "description": "Each row belongs to the person who creates it: a client only sees and changes its own" },
+        "memberAccess": { "$ref": "#/definitions/memberAccess" },
         "tables": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/table" } },
         "relations": { "type": "array", "items": { "oneOf": [{ "$ref": "#/definitions/oneToMany" }, { "$ref": "#/definitions/manyToMany" }] } },
         "endpoints": { "type": "array", "items": { "$ref": "#/definitions/endpoint" } },
@@ -23,6 +24,7 @@
     "definitions": {
         "fieldType": { "enum": ["string", "text", "int", "number", "boolean", "date", "datetime", "options", "list", "json"] },
         "role": { "enum": ["admin", "client", "owner"] },
+        "memberAccess": { "enum": ["none", "read", "edit", "full"], "description": "What the members of a company (the role Member) do with the rows of its tables: none, read (the default), edit (create and change) or full (also delete). A table without an owner accepts none (the default) or read, for every account. Not for a personal table: each person has its own rows" },
         "onDelete": { "enum": ["CASCADE", "SET NULL", "RESTRICT"] },
         "table": {
             "type": "object",
@@ -33,6 +35,8 @@
                 "description": { "type": "string" },
                 "tenant": { "type": "boolean" },
                 "personal": { "type": "boolean" },
+                "memberAccess": { "$ref": "#/definitions/memberAccess" },
+                "planLimit": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.]{0,99}$", "description": "Each new row counts against this limit of the plan, one by one or many at once. The end says the period: orders_per_month, uploads_per_day; without one it is how many can exist (brands), and deleting a row gives its place back. A plan that gives it no number has no limit" },
                 "fields": { "type": "array", "items": { "oneOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}:[a-z]+[?!]{0,2}(=[A-Za-z0-9_/]+)?$" }, { "$ref": "#/definitions/field" }] } },
                 "indexes": { "type": "array", "items": { "$ref": "#/definitions/index" } },
                 "labels": { "$ref": "#/definitions/labels" }
@@ -145,7 +149,7 @@
                 "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "default": "POST" },
                 "path": { "type": "string", "description": "After the route of the table (default: the name in snake_case)" },
                 "action": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "description": "The permission action (default: the name in UPPER_SNAKE_CASE)" },
-                "grantTo": { "description": "Without it, the ones of the CRUD of its table: admin, owner with tenant, client (only its own rows) with personal", "type": "array", "items": { "$ref": "#/definitions/role" } },
+                "grantTo": { "description": "Without it, the ones of the CRUD of its table: admin, owner with tenant, client with personal (only its own rows) and when memberAccess lets a member do it (read for a GET, edit for the others, full for a DELETE)", "type": "array", "items": { "$ref": "#/definitions/role" } },
                 "description": { "type": "string" },
                 "body": { "description": "{ \"note\": \"string?\" } (the query string for GET and DELETE)" },
                 "response": { "description": "{ \"done\": \"boolean\" }" },

@@ -53,6 +53,24 @@ const CRUD_TEXTS: Readonly<Record<Language, CrudTexts>> = Object.freeze({
     },
 });
 
+/** What a limit of the plan counts, by period; {x} is the plural noun of what it counts. */
+const LIMIT_TEXTS: Readonly<Record<Language, Record<'day' | 'week' | 'month' | 'lifetime', string>>> = Object.freeze({
+    en: {
+        day: 'How many {x} can be created each day.', week: 'How many {x} can be created each week.', month: 'How many {x} can be created each month.',
+        lifetime: 'How many {x} there can be at the same time.',
+    },
+    es: {
+        day: 'La cantidad de {x} que se pueden crear cada día.', week: 'La cantidad de {x} que se pueden crear cada semana.',
+        month: 'La cantidad de {x} que se pueden crear cada mes.', lifetime: 'La cantidad de {x} que puede haber al mismo tiempo.',
+    },
+    'pt-BR': {
+        day: 'A quantidade de {x} que se pode criar por dia.', week: 'A quantidade de {x} que se pode criar por semana.',
+        month: 'A quantidade de {x} que se pode criar por mês.', lifetime: 'A quantidade de {x} que pode existir ao mesmo tempo.',
+    },
+    'zh-CN': { day: '每天可创建的{x}数量。', week: '每周可创建的{x}数量。', month: '每月可创建的{x}数量。', lifetime: '可同时拥有的{x}数量。' },
+    ja: { day: '1日に作成できる{x}の数です。', week: '1週間に作成できる{x}の数です。', month: '1か月に作成できる{x}の数です。', lifetime: '同時に保持できる{x}の数です。' },
+});
+
 /** "markAsDone", "MARK_AS_DONE" or "order.mark_done" as words: "mark as done", "order mark done". */
 export function words(name: string): string {
     return name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[._-]+/g, ' ').trim().toLowerCase();
@@ -68,6 +86,16 @@ export function crudTexts(action: keyof CrudTexts, noun: string, labels: LabelsS
         if (label === undefined) continue;
         const [name, description] = CRUD_TEXTS[language][action];
         texts[language] = { name: name.split('{x}').join(label), description: description.split('{x}').join(label) };
+    }
+    return texts;
+}
+
+/** The name and the description of a limit of the plan that counts [noun] (English, plural), in the languages the spec gives a label. */
+export function limitTexts(period: 'day' | 'week' | 'month' | 'lifetime', noun: string, labels: LabelsSpec = {}): PermissionTextsSpec {
+    const texts: PermissionTextsSpec = {};
+    for (const language of SUPPORTED_LANGUAGES) {
+        const label = labels[language] ?? (language === 'en' ? noun : undefined);
+        if (label !== undefined) texts[language] = { name: sentence(label), description: LIMIT_TEXTS[language][period].split('{x}').join(label) };
     }
     return texts;
 }

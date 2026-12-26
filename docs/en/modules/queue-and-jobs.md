@@ -158,7 +158,7 @@ The list route is `GET /jobs?status=&type=&queue=&from=&to=&page=&size=`; it ans
 | `POST /jobs/:id/retry` | `JOB.UPDATE` | A `dead` job runs again from attempt 1. |
 | `POST /jobs/:id/cancel` | `JOB.UPDATE` | A `pending` job never runs. |
 
-**My tasks, in words (phase 4).** A job a person asked for (an import, an export, a report) can say who started it and give itself a title. Then it is a **task** of that person:
+**My tasks, in words.** A job a person asked for (an import, an export, a report) can say who started it and give itself a title. Then it is a **task** of that person:
 
 ```ts
 await jobQueue.enqueue("tenshi:csv-import", { importId: 344 }, {
@@ -235,11 +235,11 @@ Rule of thumb: **cron** says *when*; the **queue** says *do this, and do not los
 | `JOBS.ENABLED`, `JOBS.TIMEZONE` | `true`, `"UTC"` | Cron jobs on/off and their time zone. |
 
 
-### 3.1 A pace that is a setting (2.1i)
+### 3.1 A pace that is a setting
 
 The `cron` of a job (`registerJob`, `ModuleJob`) can be a **function** that answers the expression. The scheduler calls it when it schedules the job and again every time the configuration is reloaded (`config.changed`): if the expression changed it replaces the task, without a restart and without cutting a run in course; an invalid expression keeps the one in use. `cronEveryMinutes(n)` (`tenshi/jobs/JobInterval.ts`) turns "every n minutes" into an expression; only the paces that split an hour or a day evenly exist (1, 2, 3, 5, 10, 15, 20, 30 minutes; 1, 2, 3, 4, 6, 8, 12, 24 hours) and another number is rounded down. `tenshi:subscriptions` uses it with `PLANS.MAINTENANCE_INTERVAL_MINUTES` (default 60). `JOBS.ENABLED` and `JOBS.TIMEZONE` still need a restart. A job whose pace can change must work **by due date** (compare stored dates with `now`, claim the work with an `UPDATE`), never by "when did I run last".
 
-### 3.2 Two machines, one run (2.1m)
+### 3.2 Two machines, one run
 
 Every machine of a deployment schedules the cron jobs (in each one, the first process of its PM2 cluster). Without more, two machines would run the renewals of the subscriptions at the same time. `tenshi/jobs/JobLock.ts` prevents it:
 
@@ -251,7 +251,7 @@ Every machine of a deployment schedules the cron jobs (in each one, the first pr
 
 A lock is a protection, not the rule that makes a job safe: the job must still work **by due date** and claim its work with an `UPDATE` (see 3.1), because a connection that dies in the middle of a run frees its lock and another machine can start the same job. The integration test `JobLock` runs the subscriptions job on two machines (two connections to one database) over a due renewal: one charge, one new period, one `subscription.renewed` event.
 
-### 3.3 Tasks in words: who started it, and how it ended (phase 4)
+### 3.3 Tasks in words: who started it, and how it ended
 
 `jobs` has four more columns: `user_id`, `organization_id` and `title` (written by `enqueue` with `startedBy` and `title`), and `outcome`. A module says what its jobs are with `registerTaskKind(type, { kind, outcome })` (`tenshi/queue/TaskKinds.ts`): the kind (`import`, `export`, `report`) and, optionally, a function that reads what the work really gave. The queue only knows that a handler ended without throwing; an import can end well and still have failed as a whole. So when the worker completes a job it asks its outcome once and keeps `failed` in `jobs.outcome`: the filter `state=failed` finds it, and `/me/jobs` shows its reason. The outcome of an import reads the import only when it belongs to the same person and company as the job.
 
@@ -280,7 +280,7 @@ A lock is a protection, not the rule that makes a job safe: the job must still w
 - **Leaking data:** the payload shown by the admin API masks sensitive fields; error texts are short and masked; do not put passwords or tokens in a payload (ids and small facts only).
 - **Ghost jobs:** a job whose module is off is not taken, and it waits instead of failing with "no handler".
 - **Overlapping cron runs and double cron runs in a cluster.**
-- **Tasks of other people and companies (phase 4):** `/me/jobs` filters by the person and the company of the session, and the admin list is only for the platform. `test/e2e/FilesImportsTasksMulti.e2e.test.ts` proves that a company never sees the tasks of another.
+- **Tasks of other people and companies:** `/me/jobs` filters by the person and the company of the session, and the admin list is only for the platform. `test/e2e/FilesImportsTasksMulti.e2e.test.ts` proves that a company never sees the tasks of another.
 
 ## 6. Study the tests
 

@@ -37,7 +37,9 @@ Then say **"I want a SaaS for ..."**. It asks a few short questions (also whethe
 ## Quick start (3 steps)
 ```bash
 # 1. Clone
-git clone https://github.com/fabian7593/Tenshi-Backend.git my-app && cd my-app && npm ci
+git clone https://github.com/fabian7593/Tenshi-Backend.git my-app
+cd my-app
+npm ci
 
 # 2. Install the project: pick a shortcut (Basic, SaaS, SaaS with AI, or one by one),
 #    and it writes a small config, one file per environment, the database and the super admin

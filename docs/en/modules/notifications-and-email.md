@@ -216,8 +216,8 @@ The catalog (`tenshi/services/EmailServices/EmailCatalog.ts`) lists the emails. 
 | Account | `registerEmail`, `registerExistingEmail`, `recoverUserByEmail` | register, a register with an email that exists, resend of the confirmation |
 | Account | `welcomeEmail` | the account is confirmed (`EMAIL.WELCOME_EMAIL`, off by default) |
 | Account | `accountCreatedByAdminEmail` | an admin creates a user (`POST /user/add`, where the password is optional): a link to choose its own password, which lasts as long as the one of the register (`JWT.REGISTER_TOKEN.EXPIRE`) and also confirms the email |
-| Password | `forgotPasswordEmail`, `passwordChangedEmail` | forgot password; the password changed: by the person, with the link of "forgot password" or by an admin (3.1.27) |
-| Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | the three steps of `POST /me/email`; the last one also when an admin changes the email, to the address the account had (3.1.27) |
+| Password | `forgotPasswordEmail`, `passwordChangedEmail` | forgot password; the password changed: by the person, with the link of "forgot password" or by an admin |
+| Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | the three steps of `POST /me/email`; the last one also when an admin changes the email, to the address the account had |
 | Security | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA on and off |
 | Security | `accountLockedEmail` | the failed attempt that reaches `SERVER.FAIL_LOGIN_MAX_NUMBER` |
 | Security | `newDeviceLoginEmail` | a login from a device not seen before: another browser family or system, not another version (`EMAIL.NEW_DEVICE_ALERT`, off by default) |
@@ -226,7 +226,7 @@ The catalog (`tenshi/services/EmailServices/EmailCatalog.ts`) lists the emails. 
 | Privacy | `accountDeletedEmail` | `DELETE /privacy/account` (to the address the account had) |
 | Privacy | `dataExportReadyEmail` | for your code: the export of Tenshi is synchronous, a project with an asynchronous export sends it |
 | Organizations | `organizationInvitationEmail` | `POST /organization_invitation/add` and `POST /organization_invitation/:id/resend` (not with `send_email: false`: then the route only answers the link) |
-| Payments | `paymentReceiptEmail` | a payment succeeded, with its PDF (`PAYMENTS.RECEIPTS.EMAIL`; [Payments 3.2](payments.md#32-receipts-and-the-trial-setup-21k)) |
+| Payments | `paymentReceiptEmail` | a payment succeeded, with its PDF (`PAYMENTS.RECEIPTS.EMAIL`; [Payments 3.2](payments.md#32-receipts-and-the-trial-setup)) |
 | Notifications | `notificationEmail` | `sendEmailAndUserNotification` and `POST /email/send_email` (the default template) |
 | News | `newsEmail` | `POST /email/send_email_all_users`: with the one-click unsubscribe |
 
@@ -285,12 +285,12 @@ The code already existed in English, so this adds its Japanese version. When you
 - **Try one before anybody gets it:** `POST /notification/send_test { code, language }` sends you that version.
 - What people already received does not change: each row of the bell keeps the texts it was sent with.
 
-### Notifications for a front end (2.1g)
+### Notifications for a front end
 
 - **Types:** `type` must be one of `NOTIFICATIONS.TYPES` (default `GENERAL`, `SYSTEM`, `SECURITY`, `BILLING`); otherwise `400` with `data: { reason: "invalid_type", field: "type" }`.
 - **Fixed code:** an edit with another `code` answers `400` `code_immutable`; the edit body of the contract has no `code`.
-- **System notifications:** `is_system = 1` is read only. `WELCOME` keeps at least one version: deleting the last one answers `400` `system_notification`. A notice that Tenshi sends by itself is never deleted nor added: its text is edited and restored ([your own text](#the-system-notices-with-your-own-text-21r2)).
-- **What a screen asks of each version (2.1r.2):** `customized` (`null`: a template; `false`: the text of Tenshi; `true`: yours), `editable` and `variables`.
+- **System notifications:** `is_system = 1` is read only. `WELCOME` keeps at least one version: deleting the last one answers `400` `system_notification`. A notice that Tenshi sends by itself is never deleted nor added: its text is edited and restored ([your own text](#the-system-notices-with-your-own-text)).
+- **What a screen asks of each version:** `customized` (`null`: a template; `false`: the text of Tenshi; `true`: yours), `editable` and `variables`.
 - **The bell:** `GET /usernotification/mine` (only the caller's, newest first, paginated, with `notification_message`, `action_url`, `action_text`, `type` and `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` and `PUT /usernotification/read_all`. They ask only for a session, with no permission: everybody has a bell, whatever their role. Another user's id is a `404`.
 - **Send me a test:** `POST /notification/send_test { code, language? }` (permission `NOTIFICATION` update, limit `NOTIFICATIONS.TEST_RATE_LIMIT`) sends it to the caller and answers `{ code, language, channels }`.
 - **Lists for the screens:** `GET /app/capabilities` has `notifications { types, email_templates, languages }`.
@@ -312,7 +312,7 @@ static readonly apiDocs: EntityApiDocs = {
 A field without docs gets the example the schema makes up. The examples of the bodies of the operations come from these same values. Run `npm run contract` after changing them.
 
 
-### Which notices does your SaaS send? (3.1.27)
+### Which notices does your SaaS send?
 
 This is the complete list, so you forget none before you open. Read it once with one question in mind: "when this happens to my customer, do they find out?".
 
@@ -320,7 +320,7 @@ How to read the tables:
 
 - **In the app** is the bell of the front end. **Email** is an email to the person.
 - **Who pays** means the active owners and admins of the company. When the plan belongs to a person (an application without companies), it is that person.
-- **Your text**: **yes** = you rewrite it on the screen of the notifications ([below](#the-system-notices-with-your-own-text-21r2)). **In files** = you change the texts of `emailMessages.<language>.json`.
+- **Your text**: **yes** = you rewrite it on the screen of the notifications ([below](#the-system-notices-with-your-own-text)). **In files** = you change the texts of `emailMessages.<language>.json`.
 - **Setting** is the key that moves the notice or turns it off for everybody. "Always" means there is none.
 
 **Account and security.** Only by email: the person may be outside the application, or somebody else may be inside.
@@ -401,12 +401,12 @@ How to read the tables:
 | When | Who gets it | Email | In the app | Code | Setting | Your text |
 |---|---|---|---|---|---|---|
 | a scheduled task finished, waits for an approval or failed | the person who made it | only if they asked for it in that task | yes | `SCHEDULE_DONE`, `SCHEDULE_WAITING`, `SCHEDULE_FAILED` | the person, in each task | yes |
-| somebody shared a conversation of the AI with them (3.2.3) | each person added by name; nobody when it is for the whole company | yes | yes | `AI_CONVERSATION_SHARED` | the person, in their notices | yes |
+| somebody shared a conversation of the AI with them | each person added by name; nobody when it is for the whole company | yes | yes | `AI_CONVERSATION_SHARED` | the person, in their notices | yes |
 | a scheduled task was turned off after failing several times in a row | the person who made it | only if they asked for it | yes | `SCHEDULE_OFF` | `SCHEDULES.MAX_FAILURES` (3) | yes |
 
 **Emails you send yourself** are not in the tables: `newsEmail` (your news, the only kind with an unsubscribe link), `notificationEmail` (a message from your screen or your code), and two that wait for code of yours: `recoveryCodesRegeneratedEmail` and `dataExportReadyEmail`.
 
-**Can a person turn one off?** Yes, by **topic** and channel (3.2.1). `GET /me/notices` answers the topics that may reach that person, with their names in their language, and `PUT /me/notices` with `{ "topics": { "payments": { "email": false } } }` stops the emails about payments. `fixed: true` is a channel nobody can turn off: everything about money, access or the platform always stays in the bell.
+**Can a person turn one off?** Yes, by **topic** and channel. `GET /me/notices` answers the topics that may reach that person, with their names in their language, and `PUT /me/notices` with `{ "topics": { "payments": { "email": false } } }` stops the emails about payments. `fixed: true` is a channel nobody can turn off: everything about money, access or the platform always stays in the bell.
 
 | Topic | What it has | Fixed |
 |---|---|---|
@@ -438,16 +438,16 @@ Nobody can turn off the emails of **account and security**, the invitation, the 
 **How do I add my own notice?** In three steps, for example "your order was shipped":
 
 1. Publish an event in your module when it happens, and subscribe to it ([Events and the queue](../ARCHITECTURE.md#6-events-and-the-queue)).
-2. In the subscriber, build the `SystemNotice` and call `noticeUsers(userIds, notice)` ([System notices](#31-system-notices-21i)).
-3. Call `declareSystemNotice("ORDER_SHIPPED", ...)` when the module loads, so the owner can rewrite its text (the example is in [the next part](#the-system-notices-with-your-own-text-21r2)).
+2. In the subscriber, build the `SystemNotice` and call `noticeUsers(userIds, notice)` ([System notices](#31-system-notices)).
+3. Call `declareSystemNotice("ORDER_SHIPPED", ...)` when the module loads, so the owner can rewrite its text (the example is in [the next part](#the-system-notices-with-your-own-text)).
 
 Before you add it, ask the three questions of this list: does the person have to do something, or lose something if they do not know? Are they outside the application when it happens? Does another notice already say it? "Yes, yes, no" is a good notice.
 
-### 3.1 System notices (2.1i)
+### 3.1 System notices
 
-A module that has to tell people something calls `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). A `SystemNotice` has a `code`, a `type` and the texts in the five languages, built with `inEveryLanguage(language => ...)` from `tenshi/data/json/i18n/notices.<language>.json` ([Languages](i18n.md)). There is one row of `notifications` per notice and active language, created at every start (`is_system = 1`, so nobody deletes it), and the owner of the SaaS can rewrite it ([below](#the-system-notices-with-your-own-text-21r2)). Each person gets the notice in their language, only on the channels they did not turn off (`in_app`, `email`), and the email uses `notificationEmail`. `email: false` keeps one notice only in the application, and `attachments` sends files with its email (3.1.26: the [schedules](schedules.md) use both). It never throws: a notice that fails is logged and the work that caused it goes on. Every code, who gets it and the setting that moves it are in [the list above](#which-notices-does-your-saas-send-3127); the billing ones are explained in [billing 3.11](billing.md#311-complimentary-plans-and-the-billing-emails-21p2). The subscribers live in `tenshi/builtin/notification/subscribers/`.
+A module that has to tell people something calls `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). A `SystemNotice` has a `code`, a `type` and the texts in the five languages, built with `inEveryLanguage(language => ...)` from `tenshi/data/json/i18n/notices.<language>.json` ([Languages](i18n.md)). There is one row of `notifications` per notice and active language, created at every start (`is_system = 1`, so nobody deletes it), and the owner of the SaaS can rewrite it ([below](#the-system-notices-with-your-own-text)). Each person gets the notice in their language, only on the channels they did not turn off (`in_app`, `email`), and the email uses `notificationEmail`. `email: false` keeps one notice only in the application, and `attachments` sends files with its email (the [schedules](schedules.md) use both). It never throws: a notice that fails is logged and the work that caused it goes on. Every code, who gets it and the setting that moves it are in [the list above](#which-notices-does-your-saas-send); the billing ones are explained in [billing 3.11](billing.md#311-complimentary-plans-and-the-billing-emails). The subscribers live in `tenshi/builtin/notification/subscribers/`.
 
-### The system notices with your own text (2.1r.2)
+### The system notices with your own text
 
 Tenshi writes "Your Pro plan is active". You want "Welcome aboard! Pro is yours". Open the notification, change the text, save. From then on that is what people get, with their data in place. It is what Shopify does with its order notifications: a good text from the first day, yours when you want it.
 
@@ -500,13 +500,13 @@ Its variables are the ones of `NoticeText.variables` (`variables: { order }`). W
 | `test/unit/SystemNoticeTexts.test.ts` | the variables of every notice, the same in the five languages; which text goes out |
 | `test/e2e/SystemNoticeTexts.e2e.test.ts` | edited in Spanish and not in Japanese, a wrong variable, the test, the restore, and a start that never writes over your text |
 
-**The button of a system notice (2.1q).** The button of the email is also in the bell: `action_url` and `action_text` of `GET /usernotification/mine`. When the page is one of your front end, `action_url` is only its path (`/billing`, `/billing/plans`, `/credits`, `/account/companies`, `/org/brand`, `/platform/payments/{id}`), so the person stays on the domain they are in. A person can be in several companies, so the button of a notice about one of them (its plan, its payments, its credits, its domain) goes through `/open?company=<id>&to=/billing` (3.1.27): the front end changes to that company first and then opens the page. Without it, the owner of two companies would open the plan of the wrong one. The button is kept in the `payload` of each notification, in the language of the person; the one of a template (a notification you wrote) wins over it.
+**The button of a system notice.** The button of the email is also in the bell: `action_url` and `action_text` of `GET /usernotification/mine`. When the page is one of your front end, `action_url` is only its path (`/billing`, `/billing/plans`, `/credits`, `/account/companies`, `/org/brand`, `/platform/payments/{id}`), so the person stays on the domain they are in. A person can be in several companies, so the button of a notice about one of them (its plan, its payments, its credits, its domain) goes through `/open?company=<id>&to=/billing`: the front end changes to that company first and then opens the page. Without it, the owner of two companies would open the plan of the wrong one. The button is kept in the `payload` of each notification, in the language of the person; the one of a template (a notification you wrote) wins over it.
 
 The invitation routes **do send the email** now (`organizationInvitationEmail`): `POST /organization_invitation/add` and `.../:id/resend` take `send_email` (default `true`; `false` only returns the link).
 
-**The sender name of a company (2.1l.1).** With `TENANCY.ORG_BRANDING` on, the invitation email names the company with its display name, and when the company has the `white_label` level the email also comes from that name: `sendAccountEmail` and `sendTemplatedEmail` take an optional `fromName`, which goes through the same cleaning as any sender name (line breaks, quotes and angle brackets removed). The **address** never changes: it is the one of `EMAIL.EMAIL_FROM`, because sending from an address the app does not control fails SPF and DKIM. Only invitations use it; receipts, security emails and platform notices keep the platform's name. See [Multi-tenant 3.6](multi-tenant.md#36-branding-and-white-label-21l1).
+**The sender name of a company.** With `TENANCY.ORG_BRANDING` on, the invitation email names the company with its display name, and when the company has the `white_label` level the email also comes from that name: `sendAccountEmail` and `sendTemplatedEmail` take an optional `fromName`, which goes through the same cleaning as any sender name (line breaks, quotes and angle brackets removed). The **address** never changes: it is the one of `EMAIL.EMAIL_FROM`, because sending from an address the app does not control fails SPF and DKIM. Only invitations use it; receipts, security emails and platform notices keep the platform's name. See [Multi-tenant 3.6](multi-tenant.md#36-branding-and-white-label).
 
-### 3.2 The Email screen and the announcements (phase 4)
+### 3.2 The Email screen and the announcements
 
 The super admin has an **Email** screen in the web. Everything it uses needs `send_mail.create`, a permission of the platform: the owner or the admin of a company never has it, so they never see whether the email of the platform works, nor its announcements.
 

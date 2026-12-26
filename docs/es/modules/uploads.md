@@ -201,7 +201,7 @@ registerCsvImporter({
 });
 ```
 
-Sube `contacts.csv` con tus, y luego inicia la importación con la subida: su **id de fila** (`2243` arriba) o el **id que le dio tus** (el final de su dirección, `b93ce671…`; desde 3.1.17, así un cliente que solo hizo la subida no necesita `GET /uploads`). `GET /imports/importers` lista los nombres (`["contacts"]`). Después:
+Sube `contacts.csv` con tus, y luego inicia la importación con la subida: su **id de fila** (`2243` arriba) o el **id que le dio tus** (el final de su dirección, `b93ce671…`; así un cliente que solo hizo la subida no necesita `GET /uploads`). `GET /imports/importers` lista los nombres (`["contacts"]`). Después:
 
 ```bash
 curl -X POST http://localhost:3000/imports \
@@ -247,7 +247,7 @@ El trabajo es un job de la cola. Cuando termina, `GET /imports/344` (el archivo 
 
 `line` cuenta las líneas del archivo, y la línea 1 es el encabezado. Una fila mala nunca detiene a las demás.
 
-**Paso 8b. Los cuatro pasos de una pantalla de importación (fase 4).** Una pantalla importa en cuatro pasos: el archivo, las columnas, una revisión y la importación. El importador le da a cada columna un nombre que una persona lee y una línea de ayuda, un texto o uno por idioma (inglés cuando un idioma no tiene):
+**Paso 8b. Los cuatro pasos de una pantalla de importación.** Una pantalla importa en cuatro pasos: el archivo, las columnas, una revisión y la importación. El importador le da a cada columna un nombre que una persona lee y una línea de ayuda, un texto o uno por idioma (inglés cuando un idioma no tiene):
 
 ```ts
 registerCsvImporter({
@@ -332,7 +332,7 @@ sequenceDiagram
 - **Destinos («targets»):** una subida terminada ejecuta un **destino** (`registerUploadTarget("avatar", async (upload) => ... return id)`). El predeterminado es `document`, que crea una fila de `documents` que apunta al mismo archivo guardado (el id de tus `uploads/<hex>` también es `Document.file_name`: no se copia nada). El cliente elige otro con el metadato `target`.
 - **Descargas:** `tenshi/uploads/RangeResponse.ts` responde `200`, `206`, `416` y `HEAD` para almacenamiento local y S3 (`IFileStorage.stat()` y `read(key, range)`). Las URL firmadas usan un token HMAC `<document>.<expiry>` (`tenshi/uploads/SignedDownloads.ts`); con S3, una URL prefirmada.
 - **CSV:** un analizador RFC 4180 en flujo («streaming», `tenshi/imports/CsvParser.ts`), el registro de importadores y el job `tenshi:csv-import`. Las filas se guardan en lotes de `IMPORT_BATCH_SIZE`, cada lote en **una transacción**; si un lote falla se reintenta fila por fila para señalar las malas. El mismo job ejecutado dos veces no guarda nada dos veces.
-- **Almacenamiento (fase 4):** `GET /uploads/storage` (permiso `upload.storage`, de la plataforma: el super admin) suma las subidas de toda la plataforma: el espacio en uso, los archivos, las subidas en curso, los diez dueños que más usan (organizaciones, o personas en una app sin ellas), los límites de `UPLOADS` y el archivo más grande de cada plan (`tenshi/uploads/StorageOverview.ts`). Pausar, reanudar y cancelar (`POST /uploads/:id/pause|resume|cancel`) reciben el id de la fila o el id que tus le dio a la subida.
+- **Almacenamiento:** `GET /uploads/storage` (permiso `upload.storage`, de la plataforma: el super admin) suma las subidas de toda la plataforma: el espacio en uso, los archivos, las subidas en curso, los diez dueños que más usan (organizaciones, o personas en una app sin ellas), los límites de `UPLOADS` y el archivo más grande de cada plan (`tenshi/uploads/StorageOverview.ts`). Pausar, reanudar y cancelar (`POST /uploads/:id/pause|resume|cancel`) reciben el id de la fila o el id que tus le dio a la subida.
 - **Extracción:** el job `tenshi:text-extract` usa `unpdf` (PDF) y `mammoth` (DOCX). Ambos son opcionales: sin ellos la extracción termina con el error claro `LIBRARY_MISSING`.
 
 **El módulo `document`** es el CRUD clásico de los archivos en el almacenamiento: `POST /document/add` (multipart), `GET /document/get_all`, `GET /document/file`, `GET /document/signed_url`, `GET /document/signed/:token` (público, el token es la credencial), etcétera. Los archivos pequeños todavía pueden usarlo directamente; `RESUMABLE_THRESHOLD_MB` le dice al cliente cuándo pasar a tus.
@@ -349,12 +349,12 @@ sequenceDiagram
 | `UPLOADS.SIGNED_URL_MINUTES` | `15` | Duración de una URL firmada. |
 | `UPLOADS.SIGNING_SECRET` | `""` | Firma las URL (variable de entorno `TENSHI_UPLOADS_SIGNING_SECRET`); vacío = se deriva del secreto del JWT. |
 | `UPLOADS.IMPORT_BATCH_SIZE` / `IMPORT_MAX_ERRORS` | `500` / `500` | Filas por transacción / máximo de errores que se guardan en el reporte. |
-| `UPLOADS.IMPORT_PREVIEW_ROWS` | `1000` | Filas que lee la revisión de una importación antes de guardar nada (fase 4). |
+| `UPLOADS.IMPORT_PREVIEW_ROWS` | `1000` | Filas que lee la revisión de una importación antes de guardar nada. |
 | `UPLOADS.EXTRACT_MAX_MB` / `EXTRACT_MAX_CHARS` | `50` / `2000000` | Límites de la extracción de texto. |
 
 **Rutas y permisos.** `upload.create | get_all | get_by_id | update | delete` (módulo `UPLOAD`, los clientes con alcance «own» (solo lo propio), los administradores ven todo dentro de su organización). Las rutas están listadas en el comentario de `tenshi/builtin/uploads/routers/UploadRoutes.ts`. Las rutas de tus son rutas de protocolo marcadas con `noProbe()` y descritas con `describe()` para que aparezcan en OpenAPI ([OpenAPI y el generador](openapi-and-generator.md)).
 
-**El logo de una empresa (2.1l.1).** `POST /organization/branding/logo` recibe el `upload_id` de una subida terminada de la persona en la empresa activa, lee el tipo real de sus bytes (PNG, JPEG o WebP; no SVG), comprueba 512 KB y de 64 a 2048 píxeles por lado, y la **copia** a `organization-logos/<al-azar>.<ext>` en el mismo almacenamiento. Después la subida se puede borrar. Mira [Multi-tenant 3.6](multi-tenant.md#36-marca-y-marca-blanca-21l1).
+**El logo de una empresa.** `POST /organization/branding/logo` recibe el `upload_id` de una subida terminada de la persona en la empresa activa, lee el tipo real de sus bytes (PNG, JPEG o WebP; no SVG), comprueba 512 KB y de 64 a 2048 píxeles por lado, y la **copia** a `organization-logos/<al-azar>.<ext>` en el mismo almacenamiento. Después la subida se puede borrar. Mira [Multi-tenant 3.6](multi-tenant.md#36-marca-y-marca-blanca).
 
 ### El SDK de S3 y los checksums
 
@@ -382,7 +382,7 @@ El almacenamiento S3 usa el AWS SDK para JavaScript v3. Desde la versión 3.729 
 - **Archivos de otras personas:** toda petición sobre una subida revisa al dueño (y la organización), y responde 404 para no revelar que existe; los permisos del documento se aplican cuando se **pide** una URL firmada.
 - **Filtración de enlaces:** las URL firmadas duran poco y delatan cualquier alteración (HMAC); un token alterado o vencido da 403.
 - **Importaciones escritas a medias:** una transacción por lote, una fila mala nunca detiene al resto, y un job que se vuelve a ejecutar no guarda nada dos veces.
-- **Importaciones y tareas de otras empresas (fase 4):** la revisión, la importación, sus filas con errores y su tarea responden solo a la persona que la inició, en la misma organización; cualquier otra recibe 404, y el admin de una empresa nunca lista los trabajos de la plataforma (403).
+- **Importaciones y tareas de otras empresas:** la revisión, la importación, sus filas con errores y su tarea responden solo a la persona que la inició, en la misma organización; cualquier otra recibe 404, y el admin de una empresa nunca lista los trabajos de la plataforma (403).
 - **Explosiones de memoria:** el CSV se lee en flujo; la extracción lee el archivo en memoria pero solo hasta `EXTRACT_MAX_MB`; el texto se corta en `EXTRACT_MAX_CHARS` (`truncated: true`).
 - **CORS:** `Range` y los encabezados de tus están permitidos y expuestos, solo para los orígenes permitidos.
 

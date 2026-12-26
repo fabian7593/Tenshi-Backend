@@ -85,7 +85,7 @@ export const docsDemoModule = defineModule({
 });
 ```
 
-Si el módulo abre algo que solo tienen algunos planes, lo limita por plan o gasta sus propios créditos, lo dice con `planFeatures`, `planLimits` y `creditTypes`: el editor de planes los lista por su nombre ([Facturación, 3.16](../modules/billing.md#316-lo-que-puede-incluir-un-plan-por-su-nombre)).
+El límite del plan sobre las filas de una tabla lo escribe el generador ([cuántas permite un plan](#cuántas-permite-un-plan)). Si el módulo abre algo que solo tienen algunos planes, limita otra cosa o gasta sus propios créditos, lo dice con `planFeatures`, `planLimits` y `creditTypes`: el editor de planes los lista por su nombre ([Facturación, 3.16](../modules/billing.md#316-lo-que-puede-incluir-un-plan-por-su-nombre)).
 
 Enciende y apaga módulos desde la CLI. Son mensajes reales, de `automation/ModuleCatalog.ts`:
 
@@ -146,13 +146,31 @@ flowchart LR
 
 | Comando | Qué hace |
 |---|---|
-| `generate module <Name> [--personal] [--tenant] [--folder=<f>] [--fields=a:string!,b:int,c:text?]` | Una tabla: todos los archivos de arriba. `--personal` y `--tenant` dicen [de quién son las filas](#de-quién-son-las-filas). |
+| `generate module <Name> [--personal] [--tenant] [--member-access=<a>] [--plan-limit=<l>] [--folder=<f>] [--fields=a:string!,b:int,c:text?]` | Una tabla: todos los archivos de arriba. `--personal` y `--tenant` dicen [de quién son las filas](#de-quién-son-las-filas), `--member-access` [qué hace el equipo](#lo-que-puede-hacer-tu-equipo-con-una-tabla) y `--plan-limit` [cuántas permite un plan](#cuántas-permite-un-plan). |
 | `generate -- --spec <file.json>` | Varias tablas, relaciones 1-N y N-N, índices, endpoints extra, permisos. Esquema: `automation/specs/tenshi-spec.schema.json`. |
-| `generate entity <module> <Name> [--personal] [--tenant] [--belongs-to=<Table>] [--many-to-many=<Table>]` | Agrega una tabla (con su propia migración) a un módulo que ya existe. |
+| `generate entity <module> <Name> [--personal] [--tenant] [--member-access=<a>] [--plan-limit=<l>] [--belongs-to=<Table>] [--many-to-many=<Table>]` | Agrega una tabla (con su propia migración) a un módulo que ya existe. |
 | `generate endpoint <module> <Table> <name> [--method=POST]` | Agrega una ruta con un método de servicio que lanza "not written yet" (un `TODO` que tú completas). |
 | `--dry-run`, `--no-tests`, `--no-contract` | Solo muestra / no ejecuta las pruebas escritas / no ejecuta `npm run contract`. |
 
-Tipos de campo: `string, text, int, number, boolean, date, datetime, json, options, list`; `?` opcional, `!` único. El generador **nunca sobrescribe** un archivo (avisa `kept`). Al terminar ejecuta `npm run contract` y las pruebas que escribió. `generate entity` y `generate endpoint` necesitan el `module.spec.json` de un módulo creado por el generador; en un módulo hecho a mano lo dicen y no escriben nada (mensaje real: *There is no src/modules/<m>/module.spec.json ... Add the table or the route by hand*).
+El generador **nunca sobrescribe** un archivo (avisa `kept`). Al terminar ejecuta `npm run contract` y las pruebas que escribió. `generate entity` y `generate endpoint` necesitan el `module.spec.json` de un módulo creado por el generador; en un módulo hecho a mano lo dicen y no escriben nada (mensaje real: *There is no src/modules/<m>/module.spec.json ... Add the table or the route by hand*).
+
+#### Los tipos de un campo
+
+| Tipo | Qué guarda | Columna |
+|---|---|---|
+| `string` | Un texto corto, hasta 255 letras: un nombre, un teléfono, un correo | `varchar(255)` |
+| `text` | Un texto largo: una nota, una descripción | `text` |
+| `int` | Un número entero: una cantidad, minutos, **dinero en centavos** | `int` |
+| `number` | Un número con decimales: un peso, una distancia | `double` |
+| `boolean` | Sí o no | `tinyint` |
+| `date`, `datetime` | Un día; un día y una hora ([la diferencia](#fechas-y-campos-con-valores-fijos)) | `date`, `datetime` |
+| `options` | Un valor de un grupo fijo, decidido por el programa | `varchar(60)` |
+| `list` | Un valor de una lista que edita quien maneja el SaaS | `varchar(100)` |
+| `json` | Una estructura pequeña sin columnas propias | `json` |
+
+`?` hace el campo opcional y `!` lo hace [único](#valores-que-no-se-repiten).
+
+**Para dinero, ¿cuál elijo?** `int`, en la unidad más pequeña: 19.00 es `1900`. Un `double` redondea, y después de muchas sumas falta un centavo. Tenshi guarda así sus propios precios. `number` sirve para un monto que solo se muestra y nunca se suma.
 
 #### De quién son las filas
 
@@ -160,7 +178,7 @@ Tipos de campo: `string, text, int, number, boolean, date, datetime, json, optio
 |---|---|---|
 | Nada | Solo el administrador. Un cliente recibe `403` | El catálogo del SaaS, una lista de precios |
 | `--personal` | La persona que la creó, y el administrador | Un hábito, una nota, un mazo de tarjetas |
-| `--tenant` | La empresa: su dueño, y los roles de la empresa que tienen el permiso | Una factura, un paciente de una clínica |
+| `--tenant` | La empresa: su dueño, su administrador, y sus miembros como [tú digas](#lo-que-puede-hacer-tu-equipo-con-una-tabla) | Una factura, un paciente de una clínica |
 | `--personal --tenant` | La persona que la creó, dentro de su empresa. El dueño de la empresa las ve todas | Los gastos que reporta cada empleado |
 
 En un spec es `"personal": true` o `"tenant": true`, para todo el módulo o para una tabla.
@@ -169,7 +187,37 @@ En un spec es `"personal": true` o `"tenant": true`, para todo el módulo o para
 
 - A otro cliente: `--personal` si tu cliente es una persona, `--tenant` si es una empresa.
 - A otro miembro del mismo equipo: agrega `--personal` a `--tenant`.
-- A nadie, porque todos leen lo mismo: nada, y dale al cliente el permiso de leer (`grantTo` con `"client"`, solo en `GET_ALL` y `GET_BY_ID`).
+- A nadie, porque todos leen lo mismo: solo `--member-access=read`. Toda cuenta ve las filas, y solo el administrador las cambia.
+
+#### Lo que puede hacer tu equipo con una tabla
+
+Con `--tenant`, el dueño y el administrador de la empresa hacen todo. Lo que hace la gente que invitan (el rol **Miembro**) lo dices tú, con `--member-access`:
+
+| Escribes | Un miembro de la empresa | Ejemplo |
+|---|---|---|
+| Nada, o `--member-access=read` | Ve las filas y no cambia nada | La lista de precios de la tienda |
+| `--member-access=edit` | Ve, crea y edita. No borra | Los pedidos, los clientes |
+| `--member-access=full` | Todo, también borrar | Las notas del equipo |
+| `--member-access=none` | No ve la tabla | Los salarios, los costos |
+
+En un spec es `"memberAccess": "edit"`, para todo el módulo o para una tabla. Al terminar, el generador dice quién ve cada tabla, y te avisa si un miembro ve una tabla pero no la otra de donde sus formularios escogen.
+
+**¿Cuál elijo?** Piensa en un día normal: si un miembro no podría trabajar sin eso, `edit`. Si borrar por error haría daño, nunca `full`. Si no lo sabes, no escribas nada: ver es seguro, y después puedes abrir más.
+
+> **Lo puedes cambiar después.** Lo que eliges aquí se da **una sola vez**, la primera vez que la aplicación arranca con la tabla. Desde ahí manda la pantalla: entra como super admin y abre Plataforma › Roles › Miembro, marca lo que puede hacer un miembro y guarda. Se aplica al instante.
+
+**Una empresa nunca ve las filas de otra**, elijas lo que elijas. Y en una aplicación sin empresas no se da nada de esto: el generador lo escribe con `grantMembers`, que solo cuenta [con empresas](../modules/roles-and-permissions.md#3-cómo-funciona-por-dentro).
+
+#### Cuántas permite un plan
+
+`--plan-limit=orders_per_month` cuenta cada fila nueva contra el plan de quien la crea (la empresa, cuando hay empresas). En un spec es `"planLimit": "orders_per_month"`, en la tabla.
+
+| El nombre termina en | Qué cuenta | Ejemplo |
+|---|---|---|
+| `_per_day`, `_per_week`, `_per_month` | Cuántas se crean en ese tiempo. Borrar una no la devuelve | `orders_per_month` |
+| Nada de eso | Cuántas existen ahora. Borrar una devuelve su lugar | `brands`, `projects` |
+
+El generador lo pone en la ruta que crea una y en la que crea muchas a la vez, así el plan no se puede saltar. Solo cuentan las filas que se guardan, y una lista que no cabe se rechaza entera. Te quedan dos cosas: darle un número al límite en cada plan (un plan sin él **no tiene límite**), y tener encendido el módulo `billing`, porque es el que sabe el plan de cada cliente.
 
 **Qué escribe `--personal` por ti.** Una persona no puede llegar a las filas de otra ni por el id, ni con un filtro, ni por las rutas masivas, ni con el cuerpo:
 
@@ -219,9 +267,50 @@ Una fila borrada devuelve su valor: quien borra al paciente «Toby» puede crear
 
 **Cómo funciona.** La tabla lleva la columna `scope_key`, que la base de datos llena con la empresa o la persona, y con `NULL` cuando la fila está borrada. El índice único es `(scope_key, number)`. La migración lo escribe con `uniquePerOwner(...)`, y puedes usar la misma ayuda en una migración tuya.
 
-En PowerShell, `npm.ps1` se come el primer `--`; usa `npm.cmd run tenshi -- ...` o los flags después de `--` como se muestra.
+En PowerShell de Windows, escribe el doble guion entre comillas: `npm run tenshi '--' generate ...`.
 
 **Configuración.** `MODULES` (un booleano por módulo) y `UDC.TYPES` están en [CONFIGURATION.md](../CONFIGURATION.md). Los módulos generados son `enabledByDefault: true`.
+
+### Agregar una columna a una tabla que ya tienes
+
+`generate entity` agrega una **tabla** nueva. Para una **columna** nueva cambias tres archivos y un comando escribe la migración. Ejemplo: las alergias de un cliente.
+
+**1. La entidad**, `src/entity/Customer.ts`. Si la tabla puede tener filas, la columna necesita `nullable` o un valor por defecto:
+
+```ts
+@Column({ type: "varchar", length: 255, nullable: true, default: null })
+allergies: string | null;
+```
+
+**2. El DTO**, `src/modules/<module>/dtos/CustomerDTO.ts`: una línea para leerla y otra para responderla.
+
+```ts
+entity.allergies = source.allergies;     // en buildEntity
+allergies: entity.allergies,             // en entityToResponse
+```
+
+Si es obligatoria, agrégala a `src/modules/<module>/validations/CustomerValidations.ts`. Si la gente ordena o filtra por ella, agrégala al `defineListSpec` de las rutas.
+
+**3. La migración y el contrato:**
+
+```bash
+npm run migration:generate -- AddAllergiesToCustomer   # escribe la diferencia entre tus entidades y la base de datos
+npm run migration:run
+npm run contract
+```
+
+Lee la migración antes de correrla. Puede que también cambie una llave foránea por la misma con otro nombre: es el nombre que le da TypeORM, y no se pierde nada.
+
+**4. Las pantallas.** En la carpeta de la web:
+
+```bash
+npx tsx scripts/tf.ts contract sync --from=../my-app
+npx tsx scripts/tf.ts generate feature customer --spec=.tenshi-frontend/specs/customer.json
+```
+
+La lista, el formulario y el detalle reciben el campo nuevo. Lo que escribiste a mano queda como está, y también los textos: agrega el nombre del campo en `columns` y `fields` de `src/features/customer/messages/`, en cada idioma.
+
+**Nunca edites una migración que ya corrió**: las otras computadoras y tu servidor no recibirían el cambio. Escribe una nueva.
 
 ### Nombres para las personas: `labels` y `texts`
 
@@ -257,7 +346,7 @@ texts: {
 
 **¿Cuál elijo?** Da `labels` en cada idioma que encendiste: es una palabra por idioma. Escribe `texts` cuando un endpoint tiene un nombre propio («Completar tareas»), porque ningún patrón puede adivinarlo.
 
-### 3.1 Una página de una lista con sus números: `enrichPage` (2.1i)
+### 3.1 Una página de una lista con sus números: `enrichPage`
 
 Un adaptador (`IAdapterFromBody`) puede implementar `enrichPage(rows, entities)`. `GenericController.getAll` lo llama una sola vez con la página completa, después de leer las filas, y el adaptador agrega los campos extra con consultas agrupadas (`GROUP BY` sobre los ids de la página), nunca una consulta por fila. `OrganizationDTO` lo usa para agregar `members_count`, `plan_code`, `plan_name`, `subscription_status` y `credit_balance`; `PlanController` hace lo mismo con `active_subscribers` y `trial_subscribers`.
 

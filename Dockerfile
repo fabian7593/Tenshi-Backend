@@ -7,7 +7,7 @@
 #
 #   docker build -t tenshi-backend .
 #   docker run -d -p 3000:3000 \
-#     -v "$(pwd)/tenshi-config.prod.json:/app/tenshi-config.prod.json:ro" \
+#     -v "$(pwd)/tenshi-config.prod.json:/app/tenshi-config.prod.json:ro" -v tenshi-files:/app/storage \
 #     -e TENSHI_ENV=prod --env-file .env.production \
 #     tenshi-backend
 #
@@ -52,8 +52,9 @@ COPY --chown=node:node ecosystem.config.js ./ecosystem.config.js
 # The API document of npm run openapi: production serves this file, it never builds the document
 COPY --chown=node:node openapi.json ./openapi.json
 
-# Log folder of URL_FILES.SAVE_LOGS ("../../logs" from build/tenshi/utils)
-RUN mkdir -p /app/build/logs && chown node:node /app/build/logs
+# Log folder of URL_FILES.SAVE_LOGS ("../../logs" from build/tenshi/utils), and the folder of the uploads
+# (FILE_STORAGE.LOCAL.PATH, "storage/files"): mount a volume in /app/storage or they go away with the container
+RUN mkdir -p /app/build/logs /app/storage/files && chown -R node:node /app/build/logs /app/storage
 
 # Never run as root
 USER node

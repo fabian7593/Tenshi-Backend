@@ -18,7 +18,9 @@ Una **skill** es una receta que sigue un agente de IA (Claude Code, o cualquier 
 
 ## Instala el plugin
 
-Las skills vienen en un **plugin** de Claude Code, así que puedes empezar antes de tener un proyecto. En una carpeta vacía, abre Claude Code y escribe estas dos líneas:
+Las skills vienen en un **plugin** de Claude Code, así que puedes empezar antes de tener un proyecto. Tres cosas tienen que estar antes en tu computadora: **Node.js 22.13 o más nuevo**, **Git** y una **base de datos corriendo**, con un usuario para Tenshi ([cuál, y un ejemplo de cada una](DATABASES.md)).
+
+En una carpeta vacía, abre Claude Code y escribe estas dos líneas:
 
 ```text
 /plugin marketplace add fabian7593/Tenshi-Backend
@@ -40,7 +42,7 @@ Si elegiste la web, instala también su plugin:
 | Plugin | Qué trae |
 |---|---|
 | `tenshi` | Las skills de esta página: empezar, configurar, construir, comprobar |
-| `tenshi-frontend` | Las skills de la web: contrato, funciones, pantallas, revisión ([Tenshi Frontend](https://github.com/fabian7593/Tenshi-Frontend)) |
+| `tenshi-frontend` | Las skills de la web: contrato, funciones, pantallas, la landing, revisión y una comprobación en el navegador ([Tenshi Frontend](https://github.com/fabian7593/Tenshi-Frontend)) |
 
 Un proyecto descargado con Git ya trae su propia copia de las skills en `.claude/skills/`. Dentro del proyecto usa esas: son las de tu versión. El plugin es para empezar, y para una sesión abierta en la carpeta que contiene las dos partes; ahí sus skills llevan primero el nombre del plugin (`/tenshi:tenshi-new`). Para traer una versión nueva: `/plugin marketplace update tenshi`.
 
@@ -59,7 +61,7 @@ Un proyecto descargado con Git ya trae su propia copia de las skills en `.claude
 | Una función nueva: tablas, endpoints, permisos | `tenshi-feature` | `npm run tenshi generate` |
 | Prender o apagar un módulo | `tenshi-module` | `npm run tenshi module` |
 | Comprobar que todo está bien | `tenshi-verify` | nada: corre las revisiones |
-| Venir de 1.x | `tenshi-upgrade` | las migraciones |
+| Pasar tu proyecto a una versión nueva | `tenshi-upgrade` | las migraciones |
 
 No tienes que recordar los nombres. Di «quiero cobrar por persona» o «lo quiero como GoHighLevel», y el agente elige la skill.
 
@@ -134,7 +136,7 @@ npm run tenshi plans -- apply --file=plans.json --dry-run           # qué cambi
 npm run tenshi plans -- apply --file=plans.json                     # todo o nada
 ```
 
-Todo sobre los dos primeros está en [Configuración](CONFIGURATION.md#cambiar-una-clave-con-un-comando), y sobre los planes en [Cobros 3.14](modules/billing.md#314-los-planes-en-un-archivo-plans-apply-y-plans-export-21u).
+Todo sobre los dos primeros está en [Configuración](CONFIGURATION.md#cambiar-una-clave-con-un-comando), y sobre los planes en [Cobros 3.14](modules/billing.md#314-los-planes-en-un-archivo-plans-apply-y-plans-export).
 
 ## 6. Lo que nunca hacen
 

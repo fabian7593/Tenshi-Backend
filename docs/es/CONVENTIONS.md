@@ -106,7 +106,7 @@ protected answerError(reqHandler: RequestHandler, error: unknown) {
 
 Una entrada también puede nombrar un texto de `messages.json` (`{ status, key }`), pedir una línea de log en el servidor (`log: true`) o ser una función.
 
-**El texto es para desarrolladores, el código es el contrato (2.1j).** `info` y `message` van **solo en inglés** (la API ya no los traduce): un front end lee los códigos estables y escribe su propio texto en el idioma que quiera ([ADR 0022](adr/0022-english-api-with-stable-codes.md)).
+**El texto es para desarrolladores, el código es el contrato.** `info` y `message` van **solo en inglés** (la API ya no los traduce): un front end lee los códigos estables y escribe su propio texto en el idioma que quiera ([ADR 0022](adr/0022-english-api-with-stable-codes.md)).
 
 - `data.reason`: el código de la regla que dijo que no (`last_owner`, `seats_limit`, `organization_limit`...). Todo rechazo que una pantalla deba distinguir lo trae.
 - `data.errors`: un `{ field, code, params? }` por campo incorrecto. `field` es el nombre del contrato (el que mandó el cliente); `code` es uno de `required`, `invalid`, `too_long`, `too_short`, `not_found`, `out_of_range`, `format`, `duplicate`; `params` lleva los números (`{ max: 150 }`). Un solo helper los arma (`tenshi/errors/FieldErrors.ts`: `fieldError`, `requiredFields`, `invalidFactory`) y `RuleError.withFields(...)` los lleva hasta `answerRuleError`.

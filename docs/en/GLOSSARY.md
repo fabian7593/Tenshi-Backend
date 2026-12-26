@@ -3,7 +3,24 @@
 > The words used in every guide, one line each. Links point to the guide where you can see the term working.
 
 ## Contents
+[The words of the product](#the-words-of-the-product)
+
 [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [I](#i) · [J](#j) · [L](#l) · [M](#m) · [O](#o) · [P](#p) · [R](#r) · [S](#s) · [T](#t) · [U](#u)
+
+## The words of the product
+
+The words you see on the screens and in every guide. The rest of the page has the words of the code.
+
+- **Super admin.** You: who runs the SaaS and collects.
+- **Company** (in the code, *organization*). Your customer: it has a plan, data and a team.
+- **Owner.** The person who created the company, or received it from the previous owner. Chooses the plan.
+- **Client workspace.** The space an agency gives to each of its clients.
+- **Shape.** Who signs in and who pays: `personal`, `team`, `team-solo` or `agency` ([Product shapes](PRODUCT-SHAPES.md)).
+- **Plan, limit, feature.** What you sell, how much it allows, and what it opens.
+- **Preset.** A shortcut of the installer that turns on several modules at once.
+- **Skill, plugin.** The instructions Claude Code follows for one task, and the package that brings them ([The skills](SKILLS.md)).
+- **Contract.** The list of what the backend offers (`openapi.json`). The web is generated from it.
+- **Webhook.** A message your SaaS sends to another system when something happens.
 
 ## A
 
@@ -33,7 +50,7 @@ A pattern that builds a complex object step by step. `RequestHandlerBuilder` bui
 The saved result of one step of an agent run. On resume, finished steps are not repeated. See [AI and agents](modules/ai-and-agents.md).
 
 ### Circuit breaker
-A pattern that stops calling a service that keeps failing. Planned for 2.1. See [PATTERNS](PATTERNS.md).
+A pattern that stops calling a service that keeps failing. Tenshi does not have it: it uses retries, a second provider and the payment state `unknown`. See [PATTERNS](PATTERNS.md).
 
 ### Credit
 The unit users spend on AI calls. Credits live in a wallet with an append-only ledger. See [AI credits](modules/credits.md).
@@ -141,7 +158,7 @@ Reciprocal Rank Fusion: a way to merge two ranked lists (keyword and vector sear
 A mark inside a transaction you can roll back to without losing the whole transaction. Nested `withTransaction` calls use them. See [Transactions and concurrency](core/transactions-and-concurrency.md).
 
 ### Seat
-The place of one person who can enter a company: 5 seats, 5 people. Active members and pending invitations use one each. A price can be per seat. See [Billing](modules/billing.md#312-per-seat-billing-21r).
+The place of one person who can enter a company: 5 seats, 5 people. Active members and pending invitations use one each. A price can be per seat. See [Billing](modules/billing.md#312-per-seat-billing).
 
 ### Single-flight
 When many callers ask for the same missing value at once, only one computes it and the others wait for that result. See [Cache](modules/cache.md).

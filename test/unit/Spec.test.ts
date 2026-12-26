@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { RESERVED_ENDPOINT_NAMES, planFeature } from '../../automation/ModuleGenerator';
+import { RESERVED_ENDPOINT_NAMES, memberAccessOf, planFeature } from '../../automation/ModuleGenerator';
 import { SPEC_KEYS, SpecError, parseSpec, readSpecFile } from '../../automation/Spec';
 import GenericController from '../../tenshi/generics/Controller/GenericController';
 import ActionController from '../../tenshi/generics/Controller/ActionController';
@@ -131,7 +131,7 @@ describe('parseSpec: the mistakes are reported together, with the key that has e
         }));
         expect(problems).toEqual(expect.arrayContaining([
             expect.stringContaining('tables[0].name: must be the class of the entity in PascalCase'),
-            'tables[1].extra: is not a key of this object (use name, description, tenant, personal, fields, indexes, labels)',
+            'tables[1].extra: is not a key of this object (use name, description, tenant, personal, memberAccess, planLimit, fields, indexes, labels)',
             expect.stringContaining('tables[1].fields[0].name: must be lowercase letters'),
             expect.stringContaining('tables[1].fields[1].type: must be one of string, text, int, number, boolean, date, datetime, options, list, json'),
             expect.stringContaining('tables[1].fields[2].type: is missing'),
@@ -171,6 +171,36 @@ describe('parseSpec: the mistakes are reported together, with the key that has e
         expect(review({})).toEqual([['admin']]);
         expect(review({ personal: true }, { grantTo: ['admin'] })).toEqual([['admin']]);
         expect(problemsOf(minimal({ tables, personal: 'yes' }))).toEqual(['personal: must be true or false']);
+        // A member who may do it with the rows of the table may do it here too: a GET to who reads, a POST to who edits
+        expect(review({ tenant: true })).toEqual([['admin', 'owner']]);
+        expect(review({ tenant: true }, { method: 'GET' })).toEqual([['admin', 'owner', 'client']]);
+        expect(review({ tenant: true, memberAccess: 'edit' })).toEqual([['admin', 'owner', 'client']]);
+        expect(review({ tenant: true, memberAccess: 'edit' }, { method: 'DELETE' })).toEqual([['admin', 'owner']]);
+        expect(review({ tenant: true, memberAccess: 'none' }, { method: 'GET' })).toEqual([['admin', 'owner']]);
+    });
+
+    it('memberAccess: the one of the module goes to its tables, a table says its own, and the ones that cannot have it keep their default', () => {
+        const access = (extra: object, tables: object[]) => parseSpec(minimal({ ...extra, tables: tables.map((table, index) => ({ name: `T${index}`, fields: ['a:int'], ...table })) }))
+            .tables.map(table => [table.memberAccess, memberAccessOf(table)]);
+        expect(access({ tenant: true }, [{}])).toEqual([[undefined, 'read']]);
+        expect(access({ tenant: true, memberAccess: 'edit' }, [{}, { memberAccess: 'none' }, { personal: true }, { tenant: false }]))
+            .toEqual([['edit', 'edit'], ['none', 'none'], [undefined, 'none'], [undefined, 'none']]);
+        expect(access({}, [{}, { memberAccess: 'read' }])).toEqual([[undefined, 'none'], ['read', 'read']]);
+        const wrong = (extra: object, table: object = {}) => problemsOf(minimal({ ...extra, tables: [{ name: 'A', fields: ['a:int'], ...table }] }));
+        expect(wrong({ tenant: true }, { memberAccess: 'all' })).toEqual(['tables[0].memberAccess: must be one of none, read, edit, full (it is "all")']);
+        expect(wrong({}, { memberAccess: 'full' })).toEqual([expect.stringContaining('tables[0].memberAccess: "full" would let every account change the rows of everybody')]);
+        expect(wrong({}, { personal: true, memberAccess: 'read' })).toEqual([expect.stringContaining('tables[0].memberAccess: is not for a personal table')]);
+        expect(wrong({ memberAccess: 'write' })[0]).toContain('memberAccess: must be one of none, read, edit, full');
+        expect(wrong({ memberAccess: 'edit' })).toEqual([expect.stringContaining('memberAccess: "edit" is for no table of the spec')]);
+        expect(wrong({ personal: true, memberAccess: 'read' })).toEqual([expect.stringContaining('memberAccess: "read" is for no table of the spec')]);
+    });
+
+    it('planLimit: the name of the limit, with what is wrong in it', () => {
+        const table = (planLimit: unknown) => minimal({ tables: [{ name: 'A', fields: ['a:int'], planLimit }] });
+        expect(parseSpec(table('orders_per_month')).tables[0].planLimit).toBe('orders_per_month');
+        expect(parseSpec(minimal()).tables[0]).not.toHaveProperty('planLimit');
+        for (const bad of [5, 'orders per month', '', '1st']) expect(problemsOf(table(bad))).toEqual([expect.stringContaining('tables[0].planLimit: must be a name like orders_per_month')]);
+        expect(problemsOf(table('client_workspaces'))).toEqual(['tables[0].planLimit: "client_workspaces" is a limit Tenshi counts itself: use another name']);
     });
 
     it('refuses relations that cannot work', () => {

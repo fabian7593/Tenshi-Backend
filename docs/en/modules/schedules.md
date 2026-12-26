@@ -16,7 +16,7 @@
 
 ## 1. What it is and what it is for
 
-"Every day at 6 p.m., sum up what is pending." "On Mondays, send me the report of the team." A person already has the task and the report; the module `schedules` (3.1.26) opens them at the hour they say.
+"Every day at 6 p.m., sum up what is pending." "On Mondays, send me the report of the team." A person already has the task and the report; the module `schedules` opens them at the hour they say.
 
 It does **the same thing the person would do by pressing the card at that moment**, and nothing else:
 

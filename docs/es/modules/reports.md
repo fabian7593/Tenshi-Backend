@@ -17,7 +17,7 @@
 
 ## 1. Qué es y para qué sirve
 
-«¿Cuántas personas entraron este mes?» «¿Quién gasta los créditos de la IA?» Todo SaaS recibe estas preguntas, y casi todos las contestan con una pantalla nueva cada vez. El módulo `reports` (3.1.25) las contesta con un solo motor y tres puertas:
+«¿Cuántas personas entraron este mes?» «¿Quién gasta los créditos de la IA?» Todo SaaS recibe estas preguntas, y casi todos las contestan con una pantalla nueva cada vez. El módulo `reports` las contesta con un solo motor y tres puertas:
 
 - **A mano.** La persona elige qué contar, por qué cosa y desde cuándo. No hace falta la IA.
 - **En palabras.** Escribe la pregunta y la IA la convierte en esas mismas elecciones (`POST /reports/draft`).

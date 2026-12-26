@@ -56,7 +56,8 @@ file, `plans.json`. The guide is section 4 of `docs/en/SAAS-MODELS.md`; a comple
    `PLANS.GRACE_DAYS` (days a failed payment keeps the plan), `PLANS.TIMEZONE`, `PLANS.TRIAL_PER_OWNER_ACCOUNT`.
 7. **Finish:** the plans are live without a restart; run the skill `tenshi-verify`. Say what is left:
    - nobody can pay until a provider is on: skill `tenshi-payments-setup`;
-   - the code charges the limit (`requireQuota`), asks for the feature (`requireFeature`) or charges the action
-     (`spendCredits`): skill `tenshi-feature`;
+   - the code charges the limit (the rows of a table: `planLimit` in the spec of the generator; a call: `requireQuota`), asks for the
+     feature (`requireFeature`) or charges the action (`spendCredits`): skill `tenshi-feature`. A limit nobody charges stops nobody, and
+     a limit that is not in a plan is no limit in that plan;
    - the pricing page of the web reads the plans by itself; its texts are changed with the skills of the web project.
    - another environment takes the same file: run the same command against its database.

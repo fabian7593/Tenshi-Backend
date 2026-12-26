@@ -18,7 +18,9 @@ A **skill** is a recipe that an AI agent follows (Claude Code, or any tool that 
 
 ## Install the plugin
 
-The skills come in a **plugin** of Claude Code, so you can start before you have a project. In an empty folder, open Claude Code and write these two lines:
+The skills come in a **plugin** of Claude Code, so you can start before you have a project. Three things have to be in your computer first: **Node.js 22.13 or newer**, **Git**, and a **database running**, with a user for Tenshi ([which one, and an example of each](DATABASES.md)).
+
+In an empty folder, open Claude Code and write these two lines:
 
 ```text
 /plugin marketplace add fabian7593/Tenshi-Backend
@@ -40,7 +42,7 @@ If you chose the web, install its plugin too:
 | Plugin | What it brings |
 |---|---|
 | `tenshi` | The skills of this page: start, configure, build, verify |
-| `tenshi-frontend` | The skills of the web: contract, features, screens, review ([Tenshi Frontend](https://github.com/fabian7593/Tenshi-Frontend)) |
+| `tenshi-frontend` | The skills of the web: contract, features, screens, the landing page, review, and a check in the browser ([Tenshi Frontend](https://github.com/fabian7593/Tenshi-Frontend)) |
 
 A project downloaded with Git already has its own copy of the skills in `.claude/skills/`. Inside the project use those: they are the ones of your version. The plugin is for starting, and for a session opened in the folder that holds both parts; there its skills have the name of the plugin first (`/tenshi:tenshi-new`). To bring a new version: `/plugin marketplace update tenshi`.
 
@@ -59,7 +61,7 @@ A project downloaded with Git already has its own copy of the skills in `.claude
 | A new function: tables, endpoints, permissions | `tenshi-feature` | `npm run tenshi generate` |
 | Turn a module on or off | `tenshi-module` | `npm run tenshi module` |
 | Check that everything is right | `tenshi-verify` | nothing: it runs the checks |
-| Come from 1.x | `tenshi-upgrade` | the migrations |
+| Move your project to a new version | `tenshi-upgrade` | the migrations |
 
 You do not have to remember the names. Say "I want to charge per person" or "I want it like GoHighLevel", and the agent picks the skill.
 
@@ -134,7 +136,7 @@ npm run tenshi plans -- apply --file=plans.json --dry-run           # what would
 npm run tenshi plans -- apply --file=plans.json                     # all or nothing
 ```
 
-Everything about the first two is in [Configuration](CONFIGURATION.md#change-a-key-with-a-command), and about the plans in [Billing 3.14](modules/billing.md#314-the-plans-in-a-file-plans-apply-and-plans-export-21u).
+Everything about the first two is in [Configuration](CONFIGURATION.md#change-a-key-with-a-command), and about the plans in [Billing 3.14](modules/billing.md#314-the-plans-in-a-file-plans-apply-and-plans-export).
 
 ## 6. What they never do
 

@@ -330,7 +330,7 @@ Quien desarrolla hace que un evento de su propia aplicación salga como «webhoo
 2. **Publicarlo** en el bus de eventos con `organizationId` (con empresas) y `userId`, para que llegue a los destinos correctos: `eventBus.publish("reservation.created", { reservationId, people, userId, organizationId, context })`.
 3. **Listarlo** en `WEBHOOKS.EVENTS` de `tenshi-config.json`. Un idioma sin textos lee los de inglés; un evento que nadie describió va al grupo «Otros» con su nombre como título.
 
-El skill `tenshi-module` pregunta qué eventos de un módulo nuevo salen como «webhooks».
+La skill `tenshi-module` pregunta qué eventos de un módulo nuevo salen como «webhooks».
 
 ## 4. Por qué se hizo así
 

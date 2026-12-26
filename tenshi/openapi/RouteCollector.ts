@@ -43,6 +43,8 @@ export interface DocumentedRoute {
     credits: number | null;
     /** 2.1p.2: the action whose price in credits the route charges (spendCredits of the builder, or describe({ creditAction })), or null */
     creditAction: string | null;
+    /** The limit of the plan the rows of the route count against (spendQuota of the builder), or null */
+    planLimit: string | null;
     /** The sort, search and filters the list allows (setListQuery, or describe({ list })), or null */
     listSpec: ListSpec | null;
     transactional: boolean;
@@ -154,6 +156,7 @@ export async function documentRoute(route: RegisteredRoute): Promise<DocumentedR
         responseFields: adapter.responseFields,
         credits: built ? built.getRequiredCredits() : null,
         creditAction: (built ? built.getCreditAction() : null) ?? route.description?.creditAction ?? null,
+        planLimit: built ? built.getSpentQuota() : null,
         listSpec: (built ? built.getListSpec() : null) ?? route.description?.list ?? null,
         transactional: built ? built.getTransactional() !== null : false,
         probed: built !== null,

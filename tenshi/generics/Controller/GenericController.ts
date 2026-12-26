@@ -135,6 +135,7 @@ export default  class GenericController extends GenericValidation implements IGe
                 const createdEntity = await this.getRepository().add(body);
                 // Tell the subscribers (the audit writes a row)
                 await this.service.notifyCreated?.(reqHandler, createdEntity);
+                this.service.noteSavedRows?.(reqHandler, 1);
 
                 // Return the success response
                 return httpExec.successAction(
@@ -207,6 +208,7 @@ export default  class GenericController extends GenericValidation implements IGe
                 if (deletedEntity === null || deletedEntity === undefined) {
                     return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
                 }
+                this.service.noteDeletedRow?.(reqHandler, deletedEntity);
                 await this.service.notifyDeleted?.(reqHandler, deletedEntity, reqHandler.getLogicalDelete());
 
                 // Return the success response
@@ -408,6 +410,7 @@ export default  class GenericController extends GenericValidation implements IGe
             if (deleted === null || deleted === undefined) {
                 throw new ClientVisibleError(ConstMessagesJson.DONT_EXISTS);
             }
+            this.service.noteDeletedRow?.(reqHandler, deleted);
             await this.service.notifyDeleted?.(reqHandler, deleted, reqHandler.getLogicalDelete());
             return deleted;
           }

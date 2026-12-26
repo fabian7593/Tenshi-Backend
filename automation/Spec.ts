@@ -1,8 +1,8 @@
 import fs from 'fs';
 import {
     CRUD_ACTIONS, EndpointSpec, FIELD_TYPES, FeatureSpec, FieldSpec, FieldType, HTTP_METHODS, HttpMethod, IndexSpec, ModuleSpec,
-    LIST_TYPE, ListSpec, NamesSpec, ON_DELETE_ACTIONS, OnDelete, PermissionSpec, RESERVED_ENDPOINT_NAMES, RESERVED_FIELDS, BridgeSpec, fieldDetail,
-    foreignKeyName, indexName, listProblem, listsOf, optionsProblem, parseFields, pascalOf, plural, snakeOf, tableOf, uniqueProblem,
+    LIST_TYPE, ListSpec, MEMBER_ACCESS, MemberAccess, NamesSpec, ON_DELETE_ACTIONS, OnDelete, PermissionSpec, RESERVED_ENDPOINT_NAMES, RESERVED_FIELDS, BridgeSpec, fieldDetail,
+    foreignKeyName, indexName, listProblem, listsOf, memberAccessOf, memberAccessProblem, optionsProblem, parseFields, pascalOf, planLimitProblem, plural, snakeOf, tableOf, uniqueProblem,
 } from './ModuleGenerator';
 import { LabelsSpec, PermissionTextsSpec } from './PermissionTexts';
 import { SUPPORTED_LANGUAGES } from '../tenshi/i18n/Languages';
@@ -17,13 +17,17 @@ import { SUPPORTED_LANGUAGES } from '../tenshi/i18n/Languages';
       "description": "A list of tasks",
       "tenant": false,                            the tables belong to an organization (multi-tenant); a table can say it too
       "personal": false,                          each row belongs to the person who creates it: a client only reaches its own; a table can say it too
+      "memberAccess": "read",                     what the members of a company do with the rows of its tables: none, read (the default), edit or full;
+                                                  a table can say its own. A table without an owner accepts none (the default) or read, for every account
       "tables": [
         { "name": "TaskList", "fields": [ { "name": "title", "type": "string", "required": true, "unique": false, "index": false },
                                           "notes:text?",
                                           { "name": "status", "type": "options", "options": ["pending", "paid"] },     fixed values, part of the code
                                           { "name": "kind", "type": "list", "list": "TASK_KIND" } ],                   a list the platform edits on a screen
           "indexes": [ { "fields": ["title"], "unique": true } ],
-          "labels": { "en": "task lists", "es": "listas de tareas" } }          optional: its plural noun by language, for the names of its permissions
+          "labels": { "en": "task lists", "es": "listas de tareas" },           optional: its plural noun by language, for the names of its permissions
+          "memberAccess": "edit",                                               optional: see above
+          "planLimit": "task_lists_per_month" }                                 optional: each new row counts against this limit of the plan ("task_lists" = the ones that exist)
       ],
       "relations": [
         { "type": "one-to-many", "parent": "TaskList", "child": "Task", "field": "list_id", "required": true, "onDelete": "CASCADE" },
@@ -54,8 +58,8 @@ export class SpecError extends Error {
 
 /** The keys each object of the spec accepts (the JSON Schema file lists the same ones). */
 export const SPEC_KEYS = {
-    spec: ['$schema', 'module', 'name', 'description', 'tenant', 'personal', 'tables', 'relations', 'endpoints', 'permissions', 'auditedActions', 'lists'],
-    table: ['name', 'description', 'tenant', 'personal', 'fields', 'indexes', 'labels'],
+    spec: ['$schema', 'module', 'name', 'description', 'tenant', 'personal', 'memberAccess', 'tables', 'relations', 'endpoints', 'permissions', 'auditedActions', 'lists'],
+    table: ['name', 'description', 'tenant', 'personal', 'memberAccess', 'planLimit', 'fields', 'indexes', 'labels'],
     field: ['name', 'type', 'required', 'unique', 'index', 'options', 'list'],
     list: ['type', 'names', 'items'],
     index: ['fields', 'unique'],
@@ -277,12 +281,19 @@ function readTexts(reader: Reader, value: unknown, where: string): PermissionTex
 
 const hasKeys = (value: object): boolean => Object.keys(value).length > 0;
 
-function readTable(reader: Reader, value: unknown, where: string, moduleTenant: boolean, modulePersonal: boolean, folder: string): ModuleSpec | null {
+function readTable(reader: Reader, value: unknown, where: string, moduleTenant: boolean, modulePersonal: boolean, moduleAccess: MemberAccess | undefined, folder: string): ModuleSpec | null {
     const object = reader.object(value, where, SPEC_KEYS.table);
     if (object === null) return null;
     const name = reader.text(object.name, `${where}.name`, ENTITY_NAME, 'the class of the entity in PascalCase (Task, ProductCategory)');
     const tenant = reader.bool(object.tenant, `${where}.tenant`, moduleTenant);
     const personal = reader.bool(object.personal, `${where}.personal`, modulePersonal);
+    const accessProblem = memberAccessProblem(object.memberAccess, { tenant, personal });
+    if (accessProblem !== null) reader.problem(`${where}.memberAccess`, accessProblem);
+    // The one of the module goes to the tables that can have it: a personal table, or a shared one with "edit", keeps its own default
+    const memberAccess = accessProblem !== null ? undefined
+        : (object.memberAccess as MemberAccess | undefined) ?? (memberAccessProblem(moduleAccess, { tenant, personal }) === null ? moduleAccess : undefined);
+    const limitProblem = planLimitProblem(object.planLimit);
+    if (limitProblem !== null) reader.problem(`${where}.planLimit`, limitProblem);
     const fieldItems = reader.array(object.fields, `${where}.fields`, true) ?? [];
     const fields: FieldSpec[] = [];
     fieldItems.forEach((item, index) => {
@@ -294,7 +305,11 @@ function readTable(reader: Reader, value: unknown, where: string, moduleTenant: 
     const indexItems = reader.array(object.indexes, `${where}.indexes`, false) ?? [];
     const indexes = indexItems.map((item, index) => readIndex(reader, item, `${where}.indexes[${index}]`)).filter((item): item is IndexSpec => item !== null);
     const labels = readLabels(reader, object.labels, `${where}.labels`);
-    return name === null ? null : { name, folder, tenant, ...(personal ? { personal: true } : {}), fields, ...(indexes.length > 0 ? { indexes } : {}), ...(hasKeys(labels) ? { labels } : {}) };
+    if (name === null) return null;
+    return {
+        name, folder, tenant, ...(personal ? { personal: true } : {}), fields, ...(indexes.length > 0 ? { indexes } : {}), ...(hasKeys(labels) ? { labels } : {}),
+        ...(memberAccess !== undefined ? { memberAccess } : {}), ...(limitProblem === null && typeof object.planLimit === 'string' ? { planLimit: object.planLimit } : {}),
+    };
 }
 
 function readEndpoint(reader: Reader, value: unknown, where: string, tables: ModuleSpec[]): { table: ModuleSpec; endpoint: EndpointSpec } | null {
@@ -313,8 +328,10 @@ function readEndpoint(reader: Reader, value: unknown, where: string, tables: Mod
     const description = typeof object.description === 'string' ? object.description : '';
     if (object.description !== undefined && typeof object.description !== 'string') reader.problem(`${where}.description`, 'must be a text');
     // Like the CRUD of its table: who reaches the rows reaches what is done with them
+    const needed: MemberAccess = method === 'GET' ? 'read' : method === 'DELETE' ? 'full' : 'edit';
+    const byMembers = table !== undefined && (table.personal === true || MEMBER_ACCESS.indexOf(memberAccessOf(table)) >= MEMBER_ACCESS.indexOf(needed));
     const grantTo = reader.roles(object.grantTo, `${where}.grantTo`,
-        [...(table?.tenant ? ['admin', 'owner'] as const : ['admin'] as const), ...(table?.personal ? ['client'] as const : [])]);
+        [...(table?.tenant ? ['admin', 'owner'] as const : ['admin'] as const), ...(byMembers ? ['client'] as const : [])]);
     const audited = reader.bool(object.audited, `${where}.audited`, false);
     const body = readLooseFields(reader, object.body, `${where}.body`);
     const response = readLooseFields(reader, object.response, `${where}.response`);
@@ -516,10 +533,14 @@ export function parseSpec(input: unknown): FeatureSpec {
     if (root.description !== undefined && typeof root.description !== 'string') reader.problem('description', 'must be a text');
     const tenant = reader.bool(root.tenant, 'tenant', false);
     const personal = reader.bool(root.personal, 'personal', false);
+    const moduleAccess = root.memberAccess === undefined ? undefined : reader.oneOf<MemberAccess>(root.memberAccess, 'memberAccess', MEMBER_ACCESS, 'none');
 
     const tableItems = reader.array(root.tables, 'tables', true) ?? [];
     if (Array.isArray(root.tables) && tableItems.length === 0) reader.problem('tables', 'needs at least one table');
-    const tables = tableItems.map((item, index) => readTable(reader, item, `tables[${index}]`, tenant, personal, folder)).filter((item): item is ModuleSpec => item !== null);
+    const tables = tableItems.map((item, index) => readTable(reader, item, `tables[${index}]`, tenant, personal, moduleAccess, folder)).filter((item): item is ModuleSpec => item !== null);
+    if (moduleAccess !== undefined && tables.length > 0 && !tables.some(table => table.memberAccess !== undefined)) {
+        reader.problem('memberAccess', `"${moduleAccess}" is for no table of the spec: ${memberAccessProblem(moduleAccess, { tenant: tables[0].tenant, personal: tables[0].personal === true }) ?? 'take it away'}`);
+    }
     const bridges = applyRelations(reader, root.relations, tables);
 
     tables.forEach(table => {

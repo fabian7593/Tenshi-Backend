@@ -243,14 +243,20 @@ When that person wants help, they move up to the team plan: the data is already 
 
 **How it works in Tenshi.** It is the Team model plus a table of yours and a limit in the plan. Nothing of the agency is needed.
 
-1. Create the table. `--tenant` makes it belong to the active company:
+1. Create the table. `--tenant` makes it belong to the active company, and `--plan-limit` counts each brand against the plan:
 
    ```bash
-   npm run tenshi -- generate module Brand --tenant '--fields=name:string!'
+   npm run tenshi -- generate module Brand --tenant --plan-limit=brands '--fields=name:string!'
    ```
 
-2. Put the limit in the plan. The name is yours: `{ "limits": { "members": 10, "brands": 5 } }`.
-3. Check it in the route that creates a brand with `requireQuota("brands", 1)`, and give it back with `getQuotaService().releaseQuota(userId, "brands")` when a brand is deleted (or when the creation fails). A limit that does not end in `_per_day`, `_per_week` or `_per_month` never starts again from zero, which is what a number of brands needs. With 5 in the plan, the sixth brand is refused with `quota_exceeded` (`402` when a better plan exists, `429` when none allows more), and `GET /me/usage` gives the numbers for "4 of 5".
+   In a spec it is `"planLimit": "brands"` in the table. There is nothing to write by hand: the generator puts the limit in the two routes that create brands (one by one, and many at once), gives the place back when a brand is deleted, and adds `brands` to the limits a plan can have.
+
+2. Give the limit a number in each plan, in Platform › Plans or in the file of your plans: `{ "limits": { "members": 10, "brands": 5 } }`. **A plan without that number has no limit.**
+3. If you want another name on the price page, change it in `planLimits` of `BrandModule.ts`: the generator writes "Brands" in each language you gave it.
+
+**What counts.** Only the brands that are saved. A brand refused for a missing field spends nothing, and in a list of five where one is wrong, four count. A list that does not fit is refused whole, so nobody ends with half of it.
+
+**How it behaves.** A limit that does not end in `_per_day`, `_per_week` or `_per_month` never starts again from zero, which is what a number of brands needs. With 5 in the plan, the sixth brand is refused with `quota_exceeded` (`402` when a better plan exists, `429` when none allows more), and `GET /me/usage` gives the numbers for "4 of 5".
 
 **What Tenshi does not do for you here.** It does not know what a brand is. When the plan goes down, the brands that no longer fit stay as they are (only new ones are refused): pausing the extra ones is a rule of your app. With client workspaces, Tenshi does that part.
 
@@ -353,14 +359,14 @@ A person with three companies pays three plans: one for each company, as in Slac
 | What costs you money is the use (files, AI, messages) | **By tiers**, with quotas or credits |
 | You do not know yet | **By tiers**. Add the per seat plan when they ask for "one more person" |
 
-Per seat only exists in `multi` with `SEATS` on, and the sample plans do not use it: you create the price with `per_seat: true` ([Billing 3.12](modules/billing.md#312-per-seat-billing-21r)). **Standard?** Both. GitHub, Slack, Notion and Google Workspace charge per seat.
+Per seat only exists in `multi` with `SEATS` on, and the sample plans do not use it: you create the price with `per_seat: true` ([Billing 3.12](modules/billing.md#312-per-seat-billing)). **Standard?** Both. GitHub, Slack, Notion and Google Workspace charge per seat.
 
 ### 4.3 A limit of the plan or credits
 
 | | Limit of the plan (quota) | Credits |
 |---|---|---|
 | The customer reads | "100 exports a month" | "Write a product description: it costs 5 credits and you have 40" |
-| How you write it | `requireQuota("exports_per_month", 1)` in the route | `declareCreditAction` once, and `spendCredits("product_description")` in the route |
+| How you write it | `--plan-limit` in the generator, or `requireQuota("exports_per_month", 1)` in a route of yours | `declareCreditAction` once, and `spendCredits("product_description")` in the route |
 | When it ends | It starts again next month, or the customer moves up a plan | The customer buys a pack, or waits for the credits of the next period |
 | Module | `billing` | `credits` (**off by default**) |
 | Good for | Actions that cost you little or nothing | Actions that cost you money each time: AI, SMS, a data search |
@@ -412,7 +418,7 @@ A trial is given **once per owner** (`PLANS.TRIAL_PER_OWNER_ACCOUNT`, `true`): o
 | `prepaid` | It is paid for some periods and does not renew by itself | The customer pays by transfer, or wants no automatic charges |
 | `lifetime` | One payment, forever | A launch offer. Be careful: the customer costs you money every year. It cannot be per seat |
 
-**A discount for who pays more months, or a coupon? (3.1.27)** For who pays 6 months or a year at once, make another price of the same plan with the total already lowered: everybody sees it, and it renews the same. In the web you type the percent and the price is made for you. A coupon is a code, for a campaign or for one customer ([Billing](modules/billing.md#3-how-it-works-inside)).
+**A discount for who pays more months, or a coupon?** For who pays 6 months or a year at once, make another price of the same plan with the total already lowered: everybody sees it, and it renews the same. In the web you type the percent and the price is made for you. A coupon is a code, for a campaign or for one customer ([Billing](modules/billing.md#3-how-it-works-inside)).
 
 *An example.* Pro costs 10.00 a month. A year with 20 % off is a price of 96.00 a year, and the page of prices says "Save 20 %, 8.00 a month".
 
@@ -426,7 +432,7 @@ The AI is the one thing that costs you money each time somebody uses it. Tenshi 
 - **What the plan brings.** The credits of the month, the level, and the pieces you choose to keep for the paid plans (agents, Complete with AI, sharing). A free plan chats; Pro also automates.
 - **When the credits run out.** A pack (always), a pack bought by itself when they are low, or "use now, pay at the end of the month" with a cap. Without any of them, the AI waits until next month.
 - **A free customer who buys a pack.** By default the credits they bought may use the paid models, and only those credits pay them: the free credits of the plan keep using only the free model. So a free customer never costs you money, and one who wants more can pay for it without changing plan. You can turn it off: then a free plan stays on the free model.
-- **Never at a loss.** Tenshi pauses a model whose price no longer leaves you a margin, and does not let you save a plan whose AI could cost more than what it charges. It looks at **one month**: a year of 290.00 that gives its credits every month has 24.16 for each one, so a discount that is too big is refused (3.1.27).
+- **Never at a loss.** Tenshi pauses a model whose price no longer leaves you a margin, and does not let you save a plan whose AI could cost more than what it charges. It looks at **one month**: a year of 290.00 that gives its credits every month has 24.16 for each one, so a discount that is too big is refused.
 - **Put credits on what a model does, not on files.** "Write a product description" costs credits because a model works each time. An export to PDF or Excel is written by code and costs you nothing: limit it with a quota of the plan (4.3), if you want to limit it.
 
 | Which one do I choose? | Choose | Example |
@@ -448,9 +454,9 @@ The skill `tenshi-ai-setup` asks all of this one question at a time, and the det
 | Each company makes its own roles | `ORG_CUSTOM_ROLES: true` |
 | The logo and the color of each company | `ORG_BRANDING: "basic"` and the feature `branding` in the plan |
 | An agency with its own name, without yours | `ORG_BRANDING: "white_label"` and the feature `white_label` |
-| The app on the domain of the customer (`app.agency.com`) | `CUSTOM_DOMAINS`, `CUSTOM_DOMAIN_TARGET` and the feature `custom_domain`. The customer creates two DNS records and presses "Verify" ([Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q)) |
-| The names of your plans, packs and actions in each language | `translations`, in each one ([Languages](modules/i18n.md#your-plans-packs-and-actions-in-several-languages-21r2)) |
-| The system notices in your own words, per language, and go back to the original | [Notifications](modules/notifications-and-email.md#the-system-notices-with-your-own-text-21r2) |
+| The app on the domain of the customer (`app.agency.com`) | `CUSTOM_DOMAINS`, `CUSTOM_DOMAIN_TARGET` and the feature `custom_domain`. The customer creates two DNS records and presses "Verify" ([Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain)) |
+| The names of your plans, packs and actions in each language | `translations`, in each one ([Languages](modules/i18n.md#your-plans-packs-and-actions-in-several-languages)) |
+| The system notices in your own words, per language, and go back to the original | [Notifications](modules/notifications-and-email.md#the-system-notices-with-your-own-text) |
 | Prices in several currencies | A price for each currency. A change of plan is only between prices of the same one |
 | Look at what a customer sees, to help them | "Enter as support": only to read by default, with a reason, and the company sees who entered |
 | Use the AI now and pay at the end of the month | `CREDITS.OVERAGE.ENABLED: true` (off by default) and the feature `credits_overage` in the plan. Each customer turns it on and chooses a limit ([AI credits](modules/credits.md)). You take the risk of that limit: if the card fails, the AI of that customer stops until they pay |
@@ -489,8 +495,8 @@ Look first with `npm run tenancy:status`: it changes nothing. The whole process,
 
 - [What you can build with Tenshi](WHAT-YOU-CAN-BUILD.md): the same, for people who decide the business.
 - [Choose the shape of your product](PRODUCT-SHAPES.md): the installer, its options and what the web shows in each shape.
-- [Multi-tenant](modules/multi-tenant.md): companies, [agencies](modules/multi-tenant.md#37-agencies-client-workspaces-21l2), [brand](modules/multi-tenant.md#36-branding-and-white-label-21l1), [custom domain](modules/multi-tenant.md#39-custom-domain-21q).
-- [Billing](modules/billing.md): plans, [seats](modules/billing.md#312-per-seat-billing-21r), [when the plan does not fit](modules/billing.md#310-when-what-you-have-does-not-fit-the-plan-21p), [complimentary plans](modules/billing.md#311-complimentary-plans-and-the-billing-emails-21p2).
+- [Multi-tenant](modules/multi-tenant.md): companies, [agencies](modules/multi-tenant.md#37-agencies-client-workspaces), [brand](modules/multi-tenant.md#36-branding-and-white-label), [custom domain](modules/multi-tenant.md#39-custom-domain).
+- [Billing](modules/billing.md): plans, [seats](modules/billing.md#312-per-seat-billing), [when the plan does not fit](modules/billing.md#310-when-what-you-have-does-not-fit-the-plan), [complimentary plans](modules/billing.md#311-complimentary-plans-and-the-billing-emails).
 - [Credits](modules/credits.md) and [Payments](modules/payments.md).
 - [Roles and permissions](modules/roles-and-permissions.md): what each person can do.
 - [Configuration](CONFIGURATION.md#tenancy): every key, with its default.

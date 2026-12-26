@@ -399,8 +399,9 @@ export default  class GenericRepository implements IGenericRepository{
             return null;
         }
 
-        await this.activeManager().delete(this.entityTarget, entity.id);
-        return entity;
+        const result = await this.activeManager().delete(this.entityTarget, entity.id);
+        // Another request deleted it in between: it is deleted once
+        return result?.affected === 0 ? null : entity;
     }
 
 
@@ -443,7 +444,9 @@ export default  class GenericRepository implements IGenericRepository{
             return null;
         }
 
-        await this.activeManager().update(this.entityTarget, entity.id, { is_deleted: true } as any);
+        const result = await this.activeManager().update(this.entityTarget, { id: entity.id, is_deleted: 0 } as any, { is_deleted: true } as any);
+        // Another request deleted it in between: it is deleted once
+        if (result?.affected === 0) return null;
         entity["is_deleted"] = true;
         return entity;
     }

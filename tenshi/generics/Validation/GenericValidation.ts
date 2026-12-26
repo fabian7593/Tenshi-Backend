@@ -48,7 +48,17 @@ export default  class GenericValidation{
          */
     public async validateRole(reqHandler: RequestHandler, role: string | null | undefined, action: string,  httpAction: HttpAction): Promise<any> {
         const allowed = await this.validatePermission(reqHandler, role, action, httpAction);
-        return allowed === true ? this.validateCredits(reqHandler, httpAction) : allowed;
+        if (allowed !== true) return allowed;
+        const withinPlan = await this.validateQuota(reqHandler, httpAction);
+        return withinPlan === true ? this.validateCredits(reqHandler, httpAction) : withinPlan;
+    }
+
+    /** A route built with spendQuota(metric): its rows have to fit in the limit of the plan (402 or 429 otherwise). */
+    private async validateQuota(reqHandler: RequestHandler, httpAction: HttpAction): Promise<any> {
+        if ((reqHandler.getSpentQuota?.() ?? null) === null) return true;
+        // Loaded here: the quotas reach the repositories, which load this file
+        const { startQuotaSpend } = require("tenshi/billing/RouteQuota");
+        return startQuotaSpend(reqHandler, httpAction);
     }
 
     /**

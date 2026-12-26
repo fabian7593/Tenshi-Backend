@@ -37,6 +37,6 @@ A SaaS that charges people needs two things the first versions of billing did no
 
 ## Related guides and tests
 
-- [Billing](../modules/billing.md#32-what-phase-21k-added-to-billing) (both trial modes, "Which one do I pick?", the quote of a coupon, billing details) and [Payments](../modules/payments.md#32-receipts-and-the-trial-setup-21k) (receipts, the trial setup).
+- [Billing](../modules/billing.md#32-the-trial-the-card-at-the-start-or-at-the-end) (both trial modes, "Which one do I pick?", the quote of a coupon, billing details) and [Payments](../modules/payments.md#32-receipts-and-the-trial-setup) (receipts, the trial setup).
 - [ADR 0004](0004-unknown-payment-state.md) and [ADR 0005](0005-mandatory-idempotency-key.md): the payment machine that `trial_setup` reuses.
 - `test/e2e/Receipts.e2e.test.ts`, `test/unit/ReceiptPdf.test.ts`, `test/e2e/TrialCardMode.e2e.test.ts`.

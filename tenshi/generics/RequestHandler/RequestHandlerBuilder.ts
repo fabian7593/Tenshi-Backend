@@ -47,6 +47,9 @@ private ownerField: string | null = null;
 private requiredCredits: number | null = null;
 //2.1p.2: the action whose price in credits the route charges (module credits)
 private creditAction: string | null = null;
+//The limits of the plan the route spends and gives back (tenshi/billing/RouteQuota.ts)
+private spentQuota: string | null = null;
+private returnedQuota: string | null = null;
 //What the list of the route allows (sort, order, q, filters)
 private listSpec: ListSpec | null = null;
 
@@ -150,6 +153,20 @@ spendCredits(code: string): IRequestHandlerBuilder {
   return this;
 }
 
+//The rows the route saves count against the limit [metric] of the plan ("orders_per_month"), checked after the permission: 402 or 429
+//when they do not fit, and nothing is saved. What is not saved (an error, the rows of a list that failed) is given back
+spendQuota(metric: string): IRequestHandlerBuilder {
+  this.spentQuota = metric;
+  return this;
+}
+
+//The rows the route deletes give their place back to the limit [metric] of the plan: for a limit of what exists ("brands"), never for
+//one of a period ("orders_per_month")
+returnQuota(metric: string): IRequestHandlerBuilder {
+  this.returnedQuota = metric;
+  return this;
+}
+
 
 
 //The list of the route answers ?sort=&order=&q= and the simple filters of [spec] (see tenshi/generics/ListQuery.ts):
@@ -180,6 +197,7 @@ build(): RequestHandler {
                             this.listSpec,
                             this.requiredFieldNames);
   handler.setCreditAction(this.creditAction);
+  handler.setQuotas(this.spentQuota, this.returnedQuota);
   stopProbe(handler);
   return handler;
 }

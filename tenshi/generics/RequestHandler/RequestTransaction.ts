@@ -37,7 +37,7 @@ interface KeptAnswer {
  * Keeps the answers of [res] (json, send, end) instead of sending them, until release() or
  * flush(). The status code is kept as it was set.
  */
-function holdAnswers(res: Response) {
+export function holdAnswers(res: Response) {
     const original = { json: res.json, send: res.send, end: res.end };
     let kept: KeptAnswer | null = null;
     const keep = (method: "json" | "send" | "end") => function (this: Response, ...args: any[]) {
@@ -63,9 +63,19 @@ function holdAnswers(res: Response) {
 
 /**
  * Runs [work] (a route of a controller) as described at the top when [reqHandler] was built with
- * .transactional(); otherwise it just runs it.
+ * .transactional(); otherwise it just runs it. A route with a limit of the plan (spendQuota, returnQuota) settles it after the
+ * transaction, so what was rolled back never counts.
  */
 export async function runRequestTransaction<T>(reqHandler: RequestHandler, work: () => Promise<T>): Promise<T | undefined> {
+    if ((reqHandler.getSpentQuota?.() ?? null) === null && (reqHandler.getReturnedQuota?.() ?? null) === null) {
+        return runTransaction(reqHandler, work);
+    }
+    // Loaded here: the quotas reach the repositories, which load this file
+    const { withRouteQuota } = require("tenshi/billing/RouteQuota");
+    return withRouteQuota(reqHandler, () => runTransaction(reqHandler, work));
+}
+
+async function runTransaction<T>(reqHandler: RequestHandler, work: () => Promise<T>): Promise<T | undefined> {
     const options = reqHandler.getTransactional?.() ?? null;
     if (options === null) {
         return work();

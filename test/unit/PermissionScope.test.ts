@@ -3,7 +3,7 @@ import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { CatalogEntry, ROLE_LEVELS, permissionAreaOf, permissionCatalog } from '@TenshiJS/rbac/PermissionCatalog';
 import { systemRoleLevel } from '@TenshiJS/rbac/PermissionService';
 import { adminRoleProblems, applyAdminRole, ownerOnlyKeys } from '@TenshiJS/rbac/AdminRole';
-import { plannedGrants } from '@TenshiJS/rbac/RbacSeeder';
+import { moveMemberPermissions, plannedGrants } from '@TenshiJS/rbac/RbacSeeder';
 import { permissionToResponse } from '@TenshiJS/builtin/role/dtos/RoleDTO';
 import { loadAppModules } from '@TenshiJS/app/Composition';
 
@@ -52,6 +52,50 @@ describe('the permissions a role gets only for its own rows (grantOwn)', () => {
         expect(declare({ key: 'a.read', grantOwn: ['client'] })).toThrow(/must be scoped/);
         expect(declare({ key: 'a.read', grantOwn: ['client'], scoped: true })).not.toThrow();
         expect(() => defineModule({ name: 'probe', version: '1', description: 'x', personalEntities: [undefined as any] })).toThrow(/personalEntities/);
+    });
+});
+
+describe('the permissions the members of a company get for its rows (grantMembers)', () => {
+    const roles = [{ code: 'A', system_key: 'admin' as const }, { code: 'C', system_key: 'client' as const }, { code: 'O', system_key: 'owner' as const }];
+    const order: CatalogEntry = { ...entry('order.get_all', 'organization', ['admin', 'owner']), grantMembers: true };
+    const grantsOf = (item: CatalogEntry, mode: 'single' | 'multi') => plannedGrants(roles, [item], new Set(['A', 'C', 'O']), new Set([item.key]), mode);
+
+    it('with companies the client role gets it; without them it does not, because it would open the rows of everybody', () => {
+        expect(grantsOf(order, 'multi')).toEqual([['A', order.key, 'all'], ['C', order.key, 'all'], ['O', order.key, 'all']]);
+        expect(grantsOf(order, 'single')).toEqual([['A', order.key, 'all'], ['O', order.key, 'all']]);
+        // Never for a permission of the platform, whatever its module says
+        expect(grantsOf({ ...order, scope: 'platform' }, 'multi').map(([role]) => role)).not.toContain('C');
+    });
+
+    it('the catalog keeps it only when it is true, with the scope the module gives it', () => {
+        const catalog = permissionCatalog([
+            { module: 'ORDER', actions: ['GET_ALL'], scope: 'organization', grantTo: ['admin', 'owner'], grantMembers: true, declaredBy: 'shop' },
+            { module: 'ORDER', actions: ['DELETE'], scope: 'organization', grantTo: ['admin', 'owner'], grantMembers: false, declaredBy: 'shop' },
+        ]);
+        expect(catalog.find(item => item.key === 'order.get_all')).toMatchObject({ grantMembers: true, scope: 'organization' });
+        expect(catalog.find(item => item.key === 'order.delete')).not.toHaveProperty('grantMembers');
+    });
+
+    it('defineModule refuses it where there is no company', () => {
+        const declare = (permission: object, more: object = {}) => () => defineModule({ name: 'probe', version: '1', description: 'x', permissions: [permission as any], ...more });
+        expect(declare({ module: 'A', actions: ['GET_ALL'], grantMembers: true })).toThrow(/grantMembers/);
+        expect(declare({ module: 'A', actions: ['GET_ALL'], grantMembers: 'yes', scope: 'organization' })).toThrow(/grantMembers/);
+        expect(declare({ module: 'A', actions: ['GET_ALL'], grantMembers: true, scope: 'organization' })).not.toThrow();
+    });
+
+    it('moving the data to companies gives it to the client role, and moving it back takes it, without touching the rest', async () => {
+        const catalog = [order, entry('order.delete', 'organization', ['admin', 'owner']), { ...entry('order.see', 'organization', ['client']), grantMembers: true }];
+        const multi = fakeManager(() => ({ affectedRows: 1 }));
+        expect(await moveMemberPermissions(multi.manager, 'multi', catalog)).toBe(1);
+        expect(multi.queries).toHaveLength(1);
+        expect(multi.queries[0]).toMatch(/^INSERT IGNORE INTO role_permissions .*r\.system_key = 'client'/);
+        const single = fakeManager(sql => (sql.startsWith('SELECT') ? [{ role_id: 3, permission_id: 8 }, { role_id: 3, permission_id: 9 }] : { affectedRows: 2 }));
+        expect(await moveMemberPermissions(single.manager, 'single', catalog)).toBe(2);
+        expect(single.queries.map(sql => sql.slice(0, 6))).toEqual(['SELECT', 'DELETE']);
+        // Nothing declared, nothing asked
+        const none = fakeManager(() => []);
+        expect(await moveMemberPermissions(none.manager, 'single', [entry('order.delete', 'organization', ['admin'])])).toBe(0);
+        expect(none.queries).toEqual([]);
     });
 });
 

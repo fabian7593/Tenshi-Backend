@@ -6,7 +6,7 @@ import {
     appendToList, endpointSnippets, insertAtAnchor, moduleImports, orderedTables, planFeature, registerModule, writeModule,
 } from '../../automation/ModuleGenerator';
 import { parseSpec, readSpecFile } from '../../automation/Spec';
-import { Command, GenerateIO, generate, generateFeature, parseCommand, runGenerateCommand, specFileOf } from '../../automation/GenerateCommand';
+import { Command, GenerateIO, generate, generateFeature, parseCommand, permissionsWithoutScope, runGenerateCommand, specFileOf } from '../../automation/GenerateCommand';
 
 /*
     What the generator writes for a spec with several tables (text level, no database, no compiler: the compiled
@@ -61,7 +61,7 @@ describe('planFeature for the catalog (3 tables, a 1-N relation, a N-N relation)
         const module = text('src/modules/catalog/CatalogModule.ts');
         expect(module).toContain('routes: () => [new CategoryRoutes(), new ProductRoutes(), new TagRoutes()],');
         expect(module).toContain('entities: [Category, Product, Tag, ProductTag],');
-        expect(module).toContain('module: "PRODUCT", actions: ["ADJUST_STOCK"], description: "Product adjustStock: Add or remove units of a product", grantTo: ["admin"],');
+        expect(module).toContain('module: "PRODUCT", actions: ["ADJUST_STOCK"], description: "Product adjustStock: Add or remove units of a product", scope: "platform", grantTo: ["admin"],');
         expect(module).toContain('key: "catalog.export", description: "Export the catalog", grantTo: ["admin"],');
         expect(module).toContain('"product.adjust_stock"');
         expect(module).toContain('"catalog.exported"');
@@ -153,8 +153,8 @@ describe('planFeature for the catalog (3 tables, a 1-N relation, a N-N relation)
         expect(text('src/entity/Plain.ts', files)).not.toContain('tenant_id');
         const module = text('src/modules/org/OrgModule.ts', files);
         expect(module).toContain('tenantEntities: [{ entity: Note, ownedBy: { userColumn: "user_id" } }],');
-        expect(module).toContain('module: "NOTE", actions: ["CREATE"], description: "Manage Note", grantTo: ["admin", "owner"],');
-        expect(module).toContain('module: "PLAIN", actions: ["GET_ALL"], description: "Manage Plain", grantTo: ["admin"],');
+        expect(module).toContain('module: "NOTE", actions: ["CREATE"], description: "Manage Note", scope: "organization", grantTo: ["admin", "owner"],');
+        expect(module).toContain('module: "PLAIN", actions: ["GET_ALL"], description: "Manage Plain", scope: "platform", grantTo: ["admin"],');
         expect(module).toContain('the administrator (and the owner of every organization for the tables of an organization)');
     });
 });
@@ -241,11 +241,30 @@ describe('editing the lists of a module file', () => {
         expect(addListsToModuleText(moduleText.replace(/(\n {4}entities: \[)/, '\n    dependsOn: ["organizations"],$1'), lists)).toContain('dependsOn: ["organizations", "udc"],');
     });
 
+    it('a limit added to a module that had none gets its list, and a table with a shared limit adds nothing to it', () => {
+        const limited = (name: string) => parseSpec({ module: 'tasks', tables: [{ name, fields: ['name:string'], planLimit: 'work_per_day' }] }).tables[0];
+        expect(moduleText).not.toContain('planLimits');
+        const one = addTableToModuleText(moduleText, limited('Label'), imports, 'M.ts');
+        expect(one).toMatch(/entities: \[TaskList, Task, Label\],\n {4}planLimits: \[\n {8}\{\n {12}metric: "work_per_day",/);
+        const two = addTableToModuleText(one, limited('Second'), imports, 'M.ts');
+        expect(two.split('metric: "work_per_day"')).toHaveLength(2);
+    });
+
+    it('a module from before, whose permissions do not say their scope, is told apart: its first table of a company would open them', () => {
+        expect(moduleText).toContain('scope: "platform"');
+        expect(permissionsWithoutScope(moduleText)).toBe(false);
+        const old = moduleText.replace(/ scope: "platform",/g, '');
+        expect(old).not.toContain('scope: "');
+        expect(permissionsWithoutScope(old)).toBe(true);
+        // One that already has tables of the companies does not change with another
+        expect(permissionsWithoutScope(addTableToModuleText(old, label, imports, 'M.ts'))).toBe(false);
+    });
+
     it('addTableToModuleText adds the routes, the entity, the permissions, the events and the imports once', () => {
         const next = addTableToModuleText(moduleText, label, imports, 'M.ts');
         expect(next).toContain('routes: () => [new TaskListRoutes(), new TaskRoutes(), new LabelRoutes()],');
         expect(next).toContain('entities: [TaskList, Task, Label],');
-        for (const action of CRUD_ACTIONS) expect(next).toContain(`module: "LABEL", actions: ["${action}"], description: "Manage Label", grantTo: ["admin", "owner"],`);
+        for (const action of CRUD_ACTIONS) expect(next).toContain(`module: "LABEL", actions: ["${action}"], description: "Manage Label", scope: "organization", grantTo: ["admin", "owner"]${action.startsWith('GET') ? ', grantMembers: true' : ''},`);
         expect(next).toContain('module: "LABEL", actions: ["RENAME"]');
         expect(next).toContain('"label.created", "label.updated", "label.deleted", "label.rename"]');
         expect(next).toContain('import LabelRoutes from "@modules/tasks/routers/LabelRoutes";');
@@ -292,7 +311,7 @@ describe('writing: dry runs, kept files and the registration', () => {
         expect(read('src/appModules.ts')).toBe(APP_MODULES);
         const lines = generateFeature(root, taskList.feature, true).lines;
         expect(lines[0]).toMatch(/^would create /);
-        expect(lines[lines.length - 1]).toBe('would add Tasks to APP_MODULES in src/appModules.ts');
+        expect(lines).toContain('would add Tasks to APP_MODULES in src/appModules.ts');
         expect(fs.readdirSync(root)).toEqual(['src']);
     });
 
@@ -302,7 +321,7 @@ describe('writing: dry runs, kept files and the registration', () => {
         const first = generate(root, parseCommand(['generate', '--spec', spec], {}));
         expect(first.lines).toContain('created src/modules/tasks/TasksModule.ts');
         expect(first.lines).toContain(`created ${specFileOf('tasks')}`);
-        expect(first.lines[first.lines.length - 2]).toBe('added Tasks to APP_MODULES in src/appModules.ts');
+        expect(first.lines).toContain('added Tasks to APP_MODULES in src/appModules.ts');
         expect(first.tests).toHaveLength(6);
         expect(read('src/appModules.ts')).toContain('import { tasksModule } from \'@modules/tasks/TasksModule\';');
         fs.writeFileSync(path.join(root, 'src/entity/Task.ts'), 'mine');
@@ -320,7 +339,7 @@ describe('writing: dry runs, kept files and the registration', () => {
         generate(root, parseCommand(['generate', 'module', 'Order', '--fields=title:string!,note:text?', '--tenant'], {}));
         expect(JSON.parse(read(specFileOf('order')))).toEqual({
             module: 'order', name: 'Order', description: 'Order',
-            tables: [{ name: 'Order', tenant: true, fields: [{ name: 'title', type: 'string', required: true, unique: true }, { name: 'note', type: 'text', required: false, unique: false }] }],
+            tables: [{ name: 'Order', tenant: true, memberAccess: 'read', fields: [{ name: 'title', type: 'string', required: true, unique: true }, { name: 'note', type: 'text', required: false, unique: false }] }],
         });
         expect(parseSpec(JSON.parse(read(specFileOf('order')))).tables[0].fields[1].nullable).toBe(true);
     });
@@ -358,6 +377,30 @@ describe('writing: dry runs, kept files and the registration', () => {
         expect(() => generate(root, parseCommand(['generate', 'entity', 'shop', 'Other', '--belongs-to=Missing'], {}))).toThrow('relations[2].parent');
     });
 
+    it('says who sees each table and what is left to do with its limit, and keeps both in the spec', () => {
+        const made = generate(root, parseCommand(['generate', 'module', 'Shop', '--fields=name:string', '--tenant', '--plan-limit=shops'], {})).lines.join('\n');
+        expect(made).toContain('who sees Shop: the Owner and the Admin of the company do everything; a Member sees it and changes nothing (memberAccess: read)');
+        expect(made).toContain('the limit shops: how many Shop can exist (deleting one gives its place back). Give it a number in each plan');
+        const added = generate(root, parseCommand(['generate', 'entity', 'shop', 'Sale', '--fields=total:number', '--tenant', '--belongs-to=Shop', '--member-access=edit', '--plan-limit=sales_per_month'], {})).lines.join('\n');
+        expect(added).toContain('a Member sees it, creates and edits, and does not delete (memberAccess: edit)');
+        expect(added).toContain('the limit sales_per_month: how many Sale can be created each month');
+        expect(added).not.toContain('who sees Shop');
+        expect(added).not.toContain('careful:');
+        expect(JSON.parse(read(specFileOf('shop'))).tables.map((table: any) => [table.memberAccess, table.planLimit])).toEqual([['read', 'shops'], ['edit', 'sales_per_month']]);
+        // The two limits are in one list of the module, once each
+        const module = read('src/modules/shop/ShopModule.ts');
+        expect(module.match(/planLimits: \[/g)).toHaveLength(1);
+        for (const metric of ['shops', 'sales_per_month']) expect(module.split(`metric: "${metric}"`)).toHaveLength(2);
+        expect(read('src/modules/shop/routers/SaleRoutes.ts').match(/spendQuota\("sales_per_month"\)/g)).toHaveLength(2);
+        // A table that points to one the members do not see: its forms could not choose a row of it
+        const secret = generate(root, parseCommand(['generate', 'entity', 'shop', 'Cost', '--fields=total:number', '--tenant', '--member-access=none'], {})).lines.join('\n');
+        expect(secret).toContain('a Member does not see it (memberAccess: none)');
+        const detail = generate(root, parseCommand(['generate', 'entity', 'shop', 'CostNote', '--fields=body:text', '--tenant', '--belongs-to=Cost'], {})).lines.join('\n');
+        expect(detail).toContain('careful: a Member sees CostNote but not Cost');
+        const own = generate(root, parseCommand(['generate', 'entity', 'shop', 'Draft', '--fields=body:text', '--personal'], {})).lines.join('\n');
+        expect(own).toContain('who sees Draft: each person only their own rows, and the administrator all of them');
+    });
+
     it('generate endpoint edits the routes, the controller, the service, the tests and the module, and refuses what cannot be', () => {
         generate(root, parseCommand(['generate', 'module', 'Shop', '--fields=name:string'], {}));
         const dry = generate(root, parseCommand(['generate', 'endpoint', 'shop', 'Shop', 'close', '--dry-run', '--body=reason:string?'], {}));
@@ -369,7 +412,7 @@ describe('writing: dry runs, kept files and the registration', () => {
         expect(read('src/modules/shop/routers/ShopRoutes.ts')).toContain('this.router.post(`${this.getRouterName()}/close_now`');
         expect(read('src/modules/shop/controllers/ShopController.ts')).toContain('async close(reqHandler: RequestHandler)');
         expect(read('src/modules/shop/services/ShopService.ts')).toContain('notifyClose');
-        expect(read('src/modules/shop/ShopModule.ts')).toContain('module: "SHOP", actions: ["CLOSE_NOW"], description: "Shop close: Close the shop", grantTo: ["admin", "owner"],');
+        expect(read('src/modules/shop/ShopModule.ts')).toContain('module: "SHOP", actions: ["CLOSE_NOW"], description: "Shop close: Close the shop", scope: "platform", grantTo: ["admin", "owner"],');
         expect(JSON.parse(read(specFileOf('shop'))).endpoints).toEqual([{
             table: 'Shop', name: 'close', method: 'post', path: 'close_now', action: 'CLOSE_NOW', description: 'Close the shop', grantTo: ['admin', 'owner'], audited: true,
             body: { reason: 'string?' }, response: { closed: 'boolean' },

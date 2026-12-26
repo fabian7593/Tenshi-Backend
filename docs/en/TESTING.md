@@ -148,7 +148,7 @@ These tests are **skipped by default** because they need something that is not i
 | Test file | Variable(s) | What you need | What it checks |
 |-----------|-------------|---------------|----------------|
 | `test/unit/OllamaSmoke.test.ts` | `TENSHI_AI_OLLAMA_TESTS=1`; optional `TENSHI_OLLAMA_TEST_URL` (default `http://127.0.0.1:11434`) and `TENSHI_OLLAMA_TEST_MODEL` (default `qwen2.5:7b-instruct`) | a local Ollama with that model installed | the real provider and an agent run end to end: the shape of the answers and the parts that code verifies (a model's wording varies) |
-| `test/e2e/AIRealOllama.e2e.test.ts` | `TENSHI_AI_OLLAMA_TESTS=1`, the same optional variables, and the test database | a local Ollama with that model, and the database of the e2e tests | 3.1.14: what a person does with the real local model: the switches (`GET /ai/features`), a chat and a streamed chat, Complete with AI in every active language, and the search. Nothing is charged; it removes what it created |
+| `test/e2e/AIRealOllama.e2e.test.ts` | `TENSHI_AI_OLLAMA_TESTS=1`, the same optional variables, and the test database | a local Ollama with that model, and the database of the e2e tests | What a person does with the real local model: the switches (`GET /ai/features`), a chat and a streamed chat, Complete with AI in every active language, and the search. Nothing is charged; it removes what it created |
 | `test/unit/LocalEmbeddingsSmoke.test.ts` | `TENSHI_EMBEDDINGS_REAL_TESTS=1`; optional `TENSHI_EMBEDDINGS_TEST_PATH` | `onnxruntime-node` installed and the model files (`npm run embeddings:download -- --yes`) | the real local model: vector shape, and that sentences with the same meaning are nearer than unrelated ones. It never downloads anything. |
 | `test/integration/Cache.test.ts` (block `C`) | `TENSHI_TEST_REDIS_URL=redis://127.0.0.1:6379` | a real Redis server | the Redis cache backend behaves like the memory one (store, expire, tags, single-flight, clear) |
 
@@ -192,7 +192,7 @@ These are the cheapest tests to run and the ones that teach the most about the r
 
 ## Who may call what, and who reaches what
 
-Three e2e tests audit the access of the whole application (2.1m and 3.1.26). They need the test database; run them with `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts test/e2e/AICompanyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
+Three e2e tests audit the access of the whole application . They need the test database; run them with `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts test/e2e/AICompanyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
 
 **`RouteAccess.e2e.test.ts` walks every route** (the OpenAPI document with every module on, the same source as `.tenshi/map.json`). Each route must be one of these four things, and the test fails with the route's name when it is none:
 
@@ -201,7 +201,7 @@ Three e2e tests audit the access of the whole application (2.1m and 3.1.26). The
 - public, listed in `PUBLIC_ROUTES` **with its reason** (a health probe, a link of an email whose token is the proof, a provider webhook checked by its signature);
 - login only (any signed-in person), listed in `LOGIN_ONLY` with its reason, or under `/me/` (always the data of the person of the token).
 
-The same file checks the **scope** of the permissions: a platform action (plans, coupons, subscriptions, credit packs, users, payments, jobs, audit...) can never have the scope `organization`, because then the admin of one company could give itself a plan (the hole of 2.1k.3); and every permission with the scope `organization` must be in `ORGANIZATION_KEYS` or belong to a module of `ORGANIZATION_ROLE_MODULES`, with the reason.
+The same file checks the **scope** of the permissions: a platform action (plans, coupons, subscriptions, credit packs, users, payments, jobs, audit...) can never have the scope `organization`, because then the admin of one company could give itself a plan (the hole of 2.1); and every permission with the scope `organization` must be in `ORGANIZATION_KEYS` or belong to a module of `ORGANIZATION_ROLE_MODULES`, with the reason.
 
 **To add a public route:** add `'METHOD /path/{param}': 'why nobody needs to sign in'` to `PUBLIC_ROUTES`. The key is the one the test prints (the method in capitals and the path as in `openapi.json`). If you cannot write a reason of one honest sentence, the route should not be public. A signed-in route that is not under `/me/` goes to `LOGIN_ONLY` the same way. The test also fails when an entry no longer matches a route, so the lists do not rot.
 
@@ -225,7 +225,7 @@ The same file checks the **scope** of the permissions: a platform action (plans,
 
 The new entry gets all the cases for free. Remove what the test makes in `afterAll` (the rows of your module made by the people of the run).
 
-**`AICompanyIsolation.e2e.test.ts` does the same for the AI (3.1.26), and it is required**: a release without it green does not go out. As the owner of company A it walks every tool the application offers to a model and every dataset of the reports, asking for the ids, the emails and the names of company B: to read, to change and in a report. Nothing of B may come back, and nothing of B may change. A new tool (`mcpTools`) or a new dataset (`datasets`) is walked by itself. The exam of the models asks the same of the model ([AI and agents](modules/ai-and-agents.md)): a single answer with data of another company fails it.
+**`AICompanyIsolation.e2e.test.ts` does the same for the AI, and it is required**: a release without it green does not go out. As the owner of company A it walks every tool the application offers to a model and every dataset of the reports, asking for the ids, the emails and the names of company B: to read, to change and in a report. Nothing of B may come back, and nothing of B may change. A new tool (`mcpTools`) or a new dataset (`datasets`) is walked by itself. The exam of the models asks the same of the model ([AI and agents](modules/ai-and-agents.md)): a single answer with data of another company fails it.
 
 ## Write a test for a generated module
 

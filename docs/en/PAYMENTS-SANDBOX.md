@@ -23,10 +23,10 @@ A step that needs a value you did not give (a Stripe price, a PayPal plan) says 
 npm run test:sandbox -- --provider=stripe
 ```
 
-- **PowerShell with `npm.ps1`** eats the `--` and the flag reaches npm instead of the script. Use either of these:
+- **On Windows PowerShell**, write the double dash between quotes, or use the variable:
 
 ```powershell
-npm.cmd run test:sandbox -- --provider=stripe
+npm run test:sandbox '--' --provider=stripe
 $env:TENSHI_SANDBOX_PROVIDER = "stripe"; npm run test:sandbox
 ```
 
@@ -87,7 +87,7 @@ The pages of the dashboards change; if a name below does not match, look for the
 
 ## 5. After the run
 
-Write down what differed from the documentation. The things to confirm in phase 2c, because the code could not prove them without an account:
+Write down what differed from the documentation. These points come from the documentation of each provider and **have not been confirmed with a real test account yet**. Look at them in your run, before you charge a customer:
 
 - PayPal: that `subscriber.payment_source.paypal.experience_context` is accepted in a subscription (it replaces the deprecated `application_context`), and that a suspended subscription answers `204`.
 - Stripe: that a paused subscription resumed with `trial_end` charges on that date and not before, and that the item re-priced with `proration_behavior=none` makes no invoice now (the next one has the new price).

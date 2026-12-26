@@ -175,7 +175,7 @@ would create src/modules/invoice/module.spec.json
 Dry run: nothing was written.
 ```
 
-Sintaxis de los campos: `name:type` con un tipo entre `string`, `text`, `int`, `number`, `boolean`, `date`, `json`; `?` = opcional, `!` = único dentro de cada empresa o persona ([cómo](../core/modules-and-generator.md#valores-que-no-se-repiten)) (`number:string!` es un string único y obligatorio; un boolean siempre es verdadero o falso, así que `paid:boolean?` se rechaza con un mensaje claro). Sin `--dry-run` escribe esos archivos, **registra el módulo** en `src/appModules.ts`, ejecuta `npm run contract` y ejecuta las pruebas que escribió.
+Sintaxis de los campos: `name:type`, con uno de estos diez tipos: `string`, `text`, `int`, `number`, `boolean`, `date`, `datetime`, `options`, `list`, `json` ([qué guarda cada uno, y cuál es para dinero](../core/modules-and-generator.md#los-tipos-de-un-campo)); `?` = opcional, `!` = único dentro de cada empresa o persona ([cómo](../core/modules-and-generator.md#valores-que-no-se-repiten)) (`number:string!` es un string único y obligatorio; un boolean siempre es verdadero o falso, así que `paid:boolean?` se rechaza con un mensaje claro). Sin `--dry-run` escribe esos archivos, **registra el módulo** en `src/appModules.ts`, ejecuta `npm run contract` y ejecuta las pruebas que escribió.
 
 Para varias tablas, relaciones y endpoints extra, escribe una **spec** (JSON, validada; el ejemplo es `automation/specs/examples/task-list.json`):
 
@@ -195,6 +195,8 @@ Para varias tablas, relaciones y endpoints extra, escribe una **spec** (JSON, va
 }
 ```
 
+Un grupo de valores fijos se escribe en la spec como `{ "name": "status", "type": "options", "options": ["pending", "ready"] }`, o corto, `"status:options=pending/ready"`.
+
 ```bash
 npm run tenshi -- generate -- --spec automation/specs/examples/task-list.json --dry-run
 ```
@@ -203,7 +205,7 @@ Esto planea 24 acciones: para cada una de las dos tablas una entidad, DTO, valid
 
 Otros comandos: `generate entity <module> <Name>` (agrega una tabla a un módulo que ya existe, con `--belongs-to=<Table>` o `--many-to-many=<Table>`) y `generate endpoint <module> <Table> <name>` (agrega una ruta con un TODO). `npm run tenshi -- --help` lista todo.
 
-> **Nota para PowerShell:** `npm.ps1` se traga el primer `--`. Si las banderas no llegan, usa `npm.cmd run tenshi -- ...`.
+> **En PowerShell de Windows**, escribe el doble guion entre comillas: `npm run tenshi '--' generate ...`.
 
 ## 3. Cómo funciona por dentro
 
@@ -240,11 +242,11 @@ this.describe("post", "/me/credits/packs/:id/purchase", {
 });
 ```
 
-`describe(method, path, { summary, description, path, body, noBody, query, paged, response, errors, example, contentType, headers })` completa lo que el builder no puede saber. Tres de ellas mantienen correcto un cliente hecho desde el contrato (2.1q):
+`describe(method, path, { summary, description, path, body, noBody, query, paged, response, errors, example, contentType, headers })` completa lo que el builder no puede saber. Tres de ellas mantienen correcto un cliente hecho desde el contrato:
 
 - `paged: true` en una ruta que responde una página de una lista con su propia consulta: el documento trae entonces `page` y `size` con sus límites, y `pagination` en la respuesta. Nunca escribas `page` y `size` a mano en `query`.
 - `path: { id: { type: "integer" } }` da el schema de un parámetro de la ruta. Un nombre de la ruta se documenta solo ahí: si también está en `query`, se deja fuera de la consulta.
-- `errors: [402]` suma las respuestas que solo conoce el código de la ruta (aquí, que no queda un asiento en el plan).
+- `errors: [402]` suma las respuestas que solo conoce el código de la ruta (aquí, que no queda un asiento en el plan). Una ruta con `.spendQuota(metric)` no necesita nada: su 402 y el nombre del límite (`x-plan-limit`) se escriben solos.
 
 **La sonda nunca corre en producción.** Con `SERVER.IS_DEBUGGING` apagado, `GET /openapi.json` sirve el **archivo** hecho por `npm run openapi` (`OPENAPI.FILE`), filtrado a los módulos que están montados y activos. Sin el archivo la respuesta es 404 con `OPENAPI_FILE_MISSING`, que dice cómo hacerlo. El Dockerfile copia `openapi.json` dentro de la imagen. Como defensa en profundidad, mientras corre una sonda `assertNotProbing()` hace que las puertas hacia el exterior fallen con `ProbeBlockedError`: abrir la base de datos, transacciones, llamadas a proveedores de pago, peticiones de OAuth, llamadas HTTP de IA, enviar correo y entregar «webhooks».
 
@@ -267,18 +269,18 @@ this.describe("post", "/me/credits/packs/:id/purchase", {
 
 **Ejemplos (2.1).** Cada operación del documento trae un ejemplo de su body y de su respuesta `200` (y cada componente de error uno de su envoltorio), así una web puede correr un backend falso y pruebas de contrato solo con el documento. Una ruta dice lo que envía con `describe({ example, responseExample })`; si no lo dice, el ejemplo sale de los schemas (textos como `<field>`, números `0`, el primer valor de un enum). Una prueba falla si una operación no tiene ejemplo.
 
-**La convención de las listas (2.1).** Todo `get_all` del núcleo acepta `sort` (una columna de una lista que declara la entidad, nunca una columna libre), `order` (`asc` o `desc`), `q` (un texto buscado en las columnas que declara la entidad) y sus filtros simples (`?status=active`, `?created_date_from=2026-01-01&created_date_to=2026-01-31`), junto a `page` y `size`; la respuesta conserva su forma de 2.0 y su `pagination.total`. Lo que la lista no permite (un `sort` que no es una de sus columnas, un `order` malo, un valor de filtro que no encaja) se **ignora**, como en 2.0, y se nombra en una cabecera `Warning: 299 - "unknown sort ignored"` (y en el log de depuración); nunca se usa en la consulta. Una lista se declara con `defineListSpec({ sort, search, filters })` y `RequestHandlerBuilder.setListQuery(spec)` (una ruta con consulta propia usa `describe({ list })` y `listQueryOf`); cada valor llega a la base de datos como parámetro y cada columna sale del spec. Un filtro solo **reduce** lo que la ruta ya permite: sobre una columna que la ruta limita (`user_id` para un rol que solo tiene sus propias filas) se cumplen las dos condiciones, así que `?user_id=<otra persona>` no encuentra nada. El documento muestra los parámetros de cada lista (con los valores permitidos de `sort` como `enum`) solo en sus rutas GET: un router que da el mismo spec a todos sus handlers (las invitaciones, los miembros) nunca documenta filtros en sus rutas POST, PUT o DELETE (3.1.22), y `npm run tenshi generate` escribe un `<ENTIDAD>_LIST` para cada entidad nueva. Los specs del núcleo están en `tenshi/generics/CoreListSpecs.ts`.
+**La convención de las listas (2.1).** Todo `get_all` del núcleo acepta `sort` (una columna de una lista que declara la entidad, nunca una columna libre), `order` (`asc` o `desc`), `q` (un texto buscado en las columnas que declara la entidad) y sus filtros simples (`?status=active`, `?created_date_from=2026-01-01&created_date_to=2026-01-31`), junto a `page` y `size`; la respuesta conserva su forma de 2.0 y su `pagination.total`. Lo que la lista no permite (un `sort` que no es una de sus columnas, un `order` malo, un valor de filtro que no encaja) se **ignora**, como en 2.0, y se nombra en una cabecera `Warning: 299 - "unknown sort ignored"` (y en el log de depuración); nunca se usa en la consulta. Una lista se declara con `defineListSpec({ sort, search, filters })` y `RequestHandlerBuilder.setListQuery(spec)` (una ruta con consulta propia usa `describe({ list })` y `listQueryOf`); cada valor llega a la base de datos como parámetro y cada columna sale del spec. Un filtro solo **reduce** lo que la ruta ya permite: sobre una columna que la ruta limita (`user_id` para un rol que solo tiene sus propias filas) se cumplen las dos condiciones, así que `?user_id=<otra persona>` no encuentra nada. El documento muestra los parámetros de cada lista (con los valores permitidos de `sort` como `enum`) solo en sus rutas GET: un router que da el mismo spec a todos sus handlers (las invitaciones, los miembros) nunca documenta filtros en sus rutas POST, PUT o DELETE, y `npm run tenshi generate` escribe un `<ENTIDAD>_LIST` para cada entidad nueva. Los specs del núcleo están en `tenshi/generics/CoreListSpecs.ts`.
 
 **Columnas de otra tabla en una lista (2.1).** Una lista que ejecuta su propia consulta (`applyListQuery` con un query builder de TypeORM, o `listSql`) puede buscar, filtrar y ordenar por columnas de otra tabla. El spec declara la tabla una vez, `joins: { person: { table: "users", from: "user_id", to: "id", skipDeleted: true } }` (`to` es `id` por defecto; `skipDeleted` hace que una fila borrada cuente como ninguna fila, así que sus columnas son `null`), y luego nombra las columnas como `"person.first_name"` en `search`, `filters` y `sort`. `sortBy: { name: ["person.first_name", "person.last_name"] }` deja que un nombre de `sort` (`?sort=name`) represente varias columnas, en la dirección de `order`. `defineListSpec` revisa cada nombre, y una columna de un alias que no está declarado lanza un error. `applyListQuery` agrega el LEFT JOIN una sola vez, solo cuando la consulta lo usa (una lista que además muestra las columnas unidas llama antes a `ensureListJoin`). El join debe llegar a una fila por cada fila de la lista (una llave como `users.id`). Las listas que pasan por el repositorio genérico (`find`) no lo usan. Las personas de una organización son el ejemplo: `MEMBER_LIST` y `OrganizationMemberRepository.listWithPeople`.
 
 
-### 3.1 Respuestas con tipo: `namedSchema` (2.1i)
+### 3.1 Respuestas con tipo: `namedSchema`
 
 `describe(method, path, { query, queryRequired })` documenta los parámetros de consulta de una ruta: `query` da el esquema de cada uno y `queryRequired` lista los nombres obligatorios (los demás son opcionales); `openapi.json` los marca `required: true`. Ejemplo: `GET /auth/oauth/:provider/start` exige `client_state`.
 
 `describe(method, path, { response, responseExample })` dice qué es `data`. Para una respuesta que comparten varias rutas, regístrala una vez: `const MEMBER = namedSchema("OrganizationMember", { type: "object", required: [...], properties: {...} })` (`tenshi/openapi/NamedSchemas.ts`) y usa el `$ref` que devuelve donde va el schema. El documento deja en `components.schemas` solo los schemas a los que apunta alguna ruta (así un módulo apagado no deja nada), y registrar un nombre dos veces con otra definición detiene el arranque. Un cliente generado recibe tipos reales en vez de `unknown`. Los schemas de las organizaciones están en `tenshi/builtin/organization/OrganizationSchemas.ts` y los de la facturación en `tenshi/builtin/billing/BillingSchemas.ts`; `test/e2e/ContractResponsesOrganizations.e2e.test.ts` y `test/e2e/ContractResponsesBilling.e2e.test.ts` comparan respuestas reales con ellos (`test/support/schemaCheck.ts`). El dinero es un entero en unidades menores con un texto `..._display`; una fecha es un texto ISO 8601 o `null`.
 
-### 3.2 El body de cada ruta (2.1m)
+### 3.2 El body de cada ruta
 
 Una ruta que lee un body dice qué es, en su router: `describe("post", path, { body, example })` con los campos, su `type`, la lista `required`, `enum`, `minimum` / `maxLength` y el resto de los límites, y un `example`. Un texto opcional que puede venir vacío es `type: ["string", "null"]` (OpenAPI 3.1; `nullable` no existe ahí). Un POST, PUT o PATCH que **no** lee body (un `cancel`, un `archive`, la acción de un id en la ruta) dice `noBody: true` y la operación no tiene `requestBody`: sin eso el builder documentaría «cualquier objeto» y un cliente generado dejaría enviar cualquier cosa.
 

@@ -17,7 +17,7 @@
 
 ## 1. Qué es y para qué sirve
 
-«Todos los días a las 6 p. m., resume lo que está pendiente.» «Los lunes, mándame el reporte del equipo.» La persona ya tiene la tarea y el reporte; el módulo `schedules` (3.1.26) los abre a la hora que diga.
+«Todos los días a las 6 p. m., resume lo que está pendiente.» «Los lunes, mándame el reporte del equipo.» La persona ya tiene la tarea y el reporte; el módulo `schedules` los abre a la hora que diga.
 
 Hace **lo mismo que haría la persona al tocar la tarjeta en ese momento**, y nada más:
 

@@ -200,7 +200,7 @@ registerCsvImporter({
 });
 ```
 
-Upload `contacts.csv` with tus, then start the import with the upload: its **row id** (`2243` above) or the **id tus gave it** (the end of its address, `b93ce671…`; since 3.1.17, so a client that only made the upload does not need `GET /uploads`). `GET /imports/importers` lists the names (`["contacts"]`). Then:
+Upload `contacts.csv` with tus, then start the import with the upload: its **row id** (`2243` above) or the **id tus gave it** (the end of its address, `b93ce671…`; so a client that only made the upload does not need `GET /uploads`). `GET /imports/importers` lists the names (`["contacts"]`). Then:
 
 ```bash
 curl -X POST http://localhost:3000/imports \
@@ -246,7 +246,7 @@ The work is a queue job. When it ends, `GET /imports/344` (the file had one row 
 
 `line` counts the file lines, with line 1 being the header. A bad row never stops the others.
 
-**Step 8b. The four steps of an import screen (phase 4).** A screen imports in four steps: the file, the columns, a check, the import. The importer gives each column a name a person reads and a line of help, one text or one per language (English when a language has none):
+**Step 8b. The four steps of an import screen.** A screen imports in four steps: the file, the columns, a check, the import. The importer gives each column a name a person reads and a line of help, one text or one per language (English when a language has none):
 
 ```ts
 registerCsvImporter({
@@ -331,7 +331,7 @@ sequenceDiagram
 - **Targets:** a finished upload runs a **target** (`registerUploadTarget("avatar", async (upload) => ... return id)`). The default is `document`, which creates a `documents` row that points to the same stored file (the tus id `uploads/<hex>` is also `Document.file_name`: nothing is copied). The client chooses another with the metadata `target`.
 - **Downloads:** `tenshi/uploads/RangeResponse.ts` answers `200`, `206`, `416` and `HEAD` for local and S3 (`IFileStorage.stat()` and `read(key, range)`). Signed URLs use an HMAC token `<document>.<expiry>` (`tenshi/uploads/SignedDownloads.ts`); with S3 a presigned URL.
 - **CSV:** a streaming RFC 4180 parser (`tenshi/imports/CsvParser.ts`), the importer registry, and the job `tenshi:csv-import`. Rows are saved in batches of `IMPORT_BATCH_SIZE`, each batch in **one transaction**; if a batch fails it is retried row by row to point at the bad ones. The same job run twice saves nothing twice.
-- **Storage (phase 4):** `GET /uploads/storage` (permission `upload.storage`, of the platform: the super admin) adds up the uploads of the whole platform: the space in use, the files, the uploads in progress, the ten owners that use the most (organizations, or people in an app without them), the limits of `UPLOADS` and the largest file of each plan (`tenshi/uploads/StorageOverview.ts`). Pause, resume and cancel (`POST /uploads/:id/pause|resume|cancel`) take the row id or the id tus gave the upload.
+- **Storage:** `GET /uploads/storage` (permission `upload.storage`, of the platform: the super admin) adds up the uploads of the whole platform: the space in use, the files, the uploads in progress, the ten owners that use the most (organizations, or people in an app without them), the limits of `UPLOADS` and the largest file of each plan (`tenshi/uploads/StorageOverview.ts`). Pause, resume and cancel (`POST /uploads/:id/pause|resume|cancel`) take the row id or the id tus gave the upload.
 - **Extraction:** the job `tenshi:text-extract` uses `unpdf` (PDF) and `mammoth` (DOCX). Both are optional: without them the extraction ends with the clear error `LIBRARY_MISSING`.
 
 **The `document` module** is the classic CRUD for files in the storage: `POST /document/add` (multipart), `GET /document/get_all`, `GET /document/file`, `GET /document/signed_url`, `GET /document/signed/:token` (public, the token is the credential), and so on. Small files can still use it directly; `RESUMABLE_THRESHOLD_MB` tells the client when to switch to tus.
@@ -348,12 +348,12 @@ sequenceDiagram
 | `UPLOADS.SIGNED_URL_MINUTES` | `15` | Life of a signed URL. |
 | `UPLOADS.SIGNING_SECRET` | `""` | Signs the URLs (env `TENSHI_UPLOADS_SIGNING_SECRET`); empty = derived from the JWT secret. |
 | `UPLOADS.IMPORT_BATCH_SIZE` / `IMPORT_MAX_ERRORS` | `500` / `500` | Rows per transaction / most errors kept in the report. |
-| `UPLOADS.IMPORT_PREVIEW_ROWS` | `1000` | Rows the check of an import reads before anything is saved (phase 4). |
+| `UPLOADS.IMPORT_PREVIEW_ROWS` | `1000` | Rows the check of an import reads before anything is saved. |
 | `UPLOADS.EXTRACT_MAX_MB` / `EXTRACT_MAX_CHARS` | `50` / `2000000` | Limits of the text extraction. |
 
 **Routes and permissions.** `upload.create | get_all | get_by_id | update | delete` (module `UPLOAD`, clients with scope "own", admins see all inside their organization). The routes are listed in the comment of `tenshi/builtin/uploads/routers/UploadRoutes.ts`. The tus routes are protocol routes marked `noProbe()` and described with `describe()` so they appear in the OpenAPI ([OpenAPI and the generator](openapi-and-generator.md)).
 
-**The logo of a company (2.1l.1).** `POST /organization/branding/logo` takes the `upload_id` of a finished upload of the person in the active company, reads the real type from its bytes (PNG, JPEG or WebP; not SVG), checks 512 KB and 64 to 2048 pixels per side, and **copies** it to `organization-logos/<random>.<ext>` in the same storage. The upload can then be deleted. See [Multi-tenant 3.6](multi-tenant.md#36-branding-and-white-label-21l1).
+**The logo of a company.** `POST /organization/branding/logo` takes the `upload_id` of a finished upload of the person in the active company, reads the real type from its bytes (PNG, JPEG or WebP; not SVG), checks 512 KB and 64 to 2048 pixels per side, and **copies** it to `organization-logos/<random>.<ext>` in the same storage. The upload can then be deleted. See [Multi-tenant 3.6](multi-tenant.md#36-branding-and-white-label).
 
 ### The S3 SDK and the checksums
 
@@ -381,7 +381,7 @@ The S3 storage uses the AWS SDK for JavaScript v3. Since version 3.729 the SDK a
 - **Other users' files:** every request about an upload checks the owner (and organization), answering 404 so that existence is not revealed; document permissions apply when a signed URL is **requested**.
 - **Link leaks:** signed URLs are short-lived and tamper-evident (HMAC); an altered or expired token is 403.
 - **Half-written imports:** one transaction per batch, a bad row never stops the rest, and a re-run job saves nothing twice.
-- **Imports and tasks of other companies (phase 4):** the preview, the import, its rows with errors and its task answer only to the person who started it, in the same organization; anyone else gets 404, and a company admin never lists the jobs of the platform (403).
+- **Imports and tasks of other companies:** the preview, the import, its rows with errors and its task answer only to the person who started it, in the same organization; anyone else gets 404, and a company admin never lists the jobs of the platform (403).
 - **Memory blow-ups:** the CSV is streamed; extraction reads the file in memory but only up to `EXTRACT_MAX_MB`; the text is cut at `EXTRACT_MAX_CHARS` (`truncated: true`).
 - **CORS:** `Range` and the tus headers are allowed and exposed, for the allowed origins only.
 

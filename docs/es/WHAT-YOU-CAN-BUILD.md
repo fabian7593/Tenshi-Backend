@@ -11,7 +11,7 @@ Esta guía es para quien decide el negocio: qué se puede vender, a quién, cóm
 
 1. Tenshi es una base ya hecha para construir tu propio SaaS: el registro, las empresas, los equipos, los roles, los planes, los cobros, los idiomas y la seguridad ya están resueltos.
 2. Tú pones la idea, y quien lo construye solo hace **lo que hace distinto a tu producto**: las citas, las publicaciones, las facturas.
-3. Es gratis y de código abierto: pagas tu servidor, tu servicio de correo y lo que tu empresa de pagos se lleva de cada cobro.
+3. Es gratis y de código abierto: pagas tu servidor, tu servicio de correo y lo que tu empresa de pagos se lleva de cada cobro. Tenshi no se lleva nada. Su licencia (Apache-2.0) te deja vender lo que construyes y mantener privado tu propio código; lo que cuenta es la [licencia](../../LICENSE).
 
 ## Contenido
 
@@ -44,6 +44,17 @@ Tres ideas para recordar:
 - **Entran personas, nunca empresas.** Una persona entra con su correo. Si tiene más de una empresa, elige a cuál entrar. Una cuenta, varias empresas.
 - **El plan es de la empresa.** Si una persona del equipo se va, el plan y el trabajo se quedan en la empresa.
 - **Cada empresa es un cuarto cerrado.** Lo que está en una empresa nunca se ve en otra, aunque las dos sean de la misma persona.
+
+### Cómo nace una empresa
+
+1. **Una persona se registra** con su nombre, su correo y su contraseña. Esa es su cuenta, todavía no la empresa.
+2. Tenshi le pide **el nombre de su empresa**, y esa persona queda como dueña. (A quien fue invitado no se le pide: entra a la empresa que lo invitó.)
+3. **La empresa elige un plan y lo paga.** La tarjeta la escribe el dueño, o alguien del equipo con ese permiso.
+4. **El dueño invita al equipo.** El equipo no paga nada.
+
+**¿Tu SaaS es para una sola persona?** Entonces no hay paso 2: la persona tiene el plan y lo paga.
+
+**¿El dueño se va?** Primero le traspasa la empresa a otra persona del equipo (Miembros › Traspasar la empresa). El plan y los datos se quedan. **La tarjeta guardada también se queda, y se le sigue cobrando**: cámbiala en Métodos de pago ese mismo día.
 
 ### Quién le paga a quién
 

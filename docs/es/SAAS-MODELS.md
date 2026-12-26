@@ -243,14 +243,20 @@ Cuando esa persona quiere ayuda, sube al plan de equipo: los datos ya están en 
 
 **Cómo funciona en Tenshi.** Es el modelo Equipo más una tabla tuya y un límite en el plan. No hace falta nada de la agencia.
 
-1. Crea la tabla. `--tenant` hace que sea de la empresa activa:
+1. Crea la tabla. `--tenant` hace que sea de la empresa activa, y `--plan-limit` cuenta cada marca contra el plan:
 
    ```bash
-   npm run tenshi -- generate module Brand --tenant '--fields=name:string!'
+   npm run tenshi -- generate module Brand --tenant --plan-limit=brands '--fields=name:string!'
    ```
 
-2. Pon el límite en el plan. El nombre lo eliges tú: `{ "limits": { "members": 10, "brands": 5 } }`.
-3. Compruébalo en la ruta que crea una marca con `requireQuota("brands", 1)`, y devuélvelo con `getQuotaService().releaseQuota(userId, "brands")` cuando se borra una marca (o cuando la creación falla). Un límite que no termina en `_per_day`, `_per_week` ni `_per_month` nunca vuelve a empezar de cero, que es lo que necesita una cantidad de marcas. Con 5 en el plan, la sexta marca se rechaza con `quota_exceeded` (`402` cuando existe un plan mejor, `429` cuando ninguno permite más), y `GET /me/usage` da los números para «4 de 5».
+   En un spec es `"planLimit": "brands"` en la tabla. No hay nada que escribir a mano: el generador pone el límite en las dos rutas que crean marcas (una por una, y muchas a la vez), devuelve el lugar cuando se borra una marca, y agrega `brands` a los límites que puede tener un plan.
+
+2. Dale un número al límite en cada plan, en Plataforma › Planes o en el archivo de tus planes: `{ "limits": { "members": 10, "brands": 5 } }`. **Un plan sin ese número no tiene límite.**
+3. Si quieres otro nombre en la página de precios, cámbialo en `planLimits` de `BrandModule.ts`: el generador escribe el nombre en cada idioma que le diste.
+
+**Qué cuenta.** Solo las marcas que se guardan. Una marca rechazada porque le falta un campo no gasta nada, y en una lista de cinco donde una está mal, cuentan cuatro. Una lista que no cabe se rechaza entera, así nadie se queda con la mitad.
+
+**Cómo se comporta.** Un límite que no termina en `_per_day`, `_per_week` ni `_per_month` nunca vuelve a empezar de cero, que es lo que necesita una cantidad de marcas. Con 5 en el plan, la sexta marca se rechaza con `quota_exceeded` (`402` cuando existe un plan mejor, `429` cuando ninguno permite más), y `GET /me/usage` da los números para «4 de 5».
 
 **Lo que Tenshi no hace por ti aquí.** No sabe qué es una marca. Cuando el plan baja, las marcas que ya no caben se quedan como están (solo se rechazan las nuevas): poner en pausa las que sobran es una regla de tu aplicación. Con los espacios de cliente, esa parte la hace Tenshi.
 
@@ -353,14 +359,14 @@ Una persona con tres empresas paga tres planes: uno por empresa, como en Slack. 
 | Lo que te cuesta dinero es el uso (archivos, IA, mensajes) | **Por niveles**, con cuotas o créditos |
 | Todavía no lo sabes | **Por niveles**. Agrega el plan por asiento cuando te pidan «una persona más» |
 
-El cobro por asiento solo existe en `multi` con `SEATS` encendido, y los planes de ejemplo no lo usan: creas el precio con `per_seat: true` ([Facturación 3.12](modules/billing.md#312-cobro-por-asiento-21r)). **¿Es estándar?** Los dos lo son. GitHub, Slack, Notion y Google Workspace cobran por asiento.
+El cobro por asiento solo existe en `multi` con `SEATS` encendido, y los planes de ejemplo no lo usan: creas el precio con `per_seat: true` ([Facturación 3.12](modules/billing.md#312-cobro-por-asiento)). **¿Es estándar?** Los dos lo son. GitHub, Slack, Notion y Google Workspace cobran por asiento.
 
 ### 4.3 Un límite del plan o créditos
 
 | | Límite del plan (cuota) | Créditos |
 |---|---|---|
 | El cliente lee | «100 exportaciones al mes» | «Escribir la descripción de un producto: cuesta 5 créditos y tienes 40» |
-| Cómo se escribe | `requireQuota("exports_per_month", 1)` en la ruta | `declareCreditAction` una vez, y `spendCredits("product_description")` en la ruta |
+| Cómo se escribe | `--plan-limit` en el generador, o `requireQuota("exports_per_month", 1)` en una ruta tuya | `declareCreditAction` una vez, y `spendCredits("product_description")` en la ruta |
 | Cuando se acaba | Vuelve a empezar el mes siguiente, o el cliente sube de plan | El cliente compra un paquete, o espera los créditos del período siguiente |
 | Módulo | `billing` | `credits` (**apagado por defecto**) |
 | Sirve para | Acciones que te cuestan poco o nada | Acciones que te cuestan dinero cada vez: IA, SMS, una búsqueda de datos |
@@ -412,7 +418,7 @@ La prueba se da **una vez por dueño** (`PLANS.TRIAL_PER_OWNER_ACCOUNT`, `true`)
 | `prepaid` | Se paga por unos períodos y no se renueva solo | El cliente paga por transferencia, o no quiere cobros automáticos |
 | `lifetime` | Un solo pago, para siempre | Una oferta de lanzamiento. Con cuidado: ese cliente te cuesta dinero todos los años. No puede ser por asiento |
 
-**¿Un descuento para quien paga más meses, o un cupón? (3.1.27)** Para quien paga 6 meses o un año de una vez, haz otro precio del mismo plan con el total ya rebajado: todos lo ven, y se renueva igual. En la web escribes el porcentaje y el precio se hace solo. Un cupón es un código, para una campaña o para un cliente ([Cobros](modules/billing.md#3-cómo-funciona-por-dentro)).
+**¿Un descuento para quien paga más meses, o un cupón?** Para quien paga 6 meses o un año de una vez, haz otro precio del mismo plan con el total ya rebajado: todos lo ven, y se renueva igual. En la web escribes el porcentaje y el precio se hace solo. Un cupón es un código, para una campaña o para un cliente ([Cobros](modules/billing.md#3-cómo-funciona-por-dentro)).
 
 *Un ejemplo.* Pro cuesta 10.00 al mes. Un año con 20 % menos es un precio de 96.00 al año, y la página de precios dice «Ahorra 20 %, 8.00 al mes».
 
@@ -426,7 +432,7 @@ La IA es lo único que te cuesta plata cada vez que alguien la usa. Tenshi la mi
 - **Qué trae el plan.** Los créditos del mes, el nivel y las piezas que decidas guardar para los planes pagos (agentes, «Completar con IA», compartir). Un plan gratis chatea; Pro además automatiza.
 - **Cuando se acaban los créditos.** Un paquete (siempre), un paquete que se compra solo cuando quedan pocos, o «usar ahora y pagar a fin de mes» con un tope. Sin ninguno, la IA espera al mes siguiente.
 - **Un cliente gratis que compra un paquete.** De fábrica, los créditos que compró pueden usar los modelos de pago, y solo esos créditos los pagan: los créditos gratis del plan siguen usando solo el modelo gratis. Así un cliente gratis nunca te cuesta plata, y el que quiere más lo paga sin cambiar de plan. Lo puedes apagar: entonces un plan gratis se queda en el modelo gratis.
-- **Nunca a pérdida.** Tenshi pausa un modelo cuyo precio ya no te deja margen, y no te deja guardar un plan cuya IA podría costar más de lo que cobra. Mira **un mes**: un año de 290.00 que da sus créditos cada mes tiene 24.16 para cada uno, así que un descuento demasiado grande se rechaza (3.1.27).
+- **Nunca a pérdida.** Tenshi pausa un modelo cuyo precio ya no te deja margen, y no te deja guardar un plan cuya IA podría costar más de lo que cobra. Mira **un mes**: un año de 290.00 que da sus créditos cada mes tiene 24.16 para cada uno, así que un descuento demasiado grande se rechaza.
 - **Pon los créditos en lo que hace un modelo, no en los archivos.** «Escribir la descripción de un producto» cuesta créditos porque un modelo trabaja cada vez. Una exportación a PDF o Excel la escribe el código y no te cuesta nada: limítala con una cuota del plan (4.3), si la quieres limitar.
 
 | ¿Cuál elijo? | Elige | Ejemplo |
@@ -435,7 +441,7 @@ La IA es lo único que te cuesta plata cada vez que alguien la usa. Tenshi la mi
 | Tus clientes son empresas con tarjeta guardada | Suma «pagar a fin de mes» con tope | Una agencia que no quiere que la IA se corte en medio de una campaña |
 | No quieres clientes gratis en los modelos de pago, nunca | Apaga los paquetes con plan gratis | Los modelos de pago piden un contrato con cada cliente |
 
-El skill `tenshi-ai-setup` pregunta todo esto de a una pregunta, y el detalle está en [IA y agentes](modules/ai-and-agents.md) y [Créditos](modules/credits.md).
+La skill `tenshi-ai-setup` pregunta todo esto de a una pregunta, y el detalle está en [IA y agentes](modules/ai-and-agents.md) y [Créditos](modules/credits.md).
 
 ## 5. Qué se puede y qué no
 
@@ -448,9 +454,9 @@ El skill `tenshi-ai-setup` pregunta todo esto de a una pregunta, y el detalle es
 | Que cada empresa haga sus propios roles | `ORG_CUSTOM_ROLES: true` |
 | El logo y el color de cada empresa | `ORG_BRANDING: "basic"` y la característica `branding` en el plan |
 | Una agencia con su propio nombre, sin el tuyo | `ORG_BRANDING: "white_label"` y la característica `white_label` |
-| La aplicación en el dominio del cliente (`app.agency.com`) | `CUSTOM_DOMAINS`, `CUSTOM_DOMAIN_TARGET` y la característica `custom_domain`. El cliente crea dos registros de DNS y pulsa «Verificar» ([Multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q)) |
-| Los nombres de tus planes, paquetes y acciones en cada idioma | `translations`, en cada uno ([Idiomas](modules/i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas-21r2)) |
-| Los avisos del sistema con tus palabras, por idioma, y volver al original | [Notificaciones](modules/notifications-and-email.md#los-avisos-del-sistema-con-tu-propio-texto-21r2) |
+| La aplicación en el dominio del cliente (`app.agency.com`) | `CUSTOM_DOMAINS`, `CUSTOM_DOMAIN_TARGET` y la característica `custom_domain`. El cliente crea dos registros de DNS y pulsa «Verificar» ([Multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio)) |
+| Los nombres de tus planes, paquetes y acciones en cada idioma | `translations`, en cada uno ([Idiomas](modules/i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas)) |
+| Los avisos del sistema con tus palabras, por idioma, y volver al original | [Notificaciones](modules/notifications-and-email.md#los-avisos-del-sistema-con-tu-propio-texto) |
 | Precios en varias monedas | Un precio por cada moneda. Un cambio de plan es solo entre precios de la misma |
 | Mirar lo que ve un cliente, para ayudarle | «Entrar como soporte»: solo lectura por defecto, con un motivo, y la empresa ve quién entró |
 | Usar la IA ahora y pagar a fin de mes | `CREDITS.OVERAGE.ENABLED: true` (apagado por defecto) y la característica `credits_overage` en el plan. Cada cliente la enciende y elige un tope ([Créditos de IA](modules/credits.md)). El riesgo de ese tope es tuyo: si la tarjeta falla, la IA de ese cliente se detiene hasta que pague |
@@ -489,8 +495,8 @@ Mira primero con `npm run tenancy:status`: no cambia nada. El proceso completo, 
 
 - [Qué puedes construir con Tenshi](WHAT-YOU-CAN-BUILD.md): lo mismo, para quien decide el negocio.
 - [Elige la forma de tu producto](PRODUCT-SHAPES.md): el instalador, sus opciones y qué muestra la web en cada forma.
-- [Multi-tenant](modules/multi-tenant.md): empresas, [agencias](modules/multi-tenant.md#37-agencias-espacios-de-cliente-21l2), [marca](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1), [dominio propio](modules/multi-tenant.md#39-dominio-propio-21q).
-- [Facturación](modules/billing.md): planes, [asientos](modules/billing.md#312-cobro-por-asiento-21r), [cuando el plan no alcanza](modules/billing.md#310-cuando-lo-que-tienes-no-cabe-en-el-plan-21p), [planes de cortesía](modules/billing.md#311-planes-de-cortesía-y-los-correos-de-cobro-21p2).
+- [Multi-tenant](modules/multi-tenant.md): empresas, [agencias](modules/multi-tenant.md#37-agencias-espacios-de-cliente), [marca](modules/multi-tenant.md#36-marca-y-marca-blanca), [dominio propio](modules/multi-tenant.md#39-dominio-propio).
+- [Facturación](modules/billing.md): planes, [asientos](modules/billing.md#312-cobro-por-asiento), [cuando el plan no alcanza](modules/billing.md#310-cuando-lo-que-tienes-no-cabe-en-el-plan), [planes de cortesía](modules/billing.md#311-planes-de-cortesía-y-los-correos-de-cobro).
 - [Créditos](modules/credits.md) y [Pagos](modules/payments.md).
 - [Roles y permisos](modules/roles-and-permissions.md): qué puede hacer cada persona.
 - [Configuración](CONFIGURATION.md#tenancy): cada clave, con su valor por defecto.

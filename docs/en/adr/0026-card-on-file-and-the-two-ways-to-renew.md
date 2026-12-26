@@ -33,6 +33,6 @@ A recurring plan has to be paid every period, and providers differ. Stripe and P
 
 ## Related guides and tests
 
-- [Payments](../modules/payments.md#33-the-card-on-file-and-the-renewals-21k2) (the card on file, the USD 0.10 of the validation, PayPal `RENEWAL` and "Which one do I choose?") and [Billing](../modules/billing.md#33-what-phase-21k2-added-to-billing) (the two ways to renew, the notice, paying early, grace days).
+- [Payments](../modules/payments.md#33-the-card-on-file-and-the-renewals) (the card on file, the USD 0.10 of the validation, PayPal `RENEWAL` and "Which one do I choose?") and [Billing](../modules/billing.md#33-the-renewals-who-charges-and-how-the-owner-knows) (the two ways to renew, the notice, paying early, grace days).
 - [ADR 0004](0004-unknown-payment-state.md) and [ADR 0005](0005-mandatory-idempotency-key.md): the `unknown` state and the keys that this decision relies on.
 - `test/unit/TilopayProvider.test.ts`, `test/unit/PayPalProvider.test.ts`, `test/e2e/RenewalNotices.e2e.test.ts`.

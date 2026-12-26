@@ -37,6 +37,9 @@ private permissionScope: "own" | "all" | null = null;
 private requiredCredits: number | null = null;
 //2.1p.2: the action whose price in credits the route charges (spendCredits)
 private creditAction: string | null = null;
+//The limit of the plan the route spends, one per row it saves (spendQuota), and the one its deleted rows give back (returnQuota)
+private spentQuota: string | null = null;
+private returnedQuota: string | null = null;
 //What the list of the route allows: sort, order, q and filters (setListQuery, see ListQuery.ts)
 private listSpec: ListSpec | null = null;
 
@@ -183,6 +186,22 @@ constructor(res: Response, req: Request,
     /** 2.1p.2: set by RequestHandlerBuilder.spendCredits(code). */
     setCreditAction(code: string | null): void {
         this.creditAction = code;
+    }
+
+    /** The limit of the plan of spendQuota(metric): one per row the route saves; null: none. */
+    getSpentQuota(): string | null {
+        return this.spentQuota;
+    }
+
+    /** The limit of the plan of returnQuota(metric): each row the route deletes gives its place back; null: none. */
+    getReturnedQuota(): string | null {
+        return this.returnedQuota;
+    }
+
+    /** Set by RequestHandlerBuilder.spendQuota(metric) and returnQuota(metric). */
+    setQuotas(spent: string | null, returned: string | null): void {
+        this.spentQuota = spent;
+        this.returnedQuota = returned;
     }
 }
    

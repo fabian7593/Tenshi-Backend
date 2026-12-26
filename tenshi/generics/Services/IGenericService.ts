@@ -43,6 +43,8 @@ interface IGenericService {
     notifyCreated?(reqHandler: RequestHandler, entity: any): Promise<void>;
     notifyUpdated?(reqHandler: RequestHandler, id: number | string | null, before: any, after: any): Promise<void>;
     notifyDeleted?(reqHandler: RequestHandler, entity: any, logical: boolean): Promise<void>;
+    noteSavedRows?(reqHandler: RequestHandler, rows: number): void;
+    noteDeletedRow?(reqHandler: RequestHandler, entity: any): void;
     /** Optional: runs work in one database transaction (see GenericService.transaction). */
     transaction?<T>(work: (manager: EntityManager, repository: IGenericRepository) => Promise<T>,
                     outerManager?: EntityManager | null): Promise<T>;

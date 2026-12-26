@@ -8,7 +8,8 @@ import { getSuperAdminRole } from "tenshi/rbac/SuperAdmin";
 import { recordAudit } from "tenshi/audit/AuditRecorder";
 import { systemContext } from "tenshi/events/EventContext";
 import { permissionCatalog } from "tenshi/rbac/PermissionCatalog";
-import { AdminRoleResult, applyAdminRole } from "tenshi/rbac/AdminRole";
+import { AdminRoleResult, adminRoleProblems, applyAdminRole } from "tenshi/rbac/AdminRole";
+import { moveMemberPermissions } from "tenshi/rbac/RbacSeeder";
 import { BillingMoveSummary, existingBillingTables, moveBillingOwners } from "tenshi/tenancy/BillingOwnerMove";
 import { fillMissingSlugs } from "tenshi/tenancy/OrgSlugFill";
 import { LeftOutRows, PerUserTablePlan, planPerUser, runPerUser, tenantTableInfos } from "tenshi/tenancy/PerUserMove";
@@ -275,14 +276,19 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
         // Phase 4: what each module rewrites itself (the chat for the customers follows the sources of its company)
         const modulesMoved = await runTenancyMoves(registry, "multi", manager);
         // The admin becomes the administrator of an organization (level 60, organization permissions only)
-        const adminRole = await applyAdminRole(manager, "multi", permissionCatalog(registry.permissions()));
+        // The members of the companies get what the modules give them (before the admin role: it holds what the client role has).
+        // Only when it really moves: run again on a database that already has companies, what somebody took from the members stays taken
+        const catalog = permissionCatalog(registry.permissions());
+        const moves = (await adminRoleProblems(manager, "multi")).length > 0;
+        const memberPermissions = moves ? await moveMemberPermissions(manager, "multi", catalog) : 0;
+        const adminRole = await applyAdminRole(manager, "multi", catalog);
         // The billing of a user goes to the organization the user owns (the memberships above exist by now)
         const billing = await moveBillingOwners(manager, "to-organization", ownerRole);
         await recordAudit({
             action: "organization.created", entity: "Organization", entityId: organizationId ?? "per-user", context: systemContext(), security: true,
             changes: { via: "tenancy:to-multi", strategy, reused: plan.reuse !== null, owner_id: ownerId, organizations_created: organizationsCreated,
                        memberships: membershipsCreated, rows: rowsFilled, left_out: leftOut.map(item => ({ table: item.table, rows: item.rows })),
-                       admin_role: adminRole, billing_moved: billing.moved.length, billing_skipped: billing.skipped.length,
+                       admin_role: adminRole, member_permissions: memberPermissions, billing_moved: billing.moved.length, billing_skipped: billing.skipped.length,
                        rag_sources: ragSources.documents, modules_moved: modulesMoved },
         }, manager);
         return { strategy, organizationId, organizationCreated: organizationsCreated > 0, organizationsCreated, membershipsCreated, rowsFilled, leftOut, adminRole, billing };
@@ -331,14 +337,17 @@ export async function migrateToSingle(dataSource: DataSource, registry: Pick<Mod
     const tables = ["roles", "role_permissions", "organization_members", ...await existingBillingTables(dataSource.manager)];
     const backupFile = await backupTables(dataSource, tables, path.join(options.backupDir, `tenancy-to-single-${stamp}.sql`));
     const { result, billing } = await dataSource.transaction(async (manager) => {
-        const changed = await applyAdminRole(manager, "single", permissionCatalog(registry.permissions()));
+        const catalog = permissionCatalog(registry.permissions());
+        // Without companies nothing is filtered by company: what the members had for its rows is taken from every account
+        const memberPermissions = await moveMemberPermissions(manager, "single", catalog);
+        const changed = await applyAdminRole(manager, "single", catalog);
         const moved = await moveBillingOwners(manager, "to-user", ownerRole);
         // 3.1.8: each source of the RAG goes to the person who added it (tenant_id stays: moving back gives it to the organization again)
         const ragSources = await realignRagSpacesWith((sql, params) => manager.query(sql, params as any[]), false);
         const modulesMoved = await runTenancyMoves(registry, "single", manager);
         await recordAudit({
             action: "role.permissions_changed", entity: "Role", entityId: "admin", context: systemContext(), security: true,
-            changes: { via: "tenancy:to-single", ...changed, billing_moved: moved.moved.length, billing_skipped: moved.skipped.length,
+            changes: { via: "tenancy:to-single", ...changed, member_permissions: memberPermissions, billing_moved: moved.moved.length, billing_skipped: moved.skipped.length,
                        rag_sources: ragSources.documents, modules_moved: modulesMoved },
         }, manager);
         return { result: changed, billing: moved };

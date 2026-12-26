@@ -71,7 +71,7 @@ The installer groups mode and switches into four **shapes**. The shape is not st
 | personal | `single` | `--shape=personal` | One account is one person. No companies. |
 | team | `multi` | `--shape=team` | People create and join companies; every customer is a company. |
 | team, solo plans | `multi` | `--shape=team-solo` | The same as team, also sold to one person (a plan with `members` = 1). The web sees `team`. |
-| agency | `multi` | `--shape=agency` | An agency with a workspace for each client, a team that enters them by rules, billing by the agency or by each client (2.1l.2). |
+| agency | `multi` | `--shape=agency` | An agency with a workspace for each client, a team that enters them by rules, billing by the agency or by each client. |
 
 ## 2. Shape personal: a plain SaaS (`single`)
 
@@ -119,9 +119,9 @@ The same as `team`, for a product that is bought by teams **and** by one person 
 
 ## 5. Shape agency
 
-The agency shape is a company that serves its own clients and gives each one a workspace under it. It exists (it is no longer reserved) since 2.1l.2: `TENANCY.SUB_ACCOUNTS` turns it on and `TENANCY.SUB_ACCOUNT_BILLING` says who pays (`parent`: the agency's subscription, `each`: every workspace). The team of the agency enters the workspaces by rules, never by copied memberships; the people of a client never see the agency; a workspace can be handed over to the client. Everything is in [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). The company brand that an agency shows on its workspaces is [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1) (`white_label`). When to choose it, and when a table of brands is enough, with a full example and its prices: [SaaS models](SAAS-MODELS.md#24-agency-with-client-workspaces).
+The agency shape is a company that serves its own clients and gives each one a workspace under it. `TENANCY.SUB_ACCOUNTS` turns it on and `TENANCY.SUB_ACCOUNT_BILLING` says who pays (`parent`: the agency's subscription, `each`: every workspace). The team of the agency enters the workspaces by rules, never by copied memberships; the people of a client never see the agency; a workspace can be handed over to the client. Everything is in [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces). The company brand that an agency shows on its workspaces is [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label) (`white_label`). When to choose it, and when a table of brands is enough, with a full example and its prices: [SaaS models](SAAS-MODELS.md#24-agency-with-client-workspaces).
 
-What exists today (2.1p): the owner role of an agency enters every workspace from the first one (`TENANCY.AGENCY_OWNER_ACCESS`, `"all"` by default); a workspace that does not fit the plan of the agency is **paused**, never deleted, and the agency chooses which ones stay (pause and resume); every company says its `kind` (`agency`, `client` or `standard`) in `GET /me/organizations`, so the web shows the client workspaces from any company; and the platform console lists each company with its owner and its kind. See [Multi-tenant 3.8](modules/multi-tenant.md#38-what-21p-added-plan-fit-paused-workspaces-the-kind-of-a-company-and-the-console) and [Billing 3.10](modules/billing.md#310-when-what-you-have-does-not-fit-the-plan-21p).
+How it works: the owner role of an agency enters every workspace from the first one (`TENANCY.AGENCY_OWNER_ACCESS`, `"all"` by default); a workspace that does not fit the plan of the agency is **paused**, never deleted, and the agency chooses which ones stay (pause and resume); every company says its `kind` (`agency`, `client` or `standard`) in `GET /me/organizations`, so the web shows the client workspaces from any company; and the platform console lists each company with its owner and its kind. See [Multi-tenant 3.8](modules/multi-tenant.md#38-plan-fit-paused-workspaces-the-kind-of-a-company-and-the-console) and [Billing 3.10](modules/billing.md#310-when-what-you-have-does-not-fit-the-plan).
 
 ## 6. The switches of a company, one by one
 
@@ -139,9 +139,9 @@ All of them live under `TENANCY` in `tenshi-config.json`. They apply only in `mu
 | `SIGNUP_CREATES_ORGANIZATION` | `false` (the installer sets `true` for team shapes) | Hint for the web: ask for the first company after sign-up. |
 | `SEATS` | `true` | The plan limit `members` counts members plus pending invitations. Needs `billing`. |
 | `ORG_CUSTOM_ROLES` | `false` | Each company edits its role templates and makes roles of its own. |
-| `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, display name) or `white_label` (also hides "powered by", a slug, the sender name). [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1). |
-| `CUSTOM_DOMAINS` | `false` | A company with white label opens the app on a domain of its own (`app.agency.com`). Needs `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q). |
-| `SUB_ACCOUNTS` | `false` | The agency shape: client workspaces under a company. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). |
+| `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, display name) or `white_label` (also hides "powered by", a slug, the sender name). [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label). |
+| `CUSTOM_DOMAINS` | `false` | A company with white label opens the app on a domain of its own (`app.agency.com`). Needs `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain). |
+| `SUB_ACCOUNTS` | `false` | The agency shape: client workspaces under a company. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces). |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (the agency pays) or `each` (each workspace pays). Only read with `SUB_ACCOUNTS` on. |
 | `SUB_ACCOUNT_CREDITS` | `"shared"` | `shared` (the credits of the agency pay the AI of the clients it covers) or `own` (each client buys its own). |
 | `AGENCY_OWNER_ACCESS` | `"all"` | `all`: the first workspace gives the owner role of the agency the admin role in every workspace (an editable rule); `none`: no rule until someone writes one. Only read with `SUB_ACCOUNTS` on. |
@@ -159,7 +159,7 @@ The full table, with the type and whether each key is live, is in [Configuration
 | must be invite-only (no self-service company creation) | `team` with `USERS_CAN_CREATE_ORGANIZATIONS` = `false` | You create the companies; people only join. |
 | each customer needs its own roles | `team` with `ORG_CUSTOM_ROLES` = `true` | Each company edits its roles. |
 | has plans for a number of people ("Pro: up to 10") | `team` with `SEATS` = `true` and a plan with the limit `members` | Seats count members and pending invitations. |
-| charges for each person of the team | `team` with `SEATS` = `true` and a price with `per_seat` | The company buys seats and pays price × seats ([Billing 3.12](modules/billing.md#312-per-seat-billing-21r)). |
+| charges for each person of the team | `team` with `SEATS` = `true` and a price with `per_seat` | The company buys seats and pays price × seats ([Billing 3.12](modules/billing.md#312-per-seat-billing)). |
 | will have client workspaces under an agency | `agency` | Client workspaces, a team that enters them by rules, billing by the agency or by each client. |
 | you are not sure | `personal` | You can move to `multi` later without losing data ([section 9](#9-change-the-shape-later)). |
 

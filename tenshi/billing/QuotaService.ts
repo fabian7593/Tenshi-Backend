@@ -109,6 +109,11 @@ export function getQuotaService(): QuotaService {
     return applicationQuotaService;
 }
 
+/** Tests: another service (counters in memory), or null for the one of the application. */
+export function setQuotaServiceForTests(service: QuotaService | null): void {
+    applicationQuotaService = service;
+}
+
 /** Consumes [amount] of [metric] for [userId] (see QuotaService.consumeQuota). */
 export function consumeQuota(userId: string, metric: string, amount: number = 1): Promise<QuotaResult> {
     return getQuotaService().consumeQuota(userId, metric, amount);

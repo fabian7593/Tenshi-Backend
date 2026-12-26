@@ -22,6 +22,7 @@ Esta guía te lleva desde cero hasta una API en marcha, y después a tu primera 
 - [8. Dos formas de construir: a mano o con un LLM](#8-dos-formas-de-construir-a-mano-o-con-un-llm)
 - [9. Construye una funcionalidad con una spec (el módulo Task)](#9-construye-una-funcionalidad-con-una-spec-el-módulo-task)
 - [10. Errores comunes y cómo arreglarlos](#10-errores-comunes-y-cómo-arreglarlos)
+- [11. Ahora la web](#11-ahora-la-web)
 
 ## 1. Qué necesitas
 
@@ -43,7 +44,7 @@ Elige una opción. Anota el **puerto**, el **usuario** y la **contraseña** que 
 
 **Windows.** Descarga el MSI de MariaDB Server 11.8 desde <https://mariadb.org/download/>, ejecútalo, elige
 una contraseña de root y deja el puerto `3306`. Si usas WAMP, su MariaDB normalmente escucha en `3307` con el usuario
-`root` y sin contraseña (los valores del archivo de desarrollo); XAMPP usa `3306`.
+`root` y sin contraseña; XAMPP usa `3306`.
 
 **macOS** (Homebrew):
 
@@ -79,7 +80,8 @@ CREATE USER 'tenshi'@'localhost' IDENTIFIED BY '<choose-a-password>';
 GRANT ALL PRIVILEGES ON `tenshi`.* TO 'tenshi'@'localhost';
 ```
 
-Con ese permiso, `npm run setup` puede crear la base de datos `tenshi` por sí solo.
+Con ese permiso, `npm run setup` puede crear la base de datos `tenshi` por sí solo. El nombre del `GRANT` es el de tu base de
+datos: si le das otro al instalador (`--db-name=my_app`), escribe ese aquí.
 
 
 ## 3. Clona e instala
@@ -87,6 +89,7 @@ Con ese permiso, `npm run setup` puede crear la base de datos `tenshi` por sí s
 ```bash
 git clone https://github.com/fabian7593/Tenshi-Backend.git my-app
 cd my-app
+git remote rename origin tenshi     # `origin` queda libre para el repositorio de tu producto
 npm ci
 ```
 
@@ -147,13 +150,13 @@ npm run tenshi init -- --help                              # todas las opciones
 
 **Ninguna opción recibe un secreto.** `--db-password` y cualquier cosa como `--*token*` o `--*api-key*` se rechazan, y también un archivo de respuestas que contenga alguno. Las contraseñas se escriben en el campo oculto, o se leen de `TENSHI_DB_PASSWORD` y `TENSHI_SUPER_ADMIN_PASSWORD` del entorno, o las escribes tú en `.env` (que git ignora).
 
-> **Nota de PowerShell.** `npm.ps1` se come el primer `--`. Si una opción no llega, llama a `npm.cmd run tenshi -- ...` o escribe `npm run tenshi -- -- --help`.
+> **En PowerShell de Windows**, escribe el doble guion entre comillas en cada comando que lo tenga: `npm run tenshi '--' config check`. Algunas versiones de npm se lo comen sin ellas, y entonces las opciones no llegan.
 
 Lee a continuación: [Módulos y el generador](core/modules-and-generator.md), [CONFIGURATION](CONFIGURATION.md).
 
 ## 5. Configura a mano (sin el instalador)
 
-Si te saltaste `npm run tenshi init`, el archivo de desarrollo `tenshi-config.json` espera MariaDB en `localhost:3307`, usuario `root`, **contraseña
+Si te saltaste `npm run tenshi init`, el archivo de desarrollo `tenshi-config.json` espera MariaDB en `localhost:3306`, usuario `root`, **contraseña
 vacía**, base de datos `tenshi`. Si ese es tu caso, sáltate este paso.
 
 Si no, define variables de entorno **en la terminal donde vas a correr Tenshi**. Estas sobrescriben el archivo
@@ -192,7 +195,7 @@ Hace cuatro cosas e imprime cada una:
 
 1. revisa el servidor de base de datos y **crea la base de datos** si falta (en una terminal te pregunta
    antes; `npm run setup -- --yes` la crea sin preguntar; `--no-create` nunca la crea);
-2. corre las **migraciones** pendientes (las tablas del framework y de los módulos de ejemplo);
+2. corre las **migraciones** pendientes (las tablas de Tenshi y las de tus módulos);
 3. revisa las funciones opcionales (vectores cuando `MODULES.vector`);
 4. crea el **super administrador** de `SUPER_ADMIN` si no existe.
 
@@ -209,7 +212,8 @@ comprueba que no haya ninguna pendiente.
 npm run dev
 ```
 
-`npm run dev` ejecuta las fuentes en TypeScript y se reinicia cuando guardas un archivo. En otra terminal:
+`npm run dev` ejecuta las fuentes en TypeScript y se reinicia cuando guardas un archivo. Lee `tenshi-config.json` y los secretos
+de `.env`; con `TENSHI_ENV=staging` lee `tenshi-config.staging.json`. En otra terminal:
 
 ```bash
 curl http://localhost:3000/health
@@ -231,16 +235,19 @@ curl http://localhost:3000/ready
 
 La mayoría de las rutas necesitan dos encabezados:
 
-- `x-api-key`: el valor de `SERVER.SECRET_API_KEY` en `tenshi-config.json`;
+- `x-api-key`: el valor de `TENSHI_SECRET_API_KEY` en tu `.env`. Lo creó el instalador. (Sin el instalador:
+  `SERVER.SECRET_API_KEY` en `tenshi-config.json`.);
 - `Authorization: Bearer <access_token>`: el token de un inicio de sesión.
 
-**Inicia sesión** como super administrador (el correo y la contraseña de `SUPER_ADMIN` en `tenshi-config.json`):
+**Inicia sesión** como super administrador. El correo es `SUPER_ADMIN.USER_EMAIL` en `tenshi-config.json`; la contraseña es la que
+escribiste en el instalador, guardada como `TENSHI_SUPER_ADMIN_PASSWORD` en `.env`. (Sin el instalador: `SUPER_ADMIN.PASSWORD` en
+`tenshi-config.json`.)
 
 ```bash
 curl -X POST http://localhost:3000/auth/login \
   -H "Content-Type: application/json" \
   -H "x-api-key: <your-api-key>" \
-  -d '{"email":"admin@example.com","password":"<the SUPER_ADMIN.PASSWORD>"}'
+  -d '{"email":"admin@example.com","password":"<your-password>"}'
 ```
 
 La respuesta trae `data.access_token` y `data.refresh_token`. Ahora **lista los usuarios**:
@@ -254,6 +261,16 @@ curl http://localhost:3000/user/get_all \
 **Postman.** Importa `Tenshi.postman_collection.json` y `Tenshi.postman_environment.json` (los dos están en la
 raíz), selecciona el entorno «Tenshi local», llena `secret_api_key`, `super_admin_password` y, después del
 inicio de sesión, `auth_jwt`.
+
+**Lee los correos sin enviar ninguno.** Para probar el registro en tu computadora necesitas el enlace del correo que confirma la
+cuenta. Esto guarda cada correo en un archivo en vez de enviarlo:
+
+```bash
+npm run tenshi config set -- EMAIL.PROVIDER=outbox
+```
+
+Vuelve a arrancar la API. Cada correo es un archivo de `.tenshi/outbox/`: ábrelo en el navegador y haz clic en su enlace. Antes de
+publicar, elige un proveedor real ([Notificaciones y correo](modules/notifications-and-email.md)).
 
 
 
@@ -290,12 +307,14 @@ El generador nunca sobrescribe un archivo (los que ya existen se reportan como `
 
 | Skill | Úsala para |
 |---|---|
+| `tenshi-new` | empezar desde una idea: pregunta, recomienda las opciones, descarga Tenshi y la web si las quieres, e instala. Viene con el plugin |
+| `tenshi-advisor` | elegir el tipo de SaaS, los planes, los pagos y los módulos, con su porqué. No escribe nada |
 | `tenshi-init` | instalar el proyecto (ejecuta `npm run tenshi init` por ti y nunca te pide una contraseña en el chat) |
 | `tenshi-saas-shape`, `tenshi-billing-setup`, `tenshi-payments-setup`, `tenshi-ai-setup`, `tenshi-languages` | poner el modelo, los planes, los pagos, la IA y los idiomas respondiendo preguntas ([Las skills](SKILLS.md)) |
 | `tenshi-feature` | construir una funcionalidad desde una conversación: spec, generador, regla de negocio, pruebas |
 | `tenshi-module` | agregar o cambiar un módulo, una entidad o un endpoint |
 | `tenshi-verify` | ejecutar typecheck, lint, pruebas y la revisión del contrato |
-| `tenshi-upgrade` | pasar un proyecto 1.x a 2.0 ([UPGRADING](UPGRADING.md)) |
+| `tenshi-upgrade` | traer una versión nueva de Tenshi a tu proyecto, o pasar un proyecto 1.x ([UPGRADING](UPGRADING.md)) |
 
 Las cinco reglas de `AGENTS.md` son las mismas para una persona: primero el script, nunca un secreto en un comando ni en un archivo que va al repositorio, nunca borrar datos, imports por alias y `npm run contract` cuando cambia una ruta. Más en [Trabajar con Claude](WORKING-WITH-CLAUDE.md).
 
@@ -357,7 +376,7 @@ El arranque y `npm run setup` explican en una línea qué falló. Estos son los 
 
 | Mensaje (el inicio) | Por qué | Qué hacer |
 |---------------------|-----|------------|
-| `Cannot reach the database server at <host>:<port> (ECONNREFUSED)` | MariaDB no está corriendo, o el host/puerto están mal. | Arranca MariaDB. Revisa `DB.HOST` / `DB.PORT` o `TENSHI_DB_HOST` / `TENSHI_DB_PORT` (el archivo de desarrollo usa el puerto `3307`). |
+| `Cannot reach the database server at <host>:<port> (ECONNREFUSED)` | MariaDB no está corriendo, o el host/puerto están mal. | Arranca MariaDB. Revisa `DB.HOST` / `DB.PORT` o `TENSHI_DB_HOST` / `TENSHI_DB_PORT` (el archivo de desarrollo usa el puerto `3306`). |
 | `Access denied for the user "<user>"` | Usuario o contraseña incorrectos. | Revisa `DB.USER` y `TENSHI_DB_PASSWORD`. |
 | `The database "<name>" does not exist` | Primera ejecución. | `npm run setup` (el usuario necesita el privilegio `CREATE`), o créala: `CREATE DATABASE tenshi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;` |
 | `The user "<user>" cannot open the database "<name>"` / `cannot create the database` | El usuario no tiene permisos sobre ella. | Pídele a un administrador: `GRANT ALL PRIVILEGES ON tenshi.* TO 'tenshi'@'%';` |
@@ -371,11 +390,30 @@ El arranque y `npm run setup` explican en una línea qué falló. Estos son los 
 | `Give the migration a name that starts with a letter` | `npm run migration:generate` sin un nombre. | `npm run migration:generate -- AddTasks` (fíjate en el `--`). |
 | `Another process is running the migrations` | Dos procesos migrando a la vez. | Espera y ejecuta otra vez (un lock te protege). |
 | `EMAIL.PROVIDER is "smtp" but EMAIL.HOST is empty` (aviso) | No hay proveedor de correo configurado. | No se envía nada (el transporte de log toma su lugar). Configura el [correo](modules/notifications-and-email.md) cuando lo necesites. |
-| `400 Missed Required Header` en cada petición | Falta `x-api-key`. | Envíalo; revisa `SERVER.SECRET_API_KEY`. |
+| `400 Missed Required Header` en cada petición | Falta `x-api-key`. | Envíalo: es `TENSHI_SECRET_API_KEY`, en `.env`. |
 | `401 You are not signed in` | Falta `Authorization` en una ruta privada. | Inicia sesión y envía el token de acceso. |
 | `403` con un token válido | El rol no tiene el permiso del módulo (`GET /me/permissions`), o la fila pertenece a otro usuario. | Dale el permiso al rol con `/roles` (mira [usuarios y roles](modules/roles-and-permissions.md)). |
 | `404 "AI is turned off"` (o OAuth, pagos, webhooks) | El «feature flag» (interruptor de función) está apagado. | Pon `MODULES.ai` (`MODULES.oauth`, `MODULES.payments`, `MODULES.webhooks`) en `true`: se aplica en vivo. |
 
+## 11. Ahora la web
+
+Las pantallas son otro proyecto, [Tenshi Frontend](https://github.com/fabian7593/Tenshi-Frontend). Ponlo junto a la carpeta del backend, con la
+API corriendo:
+
+```bash
+cd ..
+git clone https://github.com/fabian7593/Tenshi-Frontend.git web
+cd web
+npm ci
+npx tsx scripts/tf.ts init --backend-env=../my-app/.env    # hace unas preguntas; toma la API key del archivo del backend
+npm run dev                                        # http://localhost:3001/sign-in
+```
+
+Entra con el correo y la contraseña del super administrador. Desde ahí: [Primeros pasos con la web](https://github.com/fabian7593/Tenshi-Frontend/blob/main/docs/es/getting-started.md)
+y [cómo crea las pantallas de tus tablas](https://github.com/fabian7593/Tenshi-Frontend/blob/main/docs/es/generator.md).
+
+¿Ya tienes tu propia web o una aplicación móvil? Entonces no necesitas este paso: la API está completa, y `client/tenshi-client.ts` es
+su cliente con tipos.
 
 ---
 **Anterior:** [Índice de la documentación](README.md) · **Siguiente:** [Arquitectura](ARCHITECTURE.md) · **Índice:** [Índice de la documentación](README.md)

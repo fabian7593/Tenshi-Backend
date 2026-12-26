@@ -39,7 +39,7 @@ Tenshi guarda sus datos en uno de cuatro motores: **MariaDB, MySQL, PostgreSQL o
 | Vectores (el módulo `vector`) | Sí | No | Con la extensión pgvector | No |
 | La búsqueda por palabras en tus documentos (el módulo `rag`) | Su índice FULLTEXT | Su índice FULLTEXT | Su propia búsqueda de texto | Cuenta cuántas de las palabras tiene cada trozo |
 
-Cada cambio de Tenshi corre todas sus pruebas en MariaDB 11.8, y un grupo más corto (`npm run test:engines`) en PostgreSQL 17 y SQL Server 2022.
+Cada cambio de Tenshi corre todas sus pruebas en MariaDB 11.8, y un grupo más corto (`npm run test:engines`) en PostgreSQL 17 y SQL Server 2022. MySQL no tiene una corrida propia: usa el mismo SQL que MariaDB, así que corre `npm run test:engines` en el tuyo antes de publicar.
 
 ## Un ejemplo por motor
 
@@ -140,12 +140,13 @@ const last = await manager.query("SELECT `id`, `note` FROM `visits` WHERE `pet_i
 
 La respuesta también es la de MySQL: `insertId`, `affectedRows`, las fechas como `Date` y los códigos de los errores (`ER_DUP_ENTRY`, `ER_LOCK_DEADLOCK`). Un `datetime` guarda ahí sus milisegundos, porque esos dos motores redondean al segundo siguiente y una fecha de «ahora» quedaría en el futuro.
 
-Cuatro reglas para que tu SQL sirva en todos:
+Cinco reglas para que tu SQL sirva en todos:
 
 1. **Los valores siempre viajan aparte**, con `?`. También es lo que detiene una inyección de SQL.
 2. **Escribe el SQL de MySQL**, también cuando tu servidor es PostgreSQL. Lo que solo tiene un motor amarra tu proyecto a él.
 3. **Prefiere el repositorio y el generador.** `npm run tenshi generate` escribe por ti la tabla, su migración y sus consultas, y `npm run migration:generate` compara tus entidades con la base en los cuatro motores y escribe el mismo SQL común.
-4. **Pruébalo en tu motor.** `npm run test:engines` corre el grupo corto de pruebas en la base de tus ajustes de prueba ([Pruebas](TESTING.md#las-pruebas-en-otro-motor)).
+4. **`assertMySqlFamily` en una migración generada no es un límite.** Es un nombre viejo: revisa que el motor sea uno de los cuatro.
+5. **Pruébalo en tu motor.** `npm run test:engines` corre el grupo corto de pruebas en la base de tus ajustes de prueba ([Pruebas](TESTING.md#las-pruebas-en-otro-motor)).
 
 Si una instrucción no tiene equivalente, el error dice qué parte y en qué motor, antes de ejecutar nada. El SQL escrito para un solo motor (con sus propios `"nombres"`, `[nombres]` o `$1`) va tal como lo escribiste.
 

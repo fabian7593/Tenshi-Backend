@@ -50,11 +50,12 @@ Si tu agente no soporta skills, dile que lea el `SKILL.md` de la tarea y siga lo
 
 ## Las skills
 
-Nueve skills viven en `.claude/skills/` (qué pregunta cada una y en qué orden se usan: [Las skills](SKILLS.md)). Cada una tiene un nombre, una descripción que le dice al agente cuándo usarla, las mismas "Reglas (siempre)" y pasos numerados.
+Doce skills viven en `.claude/skills/` (qué pregunta cada una y en qué orden se usan: [Las skills](SKILLS.md)). Cada una tiene un nombre, una descripción que le dice al agente cuándo usarla, las mismas "Reglas (siempre)" y pasos numerados.
 
 | Skill | Úsala cuando | Qué hace |
 |-------|-------------|--------------|
 | `tenshi-new` | todavía no tienes nada | Pregunta qué vendes, el nombre y si quieres la web de Tenshi (recomendado) o solo el backend, y si quieres una página de inicio. Revisa tu computadora, descarga la última versión publicada de cada uno, los instala y sigue con `tenshi-advisor` y `tenshi-init`. Viene con el [plugin](SKILLS.md#instala-el-plugin). |
+| `tenshi-advisor` | no sabes qué opciones te sirven | Hace cuatro preguntas como mucho, recomienda una configuración con su porqué, los planes y cómo vender, y llama a las demás skills en orden. |
 | `tenshi-init` | empiezas un proyecto en un clon | Te entrevista un tema a la vez (proyecto, base de datos, módulos, tenancy, pagos, IA, caché, archivos, correo, primer administrador). Escribe un `answers.json` **sin secretos**, hace una vista previa con `--dry-run`, ejecuta `npm run tenshi init`, te dice a **ti** que llenes los secretos en `.env`, y luego ejecuta `npm run setup` y llama a las cinco de abajo. |
 | `tenshi-saas-shape` | decides quién inicia sesión y quién paga | Recomienda un modelo con un producto real de ejemplo (Slack, GoHighLevel...) y escribe sus interruptores con `npm run tenshi config set`. |
 | `tenshi-billing-setup` | pones planes, precios, una prueba, cupones o créditos | Propone una tabla, escribe `plans.json` y lo aplica con `npm run tenshi plans apply`. |
@@ -141,7 +142,7 @@ Cortos, concretos y que terminen con una verificación. Compara:
 |------|--------|
 | "Hazme un sistema de pedidos." | "Usa la skill `tenshi-feature`. Necesito pedidos con ítems. Hazme las preguntas, muéstrame la spec y espera mi sí antes de generar." |
 | "Arregla la prueba que falla." | "Ejecuta `npm run test:unit`, lee el primer fallo, ejecuta solo ese archivo, encuentra la causa en el código y no cambies la prueba a menos que puedas explicar por qué está mal." |
-| "Agrega un campo a Product." | "Agrega `sku` (string, único) a Product con `generate entity` o una migración nueva. No edites migraciones viejas. Luego ejecuta `npm run contract` y las pruebas." |
+| "Agrega un campo a Product." | "Agrega `sku` (string, único) a Product: la entidad, el DTO, la validación y una **migración nueva** (`npm run migration:generate -- AddSkuToProduct`). No edites migraciones viejas. Luego ejecuta `npm run contract` y las pruebas." |
 | "Despliégalo." | "Lee `docs/en/DEPLOYMENT.md` y dame la lista de pasos para mi caso. No ejecutes nada que toque el servidor." |
 
 Hábitos útiles:

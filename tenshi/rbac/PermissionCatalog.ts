@@ -46,6 +46,8 @@ export interface CatalogEntry {
     grantTo: Array<"admin" | "client" | "owner">;
     /** The system roles that get it only for their own rows (scope "own") when it is first seeded */
     grantOwn?: Array<"admin" | "client" | "owner">;
+    /** With companies, the members of one get it for its rows when it is first seeded (see ModulePermission.grantMembers) */
+    grantMembers?: boolean;
     /** Where it reaches: the admin of an organization (multi-tenant) only holds the ones of the "organization" scope */
     scope: PermissionArea;
     /** The name and description for people, by language (null: the screen shows the key and the description) */
@@ -118,10 +120,11 @@ export function permissionCatalog(declared: ReadonlyArray<ModulePermission & { d
     for (const permission of declared) {
         const grantTo = permission.grantTo ? [...permission.grantTo] : ["admin" as const];
         const own = (permission.grantOwn ?? []).length > 0 ? { grantOwn: [...permission.grantOwn!] } : {};
+        const members = permission.grantMembers === true ? { grantMembers: true } : {};
         const scope = permissionAreaOf(permission);
         if (typeof permission.key === "string") {
             add({ key: permission.key, module: permission.declaredBy, description: permission.description ?? null,
-                  scoped: permission.scoped === true, grantTo, ...own, scope, texts: permission.texts ?? null });
+                  scoped: permission.scoped === true, grantTo, ...own, ...members, scope, texts: permission.texts ?? null });
             continue;
         }
         for (const action of permission.actions ?? []) {
@@ -132,6 +135,7 @@ export function permissionCatalog(declared: ReadonlyArray<ModulePermission & { d
                 scoped: permission.scoped !== false,
                 grantTo,
                 ...own,
+                ...members,
                 scope,
                 texts: permission.texts ?? null,
             });

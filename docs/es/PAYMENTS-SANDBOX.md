@@ -25,10 +25,10 @@ Un paso que necesita un valor que no diste (un precio de Stripe, un plan de PayP
 npm run test:sandbox -- --provider=stripe
 ```
 
-- **PowerShell con `npm.ps1`** se come el `--` y el flag le llega a npm en vez de al script. Usa una de estas dos formas:
+- **En PowerShell de Windows**, escribe el doble guion entre comillas, o usa la variable:
 
 ```powershell
-npm.cmd run test:sandbox -- --provider=stripe
+npm run test:sandbox '--' --provider=stripe
 $env:TENSHI_SANDBOX_PROVIDER = "stripe"; npm run test:sandbox
 ```
 
@@ -89,7 +89,7 @@ Las páginas de los paneles cambian; si un nombre de abajo no coincide, busca la
 
 ## 5. Después de la corrida
 
-Anota en qué se diferenció de la documentación. Lo que hay que confirmar en la fase 2c, porque el código no pudo probarlo sin una cuenta:
+Anota en qué se diferenció de la documentación. Estos puntos salen de la documentación de cada proveedor y **todavía no se confirmaron con una cuenta de prueba real**. Míralos en tu corrida, antes de cobrarle a un cliente:
 
 - PayPal: que `subscriber.payment_source.paypal.experience_context` se acepte en una suscripción (reemplaza al obsoleto `application_context`), y que una suscripción suspendida responda `204`.
 - Stripe: que una suscripción pausada y reanudada con `trial_end` cobre en esa fecha y no antes, y que el ítem con precio nuevo y `proration_behavior=none` no genere ninguna factura ahora (la próxima trae el precio nuevo).

@@ -13,6 +13,7 @@ How to put Tenshi in production: pick one of two ways to run it (Docker, or a se
 - [Several processes: native cluster or pm2](#several-processes-native-cluster-or-pm2)
 - [Migrations in production](#migrations-in-production)
 - [The commands, the environment file and PowerShell](#the-commands-the-environment-file-and-powershell)
+- [Backups](#backups)
 - [`openapi.json` must be deployed](#openapijson-must-be-deployed)
 - [HTTPS and a reverse proxy](#https-and-a-reverse-proxy)
 - [Custom domains of your customers](#custom-domains-of-your-customers)
@@ -70,10 +71,13 @@ It checks the shape of the file and the keys it knows, the modules that need ano
 
 ## Path A: Docker
 
+**The easy way, with the web included.** If you use the web of Tenshi, its Docker Compose starts the database, the backend, the web and the certificate of your domain with one command: [the guide of the web](https://github.com/fabian7593/Tenshi-Frontend/blob/main/docs/en/deployment.md#docker-compose). The steps below are for the backend alone.
+
 The image never holds a configuration or a secret. You mount the file of the environment and pass the secrets at run time. Put the files next to the `Dockerfile`, then build, check and run:
 
 ```bash
 docker build -t tenshi-backend .
+docker network create tenshi          # once: the network the containers share
 
 # 1. check the configuration inside the image, with the same rules the server will apply
 docker run --rm --env-file .env.production \
@@ -82,16 +86,17 @@ docker run --rm --env-file .env.production \
   tenshi-backend node build/tenshi/cli/config.js check
 
 # 2. the first time: create the tables and the first administrator
-docker run --rm --network host --env-file .env.production \
+docker run --rm --network tenshi --env-file .env.production \
   -v "$(pwd)/tenshi-config.prod.json:/app/tenshi-config.prod.json:ro" \
   -e TENSHI_ENV=prod \
   tenshi-backend npm run setup:prod -- --yes
 
 # 3. run it
 docker run -d -p 3000:3000 --name tenshi-backend-app \
-  --restart unless-stopped \
+  --restart unless-stopped --network tenshi \
   --env-file .env.production \
   -v "$(pwd)/tenshi-config.prod.json:/app/tenshi-config.prod.json:ro" \
+  -v tenshi-files:/app/storage \
   -e TENSHI_ENV=prod \
   tenshi-backend
 
@@ -101,6 +106,16 @@ curl http://localhost:3000/health
 ```json
 { "status": "ok" }
 ```
+
+**What do I write in `DB.HOST`?** Inside a container, `localhost` is the container itself, never your server:
+
+| Where your database is | `DB.HOST` |
+|---|---|
+| In another container | Its name, and start it with `--network tenshi` too |
+| Installed in the same server | `host.docker.internal`, and add `--add-host=host.docker.internal:host-gateway` to steps 2 and 3. The database has to listen on that address and accept the user from it |
+| In another server, or a managed one | Its address |
+
+**The files of your users** live in the volume `tenshi-files`, so they survive a new version of the container. Without that line they are lost each time you replace it. With S3 (`FILE_STORAGE.PROVIDER`) you do not need it.
 
 For another environment use its file and its name (`tenshi-config.staging.json` and `-e TENSHI_ENV=staging`). `deploy-prod.sh` does steps 1 and 3 for you (see [the script](#the-script-deploy-prodsh)).
 
@@ -122,7 +137,7 @@ A Linux server you manage yourself. Every step is a command you can copy; replac
 1. **Node.js LTS.** Tenshi needs Node 22.13 or newer. Use the package of your distribution, NodeSource or `nvm`, and check it:
 
    ```bash
-   node -v        # v22.13 or newer (v24 and v26 are tested too)
+  node -v    # v22.13 or newer (v24 and v26 are tested too)
    ```
 
 2. **PM2**, globally (it is not a dependency of Tenshi, see [ADR 0016](adr/0016-native-cluster-pm2-optional.md)):
@@ -356,16 +371,40 @@ The alternative is `DB.MIGRATIONS_RUN=true`: every process runs the pending migr
 
 ### The commands, the environment file and PowerShell
 
-Every command (`setup`, `migration:*`, `module:*`, `tenancy:*`, `rag:*`, `doctor`, `config check`, `test:sandbox`) reads its settings the same way the server does: `tenshi-config.json` (or the one of `TENSHI_ENV`), then the variables `TENSHI_*` of the process, then the `.env` next to the file. Since 2.1m they also read **`TENSHI_ENV_FILE`**: the path of a `KEY=VALUE` file (kept outside the repository) whose `TENSHI_*` variables are applied before everything else except the variables already set in the process. The short `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` of the file used by the tests stand for `TENSHI_DB_*`, so the same file serves the tests and the commands that work on a test database. A path that does not exist stops the command (it never falls back to the database of the configuration file). `test:sandbox` reads it too when `TENSHI_SANDBOX_ENV_FILE` is not set.
+Every command (`setup`, `migration:*`, `module:*`, `tenancy:*`, `rag:*`, `doctor`, `config check`, `test:sandbox`) reads its settings the same way the server does: `tenshi-config.json` (or the one of `TENSHI_ENV`), then the variables `TENSHI_*` of the process, then the `.env` next to the file. Since 2.1 they also read **`TENSHI_ENV_FILE`**: the path of a `KEY=VALUE` file (kept outside the repository) whose `TENSHI_*` variables are applied before everything else except the variables already set in the process. The short `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` of the file used by the tests stand for `TENSHI_DB_*`, so the same file serves the tests and the commands that work on a test database. A path that does not exist stops the command (it never falls back to the database of the configuration file). `test:sandbox` reads it too when `TENSHI_SANDBOX_ENV_FILE` is not set.
 
 ```powershell
 $env:TENSHI_ENV_FILE = '..\secrets\staging.env'     # PowerShell
-npm.cmd run migration:status
+npm run migration:status
 ```
 
-> **PowerShell note.** When `npm` is `npm.ps1`, PowerShell swallows the `--` of `npm run rag:rebuild-fulltext -- --flag` and the flag reaches npm instead of the command. On Windows use **`npm.cmd run x -- --flag`**, or call `node` directly (`node build/tenshi/cli/rag.js rebuild-fulltext`, or `npx.cmd ts-node ... tenshi/cli/rag.ts` from the sources).
+> **On Windows PowerShell**, write the double dash between quotes, `npm run rag:rebuild-fulltext '--' --flag`, or the flag may reach npm instead of the command. You can also call `node` directly (`node build/tenshi/cli/rag.js rebuild-fulltext`, or `npx.cmd ts-node ... tenshi/cli/rag.ts` from the sources).
 
 **`npm run doctor`** reads the database and says what is damaged, with the exact command that repairs it. Today it checks the FULLTEXT index of the RAG (`rag_chunks`): after an abrupt shutdown of MariaDB the search by words can find nothing while the rows are there; `doctor` says so and names `npm run rag:rebuild-fulltext`, which works with the module `ai` turned off. The server also writes that warning at start (it never stops the start). It also says when prices per seat are on sale with `TENANCY.SEATS` off (check `seat-prices`: they are hidden and nobody can buy them) and, on PostgreSQL and SQL Server, what is missing in the version or the settings of the database (check `engine`). `doctor` only reads, and exits with 1 on a problem, so a CI can use it.
+
+## Backups
+
+Copy four things every day, to **another** place:
+
+| What | Where it is |
+|---|---|
+| The database | See the commands below |
+| The files of your users | `FILE_STORAGE.LOCAL.PATH` (`storage/files`; with Docker, the volume `tenshi-files`). With S3, turn on its versions |
+| The secrets | `.env` of the server. Without its encryption keys nobody can read the 2FA codes and the webhook secrets of the copy |
+| The settings | `tenshi-config.prod.json` |
+
+| Engine | Copy | Restore, in an empty database |
+|---|---|---|
+| MariaDB | `mariadb-dump --single-transaction -u <user> -p <database> > backup.sql` | `mariadb -u <user> -p <database> < backup.sql` |
+| MySQL | `mysqldump --single-transaction -u <user> -p <database> > backup.sql` | `mysql -u <user> -p <database> < backup.sql` |
+| PostgreSQL | `pg_dump -Fc -U <user> <database> > backup.dump` | `pg_restore -U <user> -d <database> backup.dump` |
+| SQL Server | `BACKUP DATABASE [<database>] TO DISK = '<file>'` | `RESTORE DATABASE [<database>] FROM DISK = '<file>'` |
+
+In Windows PowerShell 5.1, `>` writes the file in another encoding: use `--result-file=backup.sql` with MariaDB and MySQL, and `-f backup.dump` with PostgreSQL. A managed database makes its own copies: look at how many days it keeps.
+
+**Try it once.** Restore it on your computer, start Tenshi on it and sign in. A backup nobody restored is not a backup.
+
+**If a new version fails**, start the previous one again. The migrations of Tenshi only add tables and columns, so it normally keeps working with them. If it does not, restore the copy you made before the change.
 
 ## `openapi.json` must be deployed
 
@@ -385,7 +424,7 @@ Tenshi speaks plain HTTP. Put **a reverse proxy or load balancer** (Nginx, Caddy
 
 ## Custom domains of your customers
 
-Only if you turn on `TENANCY.CUSTOM_DOMAINS`: a company opens your app at `app.agency.com` ([what it is and what it needs](modules/multi-tenant.md#39-custom-domain-21q)). You do not know those names in advance, so the certificate of each one is issued the first time somebody opens it ("on demand"). Whatever does it must **ask Tenshi first**: without that question, anybody could point a thousand names to your server and spend the limit of certificates that Let's Encrypt gives you.
+Only if you turn on `TENANCY.CUSTOM_DOMAINS`: a company opens your app at `app.agency.com` ([what it is and what it needs](modules/multi-tenant.md#39-custom-domain)). You do not know those names in advance, so the certificate of each one is issued the first time somebody opens it ("on demand"). Whatever does it must **ask Tenshi first**: without that question, anybody could point a thousand names to your server and spend the limit of certificates that Let's Encrypt gives you.
 
 **With Caddy** (free). This file is all it needs. In the example the front end is on the port 3001 and the backend on 3000, in the same machine:
 
@@ -431,9 +470,9 @@ How it goes: somebody opens `https://app.agency.com`; Caddy has no certificate f
 
 **To check it:** `curl -I https://app.agency.com` answers your front end, and `curl -I https://not-a-customer.example.org` (a name that points to your server and no company has) does not connect.
 
-**With Nginx** there are no certificates on demand: put Caddy in front, or use one of these two. **With Cloudflare for SaaS** ("custom hostnames") or **with Vercel** (the domains of a project), each domain is added by a call to their API. Tenshi does not make it: listen to the event `organization.domain_verified` to add the domain, and to `organization.domain_failed` and `organization.updated` (the change `branding.custom_domain`) to remove the old one. Which one to choose is in [multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q).
+**With Nginx** there are no certificates on demand: put Caddy in front, or use one of these two. **With Cloudflare for SaaS** ("custom hostnames") or **with Vercel** (the domains of a project), each domain is added by a call to their API. Tenshi does not make it: listen to the event `organization.domain_verified` to add the domain, and to `organization.domain_failed` and `organization.updated` (the change `branding.custom_domain`) to remove the old one. Which one to choose is in [multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain).
 
-The front end receives the visit with the name of the customer in the header `Host` (the three keep it) and asks `GET /public/branding/by-domain?host=` for the brand. The backend needs nothing in `SERVER.CORS.ALLOWED_ORIGINS` while the front end calls it from its server, as Tenshi Web does. A front end that calls the API from the browser does not work on these domains: the list does not know them, and the browser refuses the call.
+The front end receives the visit with the name of the customer in the header `Host` (the three keep it) and asks `GET /public/branding/by-domain?host=` for the brand. The backend needs nothing in `SERVER.CORS.ALLOWED_ORIGINS` while the front end calls it from its server, as Tenshi Frontend does. A front end that calls the API from the browser does not work on these domains: the list does not know them, and the browser refuses the call.
 
 ## Health, ready and graceful shutdown
 
@@ -474,7 +513,7 @@ See [Cache](modules/cache.md) for Redis and [Queue and jobs](modules/queue-and-j
 ### Several copies of the web or of the backend
 
 - **Refresh tokens.** Redis is not needed. The session lives in the database, so two copies of the web (or two machines) that refresh the same token at the same moment receive the same successor, for `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` (default 10); after that a reuse closes the session. It is the same idea as the *Rotation Overlap Period* of Auth0 and the *Grace period for token rotation* of Okta ([Auth](modules/auth.md#several-copies-of-the-web-or-of-the-backend)). Keep `JWT.REVOCATION_STORE` on `"database"`.
-- **Scheduled jobs.** Each machine schedules them; the first process of each runs them, and a lock in the database lets only one machine run a job at a time, on every engine ([Queue and jobs](modules/queue-and-jobs.md#32-two-machines-one-run-21m)).
+- **Scheduled jobs.** Each machine schedules them; the first process of each runs them, and a lock in the database lets only one machine run a job at a time, on every engine ([Queue and jobs](modules/queue-and-jobs.md#32-two-machines-one-run)).
 - **Cache and rate limits.** Redis for the cache and `"database"` for the rate limits, as in the table above.
 
 ## The CI of GitHub
@@ -498,7 +537,7 @@ The Postman collection is generated from the OpenAPI, so its assertions live in 
 2. builds the image `tenshi-backend`;
 3. runs `config check` inside the image, with the same files and variables, and stops if it fails;
 4. removes the old container `tenshi-backend-app`;
-5. runs the new one on port 3000 with `--restart unless-stopped`, the configuration mounted **read-only**, `TENSHI_ENV` set, and `./.env.production` as `--env-file` when it exists.
+5. runs the new one on port 3000, in the network `tenshi`, with `--restart unless-stopped`, the volume `tenshi-files` for the files of your users, the configuration mounted **read-only**, `TENSHI_ENV` set, and `./.env.production` as `--env-file` when it exists.
 
 It does **not** run migrations, take backups or pull code: add those to your own pipeline. Because it removes the old container before the new one is ready, it has a short downtime; for zero downtime use the cluster reload (or an orchestrator). Treat the file as a starting point, not as a finished release process.
 

@@ -28,7 +28,7 @@ The guide is `docs/en/SAAS-MODELS.md` (`docs/es/` for a Spanish speaker): read o
    | Slack, GitHub | A company pays and invites its team; one person can be in several | `team` |
    | Notion, Canva | The same, and one person alone can buy it too | `team-solo`: a plan with `members: 1` |
    | GoHighLevel | An agency pays; each of its clients signs in to a space of its own | `agency` |
-   | Mailchimp, Hootsuite | A company handles many brands or stores, and nobody from them signs in | `team` and a table of yours, with a limit of the plan (`requireQuota("brands", 1)`) |
+   | Mailchimp, Hootsuite | A company handles many brands or stores, and nobody from them signs in | `team` and a table of yours, with a limit of the plan (`--plan-limit=brands` in the generator) |
 
    **Which one do I choose?** Agency or a table of brands: does the client sign in? Yes, `agency`; no, the table, which is
    much simpler. Still not sure: the simplest that covers the **first ten customers**. `personal` becomes companies later

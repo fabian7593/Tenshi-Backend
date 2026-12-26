@@ -174,7 +174,8 @@ async function seedPermissions(dataSource: DataSource, catalog: CatalogEntry[]):
 /**
  * The grants a seed gives: for every role created now or permission created now, the permissions the
  * modules declare for its system role (grantTo with every row, grantOwn with its own ones; the owner also gets what the client
- * gets). Items of [role code, permission key, scope]. The super admin has none: it has every permission without rows.
+ * gets; grantMembers gives it to the client role only with companies). Items of [role code, permission key, scope]. The super
+ * admin has none: it has every permission without rows.
  */
 export function plannedGrants(roles: Iterable<{ code: string; system_key: SystemRoleKey | null }>, catalog: CatalogEntry[],
                               newRoles: Set<string>, newPermissions: Set<string>, mode: "single" | "multi" = "single"): Array<[string, string, "all" | "own"]> {
@@ -188,7 +189,8 @@ export function plannedGrants(roles: Iterable<{ code: string; system_key: System
             if (mode === "multi" && role.system_key === "admin" && entry.scope === "platform") continue;
             const systemKey = role.system_key;
             const given = (list: CatalogEntry["grantTo"]) => list.includes(systemKey) || (systemKey === "owner" && list.includes("client"));
-            if (given(entry.grantTo)) grants.push([role.code, entry.key, "all"]);
+            const asMember = mode === "multi" && entry.grantMembers === true && entry.scope === "organization";
+            if (given(entry.grantTo) || asMember) grants.push([role.code, entry.key, "all"]);
             else if (given(entry.grantOwn ?? [])) grants.push([role.code, entry.key, "own"]);
         }
     }
@@ -245,6 +247,38 @@ export async function holdClientPermissions(manager: EntityManager): Promise<num
         "INNER JOIN roles c ON c.id = rp.role_id AND c.system_key = 'client' " +
         "SET h.scope = 'all' WHERE h.scope = 'own'");
     return Number(inserted?.affectedRows ?? 0) + Number(widened?.affectedRows ?? 0);
+}
+
+/**
+ * What changes for the client role when the data moves between the two modes (see ModulePermission.grantMembers). To "multi": the
+ * members of the companies get what the modules give them. To "single": it is taken from them, because without companies the same
+ * permission would open the rows of everybody to every account; what grantTo gives the client stays. Only the moves call it, never
+ * the start: a permission the owner of the application took from the role stays taken. Returns how many it gave or took.
+ */
+export async function moveMemberPermissions(manager: EntityManager, mode: "single" | "multi", catalog: ReadonlyArray<CatalogEntry>): Promise<number> {
+    const keys = catalog.filter(entry => entry.grantMembers === true && entry.scope === "organization" && !entry.grantTo.includes("client")).map(entry => entry.key);
+    let changed = 0;
+    for (let start = 0; start < keys.length; start += 200) {
+        const batch = keys.slice(start, start + 200);
+        if (mode === "multi") {
+            const added = await manager.query(
+                "INSERT IGNORE INTO role_permissions (role_id, permission_id, scope) " +
+                "SELECT r.id, p.id, 'all' FROM roles r INNER JOIN permissions p ON p.code IN (?) AND p.is_deleted = 0 " +
+                "WHERE r.system_key = 'client' AND r.is_deleted = 0", [batch]);
+            changed += Number(added?.affectedRows ?? 0);
+            continue;
+        }
+        // Selected first and deleted by their ids (a DELETE that reads its own table fails on MySQL, error 1093)
+        const rows: Array<{ role_id: number; permission_id: number }> = await manager.query(
+            "SELECT rp.role_id, rp.permission_id FROM role_permissions rp INNER JOIN roles r ON r.id = rp.role_id AND r.system_key = 'client' " +
+            "INNER JOIN permissions p ON p.id = rp.permission_id AND p.code IN (?) WHERE rp.scope = 'all'", [batch]);
+        for (const roleId of new Set(rows.map(row => Number(row.role_id)))) {
+            const ids = rows.filter(row => Number(row.role_id) === roleId).map(row => row.permission_id);
+            const removed = await manager.query("DELETE FROM role_permissions WHERE role_id = ? AND permission_id IN (?)", [roleId, ids]);
+            changed += Number(removed?.affectedRows ?? 0);
+        }
+    }
+    return changed;
 }
 
 /**

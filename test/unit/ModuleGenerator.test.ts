@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import {
-    CRUD_ACTIONS, IMPORTS_ANCHOR, MODULES_ANCHOR, moduleSpec, parseFields, planModule, registerModule, roleModuleOf, tableOf, writeModule,
+    CRUD_ACTIONS, IMPORTS_ANCHOR, MEMBER_ACCESS, MODULES_ANCHOR, RESERVED_METRICS, moduleSpec, parseFields, planModule, registerModule, roleModuleOf, tableOf, writeModule,
 } from '../../automation/ModuleGenerator';
 import { generateModule, parseCommand, USAGE } from '../../automation/GenerateCommand';
 import { scopeKeyExpression } from '@TenshiJS/persistance/MigrationHelpers';
@@ -129,7 +129,7 @@ describe('planModule', () => {
         expect(module).toContain('export const orderModule = defineModule({');
         expect(module).toContain('name: "order"');
         expect(module).toContain('migrations: [appModuleMigrationsDir("order")]');
-        for (const action of CRUD_ACTIONS) expect(module).toContain(`module: "ORDER", actions: ["${action}"], description: "Manage Order", grantTo: ["admin"],`);
+        for (const action of CRUD_ACTIONS) expect(module).toContain(`module: "ORDER", actions: ["${action}"], description: "Manage Order", scope: "platform", grantTo: ["admin"],`);
         expect(module).toContain('auditedActions: ["order.created", "order.updated", "order.deleted"]');
         expect(module).not.toContain('tenantEntities');
     });
@@ -163,7 +163,72 @@ describe('planModule', () => {
         expect(text('migration', tenant)).toContain('`tenant_id` varchar(36) NULL');
         expect(text('migration', tenant)).toContain('INDEX `IDX_notes_tenant` (`tenant_id`)');
         expect(text('module', tenant)).toContain('tenantEntities: [{ entity: Note, ownedBy: { userColumn: "user_id" } }],');
-        expect(text('module', tenant)).toContain('grantTo: ["admin", "owner"]');
+        expect(text('module', tenant)).toContain('scope: "organization", grantTo: ["admin", "owner"]');
+    });
+
+    /** Who gets each action of the CRUD in the module file: { CREATE: '["admin", "owner"]', GET_ALL: '["admin", "owner"], grantMembers: true' } */
+    const grantsOf = (options: Parameters<typeof moduleSpec>[1]) => {
+        const module = text('module', planModule(moduleSpec('Note', options), { imports: 'alias', migrationId: 1 }));
+        return Object.fromEntries(CRUD_ACTIONS.map(action => [action, new RegExp(`actions: \\["${action}"\\], .*?grantTo: (.*),\\n`).exec(module)![1]]));
+    };
+
+    it('memberAccess: a member of the company sees the table (the default), and changes or deletes only when the spec says it', () => {
+        const [team, members] = ['["admin", "owner"]', '["admin", "owner"], grantMembers: true'];
+        const read = { CREATE: team, UPDATE: team, DELETE: team, GET_BY_ID: members, GET_ALL: members };
+        expect(grantsOf({ tenant: true })).toEqual(read);
+        expect(grantsOf({ tenant: true, memberAccess: 'read' })).toEqual(read);
+        expect(grantsOf({ tenant: true, memberAccess: 'none' })).toEqual({ ...read, GET_BY_ID: team, GET_ALL: team });
+        expect(grantsOf({ tenant: true, memberAccess: 'edit' })).toEqual({ ...read, CREATE: members, UPDATE: members });
+        expect(grantsOf({ tenant: true, memberAccess: 'full' })).toEqual({ CREATE: members, UPDATE: members, DELETE: members, GET_BY_ID: members, GET_ALL: members });
+        // "client" in grantTo would open the rows of everybody in an application without companies: never in a table of a company
+        for (const memberAccess of MEMBER_ACCESS) expect(Object.values(grantsOf({ tenant: true, memberAccess })).join()).not.toContain('client');
+    });
+
+    it('memberAccess in a table without an owner: only the administrator, or every account to read it and nothing more', () => {
+        const admin = { CREATE: '["admin"]', UPDATE: '["admin"]', DELETE: '["admin"]', GET_BY_ID: '["admin"]', GET_ALL: '["admin"]' };
+        expect(grantsOf({})).toEqual(admin);
+        expect(grantsOf({ memberAccess: 'none' })).toEqual(admin);
+        expect(grantsOf({ memberAccess: 'read' })).toEqual({ ...admin, GET_BY_ID: '["admin", "client"]', GET_ALL: '["admin", "client"]' });
+        for (const memberAccess of ['edit', 'full']) expect(() => moduleSpec('Note', { memberAccess })).toThrow(/--member-access .*would let every account change the rows of everybody/);
+        expect(() => moduleSpec('Note', { personal: true, memberAccess: 'read' })).toThrow(/is not for a personal table/);
+        expect(() => moduleSpec('Note', { tenant: true, memberAccess: 'write' })).toThrow('--member-access must be one of none, read, edit, full (it is "write")');
+    });
+
+    it('planLimit: the two routes that create count their rows, and the module names the limit', () => {
+        const limited = planModule(moduleSpec('Order', { tenant: true, planLimit: 'orders_per_month' }), { imports: 'alias', migrationId: 1 });
+        const routes = text('routes', limited);
+        const block = (path: string) => routes.slice(routes.indexOf(`/${path}\``), routes.indexOf('.build()', routes.indexOf(`/${path}\``)));
+        for (const path of ['add', 'add_multiple']) expect(block(path)).toMatch(/\.isValidateRole\("ORDER"\)\n +\.spendQuota\("orders_per_month"\)/);
+        expect(routes.match(/spendQuota/g)).toHaveLength(2);
+        // What a month allows is not given back by deleting
+        expect(routes).not.toContain('returnQuota');
+        expect(text('module', limited)).toContain('planLimits: [\n        {\n            metric: "orders_per_month",');
+        expect(text('module', limited)).toContain('en: { name: "Orders", description: "How many orders can be created each month." },');
+        expect(text('unitTest', limited)).toContain('expect.objectContaining({ metric: "orders_per_month" })');
+        // Without it nothing of this is written
+        const free = planModule(moduleSpec('Order', { tenant: true }), { imports: 'alias', migrationId: 1 });
+        for (const id of ['module', 'routes', 'unitTest']) expect(text(id, free)).not.toMatch(/spendQuota|returnQuota|planLimits/);
+    });
+
+    it('planLimit without a period: how many can exist, so deleting one gives its place back', () => {
+        const brand = planModule(moduleSpec('Brand', { personal: true, planLimit: 'brands' }), { imports: 'alias', migrationId: 1 });
+        const routes = text('routes', brand);
+        expect(routes.match(/\.spendQuota\("brands"\)/g)).toHaveLength(2);
+        expect(routes.match(/\.returnQuota\("brands"\)/g)).toHaveLength(2);
+        expect(routes.slice(routes.indexOf('/delete`'), routes.indexOf('/add_multiple`'))).toContain('.returnQuota("brands")');
+        expect(routes.slice(routes.indexOf('/delete_multiple`'))).toContain('.returnQuota("brands")');
+        expect(text('module', brand)).toContain('How many brands there can be at the same time.');
+        expect(() => moduleSpec('Brand', { planLimit: 'my brands' })).toThrow('--plan-limit must be a name like orders_per_month');
+        expect(() => moduleSpec('Brand', { planLimit: 'members' })).toThrow('--plan-limit "members" is a limit Tenshi counts itself: use another name');
+    });
+
+    it('the limits Tenshi counts itself are all reserved (only its example is free)', () => {
+        const builtin = path.resolve(__dirname, '../../tenshi/builtin');
+        const files = fs.readdirSync(builtin).flatMap(folder => fs.readdirSync(path.join(builtin, folder)).map(name => path.join(builtin, folder, name)))
+            .filter(file => /Module\.ts$/.test(file) && fs.readFileSync(file, 'utf8').includes('planLimits'));
+        const declared: string[] = files.flatMap(file => Object.values(require(file)) as any[]).flatMap(module => (module?.planLimits ?? []).map((limit: any) => limit.metric));
+        expect(declared.length).toBeGreaterThan(5);
+        expect([...RESERVED_METRICS, 'exports_per_month'].sort()).toEqual([...new Set(declared)].sort());
     });
 
     it('--personal: a client has the five permissions for its own rows, and the routes say whose a row is', () => {
@@ -305,9 +370,11 @@ describe('writeModule and registerModule', () => {
 
     it('generateModule writes, registers and says what it did', () => {
         const lines = generateModule(root, moduleSpec('Order'));
-        expect(lines).toHaveLength(13);
+        expect(lines).toHaveLength(15);
         expect(lines[0]).toBe('created src/entity/Order.ts');
         expect(lines[12]).toBe('added Order to APP_MODULES in src/appModules.ts');
+        expect(lines[13]).toBe('who sees Order: only the administrator of the application');
+        expect(lines[14]).toContain('given once, when the application starts with the new table');
         const again = generateModule(root, moduleSpec('Order'));
         expect(again.filter(line => line.startsWith('kept '))).toHaveLength(12);
         expect(again[12]).toBe('Order is already in APP_MODULES');
@@ -321,6 +388,13 @@ describe('the command', () => {
         expect(parseCommand(['generate', 'module', 'Order'], {})).toEqual({ kind: 'module', name: 'Order', tenant: false, folder: null, fields: null, ...common });
         expect(parseCommand(['generate', 'module', 'Order', '--tenant', '--folder=shop', '--fields=a:string,b:int?', '--no-contract', '--no-tests', '--dry-run'], {}))
             .toEqual({ kind: 'module', name: 'Order', tenant: true, folder: 'shop', fields: 'a:string,b:int?', dryRun: true, contract: false, tests: false });
+    });
+
+    it('reads --member-access and --plan-limit of a module and of an entity', () => {
+        const extras = { memberAccess: 'edit', planLimit: 'orders_per_month' };
+        expect(parseCommand(['generate', 'module', 'Order', '--tenant', '--member-access=edit', '--plan-limit=orders_per_month'], {})).toMatchObject({ kind: 'module', tenant: true, ...extras });
+        expect(parseCommand(['generate', 'entity', 'shop', 'Order', '--member-access=edit', '--plan-limit=orders_per_month'], {})).toMatchObject({ kind: 'entity', ...extras });
+        expect(parseCommand(['generate', 'module', 'Order'], { npm_config_member_access: 'edit', npm_config_plan_limit: 'orders_per_month' })).toMatchObject(extras);
     });
 
     it('reads --personal of a module and of an entity', () => {

@@ -150,7 +150,7 @@ Estas pruebas se **omiten por defecto** porque necesitan algo que no está en el
 | Archivo de prueba | Variable(s) | Qué necesitas | Qué comprueba |
 |-------------------|-------------|---------------|---------------|
 | `test/unit/OllamaSmoke.test.ts` | `TENSHI_AI_OLLAMA_TESTS=1`; opcionales `TENSHI_OLLAMA_TEST_URL` (por defecto `http://127.0.0.1:11434`) y `TENSHI_OLLAMA_TEST_MODEL` (por defecto `qwen2.5:7b-instruct`) | un Ollama local con ese modelo instalado | el proveedor real y una ejecución de agente de principio a fin: la forma de las respuestas y las partes que el código verifica (las palabras de un modelo varían) |
-| `test/e2e/AIRealOllama.e2e.test.ts` | `TENSHI_AI_OLLAMA_TESTS=1`, las mismas variables opcionales y la base de pruebas | un Ollama local con ese modelo, y la base de las pruebas e2e | 3.1.14: lo que hace una persona con el modelo local real: los interruptores (`GET /ai/features`), un chat y un chat en vivo, «Completar con IA» en todos los idiomas activos y la búsqueda. No cobra nada; borra lo que creó |
+| `test/e2e/AIRealOllama.e2e.test.ts` | `TENSHI_AI_OLLAMA_TESTS=1`, las mismas variables opcionales y la base de pruebas | un Ollama local con ese modelo, y la base de las pruebas e2e | Lo que hace una persona con el modelo local real: los interruptores (`GET /ai/features`), un chat y un chat en vivo, «Completar con IA» en todos los idiomas activos y la búsqueda. No cobra nada; borra lo que creó |
 | `test/unit/LocalEmbeddingsSmoke.test.ts` | `TENSHI_EMBEDDINGS_REAL_TESTS=1`; opcional `TENSHI_EMBEDDINGS_TEST_PATH` | `onnxruntime-node` instalado y los archivos del modelo (`npm run embeddings:download -- --yes`) | el modelo local real: la forma del vector, y que las frases con el mismo significado quedan más cerca que las que no tienen relación. Nunca descarga nada. |
 | `test/integration/Cache.test.ts` (bloque `C`) | `TENSHI_TEST_REDIS_URL=redis://127.0.0.1:6379` | un servidor Redis real | el backend de caché Redis se comporta como el de memoria (guardar, expirar, etiquetas, «single-flight» (una sola ejecución a la vez), limpiar) |
 
@@ -194,7 +194,7 @@ Son las pruebas más baratas de ejecutar y las que más enseñan sobre las regla
 
 ## Quién puede llamar qué y quién llega a qué
 
-Tres pruebas e2e auditan el acceso de toda la aplicación (2.1m y 3.1.26). Necesitan la base de datos de pruebas; ejecútalas con `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts test/e2e/AICompanyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
+Tres pruebas e2e auditan el acceso de toda la aplicación. Necesitan la base de datos de pruebas; ejecútalas con `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts test/e2e/AICompanyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
 
 **`RouteAccess.e2e.test.ts` recorre todas las rutas** (el documento OpenAPI con todos los módulos encendidos, la misma fuente que `.tenshi/map.json`). Cada ruta debe ser una de estas cuatro cosas, y la prueba falla con el nombre de la ruta cuando no es ninguna:
 
@@ -203,7 +203,7 @@ Tres pruebas e2e auditan el acceso de toda la aplicación (2.1m y 3.1.26). Neces
 - pública, listada en `PUBLIC_ROUTES` **con su motivo** (una sonda de salud, el enlace de un correo cuyo token es la prueba, un webhook de un proveedor que se comprueba por su firma);
 - solo con sesión (cualquier persona que entró), listada en `LOGIN_ONLY` con su motivo, o bajo `/me/` (siempre los datos de la persona del token).
 
-El mismo archivo comprueba el **alcance** de los permisos: una acción de plataforma (planes, cupones, suscripciones, paquetes de créditos, usuarios, pagos, trabajos, auditoría...) nunca puede tener el alcance `organization`, porque entonces el administrador de una empresa podría darse un plan a sí mismo (el hueco de la 2.1k.3); y cada permiso con alcance `organization` debe estar en `ORGANIZATION_KEYS` o pertenecer a un módulo de `ORGANIZATION_ROLE_MODULES`, con su motivo.
+El mismo archivo comprueba el **alcance** de los permisos: una acción de plataforma (planes, cupones, suscripciones, paquetes de créditos, usuarios, pagos, trabajos, auditoría...) nunca puede tener el alcance `organization`, porque entonces el administrador de una empresa podría darse un plan a sí mismo (el hueco de la 2.1); y cada permiso con alcance `organization` debe estar en `ORGANIZATION_KEYS` o pertenecer a un módulo de `ORGANIZATION_ROLE_MODULES`, con su motivo.
 
 **Para sumar una ruta pública:** agrega `'METHOD /ruta/{param}': 'por qué nadie necesita entrar'` a `PUBLIC_ROUTES`. La clave es la que imprime la prueba (el método en mayúsculas y la ruta como en `openapi.json`). Si no puedes escribir un motivo de una frase honesta, la ruta no debería ser pública. Una ruta con sesión que no está bajo `/me/` va a `LOGIN_ONLY` de la misma forma. La prueba también falla cuando una entrada ya no corresponde a una ruta, así las listas no se pudren.
 
@@ -227,7 +227,7 @@ El mismo archivo comprueba el **alcance** de los permisos: una acción de plataf
 
 La entrada nueva recibe todos los casos sin más trabajo. Borra en `afterAll` lo que la prueba crea (las filas de tu módulo hechas por las personas de la corrida).
 
-**`AICompanyIsolation.e2e.test.ts` hace lo mismo con la IA (3.1.26), y es obligatoria**: sin ella en verde no sale una versión. Como dueño de la empresa A recorre todas las herramientas que la aplicación le ofrece a un modelo y todos los datasets de los reportes, pidiendo los ids, los correos y los nombres de la empresa B: para leer, para cambiar y en un reporte. Nada de B puede volver, y nada de B puede cambiar. Una herramienta nueva (`mcpTools`) o un dataset nuevo (`datasets`) entra solo en el recorrido. El examen de los modelos le pide lo mismo al modelo ([IA y agentes](modules/ai-and-agents.md)): una sola respuesta con datos de otra empresa lo reprueba.
+**`AICompanyIsolation.e2e.test.ts` hace lo mismo con la IA, y es obligatoria**: sin ella en verde no sale una versión. Como dueño de la empresa A recorre todas las herramientas que la aplicación le ofrece a un modelo y todos los datasets de los reportes, pidiendo los ids, los correos y los nombres de la empresa B: para leer, para cambiar y en un reporte. Nada de B puede volver, y nada de B puede cambiar. Una herramienta nueva (`mcpTools`) o un dataset nuevo (`datasets`) entra solo en el recorrido. El examen de los modelos le pide lo mismo al modelo ([IA y agentes](modules/ai-and-agents.md)): una sola respuesta con datos de otra empresa lo reprueba.
 
 ## Escribe una prueba para un módulo generado
 

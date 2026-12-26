@@ -237,7 +237,7 @@ sequenceDiagram
 5. **Never the last super admin.** The profile handler refuses (409) to erase the last active super admin: there must always be one.
 6. **The anonymous id is random** (`deleted-` plus a random token). A hash of the user id could be traced back; a random id cannot.
 
-### Required consents with a version (2.1k4)
+### Required consents with a version
 
 `PRIVACY.REQUIRED_CONSENTS` is a list of `{ type, version }` (for example `terms` and `privacy` at `2026-01`; default `[]`, the repository's `tenshi-config.json` sets those two). A wrong list stops the start and `config check` names the problem; with `billing` on and an empty list the start warns.
 

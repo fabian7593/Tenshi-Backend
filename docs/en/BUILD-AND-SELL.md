@@ -90,7 +90,7 @@ Each step has a skill that asks and writes for you, and a command that does the 
 
 > **Example, like Buffer.** Before it had a product, its founder published one page with the idea and another with the plans, to see if anybody chose one. Then he built it, and the first customer paid four days after the launch ([the story](https://buffer.com/resources/idea-to-paying-customers-in-7-weeks-how-we-did-it/)). It works because you learn if people would pay before you build everything. In Tenshi: do steps 1, 2, 4 and 9 with a landing page of the kind "waiting list", see who leaves their email ([Platform › Contacts](modules/leads.md)), and then build step 3.
 
-The screens (the pricing page, the checkout, the platform area) come from **Tenshi Web**, another repository with its own skills. It reads the plans, the providers and the languages from the backend, so a change here shows there.
+The screens (the pricing page, the checkout, the platform area) come from **Tenshi Frontend**, another repository with its own skills. It reads the plans, the providers and the languages from the backend, so a change here shows there.
 
 Every `npm run tenshi config set` and every `plans -- apply` takes `--dry-run`: it shows what would change and writes nothing. Use it first, always. On Windows, run the commands of this guide in Git Bash: PowerShell takes the quotes out of the values and splits the lists.
 
@@ -104,7 +104,7 @@ The shape says who owns the account and who pays. It is the most important choic
 | A company pays and its team works together: a CRM, a help desk, a project tool | `team` | `TENANCY.MODE=multi`, `TENANCY.SIGNUP_CREATES_ORGANIZATION=true`, `TENANCY.SEATS=true` |
 | The same, and one person alone buys it too: invoices for freelancers and for shops | `team-solo` | The same as `team`, and one plan with the limit `members: 1` |
 | Your customer serves clients, and **those clients sign in** to a space of their own | `agency` | The same as `team`, with `TENANCY.SUB_ACCOUNTS=true` |
-| Your customer handles many brands or stores, and nobody from them signs in | `team`, and a table of yours | The plan limit `brands`, charged with `requireQuota("brands", 1)` |
+| Your customer handles many brands or stores, and nobody from them signs in | `team`, and a table of yours | The plan limit `brands`: the generator writes it with `--plan-limit=brands` |
 | A tool for your own company: nothing is sold | `personal` | The installer shortcut `basic`, without plans or payments |
 
 **Which one do I choose?** The simplest one that covers your first ten customers. Between `agency` and a table of brands there is one question: does somebody from that brand sign in? If not, the table is half the work.
@@ -433,7 +433,7 @@ Use an email that your business controls, not one you will also use to try the p
 
 ### What it sees and does
 
-| Screen of Tenshi Web | What it is for |
+| Screen of Tenshi Frontend | What it is for |
 |---|---|
 | `/platform/metrics` | The income, the new customers and the ones who left |
 | `/platform/organizations` | The companies: suspend, reactivate, enter as support |
@@ -504,7 +504,7 @@ A plan can have several prices. The pricing page groups them, and the customer c
 
 > **Example, like Plex.** It sells by month, by year and for life. In July 2026 the payment for life went up from [249.99 USD](https://www.plex.tv/blog/important-2025-plex-updates/) to [749.99](https://www.plex.tv/blog/new-lifetime-plex-pass-pricing/). The lesson: who paid once does not pay again, and the product still costs money. In Tenshi: `lifetime` only for a launch, with few places.
 
-Someone who already pays keeps the price they have. When you change it, the old price is archived and only new customers see the new one. The detail is in [Billing 3.14](modules/billing.md#314-the-plans-in-a-file-plans-apply-and-plans-export-21u) and [per person in 3.12](modules/billing.md#312-per-seat-billing-21r).
+Someone who already pays keeps the price they have. When you change it, the old price is archived and only new customers see the new one. The detail is in [Billing 3.14](modules/billing.md#314-the-plans-in-a-file-plans-apply-and-plans-export) and [per person in 3.12](modules/billing.md#312-per-seat-billing).
 
 ### 6.3 A discount for paying 6 or 12 months, or a coupon
 
@@ -740,7 +740,7 @@ And once in a while:
 
 > **Example, like Cursor: what not to do.** In June 2025 it changed how it charges the AI, because the new models spend much more in a long task. It explained it badly, said so, and gave back the charges nobody expected ([its post](https://cursor.com/blog/june-2025-pricing)). In Tenshi: update `AI.PRICES`, and tell your customers in `/platform/notification` **before** a credit buys less.
 
-The definition of each number is in [Billing 3.8](modules/billing.md#38-what-phase-21o-added-to-billing-business-metrics).
+The definition of each number is in [Billing 3.8](modules/billing.md#38-business-metrics).
 
 ## 12. Where to read more
 

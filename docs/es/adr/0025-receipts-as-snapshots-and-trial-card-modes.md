@@ -39,6 +39,6 @@ Un SaaS que cobra necesita dos cosas que las primeras versiones de la facturaci�
 
 ## Guías y pruebas relacionadas
 
-- [Facturación](../modules/billing.md#32-lo-que-la-fase-21k-agregó-a-la-facturación) (los dos modos de prueba, "¿Cuál elijo?", la cotización de un cupón, los datos de facturación) y [Pagos](../modules/payments.md#32-recibos-y-la-configuración-de-la-prueba-21k) (recibos, la configuración de la prueba).
+- [Facturación](../modules/billing.md#32-la-prueba-la-tarjeta-al-inicio-o-al-final) (los dos modos de prueba, "¿Cuál elijo?", la cotización de un cupón, los datos de facturación) y [Pagos](../modules/payments.md#32-recibos-y-la-configuración-de-la-prueba) (recibos, la configuración de la prueba).
 - [ADR 0004](0004-unknown-payment-state.md) y [ADR 0005](0005-mandatory-idempotency-key.md): la máquina de pagos que reutiliza `trial_setup`.
 - `test/e2e/Receipts.e2e.test.ts`, `test/unit/ReceiptPdf.test.ts`, `test/e2e/TrialCardMode.e2e.test.ts`.

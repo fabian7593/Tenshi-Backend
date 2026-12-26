@@ -46,21 +46,31 @@ the generator and write only the business rule.
      - Of the person who creates it: `personal: true`. The default in the shape `personal` (a habit, a note, a deck).
      - Of the company, and its team shares it: `tenant: true`. The default in `multi` (a patient, an invoice).
      - Of each member inside the company, and the owner sees all: both (the expenses of each employee).
-     - Of the platform, and everybody reads the same (a catalog): neither, and add `"client"` to the `grantTo` of `GET_ALL` and `GET_BY_ID` later.
+     - Of the platform, and everybody reads the same (a catalog): neither, with `"memberAccess": "read"`.
      What points to a table of a person must be of a person too; the generator refuses the rest.
+   - **What does the team do with it?** Only for a table of a company (`tenant: true`, not `personal`). The Owner and the Admin of the company
+     do everything; ask what an ordinary Member does ("you invite a salesperson: do they see the orders? do they create them? may they
+     delete one?") and write it in `memberAccess`: `none`, `read` (without an answer it is this one), `edit` (create and change) or `full`
+     (also delete). Recommend `edit` for the daily work and `none` for what is sensitive (costs, salaries). It is given once, when the app
+     starts with the table: later it is changed on Platform › Roles › Member.
+   - **Does the plan limit how many?** ("The small plan allows 50 orders a month"; "the free one, 3 projects".) Then `"planLimit":
+     "orders_per_month"` in the table (`_per_day`, `_per_week` or `_per_month`; without an ending it is how many can exist, and deleting one
+     gives its place back). The generator writes it in every route that creates. Say that each plan needs its number, or it has no limit
+     (skill `tenshi-billing-setup`), and that it counts only with the module `billing` on.
    - What endpoints besides the CRUD (`get`, `get_all`, `add`, `edit`, `delete`, and the bulk ones)? For each: name,
      method, the fields it receives and returns, who can use it (`grantTo`: `admin`, `client`, `owner`; without it,
      the same people as the table), and whether it must be audited.
    - Does it spend something each time it runs (AI, an export, a message, a data search)? Ask whether it **charges credits** and how
-     many (it needs the module `credits`); if it costs you little, a limit of the plan is simpler (`requireQuota`, "100 exports a month").
-   - Is it only for some plans, or does each plan allow a different amount? Then the module declares it (`planFeatures`, `planLimits`,
+     many (it needs the module `credits`); if it costs you little, a limit of the plan is simpler (`requireQuota` in
+     the route, "100 exports a month").
+   - Is it only for some plans, or does each plan allow a different amount of something that is not a table? Then the module declares it (`planFeatures`, `planLimits`,
      `creditTypes` of `defineModule`, with its name in every language of the app), so the super admin turns it on in a plan from a list
      and nobody types a code (`docs/en/modules/billing.md`, section 3.16).
    - Should other tools hear when something happens here (an order paid, a task done)? Then the rule publishes an event
      (`<module>.<what_happened>`, one dot) and declares it for the webhooks (module `webhooks`; see
      `docs/en/modules/webhooks.md`, section 3.3). Skip it when nobody needs it.
-   - Who can do what? The CRUD of a table is for the administrator (and the owner of an organization when the table is
-     of the tenant, and each client for its own rows when it is `personal`); say it back and ask if a client role needs more.
+   - Who can do what? Say it back, table by table, as the generator will print it ("the Owner and the Admin do everything; a Member sees it and
+     changes nothing"), and ask if somebody needs more.
 2. **Write the spec** as `<name>.spec.json` (JSON Schema: `automation/specs/tenshi-spec.schema.json`; examples:
    `automation/specs/examples/task-list.json` and `catalog.json`). Show it to the user and ask for a clear yes.
    No secrets and no real data in it.
@@ -76,7 +86,7 @@ the generator and write only the business rule.
    cause (read the output); do not skip the tests.
    - To add a table to a module that exists: `npm run tenshi generate entity <module> <Name> --fields=a:string,b:int?
      --belongs-to=<Parent> --many-to-many=<Other>` (`--belongs-to` makes a required foreign key to the parent; `--personal` or
-     `--tenant` when the parent is).
+     `--tenant` when the parent is; `--member-access=edit` and `--plan-limit=orders_per_month` as above).
    - To add an endpoint: `npm run tenshi generate endpoint <module> <Table> <name> --method=POST --body=a:string?
      --response=b:int --audited`.
 5. **Write the business rule, only now.** Every extra endpoint has a skeleton: the route

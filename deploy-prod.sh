@@ -33,9 +33,11 @@ echo "Cleaning up old container (if exists)..."
 docker rm -f tenshi-backend-app 2>/dev/null || true
 
 echo "Running new container 'tenshi-backend-app' on port 3000..."
+docker network inspect tenshi >/dev/null 2>&1 || docker network create tenshi
 docker run -d -p 3000:3000 --name tenshi-backend-app \
-  --restart unless-stopped \
+  --restart unless-stopped --network tenshi \
   -v "$(pwd)/${CONFIG_FILE}:/app/${CONFIG_FILE}:ro" \
+  -v tenshi-files:/app/storage \
   -e "TENSHI_ENV=${ENVIRONMENT}" \
   "${ENV_FILE_ARGS[@]}" \
   tenshi-backend

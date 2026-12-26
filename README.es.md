@@ -37,7 +37,9 @@ Después di **«quiero un SaaS para ...»**. Hace unas pocas preguntas cortas (t
 ## Inicio rápido (3 pasos)
 ```bash
 # 1. Clona
-git clone https://github.com/fabian7593/Tenshi-Backend.git my-app && cd my-app && npm ci
+git clone https://github.com/fabian7593/Tenshi-Backend.git my-app
+cd my-app
+npm ci
 
 # 2. Instala el proyecto: elige un atajo (Básico, SaaS, SaaS con IA, o uno por uno),
 #    y escribe una configuración pequeña, un archivo por entorno, la base de datos y el super administrador
@@ -94,7 +96,7 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 ## Los repositorios de Tenshi
 | Repositorio | Qué es |
 | --- | --- |
-| [Tenshi-Backend](https://github.com/fabian7593/Tenshi-Backend) | Este repositorio: la API, los módulos, el generador y los skills |
+| [Tenshi-Backend](https://github.com/fabian7593/Tenshi-Backend) | Este repositorio: la API, los módulos, el generador y las skills |
 | [Tenshi-Frontend](https://github.com/fabian7593/Tenshi-Frontend) | La app: Next.js, React y Tailwind, todas las pantallas, en cinco idiomas |
 | [Tenshi-Website](https://github.com/fabian7593/Tenshi-Website) | El sitio web: los docs de los dos repositorios y el curso, en [fabian7593.github.io/Tenshi-Website](https://fabian7593.github.io/Tenshi-Website/es/) |
 

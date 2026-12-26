@@ -61,7 +61,7 @@ Each door has its own limit, on top of the general one. These are the values of 
 | The notices of the payment provider | 120 | `PAYMENTS.WEBHOOK_RATE_LIMIT` |
 | The MCP server, by person | 60 | `MCP.SERVER.RATE_LIMIT` |
 
-**Which number do I choose?** The people of an office share one address, and a page of Tenshi Web asks for about 25 requests. 1,200 is about 48 pages a minute for one office. For a bigger office, 25 × the pages that they open in a minute. Behind a proxy, set `SERVER.TRUST_PROXY`, or every visitor counts as one address.
+**Which number do I choose?** The people of an office share one address, and a page of Tenshi Frontend asks for about 25 requests. 1,200 is about 48 pages a minute for one office. For a bigger office, 25 × the pages that they open in a minute. Behind a proxy, set `SERVER.TRUST_PROXY`, or every visitor counts as one address.
 
 ## Several processes or servers
 

@@ -39,7 +39,7 @@ Tenshi keeps its data in one of four engines: **MariaDB, MySQL, PostgreSQL or SQ
 | Vectors (the module `vector`) | Yes | No | With the extension pgvector | No |
 | The search by words in your documents (the module `rag`) | Its FULLTEXT index | Its FULLTEXT index | Its own text search | It counts how many of the words each piece has |
 
-Every change of Tenshi runs its whole suite of tests on MariaDB 11.8, and a shorter one (`npm run test:engines`) on PostgreSQL 17 and SQL Server 2022.
+Every change of Tenshi runs its whole suite of tests on MariaDB 11.8, and a shorter one (`npm run test:engines`) on PostgreSQL 17 and SQL Server 2022. MySQL has no run of its own: it uses the same SQL as MariaDB, so run `npm run test:engines` on yours before you publish.
 
 ## One example per engine
 
@@ -140,12 +140,13 @@ const last = await manager.query("SELECT `id`, `note` FROM `visits` WHERE `pet_i
 
 The answer is also the one of MySQL: `insertId`, `affectedRows`, the dates as `Date` and the codes of the errors (`ER_DUP_ENTRY`, `ER_LOCK_DEADLOCK`). A `datetime` keeps its milliseconds there, because those two engines round to the next second and a date of "now" would be in the future.
 
-Four rules keep your SQL working everywhere:
+Five rules keep your SQL working everywhere:
 
 1. **The values always travel apart**, with `?`. It is also what stops a SQL injection.
 2. **Write the SQL of MySQL**, also when your server is PostgreSQL. What only one engine has ties your project to it.
 3. **Prefer the repository and the generator.** `npm run tenshi generate` writes the table, its migration and its queries for you, and `npm run migration:generate` compares your entities with the database on the four engines and writes the same common SQL.
-4. **Try it on your engine.** `npm run test:engines` runs the short set of tests on the database of your test settings ([Testing](TESTING.md#the-tests-on-another-engine)).
+4. **`assertMySqlFamily` in a generated migration is not a limit.** It is an old name: it checks that the engine is one of the four.
+5. **Try it on your engine.** `npm run test:engines` runs the short set of tests on the database of your test settings ([Testing](TESTING.md#the-tests-on-another-engine)).
 
 If a statement has no equivalent, the error says which part and on which engine, before anything runs. SQL written for one engine (with its own `"names"`, `[names]` or `$1`) goes as you wrote it.
 

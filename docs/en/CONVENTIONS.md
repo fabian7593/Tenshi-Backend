@@ -104,7 +104,7 @@ protected answerError(reqHandler: RequestHandler, error: unknown) {
 
 An entry can also name a text of `messages.json` (`{ status, key }`), ask for a server log line (`log: true`) or be a function.
 
-**The text is for developers, the code is the contract (2.1j).** `info` and `message` are **English only** (the API no longer translates them): a front end reads the stable codes and writes its own text in any language ([ADR 0022](adr/0022-english-api-with-stable-codes.md)).
+**The text is for developers, the code is the contract.** `info` and `message` are **English only** (the API no longer translates them): a front end reads the stable codes and writes its own text in any language ([ADR 0022](adr/0022-english-api-with-stable-codes.md)).
 
 - `data.reason`: the code of the rule that said no (`last_owner`, `seats_limit`, `organization_limit`...). A refusal of a rule that a screen must tell apart always has one.
 - `data.errors`: one `{ field, code, params? }` per wrong field. `field` is the name of the contract (the one the client sent); `code` is one of `required`, `invalid`, `too_long`, `too_short`, `not_found`, `out_of_range`, `format`, `duplicate`; `params` has the numbers (`{ max: 150 }`). One helper builds them (`tenshi/errors/FieldErrors.ts`: `fieldError`, `requiredFields`, `invalidFactory`) and `RuleError.withFields(...)` carries them to `answerRuleError`.

@@ -1,8 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import { EntityField, generateDtoContent, generateRoutesContent, toModuleName } from './Automation';
-import { LabelsSpec, PermissionTextsSpec, crudTexts, declaredTexts, permissionTextLines, words } from './PermissionTexts';
+import { LabelsSpec, PermissionTextsSpec, crudTexts, declaredTexts, limitTexts, permissionTextLines, words } from './PermissionTexts';
 import type { Language } from '../tenshi/i18n/Languages';
+import { metricPeriod } from '../tenshi/billing/Periods';
+import { PLAN_OPTION_CODE } from '../tenshi/billing/PlanOptionDefinition';
 import { RowOwner, scopeKeyExpression } from '../tenshi/persistance/MigrationHelpers';
 
 /*
@@ -133,6 +135,61 @@ export interface ModuleSpec {
     endpoints?: EndpointSpec[];
     /** Its plural noun by language, for the names of its permissions ({ es: "pedidos" }; English comes from the name) */
     labels?: LabelsSpec;
+    /** What the members of a company may do with its rows (see MEMBER_ACCESS; without it, memberAccessOf says the default) */
+    memberAccess?: MemberAccess;
+    /** The limit of the plan each new row counts against ("orders_per_month"; "brands" = the ones that exist) */
+    planLimit?: string;
+}
+
+/**
+ * What a member may do with every row of a table, from least to most. In a table of a company (tenant) it is the Member role and the
+ * rows of its company; in a table without an owner it is every account, so it can only read.
+ */
+export const MEMBER_ACCESS = ['none', 'read', 'edit', 'full'] as const;
+export type MemberAccess = typeof MEMBER_ACCESS[number];
+
+/** The actions of the CRUD each access gives. */
+const MEMBER_ACTIONS: Readonly<Record<MemberAccess, readonly string[]>> = Object.freeze({
+    none: [], read: ['GET_BY_ID', 'GET_ALL'], edit: ['CREATE', 'UPDATE', 'GET_BY_ID', 'GET_ALL'], full: ['CREATE', 'UPDATE', 'DELETE', 'GET_BY_ID', 'GET_ALL'],
+});
+
+/**
+ * The access of the members to a table: the one of the spec, else "read" in a table of a company (whoever is invited sees what the
+ * company works with, and changes nothing until somebody says so) and "none" in one without an owner. In a personal table nobody
+ * has one: each person has the five actions over its own rows.
+ */
+export function memberAccessOf(spec: Pick<ModuleSpec, 'tenant' | 'personal' | 'memberAccess'>): MemberAccess {
+    if (spec.personal) return 'none';
+    return spec.memberAccess ?? (spec.tenant ? 'read' : 'none');
+}
+
+/** Whether a member may do [action] of the CRUD with every row it reaches. */
+export const memberCan = (spec: ModuleSpec, action: string): boolean => MEMBER_ACTIONS[memberAccessOf(spec)].includes(action);
+
+/** What is wrong with the access [value] in a table, or null. */
+export function memberAccessProblem(value: unknown, table: { tenant: boolean; personal: boolean }): string | null {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string' || !(MEMBER_ACCESS as readonly string[]).includes(value)) return `must be one of ${MEMBER_ACCESS.join(', ')} (it is ${JSON.stringify(value)})`;
+    if (table.personal) return 'is not for a personal table: each person already has its own rows, and only those. Take one of the two away';
+    if (!table.tenant && (value === 'edit' || value === 'full')) {
+        return `"${value}" would let every account change the rows of everybody: a table without an owner accepts none or read. ` +
+            'Make it a table of a company (tenant) or of each person (personal)';
+    }
+    return null;
+}
+
+/** The metrics Tenshi already counts itself: a table with one of them would mix two different things in one number. */
+export const RESERVED_METRICS = [
+    'members', 'client_workspaces', 'customer_chat_conversations_per_month', 'rag.documents', 'rag.storage_mb', 'uploads.max_file_mb', 'ai_credits_pause_at_percent',
+];
+
+/** What is wrong with the limit [value] of a table, or null. */
+export function planLimitProblem(value: unknown): string | null {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string' || !PLAN_OPTION_CODE.test(value)) {
+        return `must be a name like orders_per_month (letters, digits, "_" or "."; the end says the period: _per_day, _per_week, _per_month, or none for how many can exist) (it is ${JSON.stringify(value)})`;
+    }
+    return RESERVED_METRICS.includes(value) ? `"${value}" is a limit Tenshi counts itself: use another name` : null;
 }
 
 /** One side of a bridge table. */
@@ -257,6 +314,8 @@ export function parseFields(text: string): FieldSpec[] {
 export interface ModuleOptions {
     tenant?: boolean;
     personal?: boolean;
+    memberAccess?: string | null;
+    planLimit?: string | null;
     folder?: string | null;
     fields?: string | null;
 }
@@ -274,7 +333,15 @@ export function moduleSpec(name: string, options: ModuleOptions = {}): ModuleSpe
     if (fields.length === 0) {
         throw new Error('--fields has no field: write at least one (name:string)');
     }
-    return { name, folder, tenant: options.tenant === true, ...(options.personal === true ? { personal: true } : {}), fields };
+    const whose = { tenant: options.tenant === true, personal: options.personal === true };
+    const accessProblem = memberAccessProblem(options.memberAccess, whose);
+    if (accessProblem !== null) throw new Error(`--member-access ${accessProblem}`);
+    const limitProblem = planLimitProblem(options.planLimit);
+    if (limitProblem !== null) throw new Error(`--plan-limit ${limitProblem}`);
+    return {
+        name, folder, tenant: whose.tenant, ...(whose.personal ? { personal: true } : {}), fields,
+        ...(options.memberAccess ? { memberAccess: options.memberAccess as MemberAccess } : {}), ...(options.planLimit ? { planLimit: options.planLimit } : {}),
+    };
 }
 
 /** The module of one table: what `generate module <Name>` writes. */
@@ -866,21 +933,46 @@ function routesContent(spec: ModuleSpec, imports: Imports): string {
         list: listOf(spec),
     });
     const owned = spec.personal ? text.replace(/^( *)\.isValidateRole\(.*\)$/gm, '$&\n$1.setOwnerField("user_id")') : text;
-    return owned.replace('\n    }\n}\n\nexport default',
+    return limitedRoutes(owned, spec).replace('\n    }\n}\n\nexport default',
         '\n\n        // tenshi:endpoints (npm run tenshi generate endpoint writes the extra routes above this line)\n    }\n}\n\nexport default');
 }
 
-/** The grantTo of the CRUD of a table. */
+/**
+ * The routes with the limit of the plan: the two that create count each row they save, and the two that delete give its place back
+ * when the limit is about what exists ("brands") and not about a period ("orders_per_month").
+ */
+function limitedRoutes(text: string, spec: ModuleSpec): string {
+    if (spec.planLimit === undefined) return text;
+    const line = (paths: string[], call: string) => (source: string) => paths.reduce((current, path) => {
+        const start = current.indexOf(`/${path}\``);
+        const end = current.indexOf('.build()', start);
+        if (start < 0 || end < 0) throw new Error(`The routes of ${spec.name} have no /${path}: the limit ${spec.planLimit} cannot be written`);
+        const block = current.slice(start, end).replace(/^( *)\.isValidateRole\(.*\)$/m, `$&\n$1.${call}("${spec.planLimit}")`);
+        return current.slice(0, start) + block + current.slice(end);
+    }, source);
+    const spending = line(['add', 'add_multiple'], 'spendQuota')(text);
+    return metricPeriod(spec.planLimit) === 'lifetime' ? line(['delete', 'delete_multiple'], 'returnQuota')(spending) : spending;
+}
+
 /** A tenant entity of a generated module: its rows belong to an organization and to the account in user_id (see TenantRowOwner). */
 const ownedEntityText = (name: string): string => `{ entity: ${name}, ownedBy: { userColumn: "user_id" } }`;
 
-/** The roles that get the CRUD of a table; in a personal one the client gets it too, for its own rows. */
-const crudGrantTo = (spec: ModuleSpec): string => `${spec.tenant ? '["admin", "owner"]' : '["admin"]'}${spec.personal ? ', grantOwn: ["client"]' : ''}`;
+/**
+ * Who gets [action] of the CRUD of a table: its administrators, and the client role as memberAccess says (in a table of a company with
+ * grantMembers, which gives nothing without companies) or, in a personal table, for its own rows.
+ */
+function crudGrantTo(spec: ModuleSpec, action: string): string {
+    if (spec.personal) return `${spec.tenant ? '["admin", "owner"]' : '["admin"]'}, grantOwn: ["client"]`;
+    if (spec.tenant) return `["admin", "owner"]${memberCan(spec, action) ? ', grantMembers: true' : ''}`;
+    return memberCan(spec, action) ? '["admin", "client"]' : '["admin"]';
+}
+/** Where the permissions of a table reach. Always written: in a module with both kinds, the admin of a company must not get the shared tables. */
+const scopeOf = (spec: ModuleSpec): string => `scope: "${spec.tenant ? 'organization' : 'platform'}", `;
 const quoted = (list: string[]) => `[${list.map(item => `"${item}"`).join(', ')}]`;
 
 /** A permission of the list "permissions" of defineModule: what it is, and its texts for people by language (PermissionTexts.ts). */
-function permissionEntry(what: string, description: string, grantTo: string, texts: PermissionTextsSpec): string {
-    const inside = [`${what}, description: ${JSON.stringify(description)}, grantTo: ${grantTo},`, ...permissionTextLines(texts)];
+function permissionEntry(what: string, description: string, grantTo: string, texts: PermissionTextsSpec, scope = ''): string {
+    const inside = [`${what}, description: ${JSON.stringify(description)}, ${scope}grantTo: ${grantTo},`, ...permissionTextLines(texts)];
     return `{\n${inside.map(line => `            ${line}`).join('\n')}\n        }`;
 }
 
@@ -888,28 +980,39 @@ function permissionEntry(what: string, description: string, grantTo: string, tex
 function tablePermissionLines(spec: ModuleSpec): string[] {
     const noun = words(tableOf(spec));
     return [
-        ...CRUD_ACTIONS.map(action => permissionEntry(`module: "${roleModuleOf(spec)}", actions: ["${action}"]`, `Manage ${spec.name}`, crudGrantTo(spec),
-            crudTexts(action, noun, spec.labels))),
+        ...CRUD_ACTIONS.map(action => permissionEntry(`module: "${roleModuleOf(spec)}", actions: ["${action}"]`, `Manage ${spec.name}`, crudGrantTo(spec, action),
+            crudTexts(action, noun, spec.labels), scopeOf(spec))),
         ...(spec.endpoints ?? []).map(endpointPermissionLine.bind(null, spec)),
     ];
 }
 
-/** In a personal table the client has the endpoint for its own rows, never for the ones of everybody. */
+/** In a personal table the client has the endpoint for its own rows, and in one of a company its members for the rows of the company: never for the ones of everybody. */
 function endpointGrantTo(spec: ModuleSpec, endpoint: EndpointSpec): string {
-    if (!spec.personal || !endpoint.grantTo.includes('client')) return quoted(endpoint.grantTo);
-    return `${quoted(endpoint.grantTo.filter(role => role !== 'client'))}, grantOwn: ["client"]`;
+    if (!endpoint.grantTo.includes('client') || (!spec.personal && !spec.tenant)) return quoted(endpoint.grantTo);
+    return `${quoted(endpoint.grantTo.filter(role => role !== 'client'))}, ${spec.personal ? 'grantOwn: ["client"]' : 'grantMembers: true'}`;
 }
 
 function endpointPermissionLine(spec: ModuleSpec, endpoint: EndpointSpec): string {
     const texts = declaredTexts(`${endpoint.name} ${words(tableOf(spec))}`, endpoint.description, endpoint.texts);
     return permissionEntry(`module: "${roleModuleOf(spec)}", actions: ["${endpoint.action}"]`,
-        `${spec.name} ${endpoint.name}${endpoint.description ? `: ${endpoint.description}` : ''}`, endpointGrantTo(spec, endpoint), texts);
+        `${spec.name} ${endpoint.name}${endpoint.description ? `: ${endpoint.description}` : ''}`, endpointGrantTo(spec, endpoint), texts, scopeOf(spec));
 }
 
 function permissionSpecLine(permission: PermissionSpec): string {
     const what = permission.key !== undefined ? `key: "${permission.key}"` : `module: "${permission.module}", actions: ${quoted(permission.actions ?? [])}`;
     const name = permission.key ?? `${(permission.actions ?? []).join(' ')} ${permission.module}`;
     return permissionEntry(what, permission.description, quoted(permission.grantTo), declaredTexts(name, permission.description, permission.texts));
+}
+
+/** The limits of the plan [tables] count against, each one once (two tables can share a limit). */
+export const planLimitsOf = (tables: ModuleSpec[]): string[] => [...new Set(tables.flatMap(table => table.planLimit === undefined ? [] : [table.planLimit]))];
+
+/** A limit in the list "planLimits" of defineModule: its name for the prices, the usage page and the editor of the plans. */
+function planLimitEntry(metric: string, tables: ModuleSpec[]): string {
+    const noun = words(metric.replace(/_per_(day|week|month)$/, ''));
+    const table = tables.find(item => item.planLimit === metric && words(tableOf(item)) === noun);
+    const texts = limitTexts(metricPeriod(metric), noun, table?.labels);
+    return `{\n${[`metric: "${metric}",`, ...permissionTextLines(texts)].map(line => `            ${line}`).join('\n')}\n        }`;
 }
 
 /** The three events of the CRUD of a table, and the one of every audited endpoint. */
@@ -959,8 +1062,11 @@ function moduleContent(feature: FeatureSpec, imports: Imports): string {
         ]),
         ...feature.bridges.map(bridge => `import { ${bridge.name} } from "${imports.table(bridge.name, 'entity')}";`),
     ];
+    const limits = planLimitsOf(feature.tables);
     const who = (tenantTables.length > 0 ? 'the administrator (and the owner of every organization for the tables of an organization)' : 'the administrator')
-        + (personalTables.length > 0 ? ', and every client for its own rows (grantOwn)' : '');
+        + (personalTables.length > 0 ? ', and every client for its own rows (grantOwn)' : '')
+        + (tenantTables.some(table => memberAccessOf(table) !== 'none') ? ', and the members of a company for its rows (grantMembers; without companies it gives nothing)' : '')
+        + (feature.tables.some(table => !table.tenant && memberAccessOf(table) !== 'none') ? ', and every client to read a table that everybody shares' : '');
     return `import { defineModule } from "@TenshiJS/modules/defineModule";
 import { appModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
 ${importLines.join('\n')}
@@ -987,9 +1093,13 @@ ${lists.map(list => `        ${udcListEntry(list)},`).join('\n')}
     tenantEntities: [${tenantTables.map(table => ownedEntityText(table.name)).join(', ')}],` : ''}${personalTables.length > 0 ? `
     // Each row belongs to the person in user_id: it only points to rows of the same person, and it goes in the export and the
     // erasure of the account (the parents first)
-    personalEntities: [${orderedTables(feature.tables).filter(table => table.personal).map(table => table.name).join(', ')}],` : ''}
-    // The roles that get these permissions the first time they are seeded: ${who}. Give a role
-    // more with PUT /roles/:code/permissions, or add "client" to grantTo to give it to every client.
+    personalEntities: [${orderedTables(feature.tables).filter(table => table.personal).map(table => table.name).join(', ')}],` : ''}${limits.length > 0 ? `
+    // What a plan can limit here: the routes count each new row (spendQuota). A plan that gives no number to one has no limit
+    planLimits: [
+${limits.map(metric => `        ${planLimitEntry(metric, feature.tables)},`).join('\n')}
+    ],` : ''}
+    // The roles that get these permissions the first time they are seeded: ${who}.
+    // Change it here before the first start with the table; after it, on the screen of the roles (or PUT /roles/:code/permissions).
     // texts: the name and description people read in the screen of the roles, in each language of the application
     permissions: [
 ${permissions.map(line => `        ${line},`).join('\n')}
@@ -1108,7 +1218,11 @@ ${spec.fields.map(field => `        expect(answer.${field.name}).toEqual(body.${
         expect(typeof ${module}.routes).toBe("function");
         expect(typeof ${spec.name}Routes).toBe("function");
         expect(${module}.migrations).toHaveLength(1);
-        expect(${module}.permissions).toContainEqual(expect.objectContaining({ module: "${roleModuleOf(spec)}", grantTo: ${crudGrantTo(spec)} }));
+        // Who gets each action the first time it is seeded
+        const granted = (action: string) => ${module}.permissions!.find(item => item.module === "${roleModuleOf(spec)}" && item.actions?.includes(action));
+${CRUD_ACTIONS.map(action => `        expect(granted("${action}")).toMatchObject({ grantTo: ${crudGrantTo(spec, action)} });`).join('\n')}
+        expect(${quoted([...CRUD_ACTIONS])}.filter(action => granted(action)?.grantMembers)).toEqual(${quoted(CRUD_ACTIONS.filter(action => spec.tenant && memberCan(spec, action)))});${spec.planLimit === undefined ? '' : `
+        expect(${module}.planLimits).toContainEqual(expect.objectContaining({ metric: "${spec.planLimit}" }));`}
         expect(${module}.auditedActions).toEqual(expect.arrayContaining(["${lower}.created", "${lower}.updated", "${lower}.deleted"]));
         expect(${module}.tenantEntities ?? []).${spec.tenant ? `toContainEqual(expect.objectContaining({ entity: ${spec.name}, ownedBy: { userColumn: "user_id" } }))` : `not.toContainEqual(expect.objectContaining({ entity: ${spec.name} }))`};
     });
@@ -1647,6 +1761,11 @@ export function addTableToModuleText(text: string, spec: ModuleSpec, imports: Im
     if (spec.personal) {
         if (result.includes('personalEntities: [')) edit('personalEntities: [', spec.name);
         else result = result.replace(/(\n    entities: \[[^\n]*\],)/, `$1\n    personalEntities: [${spec.name}],`);
+    }
+    if (spec.planLimit !== undefined && !result.includes(`metric: "${spec.planLimit}"`)) {
+        const entry = planLimitEntry(spec.planLimit, [spec]);
+        if (result.includes('planLimits: [')) edit('planLimits: [', entry);
+        else result = result.replace(/(\n    entities: \[[^\n]*\],)/, (_all, entities) => `${entities}\n    planLimits: [\n        ${entry},\n    ],`);
     }
     result = addImport(result, `import ${spec.name}Routes from "${imports.table(spec.name, 'routes')}";`);
     return addImport(result, `import { ${spec.name} } from "${imports.table(spec.name, 'entity')}";`);

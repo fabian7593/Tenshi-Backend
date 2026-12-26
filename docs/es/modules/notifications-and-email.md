@@ -217,8 +217,8 @@ El catálogo (`tenshi/services/EmailServices/EmailCatalog.ts`) lista los correos
 | Cuenta | `registerEmail`, `registerExistingEmail`, `recoverUserByEmail` | registro, un registro con un email que ya existe, reenvío de la confirmación |
 | Cuenta | `welcomeEmail` | la cuenta se confirma (`EMAIL.WELCOME_EMAIL`, apagado por defecto) |
 | Cuenta | `accountCreatedByAdminEmail` | un admin crea un usuario (`POST /user/add`, donde la contraseña es opcional): un enlace para elegir su propia contraseña, que dura lo mismo que el del registro (`JWT.REGISTER_TOKEN.EXPIRE`) y además confirma el correo |
-| Contraseña | `forgotPasswordEmail`, `passwordChangedEmail` | olvidé mi contraseña; la contraseña cambió: la cambió la persona, con el enlace de «olvidé mi contraseña» o un admin (3.1.27) |
-| Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | los tres pasos de `POST /me/email`; el último también cuando un admin cambia el correo, a la dirección que tenía la cuenta (3.1.27) |
+| Contraseña | `forgotPasswordEmail`, `passwordChangedEmail` | olvidé mi contraseña; la contraseña cambió: la cambió la persona, con el enlace de «olvidé mi contraseña» o un admin |
+| Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | los tres pasos de `POST /me/email`; el último también cuando un admin cambia el correo, a la dirección que tenía la cuenta |
 | Seguridad | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA activado y desactivado |
 | Seguridad | `accountLockedEmail` | el intento fallido que llega a `SERVER.FAIL_LOGIN_MAX_NUMBER` |
 | Seguridad | `newDeviceLoginEmail` | un inicio de sesión desde un dispositivo no visto antes: otra familia de navegador u otro sistema, no otra versión (`EMAIL.NEW_DEVICE_ALERT`, apagado por defecto) |
@@ -227,7 +227,7 @@ El catálogo (`tenshi/services/EmailServices/EmailCatalog.ts`) lista los correos
 | Privacidad | `accountDeletedEmail` | `DELETE /privacy/account` (a la dirección que tenía la cuenta) |
 | Privacidad | `dataExportReadyEmail` | para tu código: la exportación de Tenshi es síncrona, un proyecto con exportación asíncrona lo envía |
 | Organizaciones | `organizationInvitationEmail` | `POST /organization_invitation/add` y `POST /organization_invitation/:id/resend` (no con `send_email: false`: entonces la ruta solo responde el enlace) |
-| Pagos | `paymentReceiptEmail` | un pago salió bien, con su PDF (`PAYMENTS.RECEIPTS.EMAIL`; [Pagos 3.2](payments.md#32-recibos-y-la-configuración-de-la-prueba-21k)) |
+| Pagos | `paymentReceiptEmail` | un pago salió bien, con su PDF (`PAYMENTS.RECEIPTS.EMAIL`; [Pagos 3.2](payments.md#32-recibos-y-la-configuración-de-la-prueba)) |
 | Notificaciones | `notificationEmail` | `sendEmailAndUserNotification` y `POST /email/send_email` (la plantilla por defecto) |
 | Novedades | `newsEmail` | `POST /email/send_email_all_users`: con la baja con un clic |
 
@@ -286,12 +286,12 @@ El código ya existía en inglés, así que esto agrega su versión en japonés.
 - **Prueba una antes de que le llegue a alguien:** `POST /notification/send_test { code, language }` te envía esa versión a ti.
 - Lo que la gente ya recibió no cambia: cada fila de la campana conserva los textos con los que se envió.
 
-### Notificaciones para un front end (2.1g)
+### Notificaciones para un front end
 
 - **Tipos:** `type` debe ser uno de `NOTIFICATIONS.TYPES` (por defecto `GENERAL`, `SYSTEM`, `SECURITY`, `BILLING`); si no, `400` con `data: { reason: "invalid_type", field: "type" }`.
 - **Código fijo:** una edición con otro `code` responde `400` `code_immutable`; el cuerpo de editar del contrato no trae `code`.
-- **Notificaciones del sistema:** `is_system = 1` es solo lectura. `WELCOME` conserva al menos una versión: borrar la última responde `400` `system_notification`. Un aviso que Tenshi manda solo nunca se borra ni se agrega: su texto se edita y se restaura ([tu propio texto](#los-avisos-del-sistema-con-tu-propio-texto-21r2)).
-- **Lo que una pantalla mira de cada versión (2.1r.2):** `customized` (`null`: una plantilla; `false`: el texto de Tenshi; `true`: el tuyo), `editable` y `variables`.
+- **Notificaciones del sistema:** `is_system = 1` es solo lectura. `WELCOME` conserva al menos una versión: borrar la última responde `400` `system_notification`. Un aviso que Tenshi manda solo nunca se borra ni se agrega: su texto se edita y se restaura ([tu propio texto](#los-avisos-del-sistema-con-tu-propio-texto)).
+- **Lo que una pantalla mira de cada versión:** `customized` (`null`: una plantilla; `false`: el texto de Tenshi; `true`: el tuyo), `editable` y `variables`.
 - **La campana:** `GET /usernotification/mine` (solo las de quien llama, las más nuevas primero, paginada, con `notification_message`, `action_url`, `action_text`, `type` e `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` y `PUT /usernotification/read_all`. Solo piden una sesión, sin permiso: todos tienen campana, con cualquier rol. El id de otro usuario da `404`.
 - **Enviarme una de prueba:** `POST /notification/send_test { code, language? }` (permiso `NOTIFICATION` editar, límite `NOTIFICATIONS.TEST_RATE_LIMIT`) la envía a quien llama y responde `{ code, language, channels }`.
 - **Listas para las pantallas:** `GET /app/capabilities` trae `notifications { types, email_templates, languages }`.
@@ -313,7 +313,7 @@ static readonly apiDocs: EntityApiDocs = {
 Un campo sin docs recibe el ejemplo que inventa el esquema. Los ejemplos de los cuerpos de las operaciones salen de estos mismos valores. Corre `npm run contract` después de cambiarlos.
 
 
-### ¿Qué avisos manda tu SaaS? (3.1.27)
+### ¿Qué avisos manda tu SaaS?
 
 Esta es la lista completa, para que no olvides ninguno antes de abrir. Léela una vez con una sola pregunta en la cabeza: «cuando a mi cliente le pasa esto, ¿se entera?».
 
@@ -321,7 +321,7 @@ Cómo leer las tablas:
 
 - **En la app** es la campana del front end. **Correo** es un email a la persona.
 - **Quien paga** son los dueños y admins activos de la empresa. Cuando el plan es de una persona (una aplicación sin empresas), es esa persona.
-- **Tu texto**: **sí** = lo reescribes en la pantalla de las notificaciones ([abajo](#los-avisos-del-sistema-con-tu-propio-texto-21r2)). **En archivos** = cambias los textos de `emailMessages.<language>.json`.
+- **Tu texto**: **sí** = lo reescribes en la pantalla de las notificaciones ([abajo](#los-avisos-del-sistema-con-tu-propio-texto)). **En archivos** = cambias los textos de `emailMessages.<language>.json`.
 - **Ajuste** es la clave que mueve el aviso o lo apaga para todos. «Siempre» quiere decir que no hay ninguna.
 
 **Cuenta y seguridad.** Solo por correo: la persona puede estar fuera de la aplicación, o puede que adentro esté alguien más.
@@ -402,12 +402,12 @@ Cómo leer las tablas:
 | Cuándo | Quién lo recibe | Correo | En la app | Código | Ajuste | Tu texto |
 |---|---|---|---|---|---|---|
 | una tarea programada terminó, espera una aprobación o falló | la persona que la creó | solo si lo pidió en esa tarea | sí | `SCHEDULE_DONE`, `SCHEDULE_WAITING`, `SCHEDULE_FAILED` | la persona, en cada tarea | sí |
-| alguien compartió con ella una conversación de la IA (3.2.3) | cada persona agregada por su nombre; nadie cuando es para toda la empresa | sí | sí | `AI_CONVERSATION_SHARED` | la persona, en sus avisos | sí |
+| alguien compartió con ella una conversación de la IA | cada persona agregada por su nombre; nadie cuando es para toda la empresa | sí | sí | `AI_CONVERSATION_SHARED` | la persona, en sus avisos | sí |
 | una tarea programada se apagó después de fallar varias veces seguidas | la persona que la creó | solo si lo pidió | sí | `SCHEDULE_OFF` | `SCHEDULES.MAX_FAILURES` (3) | sí |
 
 **Los correos que envías tú** no están en las tablas: `newsEmail` (tus novedades, el único con enlace de baja), `notificationEmail` (un mensaje desde tu pantalla o tu código), y dos que esperan código tuyo: `recoveryCodesRegeneratedEmail` y `dataExportReadyEmail`.
 
-**¿Una persona puede apagar alguno?** Sí, por **tema** y canal (3.2.1). `GET /me/notices` responde los temas que le pueden llegar a esa persona, con sus nombres en su idioma, y `PUT /me/notices` con `{ "topics": { "payments": { "email": false } } }` detiene los correos de pagos. `fixed: true` es un canal que nadie puede apagar: todo lo que es de dinero, de accesos o de la plataforma se queda siempre en la campana.
+**¿Una persona puede apagar alguno?** Sí, por **tema** y canal. `GET /me/notices` responde los temas que le pueden llegar a esa persona, con sus nombres en su idioma, y `PUT /me/notices` con `{ "topics": { "payments": { "email": false } } }` detiene los correos de pagos. `fixed: true` es un canal que nadie puede apagar: todo lo que es de dinero, de accesos o de la plataforma se queda siempre en la campana.
 
 | Tema | Qué tiene | Fijo |
 |---|---|---|
@@ -439,16 +439,16 @@ Nadie puede apagar los correos de **cuenta y seguridad**, la invitación, el rec
 **¿Cómo agrego mi propio aviso?** En tres pasos, por ejemplo «tu pedido va en camino»:
 
 1. Publica un evento en tu módulo cuando pase, y suscríbete a él ([Eventos y la cola](../ARCHITECTURE.md#6-eventos-y-la-cola)).
-2. En el suscriptor, arma el `SystemNotice` y llama a `noticeUsers(userIds, notice)` ([Avisos del sistema](#31-avisos-del-sistema-21i)).
-3. Llama a `declareSystemNotice("ORDER_SHIPPED", ...)` cuando el módulo se carga, para que el dueño pueda reescribir su texto (el ejemplo está en [la parte que sigue](#los-avisos-del-sistema-con-tu-propio-texto-21r2)).
+2. En el suscriptor, arma el `SystemNotice` y llama a `noticeUsers(userIds, notice)` ([Avisos del sistema](#31-avisos-del-sistema)).
+3. Llama a `declareSystemNotice("ORDER_SHIPPED", ...)` cuando el módulo se carga, para que el dueño pueda reescribir su texto (el ejemplo está en [la parte que sigue](#los-avisos-del-sistema-con-tu-propio-texto)).
 
 Antes de agregarlo, hazte las tres preguntas de esta lista: ¿la persona tiene que hacer algo, o pierde algo si no se entera? ¿Está fuera de la aplicación cuando pasa? ¿Ya lo dice otro aviso? «Sí, sí, no» es un buen aviso.
 
-### 3.1 Avisos del sistema (2.1i)
+### 3.1 Avisos del sistema
 
-Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). Un `SystemNotice` tiene un `code`, un `type` y los textos en los cinco idiomas, armados con `inEveryLanguage(language => ...)` desde `tenshi/data/json/i18n/notices.<language>.json` ([Idiomas](i18n.md)). Hay una fila de `notifications` por aviso y por idioma activo, creada en cada arranque (`is_system = 1`, para que nadie la borre), y el dueño del SaaS puede reescribirla ([abajo](#los-avisos-del-sistema-con-tu-propio-texto-21r2)). Cada persona recibe el aviso en su idioma, solo por los canales que no apagó (`in_app`, `email`), y el correo usa `notificationEmail`. `email: false` deja un aviso solo en la aplicación, y `attachments` manda archivos con su correo (3.1.26: los [programados](schedules.md) usan los dos). Nunca lanza error: un aviso que falla queda en el log y el trabajo que lo causó sigue. Cada código, quién lo recibe y el ajuste que lo mueve están en [la lista de arriba](#qué-avisos-manda-tu-saas-3127); los de cobro se explican en [billing 3.11](billing.md#311-planes-de-cortesía-y-los-correos-de-cobro-21p2). Los suscriptores viven en `tenshi/builtin/notification/subscribers/`.
+Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). Un `SystemNotice` tiene un `code`, un `type` y los textos en los cinco idiomas, armados con `inEveryLanguage(language => ...)` desde `tenshi/data/json/i18n/notices.<language>.json` ([Idiomas](i18n.md)). Hay una fila de `notifications` por aviso y por idioma activo, creada en cada arranque (`is_system = 1`, para que nadie la borre), y el dueño del SaaS puede reescribirla ([abajo](#los-avisos-del-sistema-con-tu-propio-texto)). Cada persona recibe el aviso en su idioma, solo por los canales que no apagó (`in_app`, `email`), y el correo usa `notificationEmail`. `email: false` deja un aviso solo en la aplicación, y `attachments` manda archivos con su correo (los [programados](schedules.md) usan los dos). Nunca lanza error: un aviso que falla queda en el log y el trabajo que lo causó sigue. Cada código, quién lo recibe y el ajuste que lo mueve están en [la lista de arriba](#qué-avisos-manda-tu-saas); los de cobro se explican en [billing 3.11](billing.md#311-planes-de-cortesía-y-los-correos-de-cobro). Los suscriptores viven en `tenshi/builtin/notification/subscribers/`.
 
-### Los avisos del sistema con tu propio texto (2.1r.2)
+### Los avisos del sistema con tu propio texto
 
 Tenshi escribe «Tu plan Pro está activo». Tú quieres «¡Bienvenida a bordo! Pro es tuyo». Abre la notificación, cambia el texto y guarda. Desde ahí eso es lo que recibe la gente, con sus datos puestos. Es lo que hace Shopify con los avisos de sus pedidos: un buen texto desde el primer día, y el tuyo cuando quieras.
 
@@ -501,13 +501,13 @@ Sus variables son las de `NoticeText.variables` (`variables: { order }`). Sin es
 | `test/unit/SystemNoticeTexts.test.ts` | las variables de cada aviso, iguales en los cinco idiomas; cuál texto sale |
 | `test/e2e/SystemNoticeTexts.e2e.test.ts` | editado en español y no en japonés, una variable equivocada, la prueba, la restauración y un arranque que nunca escribe sobre tu texto |
 
-**El botón de un aviso del sistema (2.1q).** El botón del correo también está en la campana: `action_url` y `action_text` de `GET /usernotification/mine`. Cuando la página es de tu front end, `action_url` es solo su ruta (`/billing`, `/billing/plans`, `/credits`, `/account/companies`, `/org/brand`, `/platform/payments/{id}`), así la persona sigue en el dominio donde está. Una persona puede estar en varias empresas, así que el botón de un aviso sobre una de ellas (su plan, sus pagos, sus créditos, su dominio) pasa por `/open?company=<id>&to=/billing` (3.1.27): el front end cambia primero a esa empresa y después abre la página. Sin eso, el dueño de dos empresas abriría el plan de la que no es. El botón se guarda en el `payload` de cada notificación, en el idioma de la persona; el de una plantilla (una notificación que escribiste tú) le gana.
+**El botón de un aviso del sistema.** El botón del correo también está en la campana: `action_url` y `action_text` de `GET /usernotification/mine`. Cuando la página es de tu front end, `action_url` es solo su ruta (`/billing`, `/billing/plans`, `/credits`, `/account/companies`, `/org/brand`, `/platform/payments/{id}`), así la persona sigue en el dominio donde está. Una persona puede estar en varias empresas, así que el botón de un aviso sobre una de ellas (su plan, sus pagos, sus créditos, su dominio) pasa por `/open?company=<id>&to=/billing`: el front end cambia primero a esa empresa y después abre la página. Sin eso, el dueño de dos empresas abriría el plan de la que no es. El botón se guarda en el `payload` de cada notificación, en el idioma de la persona; el de una plantilla (una notificación que escribiste tú) le gana.
 
 Las rutas de invitaciones **ahora sí envían el correo** (`organizationInvitationEmail`): `POST /organization_invitation/add` y `.../:id/resend` aceptan `send_email` (por defecto `true`; `false` solo devuelve el enlace).
 
-**El nombre del remitente de una empresa (2.1l.1).** Con `TENANCY.ORG_BRANDING` encendido, el correo de invitación nombra a la empresa con su nombre para mostrar, y cuando la empresa tiene el nivel `white_label` el correo además llega de ese nombre: `sendAccountEmail` y `sendTemplatedEmail` reciben un `fromName` opcional, que pasa por la misma limpieza de cualquier nombre de remitente (se quitan saltos de línea, comillas y paréntesis angulares). La **dirección** nunca cambia: es la de `EMAIL.EMAIL_FROM`, porque enviar desde una dirección que la app no controla falla en SPF y DKIM. Solo las invitaciones lo usan; los recibos, los correos de seguridad y los avisos de la plataforma conservan el nombre de la plataforma. Mira [Multi-tenant 3.6](multi-tenant.md#36-marca-y-marca-blanca-21l1).
+**El nombre del remitente de una empresa.** Con `TENANCY.ORG_BRANDING` encendido, el correo de invitación nombra a la empresa con su nombre para mostrar, y cuando la empresa tiene el nivel `white_label` el correo además llega de ese nombre: `sendAccountEmail` y `sendTemplatedEmail` reciben un `fromName` opcional, que pasa por la misma limpieza de cualquier nombre de remitente (se quitan saltos de línea, comillas y paréntesis angulares). La **dirección** nunca cambia: es la de `EMAIL.EMAIL_FROM`, porque enviar desde una dirección que la app no controla falla en SPF y DKIM. Solo las invitaciones lo usan; los recibos, los correos de seguridad y los avisos de la plataforma conservan el nombre de la plataforma. Mira [Multi-tenant 3.6](multi-tenant.md#36-marca-y-marca-blanca).
 
-### 3.2 La pantalla de Email y los anuncios (fase 4)
+### 3.2 La pantalla de Email y los anuncios
 
 El super admin tiene una pantalla de **Email** en la web. Todo lo que usa necesita `send_mail.create`, un permiso de la plataforma: el dueño o el admin de una empresa nunca lo tiene, así que nunca ve si el email de la plataforma funciona ni sus anuncios.
 

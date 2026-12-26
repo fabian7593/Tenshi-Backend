@@ -11,7 +11,7 @@ This guide is for the person who decides the business: what can be sold, to whom
 
 1. Tenshi is a ready-made base to build your own SaaS: sign-up, companies, teams, roles, plans, charges, languages and security are already done.
 2. You bring the idea, and whoever builds it only makes **what makes your product different**: the appointments, the posts, the invoices.
-3. It is free and open source: you pay for your server, your email service and what your payment company takes from each charge.
+3. It is free and open source: you pay for your server, your email service and what your payment company takes from each charge. Tenshi takes nothing. Its license (Apache-2.0) lets you sell what you build and keep your own code private; the [license](../../LICENSE) is what counts.
 
 ## Contents
 
@@ -44,6 +44,17 @@ Three ideas to remember:
 - **People sign in, never companies.** A person signs in with their email. If they have more than one company, they choose which one to enter. One account, several companies.
 - **The plan belongs to the company.** If a person of the team leaves, the plan and the work stay in the company.
 - **Each company is a closed room.** What is in one company is never seen in another, even if the same person owns both.
+
+### How a company is born
+
+1. **A person signs up** with their name, email and password. That is their account, not the company yet.
+2. Tenshi asks for **the name of their company**, and that person is now its owner. (Whoever was invited skips this step and enters the company that invited them.)
+3. **The company chooses a plan and pays it.** The owner writes the card, or somebody of the team with that permission.
+4. **The owner invites the team.** The team pays nothing.
+
+**Is your SaaS for one person?** Then there is no step 2: the person has the plan and pays it.
+
+**Does the owner leave?** First they hand the company over to another person of the team (Members › Hand over the company). The plan and the data stay. **The saved card stays too, and it keeps being charged**: change it in Payment methods the same day.
 
 ### Who pays whom
 

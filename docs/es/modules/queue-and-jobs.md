@@ -159,7 +159,7 @@ La ruta de lista es `GET /jobs?status=&type=&queue=&from=&to=&page=&size=`; resp
 | `POST /jobs/:id/retry` | `JOB.UPDATE` | Un job `dead` se ejecuta otra vez desde el intento 1. |
 | `POST /jobs/:id/cancel` | `JOB.UPDATE` | Un job `pending` nunca se ejecuta. |
 
-**Mis tareas, en palabras (fase 4).** Un job que una persona pidió (una importación, una exportación, un reporte) puede decir quién lo inició y darse un título. Entonces es una **tarea** de esa persona:
+**Mis tareas, en palabras.** Un job que una persona pidió (una importación, una exportación, un reporte) puede decir quién lo inició y darse un título. Entonces es una **tarea** de esa persona:
 
 ```ts
 await jobQueue.enqueue("tenshi:csv-import", { importId: 344 }, {
@@ -236,11 +236,11 @@ Regla práctica: **cron** dice *cuándo*; la **cola** dice *haz esto y no lo pie
 | `JOBS.ENABLED`, `JOBS.TIMEZONE` | `true`, `"UTC"` | Cron jobs activados o apagados y su zona horaria. |
 
 
-### 3.1 Un ritmo que es un ajuste (2.1i)
+### 3.1 Un ritmo que es un ajuste
 
 El `cron` de un job (`registerJob`, `ModuleJob`) puede ser una **función** que responde la expresión. El planificador la llama al programar el job y otra vez cada vez que se recarga la configuración (`config.changed`): si la expresión cambió, reemplaza la tarea, sin reiniciar y sin cortar una corrida en curso; una expresión inválida deja la que estaba. `cronEveryMinutes(n)` (`tenshi/jobs/JobInterval.ts`) convierte "cada n minutos" en una expresión; solo existen los ritmos que dividen una hora o un día en partes iguales (1, 2, 3, 5, 10, 15, 20, 30 minutos; 1, 2, 3, 4, 6, 8, 12, 24 horas) y otro número se redondea hacia abajo. `tenshi:subscriptions` lo usa con `PLANS.MAINTENANCE_INTERVAL_MINUTES` (60 por defecto). `JOBS.ENABLED` y `JOBS.TIMEZONE` siguen necesitando reinicio. Un job cuyo ritmo puede cambiar debe trabajar **por fecha de vencimiento** (comparar fechas guardadas con `ahora`, reclamar el trabajo con un `UPDATE`), nunca por "cuándo corrí la última vez".
 
-### 3.2 Dos máquinas, una sola corrida (2.1m)
+### 3.2 Dos máquinas, una sola corrida
 
 Cada máquina de un despliegue programa los cron jobs (en cada una, el primer proceso de su clúster de PM2). Sin más, dos máquinas correrían las renovaciones de las suscripciones al mismo tiempo. `tenshi/jobs/JobLock.ts` lo evita:
 
@@ -252,7 +252,7 @@ Cada máquina de un despliegue programa los cron jobs (en cada una, el primer pr
 
 Un candado es una protección, no la regla que hace seguro a un job: el job debe seguir trabajando **por fecha de vencimiento** y reclamar su trabajo con un `UPDATE` (mira 3.1), porque una conexión que muere en medio de una corrida suelta su candado y otra máquina puede empezar el mismo job. La prueba de integración `JobLock` corre el job de suscripciones en dos máquinas (dos conexiones a una base) sobre una renovación vencida: un cobro, un periodo nuevo, un evento `subscription.renewed`.
 
-### 3.3 Tareas en palabras: quién la inició y cómo terminó (fase 4)
+### 3.3 Tareas en palabras: quién la inició y cómo terminó
 
 `jobs` tiene cuatro columnas más: `user_id`, `organization_id` y `title` (las escribe `enqueue` con `startedBy` y `title`), y `outcome`. Un módulo dice qué son sus jobs con `registerTaskKind(type, { kind, outcome })` (`tenshi/queue/TaskKinds.ts`): el tipo (`import`, `export`, `report`) y, si quiere, una función que lee lo que el trabajo dio de verdad. La cola solo sabe que un handler terminó sin lanzar un error; una importación puede terminar bien y aun así haber fallado por completo. Por eso, cuando el worker completa un job, pregunta su resultado una vez y guarda `failed` en `jobs.outcome`: el filtro `state=failed` la encuentra, y `/me/jobs` muestra su motivo. El resultado de una importación lee la importación solo cuando pertenece a la misma persona y empresa que el job.
 
@@ -281,7 +281,7 @@ Un candado es una protección, no la regla que hace seguro a un job: el job debe
 - **Fuga de datos:** el payload que muestra la API de administración enmascara los campos sensibles; los textos de error son cortos y están enmascarados; no pongas contraseñas ni tokens en un payload (solo ids y datos pequeños).
 - **Jobs fantasma:** un job cuyo módulo está apagado no se toma, y espera en vez de fallar con «no handler».
 - **Ejecuciones de cron solapadas y ejecuciones de cron dobles en un clúster.**
-- **Tareas de otras personas y empresas (fase 4):** `/me/jobs` filtra por la persona y la empresa de la sesión, y la lista de administración es solo para la plataforma. `test/e2e/FilesImportsTasksMulti.e2e.test.ts` prueba que una empresa nunca ve las tareas de otra.
+- **Tareas de otras personas y empresas:** `/me/jobs` filtra por la persona y la empresa de la sesión, y la lista de administración es solo para la plataforma. `test/e2e/FilesImportsTasksMulti.e2e.test.ts` prueba que una empresa nunca ve las tareas de otra.
 
 ## 6. Estudia las pruebas
 

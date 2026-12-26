@@ -63,7 +63,7 @@ Cada puerta tiene su propio límite, encima del general. Estos son los valores d
 | Los avisos del proveedor de pagos | 120 | `PAYMENTS.WEBHOOK_RATE_LIMIT` |
 | El servidor MCP, por persona | 60 | `MCP.SERVER.RATE_LIMIT` |
 
-**¿Qué número elijo?** Las personas de una oficina comparten una dirección, y una página de Tenshi Web pide unas 25 peticiones. 1.200 son unas 48 páginas por minuto para una oficina. Para una oficina más grande, 25 × las páginas que abren en un minuto. Detrás de un proxy, ajusta `SERVER.TRUST_PROXY`, o todos los visitantes cuentan como una sola dirección.
+**¿Qué número elijo?** Las personas de una oficina comparten una dirección, y una página de Tenshi Frontend pide unas 25 peticiones. 1.200 son unas 48 páginas por minuto para una oficina. Para una oficina más grande, 25 × las páginas que abren en un minuto. Detrás de un proxy, ajusta `SERVER.TRUST_PROXY`, o todos los visitantes cuentan como una sola dirección.
 
 ## Varios procesos o servidores
 

@@ -324,7 +324,7 @@ function responsesOf(route: DocumentedRoute, secured: boolean, hasParameters: bo
     if (secured) add(401);
     if (route.permission !== null || route.roleModule !== null) add(403);
     if (route.pathParams.length > 0 || route.idInQuery) add(404);
-    if (route.credits !== null || route.creditAction !== null) add(402);
+    if (route.credits !== null || route.creditAction !== null || route.planLimit !== null) add(402);
     for (const code of route.description?.errors ?? []) add(code);
     add(429);
     add(500);
@@ -384,6 +384,7 @@ function operationOf(route: DocumentedRoute, context: BuildContext): Record<stri
     if (route.roleModule !== null) operation["x-role-module"] = route.roleModule;
     if (route.credits !== null) operation["x-ai-credits"] = route.credits;
     if (route.creditAction !== null) operation["x-credit-action"] = route.creditAction;
+    if (route.planLimit !== null) operation["x-plan-limit"] = route.planLimit;
     if (route.transactional) operation["x-transactional"] = true;
     // What the route says its answer looks like (describe({ responseExample })); the rest of the examples are made at the end
     context.responseExamples.set(operationId, { data: route.description?.responseExample, paged: route.paged });

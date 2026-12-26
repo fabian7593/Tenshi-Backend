@@ -3,16 +3,18 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import {
     EndpointSpec, FeatureSpec, ModuleSpec, TableTexts, addBridgeToModuleText, addEndpointToModuleText, addEndpointToTexts, addListsToModuleText,
-    addTableToModuleText, featureOfTable, listsOf, moduleImports, moduleLists, moduleSpec, modulePathOf, planFeature, registerModule, tablePaths, writeModule,
+    addTableToModuleText, featureOfTable, listsOf, memberAccessOf, moduleImports, moduleLists, moduleSpec, modulePathOf, planFeature, planLimitsOf, registerModule, tablePaths, writeModule,
 } from './ModuleGenerator';
 import { parseSpec, readSpecFile } from './Spec';
+import { metricPeriod } from '../tenshi/billing/Periods';
 
 /*
     npm run tenshi generate ...
 
-        generate module <Name> [--personal] [--tenant] [--folder=<folder>] [--fields=<fields>]      a module of one table
+        generate module <Name> [--personal] [--tenant] [--member-access=read] [--plan-limit=orders_per_month] [--folder=<folder>] [--fields=<fields>]
+                                                                                         a module of one table
         generate --spec <file.json>                                                      a module from a spec (several tables, relations, endpoints)
-        generate entity <module> <Name> [--fields=...] [--personal] [--tenant] [--belongs-to=A,B] [--many-to-many=C]
+        generate entity <module> <Name> [--fields=...] [--personal] [--tenant] [--member-access=...] [--plan-limit=...] [--belongs-to=A,B] [--many-to-many=C]
                                                                                          one more table in a module that exists
         generate endpoint <module> <Table> <name> [--method=POST] [--path=...] [--body=a:string?] [--response=b:int] [--audited]
                                                                                          one more route (with a TODO) in a module that exists
@@ -21,6 +23,10 @@ import { parseSpec, readSpecFile } from './Spec';
     --personal: each row belongs to the person who creates it (a client sees and changes only its own).
     --tenant: each row belongs to a company (its team shares it). With both, each member of the company has their own.
     With neither, only the administrator reaches the table.
+    --member-access: what the members of the company do with its rows: none, read (what a table of a company starts with), edit or
+    full. In a table without an owner: none (what it starts with) or read, for every account.
+    --plan-limit: each new row counts against this limit of the plan, one by one or many at once. The end of the name says the period
+    (orders_per_month, uploads_per_day); without one it is how many can exist (brands), and deleting a row gives its place back.
     --dry-run lists what would be written and writes nothing. Without --no-contract the command runs npm run contract
     (OpenAPI, Postman, TypeScript client) and without --no-tests it runs the tests it wrote, and says how they went.
     A file that exists is never overwritten: it is listed as kept. The only files that are edited in place are the ones
@@ -32,13 +38,15 @@ import { parseSpec, readSpecFile } from './Spec';
 
 export const USAGE = [
     'Usage:',
-    '  npm run tenshi generate module <Name> [--personal] [--tenant] [--folder=<folder>] [--fields=title:string!,price:number,notes:text?,status:options=pending/paid,kind:list=PET_KIND]',
+    '  npm run tenshi generate module <Name> [--personal] [--tenant] [--member-access=<access>] [--plan-limit=<limit>] [--folder=<folder>] [--fields=title:string!,price:number,notes:text?,status:options=pending/paid,kind:list=PET_KIND]',
     '  npm run tenshi generate -- --spec <file.json>',
-    '  npm run tenshi generate entity <module> <Name> [--fields=<fields>] [--personal] [--tenant] [--belongs-to=<Table>[:<field>[:optional]],...] [--many-to-many=<Table>,...]',
+    '  npm run tenshi generate entity <module> <Name> [--fields=<fields>] [--personal] [--tenant] [--member-access=<access>] [--plan-limit=<limit>] [--belongs-to=<Table>[:<field>[:optional]],...] [--many-to-many=<Table>,...]',
     '  npm run tenshi generate endpoint <module> <Table> <name> [--method=POST] [--path=<path>] [--action=<ACTION>] [--description=<text>]',
     '                                  [--body=<a:string?,b:int>] [--response=<c:boolean>] [--grant-to=admin,owner] [--audited]',
     '  every form: [--dry-run] [--no-contract] [--no-tests]',
     '  whose the rows are: --personal = of each person; --tenant = of each company; neither = only the administrator reaches them',
+    '  who of the team: --member-access=none|read|edit|full = what a Member does with the rows of the company (read, when you do not say it)',
+    '  how many: --plan-limit=orders_per_month = each new row counts against that limit of the plan (also _per_day, _per_week, or a name alone, like brands, for how many can exist)',
 ].join('\n');
 
 /** What every form of generate accepts. */
@@ -49,9 +57,9 @@ export interface GenerateOptions {
 }
 
 export type Command =
-    ({ kind: 'module'; name: string; tenant: boolean; personal?: boolean; folder: string | null; fields: string | null } & GenerateOptions)
+    ({ kind: 'module'; name: string; tenant: boolean; personal?: boolean; memberAccess?: string; planLimit?: string; folder: string | null; fields: string | null } & GenerateOptions)
     | ({ kind: 'spec'; file: string } & GenerateOptions)
-    | ({ kind: 'entity'; module: string; name: string; tenant: boolean; personal?: boolean; fields: string | null; belongsTo: string[]; manyToMany: string[] } & GenerateOptions)
+    | ({ kind: 'entity'; module: string; name: string; tenant: boolean; personal?: boolean; memberAccess?: string; planLimit?: string; fields: string | null; belongsTo: string[]; manyToMany: string[] } & GenerateOptions)
     | ({ kind: 'endpoint'; module: string; table: string; name: string; method: string | null; path: string | null; action: string | null;
         description: string | null; body: string | null; response: string | null; grantTo: string | null; audited: boolean } & GenerateOptions);
 
@@ -90,15 +98,19 @@ export function parseCommand(args: string[], env: NodeJS.ProcessEnv = process.en
         tests: !args.includes('--no-tests') && env.npm_config_tests !== 'false',
     };
     if (given[0] !== 'generate') throw new Error(USAGE);
-    const personal = flag(args, env, 'personal') ? { personal: true } : {};
+    const access = option(args, env, 'member-access');
+    const limit = option(args, env, 'plan-limit');
+    const extras = {
+        ...(flag(args, env, 'personal') ? { personal: true } : {}), ...(access !== null ? { memberAccess: access } : {}), ...(limit !== null ? { planLimit: limit } : {}),
+    };
     const spec = option(args, env, 'spec');
     if (spec !== null && given.length === 1) return { kind: 'spec', file: spec, ...common };
     if (given[1] === 'module' && given[2] && given.length === 3 && spec === null) {
-        return { kind: 'module', name: given[2], tenant: flag(args, env, 'tenant'), ...personal, folder: option(args, env, 'folder'), fields: option(args, env, 'fields'), ...common };
+        return { kind: 'module', name: given[2], tenant: flag(args, env, 'tenant'), ...extras, folder: option(args, env, 'folder'), fields: option(args, env, 'fields'), ...common };
     }
     if (given[1] === 'entity' && given[2] && given[3] && given.length === 4 && spec === null) {
         return {
-            kind: 'entity', module: given[2], name: given[3], tenant: flag(args, env, 'tenant'), ...personal, fields: option(args, env, 'fields'),
+            kind: 'entity', module: given[2], name: given[3], tenant: flag(args, env, 'tenant'), ...extras, fields: option(args, env, 'fields'),
             belongsTo: csv(option(args, env, 'belongs-to')), manyToMany: csv(option(args, env, 'many-to-many')), ...common,
         };
     }
@@ -146,6 +158,8 @@ export function generateFeature(root: string, feature: FeatureSpec, dryRun = fal
             ...result.kept.map(file => `kept ${file} (it exists; never overwritten)`),
             registered ? `${dryRun ? 'would add' : 'added'} ${feature.name} to APP_MODULES in src/appModules.ts` : `${feature.name} is already in APP_MODULES`,
             ...emptyListLines(feature, listsOf(feature.tables), modulePathOf(feature)),
+            ...accessLines(feature.tables, feature.tables),
+            ...limitLines(feature.tables),
         ],
     };
 }
@@ -154,6 +168,37 @@ export function generateFeature(root: string, feature: FeatureSpec, dryRun = fal
 function emptyListLines(feature: FeatureSpec, types: string[], moduleFile: string): string[] {
     return moduleLists(feature).filter(list => types.includes(list.type) && list.items.length === 0)
         .map(list => `the list ${list.type} has no options here: write its name and the first ones in udcLists of ${moduleFile}, or add them on the screen of the lists`);
+}
+
+/** Who will see each of [tables] when the application starts with it, and what somebody will miss ([all]: every table of the module). */
+function accessLines(tables: ModuleSpec[], all: ModuleSpec[]): string[] {
+    const MEMBER = { none: 'does not see it', read: 'sees it and changes nothing', edit: 'sees it, creates and edits, and does not delete', full: 'does everything' };
+    const who = (table: ModuleSpec): string => {
+        if (table.personal) return `each person only their own rows${table.tenant ? ' of the company; the Owner and the Admin of the company, the ones of everybody' : ', and the administrator all of them'}`;
+        const access = memberAccessOf(table);
+        if (table.tenant) return `the Owner and the Admin of the company do everything; a Member ${MEMBER[access]} (memberAccess: ${access})`;
+        return access === 'none' ? 'only the administrator of the application' : 'every account, and only the administrator changes it';
+    };
+    const seen = (table: ModuleSpec) => table.personal === true || memberAccessOf(table) !== 'none';
+    const missed = tables.filter(seen).flatMap(table => table.fields
+        .map(field => all.find(other => other.name === field.references?.entity))
+        .filter((other): other is ModuleSpec => other !== undefined && !seen(other))
+        .map(other => `careful: a Member sees ${table.name} but not ${other.name}, so its forms cannot choose one: give ${other.name} "memberAccess": "read"`));
+    return [
+        ...tables.map(table => `who sees ${table.name}: ${who(table)}`),
+        ...new Set(missed),
+        'these permissions are given once, when the application starts with the new table: change them now in the module file; later, on the screen of the roles',
+    ];
+}
+
+/** What is left to do with the limits of the plan of [tables]. */
+function limitLines(tables: ModuleSpec[]): string[] {
+    return planLimitsOf(tables).map(metric => {
+        const names = tables.filter(table => table.planLimit === metric).map(table => table.name).join(', ');
+        const period = metricPeriod(metric);
+        const what = period === 'lifetime' ? `how many ${names} can exist (deleting one gives its place back)` : `how many ${names} can be created each ${period}`;
+        return `the limit ${metric}: ${what}. Give it a number in each plan, on the screen of the plans or in the plans file: a plan without it has no limit, and it counts only with the module billing on`;
+    });
 }
 
 /** The module of one table: the lines to print. */
@@ -186,12 +231,20 @@ function readModuleSpec(root: string, folder: string): { raw: any; feature: Feat
 
 const readText = (root: string, file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 
+/** The access of the members and the limit of a table, as the spec file keeps them: the access of a table of a company is always written, so it can be read there. */
+function accessInSpec(table: Pick<ModuleSpec, 'tenant' | 'personal' | 'memberAccess' | 'planLimit'>): Record<string, string> {
+    return {
+        ...(table.memberAccess !== undefined || (table.tenant && !table.personal) ? { memberAccess: memberAccessOf(table) } : {}),
+        ...(table.planLimit !== undefined ? { planLimit: table.planLimit } : {}),
+    };
+}
+
 /** The spec of a one-table module, as the spec file keeps it. */
 function rawOfTable(spec: ModuleSpec): any {
     return {
         module: spec.folder, name: spec.name, description: spec.name,
         tables: [{
-            name: spec.name, tenant: spec.tenant, ...(spec.personal ? { personal: true } : {}),
+            name: spec.name, tenant: spec.tenant, ...(spec.personal ? { personal: true } : {}), ...accessInSpec(spec),
             fields: spec.fields.map(field => ({
                 name: field.name, type: field.type, required: !field.nullable, unique: field.everywhere ? 'everywhere' : field.unique,
                 ...(field.options !== undefined ? { options: field.options } : {}), ...(field.list !== undefined ? { list: field.list } : {}),
@@ -222,6 +275,16 @@ function belongsToRelation(item: string, child: string): Record<string, unknown>
     return { type: 'one-to-many', parent, child, ...(field ? { field } : {}), ...(mode === 'optional' ? { required: false } : {}) };
 }
 
+/**
+ * A module without tables of the companies whose permissions do not say where they reach (the generator writes it since 2.4):
+ * its first table of a company would open all of them to the administrators of the companies.
+ */
+export function permissionsWithoutScope(moduleText: string): boolean {
+    if (moduleText.includes('tenantEntities: [')) return false;
+    const times = (pattern: RegExp) => (moduleText.match(pattern) ?? []).length;
+    return times(/\bgrantTo: \[/g) > times(/\bscope: "/g);
+}
+
 /** Adds the table to the module that exists. */
 function generateEntity(root: string, command: Extract<Command, { kind: 'entity' }>): GenerateResult {
     const { raw, feature: before } = readModuleSpec(root, command.module);
@@ -233,6 +296,8 @@ function generateEntity(root: string, command: Extract<Command, { kind: 'entity'
         name: command.name,
         ...(command.tenant ? { tenant: true } : {}),
         ...(command.personal ? { personal: true } : {}),
+        ...(command.memberAccess !== undefined ? { memberAccess: command.memberAccess } : {}),
+        ...(command.planLimit !== undefined ? { planLimit: command.planLimit } : {}),
         fields: command.fields !== null ? command.fields.split(/[,\s]+/).filter(Boolean) : ['name:string'],
     }];
     next.relations = [
@@ -251,6 +316,7 @@ function generateEntity(root: string, command: Extract<Command, { kind: 'entity'
     const imports = moduleImports(feature);
     const table = feature.tables.find(item => item.name === command.name)!;
     let moduleText = readText(root, moduleFile);
+    const openToCompanies = table.tenant === true && permissionsWithoutScope(moduleText);
     if (!new RegExp(`\\b${command.name}Routes\\b`).test(moduleText)) {
         moduleText = addTableToModuleText(moduleText, table, imports, moduleFile);
     }
@@ -264,7 +330,11 @@ function generateEntity(root: string, command: Extract<Command, { kind: 'entity'
     ];
     if (!command.dryRun) fs.writeFileSync(path.join(root, moduleFile), moduleText);
     lines.push(`${command.dryRun ? 'would update' : 'updated'} ${moduleFile} (entity, routes, permissions and audited actions)`);
-    lines.push(...emptyListLines(feature, listsOf([table]), moduleFile));
+    lines.push(...emptyListLines(feature, listsOf([table]), moduleFile), ...accessLines([table], feature.tables), ...limitLines([table]));
+    if (openToCompanies) {
+        lines.push(`WARNING: ${moduleFile} has permissions without scope from before. With a table of the companies in the module, the administrators of ` +
+            'the companies would get them too: write scope: "platform" in the ones of the tables that everybody shares');
+    }
     lines.push(writeSpecFile(root, feature.folder, next, command.dryRun, true));
     return { lines, tests: files.filter(file => /Test$/.test(file.id) && written.written.includes(file.file)).map(file => file.file), needs: neededBy([table]) };
 }
@@ -318,7 +388,9 @@ function generateEndpoint(root: string, command: Extract<Command, { kind: 'endpo
 export function generate(root: string, command: Command): GenerateResult {
     switch (command.kind) {
         case 'module': {
-            const spec = moduleSpec(command.name, { tenant: command.tenant, personal: command.personal, folder: command.folder, fields: command.fields });
+            const spec = moduleSpec(command.name, {
+                tenant: command.tenant, personal: command.personal, memberAccess: command.memberAccess, planLimit: command.planLimit, folder: command.folder, fields: command.fields,
+            });
             const result = generateFeature(root, featureOfTable(spec), command.dryRun);
             return { lines: [...result.lines, writeSpecFile(root, spec.folder, rawOfTable(spec), command.dryRun, false)], tests: result.tests, needs: result.needs };
         }

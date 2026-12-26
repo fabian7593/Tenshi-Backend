@@ -16,7 +16,7 @@
 
 ## 1. What it is and what it is for
 
-"How many people joined this month?" "Who spends the AI credits?" Every SaaS gets these questions, and most answer them with a new screen each time. The module `reports` (3.1.25) answers them with one engine and three doors:
+"How many people joined this month?" "Who spends the AI credits?" Every SaaS gets these questions, and most answer them with a new screen each time. The module `reports` answers them with one engine and three doors:
 
 - **By hand.** The person chooses what to count, by what, and from when. No AI is needed.
 - **In words.** They write the question and the AI turns it into the same choices (`POST /reports/draft`).

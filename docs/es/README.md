@@ -72,7 +72,7 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 | [Despliegue](DEPLOYMENT.md) | Compilación, Docker, pm2 o clúster nativo |
 | [Seguridad](SECURITY.md) | Diez ataques y sus respuestas, los límites, varios servidores, la auditoría y lo que te toca a ti |
 | [Pruebas](TESTING.md) | Unitarias, de integración, e2e, pruebas opt-in, cobertura |
-| [Actualización](UPGRADING.md) | De 1.x a 2.0, y de 2.0 a 2.1 |
+| [Actualización](UPGRADING.md) | Cómo pasar a una versión nueva, hasta la 2.3 |
 | [Glosario de traducción](i18n-glossary.md) | Las palabras del producto en los cinco idiomas |
 
 ## Contribuir

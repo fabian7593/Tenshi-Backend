@@ -134,6 +134,13 @@ export interface ModulePermission {
      */
     grantOwn?: Array<"admin" | "client" | "owner">;
     /**
+     * With companies (TENANCY.MODE "multi"), the members of a company (the client role, "Member" on the screens) get it when it
+     * is first seeded, for the rows of their company: the team sees what the company works with. Without companies it gives
+     * nothing, on purpose: there every account that registers is a client and no row is filtered by company, so "client" in
+     * grantTo would open the rows of everybody. Only for a permission of the scope "organization".
+     */
+    grantMembers?: boolean;
+    /**
      * Where the permission reaches (multi-tenant): "platform" = the whole application (every organization, the
      * catalogs, the audit...), only for the super admin; "organization" = inside the active organization, so the
      * admin of an organization may hold it. Default: "organization" when the module declares tenantEntities (its
@@ -508,6 +515,13 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         if (permission.grantOwn !== undefined &&
             (!Array.isArray(permission.grantOwn) || permission.grantOwn.some(role => role !== "admin" && role !== "client" && role !== "owner"))) {
             throw new Error(`The module "${name}": grantOwn lists only "admin", "client" and "owner"`);
+        }
+        if (permission.grantMembers !== undefined && typeof permission.grantMembers !== "boolean") {
+            throw new Error(`The module "${name}": grantMembers is true or false`);
+        }
+        const area = permission.scope ?? ((definition.tenantEntities ?? []).length > 0 ? "organization" : "platform");
+        if (permission.grantMembers === true && area !== "organization") {
+            throw new Error(`The module "${name}": grantMembers is for the rows of a company (scope "organization"): a table that every company shares uses grantTo`);
         }
         const scoped = permission.key !== undefined ? permission.scoped === true : permission.scoped !== false;
         if ((permission.grantOwn ?? []).length > 0 && !scoped) {

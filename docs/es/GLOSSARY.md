@@ -5,7 +5,24 @@
 > Las palabras que se usan en todas las guías, una línea cada una. Los enlaces apuntan a la guía donde puedes ver el término en acción. Los títulos conservan el término en inglés, tal como aparece en el código y en las guías; la traducción va en la definición.
 
 ## Contenido
+[Las palabras del producto](#las-palabras-del-producto)
+
 [A](#a) · [B](#b) · [C](#c) · [D](#d) · [E](#e) · [F](#f) · [G](#g) · [I](#i) · [J](#j) · [L](#l) · [M](#m) · [O](#o) · [P](#p) · [R](#r) · [S](#s) · [T](#t) · [U](#u)
+
+## Las palabras del producto
+
+Las palabras que ves en las pantallas y en todas las guías. El resto de la página tiene las palabras del código.
+
+- **Super admin.** Tú: quien maneja el SaaS y cobra.
+- **Empresa** (en el código, *organization*). Tu cliente: tiene un plan, datos y un equipo.
+- **Dueño.** La persona que creó la empresa, o que la recibió del dueño anterior. Elige el plan.
+- **Espacio de cliente.** El espacio que una agencia le da a cada uno de sus clientes.
+- **Forma.** Quién entra y quién paga: `personal`, `team`, `team-solo` o `agency` ([Formas de producto](PRODUCT-SHAPES.md)).
+- **Plan, límite, función.** Lo que vendes, cuánto permite y qué abre.
+- **Preset.** Un atajo del instalador que prende varios módulos a la vez.
+- **Skill, plugin.** Las instrucciones que sigue Claude Code para una tarea, y el paquete que las trae ([Las skills](SKILLS.md)).
+- **Contrato.** La lista de lo que ofrece el backend (`openapi.json`). La web se genera a partir de ella.
+- **Webhook.** Un mensaje que tu SaaS le manda a otro sistema cuando pasa algo.
 
 ## A
 
@@ -35,7 +52,7 @@ Un patrón que construye un objeto complejo paso a paso. `RequestHandlerBuilder`
 Punto de control: el resultado guardado de un paso de una ejecución de agente. Al reanudar, los pasos terminados no se repiten. Mira [IA y agentes](modules/ai-and-agents.md).
 
 ### Circuit breaker
-Cortacircuitos: un patrón que deja de llamar a un servicio que no para de fallar. Previsto para la versión 2.1. Mira [Patrones](PATTERNS.md).
+Cortacircuitos: un patrón que deja de llamar a un servicio que no para de fallar. Tenshi no lo tiene: usa reintentos, un segundo proveedor y el estado de pago `unknown`. Mira [Patrones](PATTERNS.md).
 
 ### Credit
 Crédito: la unidad que los usuarios gastan en las llamadas de IA. Los créditos viven en una billetera con un ledger en el que solo se agregan filas. Mira [Créditos de IA](modules/credits.md).
@@ -143,7 +160,7 @@ Reciprocal Rank Fusion (fusión de rangos recíprocos): una forma de combinar do
 Punto de guardado: una marca dentro de una transacción a la que puedes volver sin perder toda la transacción. Las llamadas anidadas a `withTransaction` los usan. Mira [Transacciones y concurrencia](core/transactions-and-concurrency.md).
 
 ### Seat
-Asiento: el lugar de una persona que puede entrar a una empresa: 5 asientos, 5 personas. Los miembros activos y las invitaciones pendientes usan uno cada uno. Un precio puede ser por asiento. Mira [Facturación](modules/billing.md#312-cobro-por-asiento-21r).
+Asiento: el lugar de una persona que puede entrar a una empresa: 5 asientos, 5 personas. Los miembros activos y las invitaciones pendientes usan uno cada uno. Un precio puede ser por asiento. Mira [Facturación](modules/billing.md#312-cobro-por-asiento).
 
 ### Single-flight
 Una sola ejecución a la vez: cuando muchas peticiones piden a la vez el mismo valor que falta, solo una lo calcula y las demás esperan ese resultado. Mira [Caché](modules/cache.md).

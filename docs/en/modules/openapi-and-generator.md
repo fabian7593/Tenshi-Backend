@@ -174,7 +174,7 @@ would create src/modules/invoice/module.spec.json
 Dry run: nothing was written.
 ```
 
-Field syntax: `name:type` with a type of `string`, `text`, `int`, `number`, `boolean`, `date`, `json`; `?` = optional, `!` = unique inside each company or person ([how](../core/modules-and-generator.md#values-that-are-not-repeated)) (`number:string!` is a unique required string; a boolean is always true or false, so `paid:boolean?` is refused with a clear message). Without `--dry-run` it writes those files, **registers the module** in `src/appModules.ts`, runs `npm run contract` and runs the tests it wrote.
+Field syntax: `name:type`, with one of these ten types: `string`, `text`, `int`, `number`, `boolean`, `date`, `datetime`, `options`, `list`, `json` ([what each one keeps, and which one is for money](../core/modules-and-generator.md#the-types-of-a-field)); `?` = optional, `!` = unique inside each company or person ([how](../core/modules-and-generator.md#values-that-are-not-repeated)) (`number:string!` is a unique required string; a boolean is always true or false, so `paid:boolean?` is refused with a clear message). Without `--dry-run` it writes those files, **registers the module** in `src/appModules.ts`, runs `npm run contract` and runs the tests it wrote.
 
 For several tables, relations and extra endpoints, write a **spec** (JSON, validated; the example is `automation/specs/examples/task-list.json`):
 
@@ -194,6 +194,8 @@ For several tables, relations and extra endpoints, write a **spec** (JSON, valid
 }
 ```
 
+A set of fixed values goes in a spec as `{ "name": "status", "type": "options", "options": ["pending", "ready"] }`, or short, `"status:options=pending/ready"`.
+
 ```bash
 npm run tenshi -- generate -- --spec automation/specs/examples/task-list.json --dry-run
 ```
@@ -202,7 +204,7 @@ This plans 24 actions: for each of the two tables an entity, DTO, validations, r
 
 Other commands: `generate entity <module> <Name>` (add a table to a module that exists, with `--belongs-to=<Table>` or `--many-to-many=<Table>`) and `generate endpoint <module> <Table> <name>` (add a route with a TODO). `npm run tenshi -- --help` lists everything.
 
-> **PowerShell note:** `npm.ps1` swallows the first `--`. If flags do not arrive, use `npm.cmd run tenshi -- ...`.
+> **On Windows PowerShell**, write the double dash between quotes: `npm run tenshi '--' generate ...`.
 
 ## 3. How it works inside
 
@@ -239,11 +241,11 @@ this.describe("post", "/me/credits/packs/:id/purchase", {
 });
 ```
 
-`describe(method, path, { summary, description, path, body, noBody, query, paged, response, errors, example, contentType, headers })` fills in what the builder cannot know. Three of them keep a client made from the contract right (2.1q):
+`describe(method, path, { summary, description, path, body, noBody, query, paged, response, errors, example, contentType, headers })` fills in what the builder cannot know. Three of them keep a client made from the contract right:
 
 - `paged: true` on a route that answers one page of a list with its own query: the document then has `page` and `size` with their limits, and `pagination` in the answer. Never write `page` and `size` by hand in `query`.
 - `path: { id: { type: "integer" } }` gives the schema of a parameter of the path. A name of the path is documented only there: one that is also in `query` is left out of the query.
-- `errors: [402]` adds the answers that only the code of the route knows (here, no seat left in the plan).
+- `errors: [402]` adds the answers that only the code of the route knows (here, no seat left in the plan). A route with `.spendQuota(metric)` needs nothing: its 402 and the name of the limit (`x-plan-limit`) are written by themselves.
 
 **The probe never runs in production.** With `SERVER.IS_DEBUGGING` off, `GET /openapi.json` serves the **file** made by `npm run openapi` (`OPENAPI.FILE`), filtered to the modules that are mounted and on. Without the file the answer is 404 with `OPENAPI_FILE_MISSING`, which says how to make it. The Dockerfile copies `openapi.json` into the image. As defense in depth, while a probe is running `assertNotProbing()` makes the doors to the outside fail with `ProbeBlockedError`: opening the database, transactions, payment provider calls, OAuth fetches, AI HTTP calls, sending email and delivering webhooks.
 
@@ -266,18 +268,18 @@ this.describe("post", "/me/credits/packs/:id/purchase", {
 
 **Examples (2.1).** Every operation of the document carries an example of its request body and of its `200` answer (and every error component one of its envelope), so a web can run a mock backend and contract tests from the document alone. A route says what it sends with `describe({ example, responseExample })`; when it does not, the example is made from the schemas (texts as `<field>`, numbers `0`, the first value of an enum). A test fails when an operation has no example.
 
-**The convention of the lists (2.1).** Every `get_all` of the core takes `sort` (one column of a list the entity declares, never a free column), `order` (`asc` or `desc`), `q` (a text searched in the columns the entity declares) and its simple filters (`?status=active`, `?created_date_from=2026-01-01&created_date_to=2026-01-31`), next to `page` and `size`; the answer keeps its 2.0 shape and its `pagination.total`. Something the list does not allow (a `sort` that is not one of its columns, a bad `order`, a filter value that does not fit) is **ignored**, as in 2.0, and named in a `Warning: 299 - "unknown sort ignored"` header (and in the debug log); it is never used in the query. A list is declared with `defineListSpec({ sort, search, filters })` and `RequestHandlerBuilder.setListQuery(spec)` (a route with its own query uses `describe({ list })` and `listQueryOf`); every value reaches the database as a parameter and every column comes from the spec. A filter only **narrows** what the route already allows: over a column the route limits (`user_id` for a role with its own rows only), both conditions hold, so `?user_id=<somebody else>` finds nothing. The document shows the parameters of each list (with the allowed `sort` values as an `enum`) on its GET routes only: a router that gives the same spec to every handler (the invitations, the members) never documents filters on its POST, PUT or DELETE routes (3.1.22), and `npm run tenshi generate` writes a `<ENTITY>_LIST` for each new entity. The specs of the core are in `tenshi/generics/CoreListSpecs.ts`.
+**The convention of the lists (2.1).** Every `get_all` of the core takes `sort` (one column of a list the entity declares, never a free column), `order` (`asc` or `desc`), `q` (a text searched in the columns the entity declares) and its simple filters (`?status=active`, `?created_date_from=2026-01-01&created_date_to=2026-01-31`), next to `page` and `size`; the answer keeps its 2.0 shape and its `pagination.total`. Something the list does not allow (a `sort` that is not one of its columns, a bad `order`, a filter value that does not fit) is **ignored**, as in 2.0, and named in a `Warning: 299 - "unknown sort ignored"` header (and in the debug log); it is never used in the query. A list is declared with `defineListSpec({ sort, search, filters })` and `RequestHandlerBuilder.setListQuery(spec)` (a route with its own query uses `describe({ list })` and `listQueryOf`); every value reaches the database as a parameter and every column comes from the spec. A filter only **narrows** what the route already allows: over a column the route limits (`user_id` for a role with its own rows only), both conditions hold, so `?user_id=<somebody else>` finds nothing. The document shows the parameters of each list (with the allowed `sort` values as an `enum`) on its GET routes only: a router that gives the same spec to every handler (the invitations, the members) never documents filters on its POST, PUT or DELETE routes, and `npm run tenshi generate` writes a `<ENTITY>_LIST` for each new entity. The specs of the core are in `tenshi/generics/CoreListSpecs.ts`.
 
 **Columns of another table in a list (2.1).** A list that runs its own query (`applyListQuery` with a TypeORM query builder, or `listSql`) can search, filter and sort by columns of another table. The spec declares the table once, `joins: { person: { table: "users", from: "user_id", to: "id", skipDeleted: true } }` (`to` defaults to `id`; `skipDeleted` makes a deleted row count as no row, so its columns are `null`), and then names the columns as `"person.first_name"` in `search`, `filters` and `sort`. `sortBy: { name: ["person.first_name", "person.last_name"] }` lets one `sort` name (`?sort=name`) stand for several columns, in the direction of `order`. `defineListSpec` checks every name, and a column of an alias that is not declared throws. `applyListQuery` adds the LEFT JOIN once, only when the query uses it (a list that also shows the joined columns calls `ensureListJoin` first). The join must reach one row per row of the list (a key such as `users.id`). Lists that go through the generic repository (`find`) do not use it. The members of an organization are the example: `MEMBER_LIST` and `OrganizationMemberRepository.listWithPeople`.
 
 
-### 3.1 Typed answers: `namedSchema` (2.1i)
+### 3.1 Typed answers: `namedSchema`
 
 `describe(method, path, { query, queryRequired })` documents the query parameters of a route: `query` gives the schema of each one and `queryRequired` lists the names that are required (the others are optional); `openapi.json` marks them `required: true`. Example: `GET /auth/oauth/:provider/start` requires `client_state`.
 
 `describe(method, path, { response, responseExample })` says what `data` is. For an answer that several routes share, register it once: `const MEMBER = namedSchema("OrganizationMember", { type: "object", required: [...], properties: {...} })` (`tenshi/openapi/NamedSchemas.ts`) and use the returned `$ref` where the schema goes. The document keeps in `components.schemas` only the schemas some route points to (so a module that is off leaves nothing), and registering a name twice with another definition stops the start. A generated client then gets real types instead of `unknown`. The schemas of the organizations are in `tenshi/builtin/organization/OrganizationSchemas.ts` and those of billing in `tenshi/builtin/billing/BillingSchemas.ts`; `test/e2e/ContractResponsesOrganizations.e2e.test.ts` and `test/e2e/ContractResponsesBilling.e2e.test.ts` compare real answers with them (`test/support/schemaCheck.ts`). Money is an integer in minor units with a `..._display` text; a date is an ISO 8601 text or `null`.
 
-### 3.2 The request body of every route (2.1m)
+### 3.2 The request body of every route
 
 A route that reads a body says what it is, in its router: `describe("post", path, { body, example })` with the fields, their `type`, the `required` list, `enum`, `minimum` / `maxLength` and the rest of the limits, and one `example`. An optional text that may be empty is `type: ["string", "null"]` (OpenAPI 3.1; `nullable` does not exist there). A POST, PUT or PATCH that reads **no** body (a `cancel`, an `archive`, the action of an id in the path) says `noBody: true` and the operation has no `requestBody`: without it the builder would document "any object", and a generated client would let the caller send anything.
 

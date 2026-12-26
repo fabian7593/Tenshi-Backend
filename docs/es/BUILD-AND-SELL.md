@@ -90,7 +90,7 @@ Cada paso tiene una skill que pregunta y escribe por ti, y un comando que hace l
 
 > **Ejemplo, como Buffer.** Antes de tener un producto, su fundador publicó una página con la idea y otra con los planes, para ver si alguien elegía uno. Después lo construyó, y el primer cliente pagó cuatro días después del lanzamiento ([la historia](https://buffer.com/resources/idea-to-paying-customers-in-7-weeks-how-we-did-it/)). Funciona porque sabes si la gente pagaría antes de construirlo todo. En Tenshi: haz los pasos 1, 2, 4 y 9 con una página de inicio del tipo «lista de espera», mira quién deja su correo ([Plataforma › Contactos](modules/leads.md)) y después construye el paso 3.
 
-Las pantallas (la página de precios, el pago, la zona de la plataforma) son de **Tenshi Web**, otro repositorio con sus propias skills. Lee los planes, los proveedores y los idiomas del backend, así que un cambio aquí se ve allá.
+Las pantallas (la página de precios, el pago, la zona de la plataforma) son de **Tenshi Frontend**, otro repositorio con sus propias skills. Lee los planes, los proveedores y los idiomas del backend, así que un cambio aquí se ve allá.
 
 Todo `npm run tenshi config set` y todo `plans -- apply` acepta `--dry-run`: muestra qué cambiaría y no escribe nada. Úsalo primero, siempre. En Windows, corre los comandos de esta guía en Git Bash: PowerShell les quita las comillas a los valores y parte las listas.
 
@@ -104,7 +104,7 @@ La forma dice de quién es la cuenta y quién paga. Es la elección más importa
 | Paga una empresa y su equipo trabaja junto: un CRM, una mesa de ayuda, un gestor de proyectos | `team` | `TENANCY.MODE=multi`, `TENANCY.SIGNUP_CREATES_ORGANIZATION=true`, `TENANCY.SEATS=true` |
 | Lo mismo, y también lo compra una persona sola: facturas para independientes y para tiendas | `team-solo` | Lo mismo que `team`, y un plan con el límite `members: 1` |
 | Tu cliente atiende a otros clientes, y **esos clientes entran** a un espacio propio | `agency` | Lo mismo que `team`, con `TENANCY.SUB_ACCOUNTS=true` |
-| Tu cliente lleva muchas marcas o tiendas, y nadie de ellas entra | `team`, y una tabla tuya | El límite `brands` del plan, que se cobra con `requireQuota("brands", 1)` |
+| Tu cliente lleva muchas marcas o tiendas, y nadie de ellas entra | `team`, y una tabla tuya | El límite `brands` del plan: el generador lo escribe con `--plan-limit=brands` |
 | Una herramienta para tu propia empresa: no se vende nada | `personal` | El atajo `basic` del instalador, sin planes ni pagos |
 
 **¿Cuál elijo?** La más sencilla que alcance para tus primeros diez clientes. Entre `agency` y una tabla de marcas hay una sola pregunta: ¿alguien de esa marca entra? Si no, la tabla es la mitad del trabajo.
@@ -433,7 +433,7 @@ Usa un correo que controle tu negocio, no uno con el que también quieras probar
 
 ### Qué ve y qué hace
 
-| Pantalla de Tenshi Web | Para qué sirve |
+| Pantalla de Tenshi Frontend | Para qué sirve |
 |---|---|
 | `/platform/metrics` | Los ingresos, los clientes nuevos y los que se fueron |
 | `/platform/organizations` | Las empresas: suspender, reactivar, entrar como soporte |
@@ -504,7 +504,7 @@ Un plan puede tener varios precios. La página de precios los agrupa, y el clien
 
 > **Ejemplo, como Plex.** Vende por mes, por año y para siempre. En julio de 2026 el pago para siempre subió de [249.99 USD](https://www.plex.tv/blog/important-2025-plex-updates/) a [749.99](https://www.plex.tv/blog/new-lifetime-plex-pass-pricing/). La lección: quien pagó una vez no vuelve a pagar, y el producto sigue costando dinero. En Tenshi: `lifetime` solo para un lanzamiento, con pocos cupos.
 
-Quien ya paga conserva el precio que tiene. Cuando lo cambias, el precio viejo se archiva y solo los clientes nuevos ven el nuevo. El detalle está en [Facturación 3.14](modules/billing.md#314-los-planes-en-un-archivo-plans-apply-y-plans-export-21u) y [por persona en la 3.12](modules/billing.md#312-cobro-por-asiento-21r).
+Quien ya paga conserva el precio que tiene. Cuando lo cambias, el precio viejo se archiva y solo los clientes nuevos ven el nuevo. El detalle está en [Facturación 3.14](modules/billing.md#314-los-planes-en-un-archivo-plans-apply-y-plans-export) y [por persona en la 3.12](modules/billing.md#312-cobro-por-asiento).
 
 ### 6.3 Un descuento por pagar 6 o 12 meses, o un cupón
 
@@ -740,7 +740,7 @@ Y de vez en cuando:
 
 > **Ejemplo, como Cursor: lo que no se hace.** En junio de 2025 cambió la forma de cobrar la IA, porque los modelos nuevos gastan mucho más en un trabajo largo. Lo explicó mal, lo reconoció y devolvió los cobros que nadie esperaba ([su publicación](https://cursor.com/blog/june-2025-pricing)). En Tenshi: actualiza `AI.PRICES`, y avísales a tus clientes en `/platform/notification` **antes** de que un crédito alcance para menos.
 
-La definición de cada número está en [Facturación 3.8](modules/billing.md#38-lo-que-la-fase-21o-agregó-a-la-facturación-métricas-de-negocio).
+La definición de cada número está en [Facturación 3.8](modules/billing.md#38-métricas-de-negocio).
 
 ## 12. Dónde leer más
 

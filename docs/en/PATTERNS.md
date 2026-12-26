@@ -293,7 +293,7 @@ register<Payload = any>(type: string, handler: JobHandler<Payload>, options: Job
 **Where in Tenshi.** The pieces exist, the full pattern does not.
 - Exists: the durable queue (`tenshi/queue/JobQueue.ts`, table `jobs`, retries, lease, idempotency keys) and `EnqueueOptions.manager`, which lets code write a job **inside** a transaction in course.
 - Not complete: `eventBus.onDurable` (`tenshi/events/EventBus.ts`) enqueues the job when the event is published, which inside a transaction is **after the commit**. If the process dies between the commit and the enqueue, that one event is lost.
-- **Planned for 2.1:** a transactional outbox for events (the event row is written in the same transaction and a relay moves it to the queue).
+- **Not in Tenshi today:** a transactional outbox for events (the event row written in the same transaction, and a relay that moves it to the queue).
 
 **Why it matters.** Today you get "at least once" delivery *after* the job exists, and handlers are required to be idempotent. Work that must never be lost in the same instant as a payment should call `jobQueue.enqueue(..., { manager })` inside its own transaction.
 
@@ -313,13 +313,13 @@ manager?: EntityManager | null;
 
 **What.** After N consecutive failures, stop calling a failing service for a while ("open" the circuit), so you fail fast and give it time to recover.
 
-**Where in Tenshi.** **Absent as a pattern; planned for 2.1.** What exists today around provider failures:
+**Where in Tenshi.** **It is not in Tenshi today.** What there is instead around provider failures:
 - bounded retries with exponential backoff and a concurrency limit in `tenshi/ai/http/AIHttpClient.ts` (`AI.MAX_RETRIES`, `AI.RETRY_BASE_DELAY_MS`, `AI.MAX_CONCURRENCY`);
 - `tenshi/ai/providers/FallbackProvider.ts`: when the primary is down (timeout, 429, 5xx after its retries) a second provider answers;
 - the payment state `unknown` plus the reconciliation job, which never guess about a payment;
 - job retries with backoff and a dead state in the queue.
 
-**Why it is not there yet.** Retries and fallback cover the common cases; a breaker adds shared state across processes that has to be designed with the cache layer.
+**Why it is not there.** Retries and fallback cover the common cases; a breaker adds shared state across processes that has to be designed with the cache layer.
 
 ```ts
 // tenshi/ai/providers/FallbackProvider.ts
@@ -349,5 +349,5 @@ export class FallbackProvider implements IAIProvider {
 | State Machine | `tenshi/payments/PaymentStateMachine.ts` | in use |
 | Chain of Responsibility | `tenshi/app/App.ts` + `tenshi/middlewares/` | in use |
 | Registry | `tenshi/modules/ModuleRegistry.ts` and others | in use |
-| Outbox | `tenshi/queue/JobQueue.ts` (`manager` option) | partial; event outbox planned for 2.1 |
-| Circuit Breaker | none | planned for 2.1 |
+| Outbox | `tenshi/queue/JobQueue.ts` (`manager` option) | partial; no outbox for events |
+| Circuit Breaker | none | not in Tenshi today |

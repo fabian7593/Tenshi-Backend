@@ -29,7 +29,7 @@ sistemas) pasan por cuatro manos antes de que un restaurante los use:
 
 | Nivel | Quién | Qué decide | Ejemplo |
 |---|---|---|---|
-| **1. El proyecto** | Quien construye el SaaS (una persona que programa, o tú con los skills) | Lo que **existe**: los módulos, las feature flags, las piezas de la IA, el tipo de SaaS | «Nuestro SaaS tiene webhooks e IA, y no tiene agencias» |
+| **1. El proyecto** | Quien construye el SaaS (una persona que programa, o tú con las skills) | Lo que **existe**: los módulos, las feature flags, las piezas de la IA, el tipo de SaaS | «Nuestro SaaS tiene webhooks e IA, y no tiene agencias» |
 | **2. El super admin** | El dueño del SaaS, manejando el negocio | Lo que **incluye cada plan**: características, límites, precios, créditos | «Webhooks solo en Pro; 3 destinos como máximo» |
 | **3. Una empresa** | Su dueño y sus administradores | Lo que usa **su equipo**: roles, los ajustes de su IA, sus integraciones | «Nuestra IA responde solo con nuestros archivos» |
 | **4. Una persona** | Cada persona | **Sus propias** elecciones: idioma, tema, qué avisos le llegan también por correo | «Mándame los pagos por correo, lo demás no» |

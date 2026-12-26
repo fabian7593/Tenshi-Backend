@@ -295,7 +295,7 @@ register<Payload = any>(type: string, handler: JobHandler<Payload>, options: Job
 **Dónde está en Tenshi.** Las piezas existen, el patrón completo no.
 - Existe: la cola durable (`tenshi/queue/JobQueue.ts`, tabla `jobs`, reintentos, «lease» (reserva con tiempo límite), idempotency keys (llaves de idempotencia)) y `EnqueueOptions.manager`, que permite escribir un trabajo **dentro** de una transacción en curso.
 - No está completo: `eventBus.onDurable` (`tenshi/events/EventBus.ts`) pone el trabajo en cola cuando se publica el evento, que dentro de una transacción es **después del commit**. Si el proceso muere entre el commit y el encolado, se pierde ese evento.
-- **Planeado para la 2.1:** un outbox transaccional para eventos (la fila del evento se escribe en la misma transacción y un relevo la pasa a la cola).
+- **Hoy no está en Tenshi:** un outbox transaccional para eventos (la fila del evento escrita en la misma transacción, y un relevo que la pasa a la cola).
 
 **Por qué importa.** Hoy tienes entrega "al menos una vez" *después* de que el trabajo existe, y se exige que los manejadores sean idempotentes. El trabajo que nunca debe perderse en el mismo instante que un pago debe llamar a `jobQueue.enqueue(..., { manager })` dentro de su propia transacción.
 
@@ -315,13 +315,13 @@ manager?: EntityManager | null;
 
 **Qué es.** Después de N fallos seguidos, dejar de llamar a un servicio que falla durante un tiempo ("abrir" el circuito), para fallar rápido y darle tiempo de recuperarse.
 
-**Dónde está en Tenshi.** **Ausente como patrón; planeado para la 2.1.** Lo que existe hoy alrededor de los fallos de proveedores:
+**Dónde está en Tenshi.** **Hoy no está en Tenshi.** Lo que hay en su lugar alrededor de los fallos de proveedores:
 - reintentos acotados con espera creciente («backoff» exponencial) y un límite de concurrencia en `tenshi/ai/http/AIHttpClient.ts` (`AI.MAX_RETRIES`, `AI.RETRY_BASE_DELAY_MS`, `AI.MAX_CONCURRENCY`);
 - `tenshi/ai/providers/FallbackProvider.ts`: cuando el principal está caído (timeout, 429, 5xx después de sus reintentos) responde un segundo proveedor;
 - el estado de pago `unknown` más el trabajo de conciliación, que nunca adivinan sobre un pago;
 - reintentos de trabajos con backoff y un estado "dead" en la cola.
 
-**Por qué todavía no está.** Los reintentos y el respaldo cubren los casos comunes; un cortacircuitos agrega estado compartido entre procesos que hay que diseñar junto con la capa de caché.
+**Por qué no está.** Los reintentos y el respaldo cubren los casos comunes; un cortacircuitos agrega estado compartido entre procesos que hay que diseñar junto con la capa de caché.
 
 ```ts
 // tenshi/ai/providers/FallbackProvider.ts
@@ -351,5 +351,5 @@ export class FallbackProvider implements IAIProvider {
 | State Machine | `tenshi/payments/PaymentStateMachine.ts` | en uso |
 | Chain of Responsibility | `tenshi/app/App.ts` + `tenshi/middlewares/` | en uso |
 | Registry | `tenshi/modules/ModuleRegistry.ts` y otros | en uso |
-| Outbox | `tenshi/queue/JobQueue.ts` (opción `manager`) | parcial; outbox de eventos planeado para la 2.1 |
-| Circuit Breaker | ninguno | planeado para la 2.1 |
+| Outbox | `tenshi/queue/JobQueue.ts` (opción `manager`) | parcial; sin outbox de eventos |
+| Circuit Breaker | ninguno | hoy no está en Tenshi |

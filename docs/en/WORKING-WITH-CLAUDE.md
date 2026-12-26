@@ -48,11 +48,12 @@ If your agent does not support skills, tell it to read the `SKILL.md` of the tas
 
 ## The skills
 
-Nine skills live in `.claude/skills/` (what each one asks and the order to use them: [The skills](SKILLS.md)). Each has a name, a description that tells the agent when to use it, the same "Rules (always)", and numbered steps.
+Twelve skills live in `.claude/skills/` (what each one asks and the order to use them: [The skills](SKILLS.md)). Each has a name, a description that tells the agent when to use it, the same "Rules (always)", and numbered steps.
 
 | Skill | Use it when | What it does |
 |-------|-------------|--------------|
 | `tenshi-new` | you have nothing yet | Asks what you sell, the name and whether you want the web of Tenshi (recommended) or only the backend, and whether you want a landing page. Checks your computer, downloads the newest published version of each one, installs them and goes on with `tenshi-advisor` and `tenshi-init`. It comes with the [plugin](SKILLS.md#install-the-plugin). |
+| `tenshi-advisor` | you do not know which options fit you | Asks four questions at most, recommends one configuration with its reason, the plans and how to sell, and calls the other skills in order. |
 | `tenshi-init` | you start a project in a clone | Interviews you one topic at a time (project, database, modules, tenancy, payments, AI, cache, files, email, first admin). Writes an `answers.json` **without secrets**, previews with `--dry-run`, runs `npm run tenshi init`, tells **you** to fill the secrets in `.env`, then runs `npm run setup` and calls the five skills below. |
 | `tenshi-saas-shape` | you decide who signs in and who pays | Recommends a model with a real product as an example (Slack, GoHighLevel...) and writes its switches with `npm run tenshi config set`. |
 | `tenshi-billing-setup` | you set plans, prices, a trial, coupons or credits | Proposes a table, writes `plans.json` and applies it with `npm run tenshi plans apply`. |
@@ -139,7 +140,7 @@ Short, concrete and ending with a check. Compare:
 |------|--------|
 | "Make me an orders system." | "Use the `tenshi-feature` skill. I need orders with items. Ask me the questions, show the spec, and wait for my yes before generating." |
 | "Fix the failing test." | "Run `npm run test:unit`, read the first failure, run only that file, find the cause in the code, and do not change the test unless you can explain why it is wrong." |
-| "Add a field to Product." | "Add `sku` (string, unique) to Product with `generate entity` or a new migration. Do not edit old migrations. Then run `npm run contract` and the tests." |
+| "Add a field to Product." | "Add `sku` (string, unique) to Product: the entity, the DTO, the validation and a **new migration** (`npm run migration:generate -- AddSkuToProduct`). Do not edit old migrations. Then run `npm run contract` and the tests." |
 | "Deploy it." | "Read `docs/en/DEPLOYMENT.md` and give me the checklist for my setup. Do not run anything that touches the server." |
 
 Useful habits:

@@ -72,7 +72,7 @@ Every guide has the same shape: what it is, a small real example, how it works, 
 | [Deployment](DEPLOYMENT.md) | Build, Docker, pm2 or native cluster |
 | [Security](SECURITY.md) | Ten attacks and their answers, the limits, several servers, the audit and what is up to you |
 | [Testing](TESTING.md) | Unit, integration, e2e, opt-in tests, coverage |
-| [Upgrading](UPGRADING.md) | From 1.x to 2.0, and from 2.0 to 2.1 |
+| [Upgrading](UPGRADING.md) | How to move to a new version, up to 2.3 |
 | [Translation glossary](i18n-glossary.md) | The words of the product in the five languages |
 
 ## Contribute
