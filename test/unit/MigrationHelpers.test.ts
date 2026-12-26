@@ -36,10 +36,12 @@ describe('MigrationHelpers', () => {
         expect(uuidColumnType(fakeRunner({ uuid: false }))).toBe('varchar(36)');
     });
 
-    it('refuses the engines the bundled SQL was not written for', () => {
+    it('takes the engines Tenshi speaks and refuses the others', () => {
         expect(() => assertMySqlFamily(fakeRunner({ type: 'mariadb' }), 'X')).not.toThrow();
         expect(() => assertMySqlFamily(fakeRunner({ type: 'mysql' }), 'X')).not.toThrow();
-        expect(() => assertMySqlFamily(fakeRunner({ type: 'postgres' }), 'X')).toThrow(/experimental/);
+        expect(() => assertMySqlFamily(fakeRunner({ type: 'postgres' }), 'X')).not.toThrow();
+        expect(() => assertMySqlFamily(fakeRunner({ type: 'mssql' }), 'X')).not.toThrow();
+        expect(() => assertMySqlFamily(fakeRunner({ type: 'oracle' }), 'X')).toThrow(/cannot run on "oracle"/);
     });
 
     it('adds and drops columns only when needed', async () => {

@@ -57,7 +57,8 @@ export function isDay(text: string): boolean {
     return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-const isInstantType = (type: unknown) => type === Date || type === "datetime" || type === "timestamp";
+/** "datetime" and "timestamp", and what they become in PostgreSQL and SQL Server. */
+const isInstantType = (type: unknown) => type === Date || ["datetime", "timestamp", "timestamptz", "datetime2"].includes(String(type));
 
 /** The problem of the text of a date column, or null. A Date is always fine: it comes from the code. */
 function dateProblem(field: string, type: unknown, value: unknown): FieldError | null {

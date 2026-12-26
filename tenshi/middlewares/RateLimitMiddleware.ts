@@ -9,6 +9,8 @@ import { Database } from 'tenshi/persistance/TypeORMConnection';
 import { DataSource } from 'typeorm';
 import { inProcessIdentityOf } from 'tenshi/helpers/InProcessRequest';
 import { rateLimitedData } from 'tenshi/errors/RefusalReasons';
+import { translatedEngine } from 'tenshi/persistance/Dialect/EngineConnection';
+import { rateLimitPool } from 'tenshi/persistance/Dialect/RateLimitPool';
 
 /** The 429 of a rate limit: data { reason: "rate_limited" } (the text is for humans, the screen reads the reason). */
 function tooManyRequests(res: Response) {
@@ -23,7 +25,7 @@ function tooManyRequests(res: Response) {
  * Config (tenshi-config.json -> SERVER.RATE_LIMIT), independent of SERVER.IS_DEBUGGING:
  *   ENABLED          - false = no limit
  *   STORE            - "memory" (default: this process) or "database" (table tenshi_rate_limits of the
- *                      same database, shared by every process of a cluster; MySQL/MariaDB)
+ *                      same database, shared by every process of a cluster)
  *   MAX_REQUESTS     - requests allowed per IP within the window
  *   WINDOW_SECONDS   - window length
  *   SKIP_PRIVATE_IPS - do not count loopback/private/unknown addresses (default false)
@@ -42,19 +44,13 @@ let limiter: RateLimiterAbstract | null = null;
 let limiterSettings = "";
 
 /**
- * The DataSource the database store can use, or null. Until the DataSource is connected (or on an
- * engine without the MySQL store) the counters stay in memory.
+ * The DataSource the database store can use, or null. Until the DataSource is connected the counters stay in memory.
  */
 function databaseForLimiter(store: "memory" | "database"): DataSource | null {
     if (store !== "database") {
         return null;
     }
-    const dataSource = Database.current();
-    if (dataSource === null) {
-        return null;
-    }
-    const type = dataSource.options.type;
-    return type === "mysql" || type === "mariadb" ? dataSource : null;
+    return Database.current();
 }
 
 /**
@@ -63,8 +59,8 @@ function databaseForLimiter(store: "memory" | "database"): DataSource | null {
  */
 function createDatabaseLimiter(dataSource: DataSource, maxRequests: number, windowSeconds: number, keyPrefix: string = "tenshi"): RateLimiterMySQL {
     return new RateLimiterMySQL({
-        // The mysql2 pool of the single DataSource (DB.CONNECTION_LIMIT): no second pool
-        storeClient: (dataSource.driver as any).pool,
+        // The mysql2 pool of the single DataSource (DB.CONNECTION_LIMIT): no second pool. The other engines get one that looks like it
+        storeClient: translatedEngine(dataSource.options.type) === null ? (dataSource.driver as any).pool : rateLimitPool(dataSource, RATE_LIMIT_TABLE),
         storeType: "pool",
         dbName: String(dataSource.options.database),
         tableName: RATE_LIMIT_TABLE,

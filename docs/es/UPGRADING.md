@@ -25,6 +25,7 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú.
 - [16. De 2.0 a 2.1](#16-de-20-a-21)
 - [17. Un proyecto hecho con Tenshi: recibir las versiones nuevas](#17-un-proyecto-hecho-con-tenshi-recibir-las-versiones-nuevas)
 - [18. De 2.1 a 2.2](#18-de-21-a-22)
+- [19. De 2.2 a 2.3](#19-de-22-a-23)
 
 ## 0. Orden recomendado
 1. Actualiza el código y ejecuta `npm install` (pm2 ya no es una dependencia: mira la sección 11).
@@ -264,8 +265,8 @@ Guarda antes tu trabajo en un commit, y hazlo en una rama:
 ```bash
 git fetch tenshi --tags
 git tag --sort=-v:refname        # la versión más nueva es la primera
-git switch -c tenshi-2.2.0
-git merge v2.2.0
+git switch -c tenshi-2.3.0
+git merge v2.3.0
 npm ci
 npm run tenshi migrate status    # lo que la versión nueva agrega a la base de datos
 npm run tenshi migrate run
@@ -306,6 +307,15 @@ npm run test:modules
 - **`udcTypes` sigue funcionando.** Usa `udcLists` cuando una persona edita la lista: lleva su nombre en cada idioma.
 - **`POST /udc/add`** ya no necesita `code` ni `value1`. Lo que envías hoy sigue funcionando.
 - **La página de inicio** está en la web; el backend solo guarda los contactos, con `MODULES.leads` ([guía](modules/leads.md)).
+
+## 19. De 2.2 a 2.3
+
+La 2.3.0 es una versión menor: un proyecto de la 2.2 en MariaDB o MySQL sigue funcionando sin cambios, y no trae migraciones nuevas.
+
+- **PostgreSQL y SQL Server funcionan.** Hasta la 2.2, `DB.TYPE` aceptaba `postgres` y `mssql`, pero las migraciones no corrían ahí. Para empezar una instalación nueva en uno: `npm run tenshi init -- --db-type=postgres` o `--db-type=mssql` ([Elegir la base de datos](DATABASES.md)).
+- **Tus migraciones y tus consultas no cambian.** Tenshi las traduce. Después de cambiar de motor, mira el SQL que tiene tu propio código: lo que solo entiende MariaDB necesita otra forma ([las cuatro reglas](DATABASES.md#escribes-el-sql-una-sola-vez)).
+- **Los datos no pasan solos** de un motor a otro.
+- **¿Usabas uno de ellos con `DB.SYNCHRONIZE: true`?** Empieza con una base nueva y vacía: sus tablas no eran las de las migraciones.
 
 ---
 **Anterior:** [Ruta de aprendizaje](LEARNING-PATH.md) · **Siguiente:** [Trabajar con Claude](WORKING-WITH-CLAUDE.md) · **Índice:** [Índice de la documentación](README.md)

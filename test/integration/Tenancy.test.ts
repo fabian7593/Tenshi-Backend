@@ -25,7 +25,7 @@ import { hashPassword } from '@TenshiJS/utils/encryptionUtils';
 import UserSessionRepository from '@TenshiJS/builtin/auth/repositories/UserSessionRepository';
 import { applicationEntities } from '@TenshiJS/app/Entities';
 import { TestTenantNote } from '../support/entities/TestTenantNote';
-import { describeWithDb, newRunId } from '../support/testEnv';
+import { describeWithDb, newRunId, onMySql } from '../support/testEnv';
 import { snapshotAdminRole } from '../support/rbac';
 
 /*
@@ -258,8 +258,10 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         expect(result.membershipsCreated).toBeGreaterThanOrEqual(3);
         // The billing records follow their owner (the details are in TenancyBilling.test.ts)
         expect(result.billing).toEqual(expect.objectContaining({ direction: 'to-organization', moved: expect.any(Array), skipped: expect.any(Array) }));
-        expect(fs.readFileSync(result.backupFile, 'utf8')).toContain('CREATE TABLE `subscriptions`');
-        expect(fs.readFileSync(result.backupFile, 'utf8')).toContain('CREATE TABLE `tenshi_test_tenant_notes`');
+        const backup = fs.readFileSync(result.backupFile, 'utf8');
+        // The other engines keep the rows only: their tables come from the migrations
+        expect(backup).toMatch(onMySql() ? /CREATE TABLE `subscriptions`/ : /INSERT INTO ["[]roles["\]]/);
+        expect(backup).toMatch(onMySql() ? /CREATE TABLE `tenshi_test_tenant_notes`/ : /INSERT INTO ["[]tenshi_test_tenant_notes["\]]/);
 
         const roles = await ds.query('SELECT user_id, role_code FROM organization_members WHERE organization_id = ? AND user_id IN (?)',
             [result.organizationId, Object.values(users)]);

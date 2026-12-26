@@ -31,7 +31,11 @@ This guide takes you from nothing to a running API, and then to your first featu
 | npm | the one that comes with Node | `npm --version` |
 | Git | any recent one | `git --version` |
 | MariaDB | 11.7 or newer (the tests run on 11.8). Vectors need 11.7+ | `mariadb --version` |
-| *or* MySQL | 8.0 or newer (same code; not part of CI; no vectors) | `mysql --version` |
+| *or* MySQL | 8.0 or newer (no vectors) | `mysql --version` |
+| *or* PostgreSQL | 14 or newer | `psql --version` |
+| *or* SQL Server | 2022 or newer | `SELECT @@VERSION;` in your client |
+
+Only one database is needed. With no reason to choose another one, take MariaDB; to decide, and for the steps of PostgreSQL and SQL Server, see [Choosing the database](DATABASES.md).
 
 ## 2. Install MariaDB (if you do not have it)
 
@@ -353,7 +357,7 @@ The start and `npm run setup` explain what failed in one line. These are the mes
 
 | Message (beginning) | Why | What to do |
 |---------------------|-----|------------|
-| `Cannot reach the database server at <host>:<port> (ECONNREFUSED)` | MariaDB is not running, or the host/port are wrong. | Start MariaDB. Check `DB.HOST` / `DB.PORT` or `TENSHI_DB_HOST` / `TENSHI_DB_PORT` (the development file uses port `3307`). |
+| `Cannot reach the database server at <host>:<port> (ECONNREFUSED)` | The database server is not running, or the host/port are wrong. | Start it. Check `DB.HOST` / `DB.PORT` or `TENSHI_DB_HOST` / `TENSHI_DB_PORT` (the development file uses port `3307`). |
 | `Access denied for the user "<user>"` | Wrong user or password. | Check `DB.USER` and `TENSHI_DB_PASSWORD`. |
 | `The database "<name>" does not exist` | First run. | `npm run setup` (the user needs the `CREATE` privilege), or create it: `CREATE DATABASE tenshi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;` |
 | `The user "<user>" cannot open the database "<name>"` / `cannot create the database` | The user has no rights on it. | Ask an administrator: `GRANT ALL PRIVILEGES ON tenshi.* TO 'tenshi'@'%';` |

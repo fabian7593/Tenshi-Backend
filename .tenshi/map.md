@@ -653,7 +653,7 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
 
 ## vector
 
-Vector support of MariaDB 11.7+ (the vectors of the module embeddings and of the entities of the application)
+Vector support of MariaDB 11.7+ and of PostgreSQL with pgvector (the vectors of the module embeddings and of the entities of the application)
 
 - folder: `tenshi/builtin/ai`
 - module: AIModule.ts, VectorModule.ts

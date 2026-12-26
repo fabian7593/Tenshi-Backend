@@ -193,9 +193,6 @@ const REVIEWED: Record<string, Record<string, string>> = {
     'tenshi/persistance/Setup.ts': {
         'config.DB.NAME': 'database name of the server configuration, checked against /^[A-Za-z0-9_$-]{1,64}$/ before',
     },
-    'tenshi/seeds/DeleteDBSeed.ts': {
-        'config.DB.NAME': 'database name of the server configuration, checked against /^[A-Za-z0-9_$-]{1,64}$/ before (development only)',
-    },
     'tenshi/generics/Repository/GenericRepository.ts': {
         'alias': 'query builder alias given by the code',
         'this.dataSource.driver.escape(metadata.databaseName)': 'column name from the entity metadata (checked to be a vector column)',

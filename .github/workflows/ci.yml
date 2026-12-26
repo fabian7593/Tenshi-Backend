@@ -113,6 +113,64 @@ jobs:
         timeout-minutes: 35
 
   # ---------------------------------------------------------------------------------------------
+  # The other engines: a new database made by npm run setup (every migration) and the short set of tests of npm run test:engines
+  # ---------------------------------------------------------------------------------------------
+  engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [postgres, mssql]
+
+    env:
+      TENSHI_TEST_DB_NAME: tenshi_ci
+      TENSHI_TEST_DB_NAME_E2E: tenshi_ci_e2e
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install (npm ci)
+        run: npm ci
+
+      - name: The database server, with generated passwords
+        run: node .github/scripts/ci-engine.js ${{ matrix.engine }}
+
+      # The same command a new installation runs: it creates the database, runs the migrations and the seeds
+      - name: Setup of the test databases (npm run setup)
+        run: |
+          TENSHI_DB_NAME=tenshi_ci npm run setup -- --yes
+          TENSHI_DB_NAME=tenshi_ci_e2e npm run setup -- --yes
+        env:
+          TENSHI__LOG__LOG_FILE: "false"
+          # SQL Server has no vectors
+          TENSHI__MODULES__semantic: ${{ matrix.engine == 'postgres' }}
+          TENSHI__MODULES__oauth: "true"
+          TENSHI__MODULES__credits: "true"
+          TENSHI__MODULES__embeddings: ${{ matrix.engine == 'postgres' }}
+          TENSHI__MODULES__mcp: "true"
+          TENSHI__EMBEDDINGS__PROVIDER: "fake"
+
+      - name: Doctor (the version and the settings of the database)
+        run: TENSHI_DB_NAME=tenshi_ci npm run doctor
+
+      - name: Integration tests (${{ matrix.engine }})
+        run: npm run test:engines -- integration
+
+      - name: End-to-end tests (${{ matrix.engine }})
+        run: npm run test:engines -- e2e
+
+      - name: Log of the server (only when something failed)
+        if: failure()
+        run: docker logs --tail 100 tenshi-engine || true
+
+  # ---------------------------------------------------------------------------------------------
   # DCO: every commit of a pull request is signed off (git commit -s). It only runs git: no service, no account
   # ---------------------------------------------------------------------------------------------
   dco:

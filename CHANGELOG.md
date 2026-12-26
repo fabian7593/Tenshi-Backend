@@ -4,6 +4,20 @@ All notable changes to Tenshi are listed here. The format follows [Keep a Change
 
 How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md). Configuration keys: [docs/en/CONFIGURATION.md](docs/en/CONFIGURATION.md).
 
+## [2.3.0] - 2026-12-26
+
+The database your team or your customer already has. It is a minor version: a 2.2 project keeps working without a change. How to move: [UPGRADING, section 19](docs/en/UPGRADING.md#19-from-22-to-23).
+
+### Added
+
+- **PostgreSQL (14 or newer) and SQL Server (2022 or newer).** ([Choosing the database](docs/en/DATABASES.md), [ADR 0034](docs/en/adr/0034-one-sql-dialect-translated.md))
+  - You write each migration and each query once, in the SQL of MySQL, and Tenshi translates it for the engine of `DB.TYPE`. The migrations of Tenshi and the ones of the generator are the same files on the four engines. On MariaDB and MySQL nothing is translated.
+  - `npm run tenshi init` offers the four engines, and `--db-type=postgres|mssql` brings the port and the user of each one. `npm run setup` creates the database with what its engine needs, and stops when the server is too old.
+  - The errors of the start say what to do on each engine, and `npm run doctor` checks the version and the settings of the database (`engine`).
+  - The lock that lets only one machine run a job works on every engine.
+  - `npm run migration:generate`, `npm run delete` and the backup of `npm run module:purge` work on the four engines, and the RAG searches by words with what each one has.
+  - `npm run test:engines` runs the short set of tests on the engine of your test settings, and the CI runs it on both. A unit test checks that every statement in `tenshi/` and `src/` has a translation.
+
 ## [2.2.0] - 2026-12-25
 
 Fields where a person chooses instead of typing, and what a landing page needs from the backend. It is a minor version: a 2.1 project keeps working without a change. How to move: [UPGRADING, section 18](docs/en/UPGRADING.md#18-from-21-to-22).

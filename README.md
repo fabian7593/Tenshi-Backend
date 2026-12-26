@@ -46,7 +46,7 @@ npm run tenshi init
 # 3. Start
 npm run dev
 ```
-Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and MariaDB 11.7+ (or MySQL 8+). Full steps: [Getting started](docs/en/GETTING-STARTED.md). For CI/CD: `npm run tenshi config check -- --env=staging` (names, never values). For an LLM: `npm run tenshi map` writes `.tenshi/map.md`, the whole project in one file to read first.
+Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and MariaDB 11.7+ (or MySQL 8+, PostgreSQL 14+ or SQL Server 2022+: [which one to choose](docs/en/DATABASES.md)). Full steps: [Getting started](docs/en/GETTING-STARTED.md). For CI/CD: `npm run tenshi config check -- --env=staging` (names, never values). For an LLM: `npm run tenshi map` writes `.tenshi/map.md`, the whole project in one file to read first.
 
 ## The modules
 | Module | What it does | Guide |

@@ -9,6 +9,7 @@ Tenshi has three levels of tests, one command for each, and a few "convention te
 - [Only the tests of the modules you use: `npm run test:modules`](#only-the-tests-of-the-modules-you-use-npm-run-testmodules)
 - [Where the database tests find their credentials](#where-the-database-tests-find-their-credentials)
 - [Start a local MariaDB for the tests](#start-a-local-mariadb-for-the-tests)
+- [The tests on another engine](#the-tests-on-another-engine)
 - [Opt-in tests](#opt-in-tests)
 - [Coverage](#coverage)
 - [Typecheck and lint](#typecheck-and-lint)
@@ -123,6 +124,22 @@ TENSHI_DB_NAME=tenshi_test_e2e  npm run setup -- --yes
 Write the same values in your env file (`DB_NAME=tenshi_test`, `DB_NAME_E2E=tenshi_test_e2e`) and run `npm run test:integration` and `npm run test:e2e`. Use a throwaway password for a throwaway container. If port 3306 is taken, map another one (`-p 3310:3306`) and change `DB_PORT`.
 
 Vector search needs MariaDB 11.7 or newer. Older versions run most suites but not the vector ones.
+
+## The tests on another engine
+
+The whole suite runs on MariaDB. For PostgreSQL and SQL Server there is a short set, with what an engine can answer in another way: the migrations, the transactions, the locks, the queue, the money and the walls between companies.
+
+Add `DB_TYPE=postgres` or `DB_TYPE=mssql` and its `DB_PORT` to your env file (its databases, never the ones of MariaDB), create them with `npm run setup` as above, with `TENSHI_DB_TYPE` too, and run:
+
+```bash
+npm run test:engines                  # the two levels
+npm run test:engines -- integration   # only one
+npm run test:engines -- --list        # the names of the suites
+```
+
+The unit tests help too: `SqlEveryEngine` reads every statement written in `tenshi/` and `src/`, yours included, and fails when one has no translation.
+
+Without a database `test:engines` **fails** instead of skipping: a skipped test would look like an engine that works. How to start a server of each engine: [Choosing the database](DATABASES.md#one-example-per-engine).
 
 ## Opt-in tests
 

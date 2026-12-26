@@ -30,8 +30,9 @@ From an idea to a project that runs, with the user signed in. This skill downloa
      do not know them yet. Not for a tool of one company, nor when they already have a website: the address opens the sign-in. It
      can be added later. Do not choose its kind here: step 8 does.
    - **The folder:** propose `./<name>`. It gets `backend` and, with the web, `web` next to it.
-2. **Look at the computer:** Node 22.13 or newer (`node --version`), `git --version`, and a MariaDB 11.7+ or MySQL 8 server they can
-   reach. If one is missing, say which and where to get it, and wait. See whether the ports 3000 (backend) and 3001 (web) are free;
+2. **Look at the computer:** Node 22.13 or newer (`node --version`), `git --version`, and a database server they can reach:
+   MariaDB 11.7+ (the recommended one), MySQL 8+, PostgreSQL 14+ or SQL Server 2022+. If one is
+   missing, say which and where to get it, and wait. See whether the ports 3000 (backend) and 3001 (web) are free;
    if not, propose two that are.
 3. **Download the newest published version**, never a branch. Find the tag with
    `git ls-remote --tags --refs --sort=-v:refname https://github.com/fabian7593/Tenshi-Backend.git "v*"` (the first line), then:

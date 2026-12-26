@@ -31,7 +31,11 @@ Esta guía te lleva desde cero hasta una API en marcha, y después a tu primera 
 | npm | el que viene con Node | `npm --version` |
 | Git | cualquiera reciente | `git --version` |
 | MariaDB | 11.7 o más nueva (las pruebas corren en 11.8). Los vectores necesitan 11.7+ | `mariadb --version` |
-| *o* MySQL | 8.0 o más nueva (mismo código; no forma parte del CI; sin vectores) | `mysql --version` |
+| *o* MySQL | 8.0 o más nueva (sin vectores) | `mysql --version` |
+| *o* PostgreSQL | 14 o más nueva | `psql --version` |
+| *o* SQL Server | 2022 o más nueva | `SELECT @@VERSION;` en tu cliente |
+
+Solo hace falta una base de datos. Si no tienes una razón para elegir otra, usa MariaDB; para decidir, y para los pasos de PostgreSQL y SQL Server, mira [Elegir la base de datos](DATABASES.md).
 
 ## 2. Instala MariaDB (si no la tienes)
 

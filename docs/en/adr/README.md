@@ -41,6 +41,7 @@ Every ADR has the same format: **Status**, **Context**, **Decision**, **Alternat
 | [0031](0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md) | Plan fit: block a voluntary downgrade, pause on cancel or expiry | Billing |
 | [0032](0032-custom-domains-cname-txt-and-tls-outside.md) | Custom domains: subdomain plus CNAME, TXT ownership, on-demand TLS outside the app | Multi-tenant |
 | [0033](0033-money-that-came-in-is-never-lost.md) | Money that came in is never lost, and nobody pays for what they do not have | Billing, payments |
+| [0034](0034-one-sql-dialect-translated.md) | One SQL dialect, translated at the connection for PostgreSQL and SQL Server | Data |
 
 ## How to write a new ADR
 

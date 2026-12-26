@@ -108,13 +108,8 @@ export function installedModulesOf(registry: ModuleRegistry, executed: Set<strin
  */
 export async function readInstalledModules(config: AppConfig,
                                            registry: ModuleRegistry = require("tenshi/modules/ModuleRegistry").moduleRegistry): Promise<Set<string>> {
-    if (config.DB.TYPE !== "mysql" && config.DB.TYPE !== "mariadb") {
-        // Other engines are experimental: the modules follow MODULES only
-        return new Set();
-    }
     const { Database } = require("tenshi/persistance/TypeORMConnection");
-    const options = { ...Database.buildOptions(config, [], true, false), extra: { connectionLimit: 1 } };
-    const probe = new DataSource(options as any);
+    const probe: DataSource = Database.newDataSource(config, [], false, 1);
     try {
         await probe.initialize();
     } catch {

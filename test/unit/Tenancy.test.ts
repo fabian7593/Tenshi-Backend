@@ -243,7 +243,7 @@ function fakeManager(rows: any[] = [{ id: 1, title: 't', tenant_id: ORG, is_dele
         findColumnWithPropertyName: (name: string) => ({ propertyName: name, databaseName: name, type: name === 'embedding' ? 'vector' : 'varchar', length: name === 'embedding' ? 2 : 100 }),
     };
     const manager: any = {
-        connection: { getMetadata: () => metadata, driver: { escape: (name: string) => `\`${name}\`` } },
+        connection: { getMetadata: () => metadata, options: { type: 'mariadb' }, driver: { escape: (name: string) => `\`${name}\`` } },
         getRepository: () => ({ createQueryBuilder: () => builder }),
         findOne: async (_target: any, options: any) => { calls.push(['findOne', options.where]); return rows[0] ?? null; },
         find: async (_target: any, options: any) => { calls.push(['find', options.where]); return rows; },

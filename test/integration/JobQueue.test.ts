@@ -26,7 +26,7 @@ describeWithDb('the durable queue against MariaDB (FOR UPDATE SKIP LOCKED, lease
     beforeAll(async () => {
         dataSource = await Database.getInstance(ENTITIES);
         // A second DataSource: another process of a cluster, with its own pool
-        other = new DataSource(Database.buildOptions(config, ENTITIES) as any);
+        other = Database.newDataSource(config, ENTITIES);
         await other.initialize();
         repository = new JobRepository();
         queue = new JobQueue(() => repository);

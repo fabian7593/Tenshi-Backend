@@ -1,5 +1,6 @@
 import type { DataSource, EntityMetadata } from "typeorm";
 import { THREE_DECIMALS, ZERO_DECIMAL } from "tenshi/payments/Money";
+import { queryWithin, translatedEngine } from "tenshi/persistance/Dialect/EngineConnection";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import type { FieldType, ReportPerson } from "tenshi/reports/DatasetDefinition";
 import type { DatasetView, FieldView } from "tenshi/reports/Datasets";
@@ -13,7 +14,7 @@ import { ReportChart, ReportFilter, ReportQuery, chartOf, fieldOf, groupParts } 
         - the company of the request (or the person, when they only read their own) is always in the WHERE
         - the database stops it after [timeoutMs], and it answers at most [limit] rows
 
-    Only MySQL and MariaDB, as the rest of the SQL of Tenshi.
+    In the SQL of MySQL and MariaDB, as the rest of Tenshi: with PostgreSQL and SQL Server the connection translates it.
 */
 
 export interface ReportRunOptions {
@@ -240,10 +241,11 @@ function isMariaDb(ds: DataSource): Promise<boolean> {
 const TIMEOUT_ERRORS = new Set([1969, 3024]);
 
 async function select(ds: DataSource, statement: Sql, timeoutMs: number): Promise<Array<Record<string, unknown>>> {
-    const text = await isMariaDb(ds)
-        ? `SET STATEMENT max_statement_time=${(timeoutMs / 1000).toFixed(3)} FOR ${statement.text}`
-        : statement.text.replace(/^SELECT /, `SELECT /*+ MAX_EXECUTION_TIME(${Math.round(timeoutMs)}) */ `);
     try {
+        if (translatedEngine(ds.options.type) !== null) return await queryWithin(ds, statement.text, statement.values as any[], timeoutMs);
+        const text = await isMariaDb(ds)
+            ? `SET STATEMENT max_statement_time=${(timeoutMs / 1000).toFixed(3)} FOR ${statement.text}`
+            : statement.text.replace(/^SELECT /, `SELECT /*+ MAX_EXECUTION_TIME(${Math.round(timeoutMs)}) */ `);
         return await ds.query(text, statement.values as any[]);
     } catch (error) {
         if (TIMEOUT_ERRORS.has(Number((error as { errno?: number }).errno))) throw new ReportTimeoutError(Math.round(timeoutMs / 1000));

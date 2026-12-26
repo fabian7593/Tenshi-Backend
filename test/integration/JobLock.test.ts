@@ -41,7 +41,7 @@ describeWithDb('the lock of a job between machines (GET_LOCK)', () => {
 
     beforeAll(async () => {
         machineA = await Database.getInstance(applicationEntities(config));
-        machineB = new DataSource(Database.buildOptions(config, applicationEntities(config)) as any);
+        machineB = Database.newDataSource(config, applicationEntities(config));
         await machineB.initialize();
         subscriptions = new SubscriptionService(new SubscriptionRepository(), (provider) => provider === 'fake',
             async (subscription) => { queued.push(subscription.id); });

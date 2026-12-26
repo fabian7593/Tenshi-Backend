@@ -9,8 +9,7 @@ import { SqlServerAdapter } from "tenshi/persistance/Adapters/SQLServerAdapter";
 
 export class DBPersistanceFactory {
     /**
-     * Creates a database persistence adapter based on the provided type.
-     * Currently only supports MariaDB.
+     * Creates a database persistence adapter based on the provided type (the four engines of DB.TYPE).
      *
      * @param type - The type of database adapter to create. Defaults to null.
      * @returns An instance of the database adapter.

@@ -1,9 +1,8 @@
 import { QueryRunner } from "typeorm";
 
 /*
-    Helpers for writing migrations that work on MySQL 8+ and MariaDB 10.6+ (the officially supported
-    engines) and that can run again without failing (the tables of a 1.x database created by
-    synchronize are kept).
+    Helpers for writing migrations, in the SQL of MySQL/MariaDB: with PostgreSQL and SQL Server the connection translates it
+    (tenshi/persistance/Dialect). They can run again without failing (the tables of a 1.x database created by synchronize are kept).
 
     Table, column and index names are code of the migration, never data: they are checked against
     a strict pattern before they are written into the SQL text.
@@ -24,13 +23,17 @@ export function quoteIdentifier(name: string): string {
     return "`" + assertIdentifier(name) + "`";
 }
 
-/** Throws when the migration runs on an engine its SQL was not written for. */
+/** The engines the SQL of a migration works on. */
+const ENGINES = ["mariadb", "mysql", "postgres", "mssql"];
+
+/**
+ * Throws when the migration runs on an engine that Tenshi does not know. The name is from when only MySQL and MariaDB worked; the
+ * migrations of the projects call it.
+ */
 export function assertMySqlFamily(queryRunner: QueryRunner, migrationName: string): void {
     const type = queryRunner.connection.options.type;
-    if (type !== "mysql" && type !== "mariadb") {
-        throw new Error(
-            `${migrationName} is written for MySQL/MariaDB (DB.TYPE is "${type}"). PostgreSQL and SQL Server are ` +
-            `experimental: use DB.SYNCHRONIZE=true in development or write migrations for that engine.`);
+    if (!ENGINES.includes(type)) {
+        throw new Error(`${migrationName} cannot run on "${type}": DB.TYPE must be one of ${ENGINES.join(", ")}.`);
     }
 }
 

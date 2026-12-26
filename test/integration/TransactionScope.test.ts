@@ -11,6 +11,7 @@ import { Log } from '@TenshiJS/entity/Log';
 import { applicationEntities } from '@TenshiJS/app/Entities';
 import { TestItem, TestPlainItem } from '../support/entities/TestItem';
 import { TestEmbedding } from '../support/entities/TestEmbedding';
+import { waitOneSecond } from '../support/locks';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 /*
@@ -162,8 +163,7 @@ describeWithDb('The transaction in course, savepoints, events after the commit a
                 attempts++;
                 if (attempts === 1) {
                     // The other connection holds the row: this waits 1 s and fails; the work goes on
-                    // (SET STATEMENT: the wait of this query only, the session keeps its own)
-                    await manager.query('SET STATEMENT innodb_lock_wait_timeout = 1 FOR SELECT id FROM tenshi_test_items WHERE id = ? FOR UPDATE', [row.id])
+                    await waitOneSecond(manager, 'SELECT id FROM tenshi_test_items WHERE id = ? FOR UPDATE', [row.id])
                         .catch(() => { caught++; });
                     // After the conflict nothing else runs in this transaction
                     await expect(manager.query('SELECT 1')).rejects.toThrow(/deadlock or a lock wait timeout/);

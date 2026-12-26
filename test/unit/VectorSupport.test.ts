@@ -69,7 +69,8 @@ describe('vector capability', () => {
     it('explains why it is not supported', async () => {
         expect((await detectVectorSupport(fakeDataSource('mariadb', '10.11.6-MariaDB'))).reason).toMatch(/needs 11\.7/);
         expect((await detectVectorSupport(fakeDataSource('mysql', '9.1.0'))).reason).toMatch(/not MariaDB/);
-        expect((await detectVectorSupport(fakeDataSource('postgres', '16'))).reason).toMatch(/no vector support/);
+        expect((await detectVectorSupport(fakeDataSource('mssql', '16'))).reason).toMatch(/no vector support/);
+        expect((await detectVectorSupport({ options: { type: 'postgres' }, query: async () => [] } as any)).reason).toMatch(/pgvector/);
         expect((await detectVectorSupport(fakeDataSource('mariadb', '11.8.1-MariaDB', false))).reason).toMatch(/refused/);
     });
 

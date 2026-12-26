@@ -2,6 +2,7 @@ import { getMetadataArgsStorage } from "typeorm";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 import type { JsonSchema } from "tenshi/openapi/RouteRegistry";
 import { choicesOf, FieldChoices } from "tenshi/entity/FieldValues";
+import { writtenOptionsOf } from "tenshi/persistance/Dialect/EntityTypes";
 
 /*
     JSON Schema of an entity, read from its TypeORM columns (the decorators, no database needed).
@@ -171,7 +172,7 @@ export function fieldsOf(entity: Function): Map<string, FieldInfo> {
     for (const owner of chainOf(entity).reverse()) {
         const relations = relationsOf(owner);
         for (const column of storage.columns.filter(item => item.target === owner)) {
-            const options: any = column.options ?? {};
+            const options: any = writtenOptionsOf(column) ?? {};
             const designType = typeof Reflect !== "undefined" && (Reflect as any).getMetadata
                 ? (Reflect as any).getMetadata("design:type", owner.prototype, column.propertyName) : undefined;
             const nullable = options.nullable === true;
@@ -182,7 +183,7 @@ export function fieldsOf(entity: Function): Map<string, FieldInfo> {
             fields.set(column.propertyName, {
                 schema: nullable ? orNull(base) : base,
                 required: !nullable && options.default === undefined && !generated.has(column.propertyName)
-                    && column.options?.primary !== true && options.generated === undefined,
+                    && options.primary !== true && options.generated === undefined,
             });
         }
     }

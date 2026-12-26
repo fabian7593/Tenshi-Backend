@@ -10,6 +10,7 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 | [Arma tu SaaS y véndelo](BUILD-AND-SELL.md) | Qué opciones elegir para tu caso, cuatro ejemplos completos con sus planes y precios, el super admin, la IA sin perder dinero y la lista para salir a producción |
 | [Qué puedes construir con Tenshi](WHAT-YOU-CAN-BUILD.md) | Para todos, sin palabras técnicas: quién es quién, qué puedes vender, cómo cobras, qué no trae |
 | [Primeros pasos](GETTING-STARTED.md) | Instalar, `npm run tenshi init`, las primeras peticiones, tu primera función a partir de un spec |
+| [Elegir la base de datos](DATABASES.md) | MariaDB, MySQL, PostgreSQL o SQL Server: cuál elegir, un ejemplo de cada uno, qué cambia |
 | [Modelos de SaaS](SAAS-MODELS.md) | Por persona, equipo, agencia o una lista de marcas: un producto real de cada uno, sus interruptores, cómo cobrar, qué se puede y qué no |
 | [Quién decide qué](WHO-DECIDES-WHAT.md) | Los cuatro niveles que encienden las cosas (el proyecto, el super admin, una empresa, una persona) y el inventario de cada interruptor |
 | [Elige la forma de tu producto](PRODUCT-SHAPES.md) | Un SaaS normal o un SaaS con empresas: cómo elegir al empezar, cómo cambiar después, qué muestra la web |

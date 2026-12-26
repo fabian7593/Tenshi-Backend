@@ -19,6 +19,8 @@ import type { TenshiModuleDefinition } from "tenshi/modules/defineModule";
 import { DatabaseStartupError, explainDatabaseError } from "tenshi/persistance/DatabaseErrors";
 import { seedSuperAdminAtStart } from "tenshi/persistance/Seeder";
 import { assertVectorSupport } from "tenshi/persistance/Vector/VectorSupport";
+import { adaptEntities } from "tenshi/persistance/Dialect/EntityTypes";
+import { prepareEngine, speakTenshiSql, translatedEngine } from "tenshi/persistance/Dialect/EngineConnection";
 
 type EntityList = Array<Function | string | EntitySchema>;
 
@@ -201,12 +203,29 @@ export class Database {
             options.connectorPackage = "mysql2";
             options.extra = { connectionLimit };
         } else if (config.DB.TYPE === "postgres") {
-            options.extra = { max: connectionLimit };
+            // Dates in UTC, a COUNT(*) as a number and 50 seconds at most waiting for a lock, as with MariaDB
+            options.extra = { max: connectionLimit, options: "-c timezone=UTC -c lock_timeout=50s" };
+            options.parseInt8 = true;
+            options.installExtensions = false;
         } else if (config.DB.TYPE === "mssql") {
             options.pool = { max: connectionLimit, min: 0 };
-            options.options = { trustServerCertificate: true };
+            // useUTC: a date is the same moment here and in the server, whatever the time zone of this machine (TypeORM turns it off)
+            options.options = { trustServerCertificate: true, useUTC: true };
+            // The 15 seconds of the driver are few for a migration of a big table
+            options.requestTimeout = 120_000;
         }
         return options as DataSourceOptions;
+    }
+
+    /**
+     * A DataSource of this configuration, not connected yet. Every connection of the framework starts here: with PostgreSQL and SQL
+     * Server it is also the place where the SQL of Tenshi is translated (tenshi/persistance/Dialect).
+     */
+    public static newDataSource(config: AppConfig, entities: EntityList, withMigrations: boolean = true, connections?: number): DataSource {
+        const options = Database.buildOptions(connections === undefined ? config : { ...config, DB: { ...config.DB, CONNECTION_LIMIT: connections } },
+            entities, true, withMigrations);
+        adaptEntities(translatedEngine(config.DB.TYPE));
+        return speakTenshiSql(new DataSource(options));
     }
 
     private static async initialize(): Promise<DataSource> {
@@ -228,9 +247,10 @@ export class Database {
         Database.loadedModules = modules;
         const entities = [...new Set([...Database.initializedEntities, ...registry.entitiesOf(modules)])];
 
-        const dataSource = new DataSource(Database.buildOptions(config, entities));
+        const dataSource = Database.newDataSource(config, entities);
         try {
             await dataSource.initialize();
+            await prepareEngine(dataSource);
         } catch (error: any) {
             // A clear next step (create the database, check the host...), never the password
             throw explainDatabaseError(error, config.DB);

@@ -43,6 +43,7 @@ Todos los ADR tienen el mismo formato: **Estado**, **Contexto**, **Decisión**, 
 | [0031](0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md) | Ajuste al plan: bloquear una bajada voluntaria, pausar al cancelar o vencer | Facturación |
 | [0032](0032-custom-domains-cname-txt-and-tls-outside.md) | Dominios propios: subdominio con CNAME, TXT como prueba de dueño, y TLS a pedido fuera de la aplicación | Multi-tenant |
 | [0033](0033-money-that-came-in-is-never-lost.md) | El dinero que entró nunca se pierde, y nadie paga por lo que no tiene | Facturación, pagos |
+| [0034](0034-one-sql-dialect-translated.md) | Un solo dialecto de SQL, traducido en la conexión para PostgreSQL y SQL Server | Datos |
 
 ## Cómo escribir un ADR nuevo
 

@@ -167,7 +167,7 @@ describe('validateAnswers and the modules', () => {
         };
         expect(validateAnswers(bad, CATALOG)).toEqual([
             'name must be a text of 1 to 100 characters', 'description must be a text of up to 300 characters',
-            'port must be a whole number from 1 to 65535', 'webUrl must be the address of the web, like http://localhost:3001 (http or https, no path)', 'timeZone must be the name of a time zone, like America/Costa_Rica or UTC', 'db.type must be one of mariadb, mysql',
+            'port must be a whole number from 1 to 65535', 'webUrl must be the address of the web, like http://localhost:3001 (http or https, no path)', 'timeZone must be the name of a time zone, like America/Costa_Rica or UTC', 'db.type must be one of mariadb, mysql, postgres, mssql',
             'db.host must be a host name or an address (letters, digits, . - : only)', 'db.port must be a whole number from 1 to 65535',
             'db.name must be 1 to 64 letters, digits, _ or $', 'db.user must be 1 to 80 letters, digits or _ . @ -', 'modules must be a list of module names', 'tenancy must be "single" or "multi"',
             expect.stringContaining('shape must be one of'), 'customRoles must be true or false', 'directAdd must be true or false',
@@ -569,7 +569,7 @@ describe('runInit with questions (simulated input)', () => {
         expect(env()).toMatchObject({ TENSHI_DB_PASSWORD: SECRET, TENSHI_SUPER_ADMIN_PASSWORD: ADMIN_SECRET });
         // What the person saw: the recommendations and the dependencies, never the passwords
         const shown = `${text()}\n${logs.join('\n')}`;
-        expect(shown).toContain('MariaDB is what Tenshi is tested with');
+        expect(shown).toContain('With no reason to choose another one, take MariaDB');
         expect(shown).toContain('queue is turned on too: webhooks needs it.');
         expect(shown).toContain('billing is turned on too: payments needs it.');
         expect(shown).toContain('(hidden)');

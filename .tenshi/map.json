@@ -2603,7 +2603,7 @@
     },
     {
       "name": "vector",
-      "description": "Vector support of MariaDB 11.7+ (the vectors of the module embeddings and of the entities of the application)",
+      "description": "Vector support of MariaDB 11.7+ and of PostgreSQL with pgvector (the vectors of the module embeddings and of the entities of the application)",
       "core": false,
       "defaultOn": false,
       "dependsOn": [],

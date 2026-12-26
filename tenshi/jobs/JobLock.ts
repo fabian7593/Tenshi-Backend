@@ -6,12 +6,12 @@ import type { DataSource, QueryRunner } from "typeorm";
 
     Every machine of a deployment schedules the jobs (in each one, the first process of its cluster), so two machines would run the
     same job at the same time (a renewal charged twice). Each run of a job that is not everyInstance takes a named lock of the
-    database server first, with GET_LOCK(name, 0) (MySQL and MariaDB, like the migrations and the seeds): when another machine holds
+    database server first, with GET_LOCK(name, 0) (like the migrations and the seeds): when another machine holds
     it, this run is skipped. The lock belongs to its connection, so it is taken and released on the same one (a QueryRunner kept for the
     run), it is released always (also when the job fails) and the server drops it by itself if the connection dies.
 
-    Other engines (PostgreSQL, SQLite, SQL Server, Oracle...) have no GET_LOCK: the job runs without a lock, as before. Run one machine
-    only for them (or give the jobs to one process with everyInstance: false and NODE_APP_INSTANCE), see docs/en/modules/queue-and-jobs.md.
+    With PostgreSQL the lock is an advisory lock, and with SQL Server an application lock (tenshi/persistance/Dialect/EngineConnection.ts
+    translates GET_LOCK), see docs/en/modules/queue-and-jobs.md.
 */
 
 /** The longest name MySQL and MariaDB accept for a lock. */
@@ -24,10 +24,12 @@ export function jobLockName(jobName: string, database: string = ""): string {
     return `tenshi_job_${createHash("sha1").update(full).digest("hex")}`;
 }
 
-/** Whether the engine of [dataSource] has GET_LOCK. */
+/** The engines with a lock that has a name: GET_LOCK, which PostgreSQL and SQL Server get translated to their own. */
+const WITH_LOCKS = ["mysql", "mariadb", "postgres", "mssql"];
+
+/** Whether the engine of [dataSource] has named locks. */
 export function supportsJobLock(dataSource: DataSource | null | undefined): dataSource is DataSource {
-    const type = dataSource?.options.type;
-    return dataSource?.isInitialized === true && (type === "mysql" || type === "mariadb");
+    return dataSource?.isInitialized === true && WITH_LOCKS.includes(dataSource.options.type);
 }
 
 /** A lock held by a run; release() gives it back on the connection that took it. */
@@ -39,7 +41,7 @@ export interface JobLockHandle {
  * Tries to take the lock of job [jobName] without waiting.
  *   - a handle: this run owns the lock (call release() when it ends);
  *   - "busy": another machine (or process) holds it;
- *   - "none": there is no lock to take (the engine has no GET_LOCK, or the database is not connected): run without it.
+ *   - "none": there is no lock to take (the engine has no named locks, or the database is not connected): run without it.
  */
 export async function acquireJobLock(dataSource: DataSource | null | undefined, jobName: string): Promise<JobLockHandle | "busy" | "none"> {
     if (!supportsJobLock(dataSource)) return "none";

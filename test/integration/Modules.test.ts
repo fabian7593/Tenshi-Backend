@@ -10,7 +10,7 @@ import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { listModuleStates, readInstalledModules, recordSwitch, tableExists } from '@TenshiJS/modules/ModuleStateRepository';
 import { ModulePurgeError, planModulePurge, purgeConfirmationText, purgeModuleData } from '@TenshiJS/modules/ModuleData';
 import { applicationEntities } from '@TenshiJS/app/Entities';
-import { describeWithDb, newRunId } from '../support/testEnv';
+import { describeWithDb, newRunId, onMySql } from '../support/testEnv';
 
 /*
     The life of a module against MariaDB, with a module and tables made by this test only
@@ -178,10 +178,10 @@ export class ${MIGRATION} {
         expect(result.forgottenMigrations).toEqual([MIGRATION]);
         const backup = fs.readFileSync(result.backupFile, 'utf8');
         expect(path.dirname(result.backupFile)).toBe(BACKUPS);
-        expect(backup).toContain('CREATE TABLE `tenshi_test_mod_rows`');
-        expect(backup).toContain('INSERT INTO `tenshi_test_mod_rows`');
+        if (onMySql()) expect(backup).toContain('CREATE TABLE `tenshi_test_mod_rows`');
+        expect(backup).toMatch(/INSERT INTO [`"[]tenshi_test_mod_rows[`"\]]/);
         expect(backup).toContain("'one'");
-        expect(backup).toContain('INSERT INTO `tenshi_test_mod_children`');
+        expect(backup).toMatch(/INSERT INTO [`"[]tenshi_test_mod_children[`"\]]/);
         for (const table of TABLES) {
             expect(await tableExists(ds, table)).toBe(false);
         }
@@ -195,7 +195,10 @@ export class ${MIGRATION} {
         const restore = ds.createQueryRunner();
         await restore.connect();
         try {
-            for (const statement of backup.split(/;\n/).map(text => text.replace(/^--.*$/gm, '').trim()).filter(Boolean)) {
+            // In the other engines the module makes its tables first, and SQL Server takes the ids of one table in one go
+            if (!onMySql()) await new (require(path.join(MIGRATIONS, fs.readdirSync(MIGRATIONS)[0]))[MIGRATION])().up(restore);
+            const parts = ds.options.type === 'mssql' ? backup.split(/(?<=IDENTITY_INSERT \S+ OFF);\n/) : backup.split(/;\n/);
+            for (const statement of parts.map(text => text.replace(/^--.*$/gm, '').trim()).filter(Boolean)) {
                 await restore.query(statement);
             }
         } finally {

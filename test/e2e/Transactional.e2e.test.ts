@@ -17,6 +17,7 @@ import { Log } from '@TenshiJS/entity/Log';
 import { User } from '@TenshiJS/entity/User';
 import { createApp } from '@TenshiJS/app/App';
 import { TestItem } from '../support/entities/TestItem';
+import { waitOneSecond } from '../support/locks';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 /*
@@ -66,8 +67,7 @@ class TxController extends ActionController {
             const items = new GenericRepository(TestItem);
             await items.add({ code: `${body.code}-try${lockedAttempts}`, name: 'try' });
             // The row is held by another connection: the first try waits 1 s and fails
-            await (await items.getEntityManager()).query(
-                'SET STATEMENT innodb_lock_wait_timeout = 1 FOR SELECT id FROM tenshi_test_items WHERE id = ? FOR UPDATE', [body.row_id]);
+            await waitOneSecond(await items.getEntityManager(), 'SELECT id FROM tenshi_test_items WHERE id = ? FOR UPDATE', [body.row_id]);
             return httpExec.successAction({ attempt: lockedAttempts }, 'INSERT_SUCCESS');
         });
     }

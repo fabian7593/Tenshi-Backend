@@ -413,9 +413,9 @@ Every `DB` key needs a **restart** (the connection pool is opened once), except 
 
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|
-| `DB.TYPE` | `"mariadb"`, `"mysql"`, `"postgres"` or `"mssql"` | `required` | restart | `TENSHI_DB_TYPE` | Engine. MariaDB and MySQL are the supported ones (the migrations are written for them); PostgreSQL and SQL Server are experimental. |
+| `DB.TYPE` | `"mariadb"`, `"mysql"`, `"postgres"` or `"mssql"` | `required` | restart | `TENSHI_DB_TYPE` | Engine. MariaDB is the recommended one. Which one to choose, with examples: [Choosing the database](DATABASES.md). |
 | `DB.HOST` | string | `required` | restart | `TENSHI_DB_HOST` | Database server. |
-| `DB.PORT` | number | `required` | restart | `TENSHI_DB_PORT` | Its port. Most installations use `3306`. |
+| `DB.PORT` | number | `required` | restart | `TENSHI_DB_PORT` | Its port. The usual one is `3306` (MariaDB and MySQL), `5432` (PostgreSQL) or `1433` (SQL Server). |
 | `DB.USER` | string | `required` | restart | `TENSHI_DB_USER` | User. |
 | `DB.PASSWORD` | string (secret) | `required` in production | restart | `TENSHI_DB_PASSWORD` | Password. Empty in the tracked file. |
 | `DB.NAME` | string | `required` | restart | `TENSHI_DB_NAME` | Database name (letters, digits, `_`, `$`, `-`). `npm run setup` creates it when missing. |

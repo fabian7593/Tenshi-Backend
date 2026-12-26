@@ -22,7 +22,7 @@ Four modules work together:
 
 | Module | What it gives you |
 |---|---|
-| `vector` | Support for the vector functions of MariaDB 11.7+ (checked at start). |
+| `vector` | Support for the vectors of MariaDB 11.7+, or of PostgreSQL with pgvector (checked at start). MySQL and SQL Server have none: there the RAG searches by words ([which database](../DATABASES.md)). |
 | `embeddings` | Turns text into vectors (local model, AI provider, or fake), stores them with their model, re-indexes when the model changes. |
 | `rag` | Documents, chunks, hybrid search (words + meaning) and answers with citations. |
 | `semantic` | A small sample module: notes found by vector. The `SemanticMatcher` class (in `tenshi/matching`) compares requirements with evidence. |
@@ -227,7 +227,7 @@ flowchart LR
 2. The job runs inside the organization of the document. It splits the text with `TextChunker` (`AI.RAG.CHUNK_SIZE` 800, `CHUNK_OVERLAP` 100), embeds the chunks **before** the transaction, then replaces chunks and vectors in one transaction. A job of an old revision does nothing.
 3. Errors: the queue retries; after the last attempt the document is `failed` with the reason.
 
-**Hybrid search and RRF.** With embeddings on, `RagService.search` runs two searches: the nearest vectors (exact `VEC_DISTANCE_COSINE` in SQL, filtered by source, model, dimensions, owner/collection and tenant) and a MariaDB `FULLTEXT` search (`MATCH ... AGAINST`) on the search terms (stop words removed). Then it merges the two ranked lists with **Reciprocal Rank Fusion** ([RRF](../GLOSSARY.md#rrf)):
+**Hybrid search and RRF.** With embeddings on, `RagService.search` runs two searches: the nearest vectors (exact `VEC_DISTANCE_COSINE` in SQL, filtered by source, model, dimensions, owner/collection and tenant) and a search by words on the search terms (stop words removed): `FULLTEXT` (`MATCH ... AGAINST`) in MariaDB and MySQL, the text search of PostgreSQL, or how many of the words each piece has in SQL Server. Then it merges the two ranked lists with **Reciprocal Rank Fusion** ([RRF](../GLOSSARY.md#rrf)):
 
 ```
 score(chunk) = sum over lists of 1 / (k + position)     k = AI.RAG.RRF_K (60)

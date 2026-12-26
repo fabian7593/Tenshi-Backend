@@ -136,7 +136,7 @@ Step by step for `POST /udc/add`:
 4. **Service** (`GenericService.insertService`). Checks, in this order: the role has the permission (`validateRole`, 403), the dynamic owner rule, required fields (400), regex (400). Then it runs the work. Any exception ends in `generalError`: a safe 500, never an unhandled rejection.
 5. **Controller work.** Sets `user_id` from the JWT, calls `repository.add(body)`, publishes `entity.created` through the service (`notifyCreated`) and answers with `httpExec.successAction(...)`.
 6. **Repository** (`GenericRepository.add`). The only layer that talks to the database. It waits for the connection (`ready()`), uses the **transaction in course** if there is one, and fills the tenant column in multi-tenant mode.
-7. **Adapter.** TypeORM over MariaDB/MySQL. Raw SQL goes through `DBPersistanceFactory` adapters.
+7. **Adapter.** TypeORM over the engine of `DB.TYPE` ([Choosing the database](../DATABASES.md)). Raw SQL goes through `DBPersistanceFactory` adapters.
 8. **Event.** `entity.created` is delivered to subscribers (the audit writes a row). Inside a transaction it waits for the commit.
 
 The same road for an update:

@@ -5,7 +5,7 @@ import { EntityTarget, EntityManager, FindOneOptions, FindManyOptions, Database,
 import IGenericRepository from "tenshi/generics/Repository/IGenericRepository";
 import { DataSource, FindOptionsWhere, SelectQueryBuilder } from 'typeorm';
 import { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata';
-import { distanceFunction, fromVectorValue, toVectorText, VectorValidationError } from 'tenshi/persistance/Vector/VectorSupport';
+import { fromVectorValue, toVectorText, vectorSql, VectorValidationError } from 'tenshi/persistance/Vector/VectorSupport';
 import { VectorDistance } from 'tenshi/persistance/MigrationHelpers';
 import { currentTransaction } from 'tenshi/persistance/TransactionScope';
 import { isMultiTenant } from 'tenshi/tenancy/Tenancy';
@@ -84,6 +84,11 @@ export default  class GenericRepository implements IGenericRepository{
 
     //the ds to get it on hereby
     private dataSource: DataSource;
+
+    /** The engine of the database (DB.TYPE), for the little SQL that no translation covers: vectors and the search of words. */
+    protected engine(): string {
+        return String(this.dataSource.options.type);
+    }
 
     //This is the dynamic object for entitie DB
     private entityTarget: EntityTarget<any>;
@@ -640,7 +645,8 @@ export default  class GenericRepository implements IGenericRepository{
 
         const alias = "nearest";
         // The column name comes from the entity metadata, never from the request
-        const distanceSql = `${distanceFunction(options.distance ?? "cosine")}(${alias}.${this.dataSource.driver.escape(column.databaseName)}, VEC_FromText(:tenshiNearestVector))`;
+        const distanceSql = vectorSql(this.dataSource.options.type)
+            .distance(`${alias}.${this.dataSource.driver.escape(column.databaseName)}`, ":tenshiNearestVector", options.distance ?? "cosine");
 
         const query = this.getRepository().createQueryBuilder(alias);
         // Multi-tenant: only the rows of the organization of the request
@@ -675,7 +681,7 @@ export default  class GenericRepository implements IGenericRepository{
         const vectorText = toVectorText(vector, metadata.length ? Number(metadata.length) : null);
         const update = this.getRepository().createQueryBuilder()
             .update()
-            .set({ [metadata.propertyName]: () => "VEC_FromText(:tenshiVector)" } as any)
+            .set({ [metadata.propertyName]: () => vectorSql(this.dataSource.options.type).fromText(":tenshiVector") } as any)
             .where("id = :tenshiId", { tenshiId: id })
             .setParameter("tenshiVector", vectorText);
         // Multi-tenant: only a row of the organization of the request
@@ -692,7 +698,7 @@ export default  class GenericRepository implements IGenericRepository{
         await this.ready();
         const metadata = this.vectorColumn(column);
         const query = this.getRepository().createQueryBuilder("v")
-            .select(`VEC_ToText(v.${this.dataSource.driver.escape(metadata.databaseName)})`, "vector")
+            .select(vectorSql(this.dataSource.options.type).toText(`v.${this.dataSource.driver.escape(metadata.databaseName)}`), "vector")
             .where("v.id = :tenshiId", { tenshiId: id });
         // Multi-tenant: only a row of the organization of the request
         const tenant = this.tenantWhere();

@@ -285,7 +285,7 @@ describeWithDb('Roles, permissions and sessions in the database', () => {
             const b = await newUser('super-b', `${run}-super`);
             const demote = (user: User) => withTransaction(async (manager) => {
                 await assertKeepsAnActiveSuperAdmin(manager, user.id, { roleCode: 'CUSTOMER' });
-                await manager.query('SELECT SLEEP(0.2)');
+                await new Promise(resolve => setTimeout(resolve, 200));
                 await manager.query('UPDATE users SET role_code = ? WHERE id = ?', ['CUSTOMER', user.id]);
             });
             const results = await Promise.allSettled([demote(a), demote(b)]);

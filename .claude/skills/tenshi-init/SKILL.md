@@ -22,8 +22,8 @@ questions, write an answers file, run the commands and keep the secrets out of e
 
 ## Steps
 
-1. **Check the ground.** Node 22.13 or newer (`node --version`), dependencies installed (`npm install`), and a MariaDB or
-   MySQL server the user can reach. Ask where it runs. Do not start or change database servers yourself unless the user asks.
+1. **Check the ground.** Node 22.13 or newer (`node --version`), dependencies installed (`npm install`), and a database
+   server the user can reach: MariaDB 11.7+, MySQL 8+, PostgreSQL 14+ or SQL Server 2022+. Ask where it runs. Do not start or change database servers yourself unless the user asks.
 2. **Interview, one topic at a time.** Ask a single question, give your recommendation and the reason, wait for the
    answer. Talk in the language of the user. Topics, in this order:
    - **The shortcut (always the first question):** `basic` (the core plus email, notifications, preferences and the OpenAPI document),
@@ -35,8 +35,11 @@ questions, write an answers file, run the commands and keep the secrets out of e
      the admin area already made, and a script writes the screens of each new table), or only the backend, for who has their own web
      or app. If they want it and there is no `web` folder next to this project, download it with the steps 3, 4 and 7 of `tenshi-new`,
      once the backend runs. With only the backend, ask for the address of their web: `--web-url`, because the links of the emails open there.
-   - **Database:** engine (recommend `mariadb`: what Tenshi is tested with), host, port, database name, user.
-     Do not ask for the password.
+   - **Database:** ask first whether they already have a server, or a customer that asks for one. With no reason to choose another
+     one, recommend `mariadb` (free, Tenshi is tested on it first, vectors inside). `mysql` when the hosting only gives that one,
+     `postgres` when their team or their cloud already runs it, `mssql` when they sell to a company that already pays for SQL
+     Server. Say that the data does not move by itself from one engine to another. The code is the same in the four
+     (docs/en/DATABASES.md). Then host, port (each engine brings its own), database name and user. Do not ask for the password.
    - **The shape** (who signs in, who pays): with the interview of the skill `tenshi-saas-shape` (its steps 2 to 4). It ends in
      `shape`, `tenancy` and `customRoles` of the answers file; keep the other switches it found for step 8. `multi` turns on the
      module `organizations`. An internal tool is not a SaaS: `personal` and `single`, with no more questions.

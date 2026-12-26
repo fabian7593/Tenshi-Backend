@@ -23,7 +23,7 @@ Cuatro módulos trabajan juntos:
 
 | Módulo | Qué te da |
 |---|---|
-| `vector` | Soporte para las funciones de vectores de MariaDB 11.7+ (se comprueba al arrancar). |
+| `vector` | Soporte para los vectores de MariaDB 11.7+, o de PostgreSQL con pgvector (se comprueba al arrancar). MySQL y SQL Server no tienen: ahí el RAG busca por palabras ([qué base de datos](../DATABASES.md)). |
 | `embeddings` | Convierte texto en vectores (modelo local, proveedor de IA o falso), los guarda junto con su modelo y los vuelve a indexar cuando el modelo cambia. |
 | `rag` | Documentos, fragmentos («chunks»), búsqueda híbrida (palabras + significado) y respuestas con citas. |
 | `semantic` | Un módulo de ejemplo pequeño: notas encontradas por vector. La clase `SemanticMatcher` (en `tenshi/matching`) compara requisitos con evidencia. |
@@ -228,7 +228,7 @@ flowchart LR
 2. El job corre dentro de la organización del documento. Divide el texto con `TextChunker` (`AI.RAG.CHUNK_SIZE` 800, `CHUNK_OVERLAP` 100), calcula los embeddings de los fragmentos **antes** de la transacción y luego reemplaza fragmentos y vectores en una sola transacción. Un job de una revisión vieja no hace nada.
 3. Errores: la cola reintenta; después del último intento el documento queda en `failed` con la razón.
 
-**Búsqueda híbrida y RRF.** Con los embeddings activos, `RagService.search` hace dos búsquedas: los vectores más cercanos (`VEC_DISTANCE_COSINE` exacto en SQL, filtrado por fuente, modelo, dimensiones, dueño/colección y tenant) y una búsqueda `FULLTEXT` de MariaDB (`MATCH ... AGAINST`) sobre los términos de búsqueda (sin palabras vacías). Luego une las dos listas ordenadas con **Reciprocal Rank Fusion** ([RRF](../GLOSSARY.md#rrf)):
+**Búsqueda híbrida y RRF.** Con los embeddings activos, `RagService.search` hace dos búsquedas: los vectores más cercanos (`VEC_DISTANCE_COSINE` exacto en SQL, filtrado por fuente, modelo, dimensiones, dueño/colección y tenant) y una búsqueda por palabras sobre los términos de búsqueda (sin palabras vacías): `FULLTEXT` (`MATCH ... AGAINST`) en MariaDB y MySQL, la búsqueda de texto de PostgreSQL, o cuántas de las palabras tiene cada trozo en SQL Server. Luego une las dos listas ordenadas con **Reciprocal Rank Fusion** ([RRF](../GLOSSARY.md#rrf)):
 
 ```
 score(chunk) = suma sobre las listas de 1 / (k + posición)     k = AI.RAG.RRF_K (60)

@@ -6,7 +6,7 @@ import { TEST_EMBEDDING_DIMENSIONS } from "../entities/TestEmbedding";
 /**
  * Tables of the test entities (test/support/entities), only in the test databases: the integration
  * and e2e suites build their schema with the migrations, like a real deployment.
- * The vector table is created only when the server supports vectors (MariaDB 11.7+).
+ * The vector table is created only when the server supports vectors (MariaDB 11.7+, or PostgreSQL with pgvector).
  */
 export class TestTables1795478400900 implements MigrationInterface {
     name = "TestTables1795478400900";
@@ -22,7 +22,8 @@ export class TestTables1795478400900 implements MigrationInterface {
             "CREATE TABLE IF NOT EXISTS `tenshi_test_plain_items` (" +
             "`id` int UNSIGNED NOT NULL AUTO_INCREMENT, `code` varchar(100) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB");
 
-        if ((await detectVectorSupport(queryRunner.connection)).supported) {
+        // PostgreSQL gets the extension pgvector with its first table that has a vector
+        if (queryRunner.connection.options.type === "postgres" || (await detectVectorSupport(queryRunner.connection)).supported) {
             await queryRunner.query(
                 "CREATE TABLE IF NOT EXISTS `tenshi_test_embeddings` (" +
                 "`id` int UNSIGNED NOT NULL AUTO_INCREMENT, `label` varchar(100) NOT NULL, " +

@@ -168,12 +168,11 @@ export async function seedPlans(dataSource: DataSource, rawConfig: any = readCon
     const legacy = objectOf(objectOf(rawConfig?.PLANS).CATALOG);
     const legacyDefault = typeof rawConfig?.PLANS?.DEFAULT_PLAN === "string" ? rawConfig.PLANS.DEFAULT_PLAN : null;
     const result: PlanSeedResult = { imported: [], sample: [], problems: [], legacyKeys: Object.keys(legacy).length > 0 || legacyDefault !== null };
-    const mysqlFamily = dataSource.options.type === "mysql" || dataSource.options.type === "mariadb";
     const runner = dataSource.createQueryRunner();
     await runner.connect();
     try {
-        // MySQL / MariaDB: a named lock (the other engines are experimental: seed from one process)
-        if (mysqlFamily) await runner.query("SELECT GET_LOCK('tenshi_plans_seed', 30)");
+        // A named lock: two processes that start at once seed one after the other
+        await runner.query("SELECT GET_LOCK('tenshi_plans_seed', 30)");
         await runner.startTransaction();
         try {
             const existing = new Set((await runner.query("SELECT code FROM plans")).map((row: any) => String(row.code)));
@@ -200,7 +199,7 @@ export async function seedPlans(dataSource: DataSource, rawConfig: any = readCon
             throw error;
         }
     } finally {
-        if (mysqlFamily) await runner.query("SELECT RELEASE_LOCK('tenshi_plans_seed')").catch(() => undefined);
+        await runner.query("SELECT RELEASE_LOCK('tenshi_plans_seed')").catch(() => undefined);
         await runner.release();
     }
     if (result.imported.length > 0 || result.sample.length > 0) getPlanCatalog().invalidate();

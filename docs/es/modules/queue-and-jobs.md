@@ -248,7 +248,7 @@ Cada máquina de un despliegue programa los cron jobs (en cada una, el primer pr
 - espera 0: si otra máquina tiene el candado, esta corrida se **salta** al instante (nunca se encola ni espera) y el motivo queda en debug;
 - el candado pertenece a su conexión, así que se toma y se suelta en la misma (una conexión que se guarda durante la corrida). Se suelta siempre, también cuando el job falla, y el servidor lo suelta solo si la conexión muere;
 - los jobs `everyInstance: true` no toman candado (están hechos para correr en cada proceso, por ejemplo para refrescar una caché local);
-- **otros motores.** PostgreSQL, SQLite, SQL Server y Oracle no tienen `GET_LOCK`: ahí el job corre sin candado, como antes de la 2.1m; corre los cron jobs en una sola máquina (pon `JOBS.ENABLED=false` en las demás). Lo mismo pasa mientras la base no está conectada (pruebas unitarias): no se toma candado.
+- **cada motor tiene su candado (2.3).** PostgreSQL usa un candado de aviso (advisory lock) y SQL Server `sp_getapplock`, con las mismas reglas: nunca esperan, y se sueltan con su conexión. Mientras la base no está conectada (pruebas unitarias) no se toma candado.
 
 Un candado es una protección, no la regla que hace seguro a un job: el job debe seguir trabajando **por fecha de vencimiento** y reclamar su trabajo con un `UPDATE` (mira 3.1), porque una conexión que muere en medio de una corrida suelta su candado y otra máquina puede empezar el mismo job. La prueba de integración `JobLock` corre el job de suscripciones en dos máquinas (dos conexiones a una base) sobre una renovación vencida: un cobro, un periodo nuevo, un evento `subscription.renewed`.
 
@@ -269,7 +269,7 @@ Un candado es una protección, no la regla que hace seguro a un job: el job debe
 
 **Decisión: un estado `dead` visible con reintento manual**, en vez de descartar los fallos: una persona puede arreglar la causa y presionar reintentar; el motivo queda en `last_error` y en los logs.
 
-**Decisión: el programador de cron es aparte, solo corre en la instancia 0 de cada máquina y usa un candado en la base entre máquinas.** Si no, cada proceso de PM2 ejecutaría el mismo job nocturno y dos máquinas la misma renovación. El costo es que, si la instancia 0 está caída, los cron jobs se pausan hasta que vuelva (la otra máquina sí los corre), y el candado necesita un motor con `GET_LOCK` (MySQL y MariaDB).
+**Decisión: el programador de cron es aparte, solo corre en la instancia 0 de cada máquina y usa un candado en la base entre máquinas.** Si no, cada proceso de PM2 ejecutaría el mismo job nocturno y dos máquinas la misma renovación. El costo es que, si la instancia 0 está caída, los cron jobs se pausan hasta que vuelva (la otra máquina sí los corre), y cada corrida se queda con una conexión del pool mientras trabaja.
 
 ## 5. Qué protege
 

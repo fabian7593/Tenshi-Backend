@@ -139,7 +139,7 @@ await withTransaction(async () => {
 
 **Events wait for the commit.** `eventBus.publish(...)` inside a transaction is kept in `scope.afterCommit`. It runs after the commit, outside the transaction, and it is dropped on a rollback (also on a rollback of a savepoint). Nobody hears about a change that never happened. The UDC cache uses the same hook (`runAfterCommit` in `tenshi/builtin/udc/repositories/UdcRepository.ts`) to forget its lists only after the commit.
 
-**Retry on deadlock.** A deadlock (MariaDB error 1213) or a lock wait timeout (1205) makes Tenshi run the **whole** outermost transaction again, after a short random pause:
+**Retry on deadlock.** A deadlock (MariaDB error 1213) or a lock wait timeout (1205), or their equals in PostgreSQL and SQL Server, makes Tenshi run the **whole** outermost transaction again, after a short random pause:
 
 | Key | Default | Meaning |
 |---|---|---|

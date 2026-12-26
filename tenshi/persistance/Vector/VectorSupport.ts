@@ -3,7 +3,7 @@ import { DatabaseStartupError } from "tenshi/persistance/DatabaseErrors";
 import { VectorDistance } from "tenshi/persistance/MigrationHelpers";
 
 /*
-    Generic vector support (opt-in, MariaDB 11.7 and later).
+    Generic vector support (opt-in, MariaDB 11.7 and later, or PostgreSQL with pgvector).
 
     Any entity can have a vector column:
 
@@ -25,6 +25,26 @@ import { VectorDistance } from "tenshi/persistance/MigrationHelpers";
 /** The MariaDB distance function of a vector index distance. */
 export function distanceFunction(distance: VectorDistance): string {
     return distance === "euclidean" ? "VEC_DISTANCE_EUCLIDEAN" : "VEC_DISTANCE_COSINE";
+}
+
+/** How each engine writes the three things a search with vectors needs. */
+export interface VectorSql {
+    /** The distance between a column and a parameter that has a vector as a text ("[0.1,0.2]"). */
+    distance(column: string, parameter: string, kind: VectorDistance): string;
+    /** A vector from a parameter with its text. */
+    fromText(parameter: string): string;
+    /** The text of the vector of a column. */
+    toText(column: string): string;
+}
+
+/** The SQL of the vectors of the engine: the functions of MariaDB, or the operators of pgvector. */
+export function vectorSql(engine: string): VectorSql {
+    if (engine === "postgres") {
+        const fromText = (parameter: string): string => `CAST(${parameter} AS vector)`;
+        return { fromText, toText: column => `CAST(${column} AS text)`, distance: (column, parameter, kind) => `(${column} ${kind === "euclidean" ? "<->" : "<=>"} ${fromText(parameter)})` };
+    }
+    const fromText = (parameter: string): string => `VEC_FromText(${parameter})`;
+    return { fromText, toText: column => `VEC_ToText(${column})`, distance: (column, parameter, kind) => `${distanceFunction(kind)}(${column}, ${fromText(parameter)})` };
 }
 
 /**
@@ -116,12 +136,17 @@ function versionParts(version: string): [number, number] {
 
 /**
  * Asks the server whether it has the VECTOR type, the vector index and the distance functions
- * (MariaDB 11.7+). MySQL 9 Community has the type but no index nor distance functions.
+ * (MariaDB 11.7+), or the extension pgvector (PostgreSQL). MySQL 9 Community has the type but no index nor distance functions.
  */
 export async function detectVectorSupport(dataSource: DataSource): Promise<VectorCapability> {
     const type = dataSource.options.type;
+    if (type === "postgres") {
+        const [found] = await dataSource.query("SELECT extversion AS \"version\" FROM pg_extension WHERE extname = 'vector'");
+        return found ? { supported: true, version: `pgvector ${found.version}`, reason: null }
+            : { supported: false, version: "", reason: "the database has no extension vector (pgvector)" };
+    }
     if (type !== "mariadb" && type !== "mysql") {
-        return { supported: false, version: "", reason: `DB.TYPE "${type}" has no vector support in Tenshi (MariaDB 11.7+ only)` };
+        return { supported: false, version: "", reason: `DB.TYPE "${type}" has no vector support in Tenshi (MariaDB 11.7+, or PostgreSQL with pgvector)` };
     }
 
     const rows = await dataSource.query("SELECT VERSION() AS version");

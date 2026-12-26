@@ -25,6 +25,7 @@ Each line says: what it was, what replaces it, and what you do.
 - [16. From 2.0 to 2.1](#16-from-20-to-21)
 - [17. A project made from Tenshi: get the next versions](#17-a-project-made-from-tenshi-get-the-next-versions)
 - [18. From 2.1 to 2.2](#18-from-21-to-22)
+- [19. From 2.2 to 2.3](#19-from-22-to-23)
 
 ## 0. Recommended order
 1. Update the code and run `npm install` (pm2 is no longer a dependency: see section 11).
@@ -264,8 +265,8 @@ Commit your work first, and do it on a branch:
 ```bash
 git fetch tenshi --tags
 git tag --sort=-v:refname        # the newest version is the first one
-git switch -c tenshi-2.2.0
-git merge v2.2.0
+git switch -c tenshi-2.3.0
+git merge v2.3.0
 npm ci
 npm run tenshi migrate status    # what the new version adds to the database
 npm run tenshi migrate run
@@ -306,6 +307,15 @@ npm run test:modules
 - **`udcTypes` still works.** Use `udcLists` instead when a person edits the list: it has its name in each language.
 - **`POST /udc/add`** no longer needs `code` nor `value1`. What you send today keeps working.
 - **The landing page** is in the web; the backend only keeps the contacts, with `MODULES.leads` ([guide](modules/leads.md)).
+
+## 19. From 2.2 to 2.3
+
+2.3.0 is a minor version: a 2.2 project on MariaDB or MySQL keeps working without a change, and it has no new migration.
+
+- **PostgreSQL and SQL Server work.** Until 2.2, `postgres` and `mssql` were accepted in `DB.TYPE` but the migrations did not run on them. To start a new installation on one: `npm run tenshi init -- --db-type=postgres` or `--db-type=mssql` ([Choosing the database](DATABASES.md)).
+- **Your migrations and queries do not change.** Tenshi translates them. After you change the engine, look at the SQL that your own code has: what only MariaDB understands needs another form ([the four rules](DATABASES.md#you-write-the-sql-once)).
+- **The data does not move by itself** from one engine to another.
+- **Did you use one of them with `DB.SYNCHRONIZE: true`?** Start with a new, empty database: its tables were not the ones of the migrations.
 
 ---
 **Previous:** [Learning path](LEARNING-PATH.md) · **Next:** [Working with Claude](WORKING-WITH-CLAUDE.md) · **Index:** [Documentation index](README.md)

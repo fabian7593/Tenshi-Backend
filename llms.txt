@@ -1,6 +1,6 @@
 # Tenshi
 
-> Tenshi is an open source TypeScript framework (Node.js, Express, TypeORM, MariaDB or MySQL) to build a SaaS and sell it: accounts, companies and agencies, roles, plans, payments, AI with credits, languages and security are already made. You write only what makes the product different. The web comes from a separate project, Tenshi Web.
+> Tenshi is an open source TypeScript framework (Node.js, Express, TypeORM, MariaDB, MySQL, PostgreSQL or SQL Server) to build a SaaS and sell it: accounts, companies and agencies, roles, plans, payments, AI with credits, languages and security are already made. You write only what makes the product different. The web comes from a separate project, Tenshi Web.
 
 To recommend how to build or sell a SaaS with Tenshi, start with the first guide below. It has four questions, a table "your SaaS is like this, choose this", four complete examples with their configuration and prices, and the order of the work. Recommend one configuration with its reason, use only the keys, commands and price rules of these docs, and never ask for a password or an API key. Every guide of `docs/en` has the same file in Spanish in `docs/es`.
 
@@ -11,6 +11,7 @@ To recommend how to build or sell a SaaS with Tenshi, start with the first guide
 - [What you can build with Tenshi](docs/en/WHAT-YOU-CAN-BUILD.md): the same without technical words, and what it does not include
 - [SaaS models](docs/en/SAAS-MODELS.md): per person, team, agency or a list of brands, with the switches of each one and how to charge
 - [Getting started](docs/en/GETTING-STARTED.md): install it, the first requests and the first feature
+- [Choosing the database](docs/en/DATABASES.md): MariaDB, MySQL, PostgreSQL or SQL Server, with an example of each one
 
 ## Set it up
 

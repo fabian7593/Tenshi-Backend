@@ -53,7 +53,7 @@ export interface InitAnswers {
     webUrl: string | null;
     /** The clock of the dates people read, in the web, the emails and the reports (PLANS.TIMEZONE, an IANA name); null leaves the one of the file (UTC) */
     timeZone: string | null;
-    db: { type: 'mariadb' | 'mysql'; host: string; port: number; name: string; user: string };
+    db: { type: DbType; host: string; port: number; name: string; user: string };
     /** The optional modules that are on (what they need is added) */
     modules: string[];
     tenancy: 'single' | 'multi';
@@ -89,7 +89,21 @@ export interface InitSecrets {
     superAdminPassword: string;
 }
 
-export const DB_TYPES = ['mariadb', 'mysql'] as const;
+export const DB_TYPES = ['mariadb', 'mysql', 'postgres', 'mssql'] as const;
+export type DbType = typeof DB_TYPES[number];
+
+/** The port each engine listens on when nobody changed it, and the user its installer creates. */
+export const DB_DEFAULTS: Readonly<Record<DbType, { port: number; user: string }>> = Object.freeze({
+    mariadb: { port: 3306, user: 'root' }, mysql: { port: 3306, user: 'root' }, postgres: { port: 5432, user: 'postgres' }, mssql: { port: 1433, user: 'sa' },
+});
+
+/** Another engine brings its own port and user, only where nobody said one. */
+function followEngine(db: InitAnswers['db'], said: { port: boolean; user: boolean }): void {
+    const defaults = DB_DEFAULTS[db.type];
+    if (defaults === undefined) return;   // validateAnswers says which ones exist
+    if (!said.port) db.port = defaults.port;
+    if (!said.user) db.user = defaults.user;
+}
 
 /** The shapes of a SaaS (spec 110): each one is a preset of the switches of TENANCY. */
 export const SAAS_SHAPES = ['personal', 'team', 'team-solo', 'agency'] as const;
@@ -278,6 +292,12 @@ export function mergeAnswers(base: InitAnswers, file: Partial<InitAnswers>, pres
     set('db-port', value => { answers.db.port = Number(value); });
     set('db-name', value => { answers.db.name = value; });
     set('db-user', value => { answers.db.user = value; });
+    if (preset['db-type'] !== undefined || file.db?.type !== undefined) {
+        followEngine(answers.db, {
+            port: preset['db-port'] !== undefined || file.db?.port !== undefined,
+            user: preset['db-user'] !== undefined || file.db?.user !== undefined,
+        });
+    }
     set('preset', value => { answers.preset = value as PresetName; });
     set('environments', value => { answers.environments = csv(value); });
     set('modules', value => { answers.modules = csv(value); });
@@ -671,10 +691,14 @@ export async function askAnswers(prompter: Prompter, base: InitAnswers, catalog:
     answers.description = await prompter.text('What is it? (one line)', answers.description);
     answers.timeZone = await prompter.text('Time zone of the dates people read (the web, the emails, the reports)', answers.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-    say('\nDatabase. MariaDB is what Tenshi is tested with; MySQL 8 also works.');
+    say('\nDatabase. With no reason to choose another one, take MariaDB: Tenshi is written and tested on it first. If your company or your server already has another engine, take that one.');
+    const before = { ...answers.db };
     answers.db.type = await prompter.select('Database engine', [
-        { value: 'mariadb', label: 'MariaDB', hint: 'recommended' }, { value: 'mysql', label: 'MySQL' },
-    ], answers.db.type) as InitAnswers['db']['type'];
+        { value: 'mariadb', label: 'MariaDB', hint: 'recommended (11.7 or newer)' }, { value: 'mysql', label: 'MySQL', hint: '8 or newer; no vectors' },
+        { value: 'postgres', label: 'PostgreSQL', hint: '14 or newer' }, { value: 'mssql', label: 'SQL Server', hint: '2022 or newer' },
+    ], answers.db.type) as DbType;
+    // The port and the user offered are the ones of the engine, unless the options or the file said others
+    followEngine(answers.db, { port: before.port !== DB_DEFAULTS[before.type]?.port, user: before.user !== DB_DEFAULTS[before.type]?.user });
     answers.db.host = await prompter.text('Database host', answers.db.host);
     answers.db.port = Number(await prompter.text('Database port', String(answers.db.port)));
     answers.db.name = await prompter.text('Database name (setup creates it when it is missing)', answers.db.name);
@@ -813,7 +837,7 @@ export const INIT_HELP = [
     '  --name --description                       identity of the project',
     '  --port=3000 --web-url=http://localhost:3001   where the server and the web run (every address of the file follows them)',
     '  --timezone=America/Costa_Rica              the clock of the dates people read: the web, the emails, the reports (without it, UTC)',
-    '  --db-type=mariadb|mysql --db-host --db-port --db-name --db-user',
+    '  --db-type=mariadb|mysql|postgres|mssql --db-host --db-port --db-name --db-user   (each engine brings its own port and user)',
     '  --modules=a,b,c                            optional modules that are on (their dependencies are turned on too)',
     '  --tenancy=single|multi                     multi also turns on the module organizations (and what it needs); it stops if the project has no such module',
     '  --shape=personal|team|team-solo|agency     what kind of SaaS: sets the tenancy and the switches (team: SIGNUP_CREATES_ORGANIZATION, SEATS);',

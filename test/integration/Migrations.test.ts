@@ -11,12 +11,13 @@ import { executeDatabaseQuery } from '@TenshiJS/persistance/DataBaseHelper/Execu
 import { applicationEntities } from '@TenshiJS/app/Entities';
 import { TestItem, TestPlainItem } from '../support/entities/TestItem';
 import { TestEmbedding } from '../support/entities/TestEmbedding';
-import { describeWithDb } from '../support/testEnv';
+import { describeWithDb, onMySql } from '../support/testEnv';
 
 const config = ConfigManager.getInstance().getConfig();
 // Every module of the framework except the vectors (this suite builds the whole schema from scratch)
 config.MODULES.oauth = true;
-const ENTITIES = [...applicationEntities(config), TestItem, TestPlainItem, TestEmbedding];
+// SQL Server has no vectors: the entity with one is not for it
+const ENTITIES = [...applicationEntities(config), TestItem, TestPlainItem, ...(config.DB.TYPE === 'mssql' ? [] : [TestEmbedding])];
 const PENDING_DIR = path.resolve(__dirname, '../../.tmp-test/migrations-pending');
 
 async function tables(dataSource: DataSource): Promise<string[]> {
@@ -27,12 +28,12 @@ async function tables(dataSource: DataSource): Promise<string[]> {
 
 /** A second DataSource on the same database (another process of a cluster). */
 async function otherProcess(): Promise<DataSource> {
-    const dataSource = new DataSource(Database.buildOptions(config, ENTITIES) as any);
+    const dataSource = Database.newDataSource(config, ENTITIES);
     await dataSource.initialize();
     return dataSource;
 }
 
-describeWithDb('migrations against MariaDB (the schema of the integration and e2e tests comes from them)', () => {
+describeWithDb('migrations against the database (the schema of the integration and e2e tests comes from them)', () => {
     let dataSource: DataSource;
     let runner: MigrationRunner;
 
@@ -99,7 +100,8 @@ describeWithDb('migrations against MariaDB (the schema of the integration and e2
         expect((await schemaDiff(dataSource)).up).toEqual([]);
     });
 
-    it('creates the stored procedures, callable through the shared pool', async () => {
+    // PostgreSQL and SQL Server read the same rows with a query (LogRepository): they have no stored procedures of Tenshi
+    (onMySql() ? it : it.skip)('creates the stored procedures, callable through the shared pool', async () => {
         const adapter = DBPersistanceFactory.createDBAdapterPersistance(config.DB.TYPE);
         const result: any = await executeDatabaseQuery(adapter, (conn) => adapter.executeQuery(conn, 'CALL GetLogsWithFilters(?, ?, ?, ?, ?)', [null, null, null, 5, 1]));
         expect(Array.isArray(result)).toBe(true);

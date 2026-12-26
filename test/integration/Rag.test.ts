@@ -29,7 +29,7 @@ import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { setTenancyModeForTests } from '@TenshiJS/tenancy/Tenancy';
 import { runWithTenant, TenantRequiredError } from '@TenshiJS/tenancy/TenantContext';
 import { applicationEntities } from '@TenshiJS/app/Entities';
-import { describeWithDb, newRunId } from '../support/testEnv';
+import { describeWithDb, newRunId, onMySql } from '../support/testEnv';
 import { MappedEmbedder } from '../support/embeddingFixtures';
 
 /*
@@ -51,7 +51,7 @@ function runEmbedder(dimensions: number): IEmbedder {
     return Object.assign(new FakeEmbedder(dimensions), { modelKey: `fake:${run}-${dimensions}` });
 }
 
-describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with RRF, re-indexing and organizations', () => {
+describeWithDb('RAG and embeddings: keywords, the queue, hybrid with RRF, re-indexing and organizations', () => {
     let dataSource: DataSource;
     const original = { vector: config.MODULES.vector, embeddings: config.MODULES.embeddings };
     const worker = new JobWorker({ settings: () => ({ ...config.QUEUE, CONCURRENCY: 2, BACKOFF_BASE_MS: 10, BACKOFF_MAX_MS: 20 }) });
@@ -121,11 +121,12 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
         expect(tables).toEqual(['embedding_models', 'embedding_vectors', 'rag_chunks', 'rag_documents']);
         const fulltext = await dataSource.query("SELECT INDEX_NAME AS name FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() " +
             "AND TABLE_NAME = 'rag_chunks' AND INDEX_TYPE = 'FULLTEXT'");
-        expect(fulltext).toEqual([{ name: 'FT_rag_chunks_content' }]);
+        if (onMySql()) expect(fulltext).toEqual([{ name: 'FT_rag_chunks_content' }]);
         expect((await schemaDiff(dataSource)).up).toEqual([]);
     });
 
-    it('rag rebuild-fulltext: rebuilds the FULLTEXT index, loses no row, and the search by words still finds the chunks', async () => {
+    // The other engines search the words without this index: there is nothing to rebuild
+    (onMySql() ? it : it.skip)('rag rebuild-fulltext: rebuilds the FULLTEXT index, loses no row, and the search by words still finds the chunks', async () => {
         config.MODULES.embeddings = false;
         try {
             await ingest(alice, 'rebuild-source', 'Rebuild words. The zebrafruit appears only in this text.');
@@ -147,7 +148,7 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
         }
     });
 
-    it('rag rebuild-fulltext: an error of the database, or a changed row count, is an error that says so', async () => {
+    (onMySql() ? it : it.skip)('rag rebuild-fulltext: an error of the database, or a changed row count, is an error that says so', async () => {
         const fake = (answers: Array<Array<Record<string, unknown>>>) => {
             const queue = [...answers];
             return { getMetadata: () => ({ tableName: 'rag_chunks' }), query: async () => queue.shift() } as any;

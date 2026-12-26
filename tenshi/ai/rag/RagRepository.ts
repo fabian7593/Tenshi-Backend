@@ -5,6 +5,7 @@ import { RagChunk } from "tenshi/entity/RagChunk";
 import { RagDocumentVersion } from "tenshi/entity/RagDocumentVersion";
 import { RagHit } from "tenshi/ai/rag/RagTypes";
 import { fulltextQuery } from "tenshi/ai/rag/Retrieval";
+import { fullTextOf } from "tenshi/persistance/Dialect/SqlSchema";
 import type { EmbeddingSource, EmbeddingSourceItem } from "tenshi/embeddings/EmbeddingSources";
 
 /*
@@ -15,12 +16,31 @@ import type { EmbeddingSource, EmbeddingSourceItem } from "tenshi/embeddings/Emb
 
     The keyword search is the FULLTEXT index of rag_chunks.content (MATCH ... AGAINST in boolean mode, without operators):
     it ranks by relevance, it works in any MariaDB/MySQL and needs no vectors. A long word of the question is also the
-    beginning of another (fulltextQuery): "pedido" finds "pedidos", that the index alone does not.
+    beginning of another (fulltextQuery): "pedido" finds "pedidos", that the index alone does not. PostgreSQL has its own index of
+    words (tsvector) and SQL Server, without one that is always there, counts how many of the terms each chunk of the scope has.
 */
 
 /** The FULLTEXT relevance of a chunk for the terms of the search. */
 const RELEVANCE_SQL = "MATCH(chunk.content) AGAINST (:terms IN BOOLEAN MODE)";
 const MATCHES_SQL = "MATCH(chunk.content) AGAINST (:terms IN BOOLEAN MODE) > 0";
+
+/** The search of [terms] in the engine: how relevant a chunk is, when it is found, and the values of both. */
+export function wordSearch(engine: string, terms: string[]): { relevance: string; matches: string; values: Record<string, string> } {
+    const query = fulltextQuery(terms);
+    if (engine === "postgres") {
+        const words = fullTextOf(["chunk.content"]);
+        const asked = "to_tsquery('simple', :terms)";
+        // "pedido* 24" is pedido:* | 24
+        return { relevance: `ts_rank(${words}, ${asked})`, matches: `${words} @@ ${asked}`, values: { terms: query.replace(/\*/g, ":*").split(" ").join(" | ") } };
+    }
+    if (engine === "mssql") {
+        const words = query.split(" ");
+        const values = Object.fromEntries(words.map((word, index) => [`term${index}`, `%${word.replace(/\*$/, "")}%`]));
+        const found = words.map((_, index) => `CASE WHEN chunk.content LIKE :term${index} THEN 1 ELSE 0 END`).join(" + ");
+        return { relevance: `(${found})`, matches: `(${found}) > 0`, values };
+    }
+    return { relevance: RELEVANCE_SQL, matches: MATCHES_SQL, values: { terms: query } };
+}
 /** The document of a chunk, when it is not deleted. */
 const LIVE_DOCUMENT_SQL = "document.id = chunk.document_id AND document.is_deleted = 0";
 /** ... and shared by an agency with its client workspaces. */
@@ -190,13 +210,14 @@ export class RagChunkRepository extends GenericRepository {
     async keyword(scopeKey: string, terms: string[], limit: number, sharedOnly: boolean = false): Promise<RagHit[]> {
         if (terms.length === 0) return [];
         await this.ready();
+        const search = wordSearch(this.engine(), terms);
         const rows = await this.searchQuery(scopeKey, sharedOnly)
-            .addSelect(RELEVANCE_SQL, "relevance")
-            .andWhere(MATCHES_SQL)
-            .orderBy(RELEVANCE_SQL, "DESC")
+            .addSelect(search.relevance, "relevance")
+            .andWhere(search.matches)
+            .orderBy(search.relevance, "DESC")
             .addOrderBy("chunk.id", "ASC")
             .limit(limit)
-            .setParameter("terms", fulltextQuery(terms))
+            .setParameters(search.values)
             .getRawMany();
         return rows.map(row => hitOf(row, Number(row.relevance), ["keywords"]));
     }

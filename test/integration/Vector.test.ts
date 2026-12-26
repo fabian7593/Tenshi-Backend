@@ -4,7 +4,7 @@ import GenericRepository from '@TenshiJS/generics/Repository/GenericRepository';
 import { detectVectorSupport, VectorValidationError } from '@TenshiJS/persistance/Vector/VectorSupport';
 import { TestEmbedding, TEST_EMBEDDING_DIMENSIONS } from '../support/entities/TestEmbedding';
 import { TestItem, TestPlainItem } from '../support/entities/TestItem';
-import { describeWithDb, newRunId } from '../support/testEnv';
+import { describeWithDb, newRunId, onMySql } from '../support/testEnv';
 
 const run = newRunId();
 const INDEX = 'idx_tenshi_test_embeddings_embedding';
@@ -28,7 +28,7 @@ function cosineDistance(a: number[], b: number[]): number {
 /** Float32 like the database stores them. */
 const float32 = (vector: number[]) => Array.from(new Float32Array(vector));
 
-describeWithDb('vectors on MariaDB 11.7+ (VECTOR column, vector index, nearest neighbours)', () => {
+describeWithDb('vectors on MariaDB 11.7+ and PostgreSQL with pgvector (VECTOR column, vector index, nearest neighbours)', () => {
     let dataSource: DataSource;
     let repository: GenericRepository;
     let supported = false;
@@ -77,7 +77,8 @@ describeWithDb('vectors on MariaDB 11.7+ (VECTOR column, vector index, nearest n
         }
     });
 
-    itWithVectors('uses the vector index (EXPLAIN) for ORDER BY VEC_DISTANCE_COSINE(...) LIMIT n', async () => {
+    // EXPLAIN is of each engine
+    (onMySql() ? itWithVectors : it.skip)('uses the vector index (EXPLAIN) for ORDER BY VEC_DISTANCE_COSINE(...) LIMIT n', async () => {
         const query = await repository.buildNearestQuery({ column: 'embedding', vector: stored[0].vector, limit: 5 });
         const [sql, params] = query.getQueryAndParameters();
         expect(sql).toMatch(/ORDER BY VEC_DISTANCE_COSINE\(nearest\.`embedding`, VEC_FromText\(\?\)\) ASC LIMIT 5/);

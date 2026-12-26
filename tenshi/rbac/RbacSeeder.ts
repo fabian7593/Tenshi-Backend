@@ -68,12 +68,8 @@ export function desiredRoles(config: AppConfig): DesiredRole[] {
     return roles;
 }
 
-/** Runs [work] holding a named lock of MySQL/MariaDB (other engines run it directly). */
+/** Runs [work] holding a named lock of the server. */
 async function withSeedLock<T>(dataSource: DataSource, work: () => Promise<T>): Promise<T> {
-    const type = dataSource.options.type;
-    if (type !== "mysql" && type !== "mariadb") {
-        return work();
-    }
     const lockName = `tenshi_rbac_seed:${String(dataSource.options.database ?? "")}`.slice(0, 64);
     const queryRunner: QueryRunner = dataSource.createQueryRunner();
     await queryRunner.connect();

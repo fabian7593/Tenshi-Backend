@@ -27,7 +27,7 @@ flowchart TD
     Builder --> Ctl["Controller"]
     Ctl --> Svc["GenericService"]
     Svc --> Repo["GenericRepository"]
-    Repo --> Adp["Adapter<br/>TypeORM, MariaDB / MySQL"]
+    Repo --> Adp["Adapter<br/>TypeORM, the engine of DB.TYPE"]
     Adp --> DB[("Database")]
     Svc -. events after commit .-> Bus["EventBus"]
     Bus --> Aud["Audit"]

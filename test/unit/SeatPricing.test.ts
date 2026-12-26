@@ -97,8 +97,8 @@ describe('a price can be per seat only where seats exist', () => {
     });
 
     it('the doctor says when a per-seat price is on sale and seats are off', async () => {
-        const database = (prices: number) => ({ options: { type: 'mariadb' }, query: async (sql: string) =>
-            sql.includes('plan_prices') ? [{ n: sql.includes('information_schema') ? 1 : prices }] : [{ total: 0, n: 0 }] }) as any;
+        const database = (prices: number) => ({ options: { type: 'mariadb' }, query: async (sql: string, params: unknown[] = []) =>
+            params[0] === 'plan_prices' ? [{ n: 1 }] : sql.includes('plan_prices') ? [{ n: prices }] : [{ total: 0, n: 0 }] }) as any;
         const seatFinding = async (prices: number) => (await runDoctor(database(prices))).find(finding => finding.check === 'seat-prices');
         setTenancyModeForTests('multi');
         config.TENANCY.SEATS = true;

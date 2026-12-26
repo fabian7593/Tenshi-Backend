@@ -186,8 +186,9 @@ export class ReceiptService {
         const prefix = config.PAYMENTS.RECEIPTS.PREFIX;
         const year = yearIn(now, config.PLANS.TIMEZONE);
         await manager.query("INSERT INTO receipt_counters (prefix, year, last_number) VALUES (?, ?, 0) ON DUPLICATE KEY UPDATE last_number = last_number", [prefix, year]);
-        await manager.query("UPDATE receipt_counters SET last_number = LAST_INSERT_ID(last_number + 1) WHERE prefix = ? AND year = ?", [prefix, year]);
-        const sequence = Number((await manager.query("SELECT LAST_INSERT_ID() AS value"))[0].value);
+        await manager.query("UPDATE receipt_counters SET last_number = last_number + 1 WHERE prefix = ? AND year = ?", [prefix, year]);
+        const [counter] = await manager.query("SELECT last_number FROM receipt_counters WHERE prefix = ? AND year = ? FOR UPDATE", [prefix, year]);
+        const sequence = Number(counter.last_number);
         return { prefix, year, sequence, number: receiptNumber(prefix, year, sequence) };
     }
 

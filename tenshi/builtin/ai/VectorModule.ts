@@ -3,7 +3,8 @@ import { CORE_VECTOR_MIGRATIONS_DIR } from "@TenshiJS/persistance/MigrationRunne
 import { vectorPrivacyHandler } from "@TenshiJS/builtin/ai/privacy/VectorPrivacy";
 
 /**
- * Module vector: the vector support of MariaDB 11.7+ (the VECTOR type and the VEC_DISTANCE functions).
+ * Module vector: the vector support of MariaDB 11.7+ (the VECTOR type and the VEC_DISTANCE functions) and of
+ * PostgreSQL with the extension pgvector (the same SQL, translated).
  * The start checks that the server has it. The module embeddings searches its vectors with it, and an
  * application can add VECTOR columns to its own entities (see tenshi/persistance/Vector/VectorSupport.ts
  * and the sample module semantic). VECTOR.DIMENSIONS, DISTANCE and M need a restart.
@@ -15,7 +16,7 @@ import { vectorPrivacyHandler } from "@TenshiJS/builtin/ai/privacy/VectorPrivacy
 export const vectorModule = defineModule({
     name: "vector",
     version: "2.0.0",
-    description: "Vector support of MariaDB 11.7+ (the vectors of the module embeddings and of the entities of the application)",
+    description: "Vector support of MariaDB 11.7+ and of PostgreSQL with pgvector (the vectors of the module embeddings and of the entities of the application)",
     migrations: [CORE_VECTOR_MIGRATIONS_DIR],
     tables: ["ai_chunks"],
     privacy: [vectorPrivacyHandler],

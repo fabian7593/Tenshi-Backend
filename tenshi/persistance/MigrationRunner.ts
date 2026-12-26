@@ -201,16 +201,8 @@ export class MigrationRunner {
         return reverted;
     }
 
-    /**
-     * Runs [action] holding a named lock of the server (MySQL/MariaDB GET_LOCK). Other engines run it
-     * directly (they are experimental: run the migrations from one process only).
-     */
+    /** Runs [action] holding a named lock of the server, so two processes never run the migrations at once. */
     private async withLock<T>(action: () => Promise<T>): Promise<T> {
-        const type = this.dataSource.options.type;
-        if (type !== "mysql" && type !== "mariadb") {
-            return action();
-        }
-
         const lockName = `tenshi_migrations:${String(this.dataSource.options.database ?? "")}`.slice(0, 64);
         const queryRunner: QueryRunner = this.dataSource.createQueryRunner();
         await queryRunner.connect();

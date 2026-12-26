@@ -367,7 +367,7 @@ npm.cmd run migration:status
 
 > **Nota de PowerShell.** Cuando `npm` es `npm.ps1`, PowerShell se come el `--` de `npm run rag:rebuild-fulltext -- --flag` y el flag le llega a npm en vez de al comando. En Windows usa **`npm.cmd run x -- --flag`**, o llama a `node` directo (`node build/tenshi/cli/rag.js rebuild-fulltext`, o `npx.cmd ts-node ... tenshi/cli/rag.ts` desde las fuentes).
 
-**`npm run doctor`** lee la base de datos y dice qué está dañado, con el comando exacto que lo repara. Hoy revisa el índice FULLTEXT del RAG (`rag_chunks`): después de un apagado brusco de MariaDB la búsqueda por palabras puede no encontrar nada aunque las filas estén ahí; `doctor` lo dice y nombra `npm run rag:rebuild-fulltext`, que funciona con el módulo `ai` apagado. El servidor también escribe ese aviso al arrancar (nunca detiene el arranque). También dice cuando hay precios por asiento a la venta con `TENANCY.SEATS` apagado (revisión `seat-prices`: quedan ocultos y nadie los puede comprar). `doctor` solo lee y sale con 1 si hay un problema, así que un CI puede usarlo.
+**`npm run doctor`** lee la base de datos y dice qué está dañado, con el comando exacto que lo repara. Hoy revisa el índice FULLTEXT del RAG (`rag_chunks`): después de un apagado brusco de MariaDB la búsqueda por palabras puede no encontrar nada aunque las filas estén ahí; `doctor` lo dice y nombra `npm run rag:rebuild-fulltext`, que funciona con el módulo `ai` apagado. El servidor también escribe ese aviso al arrancar (nunca detiene el arranque). También dice cuando hay precios por asiento a la venta con `TENANCY.SEATS` apagado (revisión `seat-prices`: quedan ocultos y nadie los puede comprar) y, en PostgreSQL y SQL Server, qué falta en la versión o en los ajustes de la base (revisión `engine`). `doctor` solo lee y sale con 1 si hay un problema, así que un CI puede usarlo.
 
 ## `openapi.json` debe desplegarse
 
@@ -476,7 +476,7 @@ Mira [Caché](modules/cache.md) para Redis y [Cola y trabajos](modules/queue-and
 ### Varias copias de la web o del backend
 
 - **Refresh tokens.** No hace falta Redis. La sesión vive en la base de datos, así que dos copias de la web (o dos máquinas) que refrescan el mismo token a la vez reciben el mismo sucesor durante `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` (10 por defecto); después, un reuso cierra la sesión. Es la misma idea del *Rotation Overlap Period* de Auth0 y del *Grace period for token rotation* de Okta ([Autenticación](modules/auth.md#varias-copias-de-la-web-o-del-backend)). Deja `JWT.REVOCATION_STORE` en `"database"`.
-- **Trabajos programados.** Cada máquina los programa; corre el primer proceso de cada una, y un candado en la base (`GET_LOCK`) deja que solo una máquina corra un job a la vez (MySQL y MariaDB). Con otro motor, corre los jobs en una sola máquina ([Cola y trabajos](modules/queue-and-jobs.md#32-dos-máquinas-una-sola-corrida-21m)).
+- **Trabajos programados.** Cada máquina los programa; corre el primer proceso de cada una, y un candado en la base deja que solo una máquina corra un job a la vez, en todos los motores ([Cola y trabajos](modules/queue-and-jobs.md#32-dos-máquinas-una-sola-corrida-21m)).
 - **Caché y límites de peticiones.** Redis para la caché y `"database"` para los límites, como en la tabla de arriba.
 
 ## El CI de GitHub
@@ -486,6 +486,7 @@ Mira [Caché](modules/cache.md) para Redis y [Cola y trabajos](modules/queue-and
 | Trabajo | Qué hace |
 |---|---|
 | `test` (Node 22, 24 y 26) | Un servicio MariaDB 11.8 cuyo root no tiene contraseña, y un usuario de base de datos con una contraseña **generada** (`ci-db-user.js`); `npm ci`, `typecheck`, `lint`, `npm audit`, `npm run contract -- --check` (el OpenAPI, la colección de Postman y el cliente están al día), `build`, y luego unit, integration y e2e (toda la suite, con los recorridos) contra la base. |
+| `engines` (PostgreSQL y SQL Server) | Un servidor de cada motor con contraseñas **generadas** (`ci-engine.js`); `npm run setup` en una base nueva, `npm run doctor` y el grupo corto de pruebas de `npm run test:engines`. |
 | `dco` (pull requests) | Cada commit lleva una línea `Signed-off-by` (`.github/scripts/check-dco.js`, solo usa `git`). Mira [CONTRIBUTING](../../CONTRIBUTING.md#sign-your-commits-dco). |
 | `docker` | `docker build`; configuración de producción con secretos **generados** (`ci-env.js`; la guardia de arranque sigue rechazando valores de desarrollo); `config check` con las reglas de producción dentro de la imagen; `npm run setup:prod` dentro de la imagen; el contenedor arranca; `/health` y `/ready` deben responder 200; y **newman** corre las peticiones de la colección de Postman que llevan aserciones (los chequeos de salud, el login del super admin y una llamada autenticada). |
 

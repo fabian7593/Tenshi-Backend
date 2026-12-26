@@ -167,6 +167,9 @@ export function isTestDbAvailable(): boolean {
     return process.env.TENSHI_TEST_DB_AVAILABLE === '1';
 }
 
+/** Whether the test database is MariaDB or MySQL: what only they have (stored procedures, SHOW CREATE TABLE) is tested there. */
+export const onMySql = (): boolean => !/^(postgres|mssql)$/.test(process.env.TENSHI_DB_TYPE ?? '');
+
 /** describe() when the test database is configured, describe.skip() otherwise. */
 export const describeWithDb: jest.Describe = ((...args: Parameters<jest.Describe>) =>
     (isTestDbAvailable() ? describe : describe.skip)(...args)) as jest.Describe;

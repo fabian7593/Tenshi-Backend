@@ -1,10 +1,15 @@
+import { engineDiff } from "tenshi/persistance/Dialect/EngineDiff";
+import { translatedEngine } from "tenshi/persistance/Dialect/EngineConnection";
 import fs from "fs";
 import path from "path";
 import { DataSource, EntitySchema } from "typeorm";
 import { AppConfig } from "tenshi/config/ConfigManager";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { MigrationRunner, APP_MIGRATIONS_DIR } from "tenshi/persistance/MigrationRunner";
-import { DatabaseStartupError, explainDatabaseError } from "tenshi/persistance/DatabaseErrors";
+import {
+    DatabaseStartupError, createDatabaseAdvice, databaseFamily, explainDatabaseError, isMissingRightError
+} from "tenshi/persistance/DatabaseErrors";
+import { engineSettingProblems, engineVersionProblem } from "tenshi/persistance/EngineCheck";
 import { seedSuperAdmin, SeedResult } from "tenshi/persistance/Seeder";
 import { superAdminProblems } from "tenshi/helpers/CredentialRules";
 import { assertVectorSupport } from "tenshi/persistance/Vector/VectorSupport";
@@ -42,41 +47,136 @@ export interface SetupResult {
     modules: string[];
 }
 
+/** The database every server of an engine has, to connect to before the one of the project exists (MySQL needs none). */
+const MAINTENANCE_DATABASE: Record<string, string> = { postgres: "postgres", mssql: "master" };
+
+/**
+ * A connection to the server without the database of the configuration. Its statements are written for each engine here:
+ * creating a database is the only thing that has no common SQL.
+ */
+function serverConnection(config: AppConfig): DataSource {
+    const options: any = Database.buildOptions(config, [], false);
+    const maintenance = MAINTENANCE_DATABASE[databaseFamily(config.DB.TYPE)];
+    return new DataSource(maintenance === undefined ? options : { ...options, database: maintenance });
+}
+
+/** How each engine says whether a database exists; its name always travels apart. */
+const EXISTS_SQL = {
+    mysql: "SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+    postgres: "SELECT datname AS name FROM pg_database WHERE datname = $1",
+    mssql: "SELECT name FROM sys.databases WHERE name = @0",
+} as const;
+
 /** Whether the database of the configuration exists (connecting to the server without it). */
 export async function databaseExists(config: AppConfig): Promise<boolean> {
-    const server = new DataSource(Database.buildOptions(config, [], false));
+    const server = serverConnection(config);
     try {
         await server.initialize();
     } catch (error: any) {
         throw explainDatabaseError(error, config.DB);
     }
     try {
-        const rows = await server.query("SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [config.DB.NAME]);
+        const rows = await server.query(EXISTS_SQL[databaseFamily(config.DB.TYPE)], [config.DB.NAME]);
         return rows.length > 0;
     } finally {
         await server.destroy();
     }
 }
 
-/** CREATE DATABASE with utf8mb4. Explains the error when the user has no rights. */
+/** Stops the setup when the server is older than what Tenshi needs, before anything is created. */
+async function assertEngineVersion(config: AppConfig): Promise<void> {
+    if (databaseFamily(config.DB.TYPE) === "mysql") {
+        return;
+    }
+    const server = serverConnection(config);
+    await server.initialize();
+    try {
+        const problem = await engineVersionProblem(config.DB.TYPE, sql => server.query(sql));
+        if (problem !== null) {
+            throw new DatabaseStartupError(`${config.DB.HOST}:${config.DB.PORT}: ${problem}.`, "other");
+        }
+    } finally {
+        await server.destroy();
+    }
+}
+
+/** A collation of SQL Server that tells "a" from "A" (…_CS_…, …_BIN2): two emails that differ in a capital letter would be two accounts. */
+const CASE_SENSITIVE_COLLATION = /_(CS|BIN|BIN2)(_|$)/i;
+
+/**
+ * The statements that create the database [name] (already checked: it cannot close the quotes).
+ * @param serverCollation - only SQL Server: the collation of the server, which the new database takes unless it is case-sensitive
+ */
+export function createDatabaseStatements(type: string, name: string, serverCollation: string = ""): string[] {
+    switch (databaseFamily(type)) {
+        case "postgres":
+            // template0: the only one that takes another encoding than its own
+            return [`CREATE DATABASE "${name}" ENCODING 'UTF8' TEMPLATE template0`];
+        case "mssql":
+            return [
+                `CREATE DATABASE [${name}]${CASE_SENSITIVE_COLLATION.test(serverCollation) ? " COLLATE Latin1_General_100_CI_AS_SC" : ""}`,
+                // Who reads does not wait for who writes, as in the other engines
+                `ALTER DATABASE [${name}] SET READ_COMMITTED_SNAPSHOT ON`,
+            ];
+        default:
+            return [`CREATE DATABASE IF NOT EXISTS \`${name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`];
+    }
+}
+
+/** Whether the error says the database was already there (PostgreSQL 42P04, SQL Server 1801): two setups at the same time. */
+const alreadyExists = (error: any): boolean => error?.code === "42P04" || Number(error?.number ?? error?.driverError?.number) === 1801;
+
+/** Creates the database of the configuration (utf8mb4 / UTF8) when it is missing. Explains the error when the user has no rights. */
 export async function createDatabase(config: AppConfig): Promise<void> {
     if (!DATABASE_NAME.test(config.DB.NAME)) {
         throw new Error(`DB.NAME "${config.DB.NAME}" is not a valid database name (letters, digits, _, $ and -)`);
     }
-    const server = new DataSource(Database.buildOptions(config, [], false));
+    const family = databaseFamily(config.DB.TYPE);
+    if (family !== "mysql" && await databaseExists(config)) {
+        return;   // Only MySQL has CREATE DATABASE IF NOT EXISTS
+    }
+    const server = serverConnection(config);
     await server.initialize();
     try {
-        // The name was checked above: it cannot close the backticks
-        await server.query(`CREATE DATABASE IF NOT EXISTS \`${config.DB.NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+        const collation = family === "mssql"
+            ? String((await server.query("SELECT CAST(SERVERPROPERTY('Collation') AS nvarchar(128)) AS name"))[0]?.name ?? "") : "";
+        for (const statement of createDatabaseStatements(config.DB.TYPE, config.DB.NAME, collation)) {
+            await server.query(statement);
+        }
     } catch (error: any) {
-        if (error?.code === "ER_DBACCESS_DENIED_ERROR" || error?.code === "ER_ACCESS_DENIED_ERROR" || Number(error?.errno) === 1044) {
+        if (alreadyExists(error)) {
+            return;
+        }
+        if (isMissingRightError(error)) {
             throw new DatabaseStartupError(
-                `The user "${config.DB.USER}" cannot create the database "${config.DB.NAME}". Ask an administrator to run: ` +
-                `CREATE DATABASE \`${config.DB.NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; ` +
-                `GRANT ALL PRIVILEGES ON \`${config.DB.NAME}\`.* TO '${config.DB.USER}'@'%';`,
+                `The user "${config.DB.USER}" cannot create the database "${config.DB.NAME}". Ask an administrator to run: ${createDatabaseAdvice(config.DB)}`,
                 "access_denied", error?.code ?? null);
         }
         throw explainDatabaseError(error, config.DB);
+    } finally {
+        await server.destroy();
+    }
+}
+
+/** Deletes the database of the configuration with everything in it (npm run delete, only in development). */
+export async function dropDatabase(config: AppConfig): Promise<void> {
+    if (!DATABASE_NAME.test(config.DB.NAME)) {
+        throw new Error(`DB.NAME "${config.DB.NAME}" is not a valid database name (letters, digits, _, $ and -)`);
+    }
+    const server = serverConnection(config);
+    await server.initialize();
+    try {
+        // PostgreSQL and SQL Server do not delete a database that somebody is using: the connections are closed first
+        switch (databaseFamily(config.DB.TYPE)) {
+            case "postgres":
+                await server.query(`DROP DATABASE "${config.DB.NAME}" WITH (FORCE)`);
+                break;
+            case "mssql":
+                await server.query(`ALTER DATABASE [${config.DB.NAME}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [${config.DB.NAME}]`);
+                break;
+            default:
+                await server.query(`DROP DATABASE \`${config.DB.NAME}\``);
+        }
     } finally {
         await server.destroy();
     }
@@ -108,16 +208,18 @@ export async function runSetup(config: AppConfig, entities: EntityList, io: Setu
     }
 
     io.log(`1/4 Database server ${config.DB.TYPE} at ${config.DB.HOST}:${config.DB.PORT} (user "${config.DB.USER}")`);
-    if (!(await databaseExists(config))) {
+    const exists = await databaseExists(config);
+    await assertEngineVersion(config);
+    if (!exists) {
         io.log(`    The database "${config.DB.NAME}" does not exist.`);
         let create = options.yes === true;
         if (!create && !options.noCreate) {
-            create = io.ask ? await io.ask(`    Create "${config.DB.NAME}" now (utf8mb4)?`) : true;
+            create = io.ask ? await io.ask(`    Create "${config.DB.NAME}" now?`) : true;
         }
         if (!create) {
             throw new DatabaseStartupError(
-                `The database "${config.DB.NAME}" does not exist. Create it (CREATE DATABASE \`${config.DB.NAME}\` CHARACTER SET utf8mb4 ` +
-                `COLLATE utf8mb4_unicode_ci;) and run "npm run setup" again.`, "missing_database");
+                `The database "${config.DB.NAME}" does not exist. Create it (${createDatabaseAdvice(config.DB, false)}) and run "npm run setup" again.`,
+                "missing_database");
         }
         await createDatabase(config);
         result.databaseCreated = true;
@@ -134,6 +236,9 @@ export async function runSetup(config: AppConfig, entities: EntityList, io: Setu
         io.log(result.migrationsExecuted.length > 0
             ? result.migrationsExecuted.map(name => `    executed ${name}`).join("\n")
             : "    nothing pending");
+        for (const problem of await engineSettingProblems(dataSource)) {
+            io.log(`    WARNING: ${problem}`);
+        }
 
         // The real state of the modules (tenshi_modules): the ones whose migrations ran are installed
         const { moduleRegistry } = require("tenshi/modules/ModuleRegistry");
@@ -238,10 +343,15 @@ export function writeMigrationFile(name: string, upQueries: string[], downQuerie
 }
 
 /**
- * The SQL that would make the database match the entities (TypeORM schema diff), for
- * npm run migration:generate. Down queries come in the order they must run.
+ * The SQL that would make the database match the entities, for npm run migration:generate: the schema diff of
+ * TypeORM, or the one of Tenshi on PostgreSQL and SQL Server (it writes the common SQL, so the migration runs on the
+ * four engines). Down queries come in the order they must run.
  */
 export async function schemaDiff(dataSource: DataSource): Promise<{ up: string[]; down: string[] }> {
+    const engine = translatedEngine(dataSource.options.type);
+    if (engine !== null) {
+        return engineDiff(dataSource, engine);
+    }
     const sql = await dataSource.driver.createSchemaBuilder().log();
     return {
         up: sql.upQueries.map(query => query.query),

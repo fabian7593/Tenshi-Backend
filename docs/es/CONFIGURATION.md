@@ -415,9 +415,9 @@ Toda clave de `DB` necesita un **reinicio** (el pool de conexiones se abre una s
 
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
 |-------|------|-------------|----------|----------|----------|
-| `DB.TYPE` | `"mariadb"`, `"mysql"`, `"postgres"` o `"mssql"` | `obligatorio` | restart | `TENSHI_DB_TYPE` | Motor. MariaDB y MySQL son los que tienen soporte (las migraciones se escriben para ellos); PostgreSQL y SQL Server son experimentales. |
+| `DB.TYPE` | `"mariadb"`, `"mysql"`, `"postgres"` o `"mssql"` | `obligatorio` | restart | `TENSHI_DB_TYPE` | Motor. MariaDB es el recomendado. Cuál elegir, con ejemplos: [Elegir la base de datos](DATABASES.md). |
 | `DB.HOST` | texto | `obligatorio` | restart | `TENSHI_DB_HOST` | Servidor de la base de datos. |
-| `DB.PORT` | número | `obligatorio` | restart | `TENSHI_DB_PORT` | Su puerto. La mayoría de las instalaciones usan `3306`. |
+| `DB.PORT` | número | `obligatorio` | restart | `TENSHI_DB_PORT` | Su puerto. El usual es `3306` (MariaDB y MySQL), `5432` (PostgreSQL) o `1433` (SQL Server). |
 | `DB.USER` | texto | `obligatorio` | restart | `TENSHI_DB_USER` | Usuario. |
 | `DB.PASSWORD` | texto (secreto) | `obligatorio` en producción | restart | `TENSHI_DB_PASSWORD` | Contraseña. Vacía en el archivo que está en git. |
 | `DB.NAME` | texto | `obligatorio` | restart | `TENSHI_DB_NAME` | Nombre de la base de datos (letras, dígitos, `_`, `$`, `-`). `npm run setup` la crea si no existe. |

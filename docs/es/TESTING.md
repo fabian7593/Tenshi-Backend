@@ -11,6 +11,7 @@ Tenshi tiene tres niveles de pruebas, un comando para cada uno, y unas cuantas "
 - [Solo las pruebas de los módulos que usas: `npm run test:modules`](#solo-las-pruebas-de-los-módulos-que-usas-npm-run-testmodules)
 - [Dónde encuentran sus credenciales las pruebas de base de datos](#dónde-encuentran-sus-credenciales-las-pruebas-de-base-de-datos)
 - [Inicia un MariaDB local para las pruebas](#inicia-un-mariadb-local-para-las-pruebas)
+- [Las pruebas en otro motor](#las-pruebas-en-otro-motor)
 - [Pruebas opcionales («opt-in»)](#pruebas-opcionales-opt-in)
 - [Cobertura](#cobertura)
 - [Typecheck y lint](#typecheck-y-lint)
@@ -125,6 +126,22 @@ TENSHI_DB_NAME=tenshi_test_e2e  npm run setup -- --yes
 Escribe los mismos valores en tu archivo de entorno (`DB_NAME=tenshi_test`, `DB_NAME_E2E=tenshi_test_e2e`) y ejecuta `npm run test:integration` y `npm run test:e2e`. Usa una contraseña desechable para un contenedor desechable. Si el puerto 3306 está ocupado, mapea otro (`-p 3310:3306`) y cambia `DB_PORT`.
 
 La búsqueda vectorial necesita MariaDB 11.7 o más nuevo. Las versiones anteriores ejecutan casi todas las suites, pero no las de vectores.
+
+## Las pruebas en otro motor
+
+La suite completa corre en MariaDB. Para PostgreSQL y SQL Server hay un grupo corto, con lo que un motor puede responder distinto: las migraciones, las transacciones, los candados, la cola, el dinero y las paredes entre empresas.
+
+Agrega `DB_TYPE=postgres` o `DB_TYPE=mssql` y su `DB_PORT` a tu archivo env (con sus bases, nunca las de MariaDB), créalas con `npm run setup` como arriba, también con `TENSHI_DB_TYPE`, y ejecuta:
+
+```bash
+npm run test:engines                  # los dos niveles
+npm run test:engines -- integration   # solo uno
+npm run test:engines -- --list        # los nombres de las suites
+```
+
+Las pruebas unitarias también ayudan: `SqlEveryEngine` lee cada instrucción escrita en `tenshi/` y `src/`, también las tuyas, y falla cuando una no tiene traducción.
+
+Sin base de datos, `test:engines` **falla** en lugar de omitirse: una prueba omitida parecería un motor que funciona. Cómo iniciar un servidor de cada motor: [Elegir la base de datos](DATABASES.md#un-ejemplo-por-motor).
 
 ## Pruebas opcionales («opt-in»)
 

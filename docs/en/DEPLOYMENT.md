@@ -365,7 +365,7 @@ npm.cmd run migration:status
 
 > **PowerShell note.** When `npm` is `npm.ps1`, PowerShell swallows the `--` of `npm run rag:rebuild-fulltext -- --flag` and the flag reaches npm instead of the command. On Windows use **`npm.cmd run x -- --flag`**, or call `node` directly (`node build/tenshi/cli/rag.js rebuild-fulltext`, or `npx.cmd ts-node ... tenshi/cli/rag.ts` from the sources).
 
-**`npm run doctor`** reads the database and says what is damaged, with the exact command that repairs it. Today it checks the FULLTEXT index of the RAG (`rag_chunks`): after an abrupt shutdown of MariaDB the search by words can find nothing while the rows are there; `doctor` says so and names `npm run rag:rebuild-fulltext`, which works with the module `ai` turned off. The server also writes that warning at start (it never stops the start). It also says when prices per seat are on sale with `TENANCY.SEATS` off (check `seat-prices`: they are hidden and nobody can buy them). `doctor` only reads, and exits with 1 on a problem, so a CI can use it.
+**`npm run doctor`** reads the database and says what is damaged, with the exact command that repairs it. Today it checks the FULLTEXT index of the RAG (`rag_chunks`): after an abrupt shutdown of MariaDB the search by words can find nothing while the rows are there; `doctor` says so and names `npm run rag:rebuild-fulltext`, which works with the module `ai` turned off. The server also writes that warning at start (it never stops the start). It also says when prices per seat are on sale with `TENANCY.SEATS` off (check `seat-prices`: they are hidden and nobody can buy them) and, on PostgreSQL and SQL Server, what is missing in the version or the settings of the database (check `engine`). `doctor` only reads, and exits with 1 on a problem, so a CI can use it.
 
 ## `openapi.json` must be deployed
 
@@ -474,7 +474,7 @@ See [Cache](modules/cache.md) for Redis and [Queue and jobs](modules/queue-and-j
 ### Several copies of the web or of the backend
 
 - **Refresh tokens.** Redis is not needed. The session lives in the database, so two copies of the web (or two machines) that refresh the same token at the same moment receive the same successor, for `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` (default 10); after that a reuse closes the session. It is the same idea as the *Rotation Overlap Period* of Auth0 and the *Grace period for token rotation* of Okta ([Auth](modules/auth.md#several-copies-of-the-web-or-of-the-backend)). Keep `JWT.REVOCATION_STORE` on `"database"`.
-- **Scheduled jobs.** Each machine schedules them; the first process of each runs them, and a lock in the database (`GET_LOCK`) lets only one machine run a job at a time (MySQL and MariaDB). With another engine, run the jobs in one machine only ([Queue and jobs](modules/queue-and-jobs.md#32-two-machines-one-run-21m)).
+- **Scheduled jobs.** Each machine schedules them; the first process of each runs them, and a lock in the database lets only one machine run a job at a time, on every engine ([Queue and jobs](modules/queue-and-jobs.md#32-two-machines-one-run-21m)).
 - **Cache and rate limits.** Redis for the cache and `"database"` for the rate limits, as in the table above.
 
 ## The CI of GitHub
@@ -484,6 +484,7 @@ See [Cache](modules/cache.md) for Redis and [Queue and jobs](modules/queue-and-j
 | Job | What it does |
 |---|---|
 | `test` (Node 22, 24 and 26) | A MariaDB 11.8 service whose root has no password, and a database user with a **generated** password (`ci-db-user.js`); `npm ci`, `typecheck`, `lint`, `npm audit`, `npm run contract -- --check` (the OpenAPI, the Postman collection and the client are up to date), `build`, then unit, integration and e2e (the whole suite, the journeys included) against the database. |
+| `engines` (PostgreSQL and SQL Server) | A server of each engine with **generated** passwords (`ci-engine.js`); `npm run setup` on a new database, `npm run doctor`, and the short set of tests of `npm run test:engines`. |
 | `dco` (pull requests) | Every commit has a `Signed-off-by` line (`.github/scripts/check-dco.js`, only `git`). See [CONTRIBUTING](../../CONTRIBUTING.md#sign-your-commits-dco). |
 | `docker` | `docker build`; production settings with **generated** secrets (`ci-env.js`, the startup guard still refuses development values); `config check` with the production rules inside the image; `npm run setup:prod` inside the image; the container starts; `/health` and `/ready` must answer 200; then **newman** runs the requests of the Postman collection that carry assertions (the health checks, the login of the super admin and an authenticated call). |
 

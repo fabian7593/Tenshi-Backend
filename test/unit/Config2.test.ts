@@ -149,7 +149,8 @@ describe('database pieces without a database', () => {
         const server: any = Database.buildOptions(config, [], false);
         expect(server.database).toBeUndefined();
         expect(server.migrations).toEqual([]);
-        expect((Database.buildOptions({ ...config, DB: { ...config.DB, TYPE: 'postgres', CONNECTION_LIMIT: 4 } }, []) as any).extra).toEqual({ max: 4 });
+        expect((Database.buildOptions({ ...config, DB: { ...config.DB, TYPE: 'postgres', CONNECTION_LIMIT: 4 } }, []) as any).extra)
+            .toEqual({ max: 4, options: '-c timezone=UTC -c lock_timeout=50s' });
     });
 
     it('loads the migrations of a module only when it is on (the vector sample), and the extra folders', () => {

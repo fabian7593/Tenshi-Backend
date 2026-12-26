@@ -16,6 +16,8 @@ the generator and write only the business rule.
    repository, service, controller, route, `defineModule` or generated test.
 2. **Never a secret in a command or in a file you write** (specs, tests, code, commit messages included).
 3. **Never delete data.** No `DROP`, no destructive migration, no emptying tables. A change of a table is a new migration.
+   Migrations and queries are written once, in the SQL of MySQL, whatever `DB.TYPE` says: Tenshi translates them. No `if` per
+   engine, and the values always with `?` ([Choosing the database](../../../docs/en/DATABASES.md)).
 4. **Use the aliases** (`@TenshiJS/*`, `@modules/*`, `@entity/*`, `@index/*`, `tenshi/*`) and the style of the
    project: routes, controller, `RequestHandlerBuilder`, service, repository.
 5. **A file that exists is never overwritten** by the generator. If it says `kept`, read the file before changing it.

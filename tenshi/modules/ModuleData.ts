@@ -5,6 +5,8 @@ import { AppConfig } from "tenshi/config/ConfigManager";
 import { MIGRATIONS_TABLE } from "tenshi/persistance/MigrationRunner";
 import { ModuleRegistry } from "tenshi/modules/ModuleRegistry";
 import { migrationNamesOf, tableExists, tablesOf } from "tenshi/modules/ModuleStateRepository";
+import { translatedEngine } from "tenshi/persistance/Dialect/EngineConnection";
+import type { TranslatedEngine } from "tenshi/persistance/Dialect/SqlWriter";
 
 /*
     Deleting the data of a module: a separate command, never part of turning a module off.
@@ -15,12 +17,11 @@ import { migrationNamesOf, tableExists, tablesOf } from "tenshi/modules/ModuleSt
          module that is on or installed depends on it, or when a table of another module points to
          its tables (a foreign key);
       2. it asks for a written confirmation: "delete <module>";
-      3. it writes a backup first: one .sql file with the CREATE TABLE and the INSERTs of every table
-         (restore it with the mysql / mariadb client);
+      3. it writes a backup first: one .sql file with the INSERTs of every table, written for the engine of the
+         project (restore it with its client: mysql / mariadb, psql or sqlcmd). MariaDB and MySQL also have the
+         CREATE TABLE there; with the other engines, turn the module on and run its migrations before restoring;
       4. it drops the tables of the module, forgets its migrations (a new install creates the tables
          again) and marks it as not installed in tenshi_modules.
-
-    MySQL and MariaDB only.
 */
 
 /** Why the data of a module cannot be deleted (each text says what to do). */
@@ -79,6 +80,17 @@ export function sqlLiteral(value: unknown): string {
         }
     });
     return `'${escaped}'`;
+}
+
+/** The same literal for PostgreSQL or SQL Server. */
+export function nativeLiteral(engine: TranslatedEngine, value: unknown): string {
+    if (value === null || value === undefined) return "NULL";
+    if (typeof value === "number" || typeof value === "bigint") return Number.isFinite(Number(value)) ? String(value) : "NULL";
+    if (typeof value === "boolean") return engine === "postgres" ? String(value) : value ? "1" : "0";
+    if (Buffer.isBuffer(value)) return engine === "postgres" ? `'\\x${value.toString("hex")}'` : `0x${value.toString("hex")}`;
+    const text = value instanceof Date ? value.toISOString().slice(0, -1) : typeof value === "object" ? JSON.stringify(value) : String(value);
+    // Without backslashes to escape: both take the text as it is
+    return `${engine === "mssql" ? "N" : ""}'${text.replace(/'/g, "''")}'`;
 }
 
 /** `name` with backticks (the names come from the definitions and the database, never from a request). */
@@ -144,12 +156,59 @@ export async function planModulePurge(dataSource: DataSource, registry: ModuleRe
     return { module: name, tables, problems };
 }
 
+/** [tables] with the ones the others point at first: their rows go in before. */
+async function parentsFirst(dataSource: DataSource, tables: string[]): Promise<string[]> {
+    if (tables.length < 2) return tables;
+    const links = await dataSource.query(
+        "SELECT TABLE_NAME AS child, REFERENCED_TABLE_NAME AS parent FROM information_schema.KEY_COLUMN_USAGE " +
+        "WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IN (?) AND TABLE_NAME IN (?)", [tables, tables]);
+    const ordered: string[] = [];
+    const visit = (table: string, path: string[]): void => {
+        if (ordered.includes(table) || path.includes(table)) return;
+        for (const link of links) if (link.child === table) visit(link.parent, [...path, table]);
+        ordered.push(table);
+    };
+    tables.forEach(table => visit(table, []));
+    return ordered;
+}
+
+/** The INSERTs of [table] for PostgreSQL or SQL Server, with the ids they have. */
+async function nativeRows(dataSource: DataSource, engine: TranslatedEngine, table: string): Promise<string> {
+    const name = (text: string): string => engine === "postgres" ? `"${text}"` : `[${text}]`;
+    // A generated column is calculated again by itself
+    const columns: Array<{ name: string; extra: string }> = (await dataSource.query(
+        "SELECT COLUMN_NAME AS name, EXTRA AS extra FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION", [table]))
+        .filter((column: any) => !/GENERATED/i.test(column.extra ?? ""));
+    const rows: any[] = await dataSource.query(`SELECT * FROM ${quoted(table)}`);
+    if (rows.length === 0) return "";
+    const identity = columns.find(column => /auto_increment/i.test(column.extra ?? ""))?.name;
+    const parts: string[] = [];
+    for (let start = 0; start < rows.length; start += 100) {
+        const values = rows.slice(start, start + 100).map(row => `(${columns.map(column => nativeLiteral(engine, row[column.name])).join(", ")})`).join(",\n");
+        parts.push(`INSERT INTO ${name(table)} (${columns.map(column => name(column.name)).join(", ")}) VALUES\n${values};\n`);
+    }
+    if (identity === undefined) return parts.join("");
+    if (engine === "mssql") return `SET IDENTITY_INSERT ${name(table)} ON;\n${parts.join("")}SET IDENTITY_INSERT ${name(table)} OFF;\n`;
+    return `${parts.join("")}SELECT setval(pg_get_serial_sequence('${name(table)}', '${identity}'), (SELECT MAX(${name(identity)}) FROM ${name(table)}));\n`;
+}
+
 /**
- * Writes one .sql file with the CREATE TABLE and the INSERTs of [tables] (100 rows per INSERT) and
+ * Writes one .sql file with the rows of [tables] (100 per INSERT), with their CREATE TABLE in MariaDB and MySQL, and
  * returns its path. The folder is created when it does not exist.
  */
 export async function backupTables(dataSource: DataSource, tables: string[], file: string): Promise<string> {
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    const engine = translatedEngine(dataSource.options.type);
+    if (engine !== null) {
+        const out = fs.openSync(file, "w");
+        try {
+            fs.writeSync(out, `-- Backup of ${tables.join(", ")} (Tenshi, ${new Date().toISOString()}): turn the module on and run its migrations before restoring it\n`);
+            for (const table of await parentsFirst(dataSource, tables)) fs.writeSync(out, await nativeRows(dataSource, engine, table));
+        } finally {
+            fs.closeSync(out);
+        }
+        return file;
+    }
     const out = fs.openSync(file, "w");
     try {
         fs.writeSync(out, `-- Backup of ${tables.join(", ")} (Tenshi, ${new Date().toISOString()})\n`);

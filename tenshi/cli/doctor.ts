@@ -6,7 +6,8 @@
 //*************************************** */
 // Reads the database the configuration points to (TENSHI_ENV_FILE, .env and the TENSHI_* variables, like the server) and says what
 // is damaged and the exact command that repairs it. Today: the FULLTEXT index of the RAG (rag_chunks), the fonts of the receipt PDF
-// (PAYMENTS.RECEIPTS.FONTS: Chinese and Japanese need one) and the prices per seat that cannot be sold because seats are off. It only reads, it works with the modules that are off too, and it exits
+// (PAYMENTS.RECEIPTS.FONTS: Chinese and Japanese need one), the prices per seat that cannot be sold because seats are off and, on PostgreSQL and
+// SQL Server, the version of the server and the settings of the database. It only reads, it works with the modules that are off too, and it exits
 // with 1 when it finds a problem. It never prints passwords or secrets.
 import '../aliases';
 

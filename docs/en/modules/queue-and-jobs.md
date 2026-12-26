@@ -247,7 +247,7 @@ Every machine of a deployment schedules the cron jobs (in each one, the first pr
 - timeout 0: if another machine has the lock, this run is **skipped** at once (never queued, never waiting) and the reason is logged in debug;
 - the lock belongs to its connection, so it is taken and released on the same one (a connection kept for the run). It is released always, also when the job fails, and the server drops it by itself if the connection dies;
 - `everyInstance: true` jobs take no lock (they are meant to run in every process, for example to refresh a local cache);
-- **other engines.** PostgreSQL, SQLite, SQL Server and Oracle have no `GET_LOCK`: there the job runs without a lock, as before 2.1m, so run the cron jobs in one machine only (set `JOBS.ENABLED=false` in the others). The same applies while the database is not connected (unit tests): no lock is taken.
+- **every engine has its lock (2.3).** PostgreSQL uses an advisory lock and SQL Server `sp_getapplock`, with the same rules: they never wait, and they are released with their connection. While the database is not connected (unit tests) no lock is taken.
 
 A lock is a protection, not the rule that makes a job safe: the job must still work **by due date** and claim its work with an `UPDATE` (see 3.1), because a connection that dies in the middle of a run frees its lock and another machine can start the same job. The integration test `JobLock` runs the subscriptions job on two machines (two connections to one database) over a due renewal: one charge, one new period, one `subscription.renewed` event.
 
@@ -268,7 +268,7 @@ A lock is a protection, not the rule that makes a job safe: the job must still w
 
 **Decision: a visible `dead` state with a manual retry**, instead of dropping failures: a human can fix the cause and press retry; the reason is in `last_error` and in the logs.
 
-**Decision: the cron scheduler is separate and only runs in instance 0 of each machine, with a database lock between machines.** Otherwise each PM2 process would run the same nightly job, and two machines the same renewal. The cost is that if instance 0 is down, cron jobs pause until it returns (the other machine still runs them), and a lock needs an engine with `GET_LOCK` (MySQL and MariaDB).
+**Decision: the cron scheduler is separate and only runs in instance 0 of each machine, with a database lock between machines.** Otherwise each PM2 process would run the same nightly job, and two machines the same renewal. The cost is that if instance 0 is down, cron jobs pause until it returns (the other machine still runs them), and each run keeps one connection of the pool while it works.
 
 ## 5. What it protects
 

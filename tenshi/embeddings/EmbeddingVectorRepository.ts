@@ -1,7 +1,7 @@
 import { In, Not } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { EmbeddingVector } from "tenshi/entity/EmbeddingVector";
-import { toVectorBuffer } from "tenshi/persistance/Vector/VectorSupport";
+import { toVectorBuffer, toVectorText, vectorSql } from "tenshi/persistance/Vector/VectorSupport";
 
 /*
     The vectors of the module embeddings (table embedding_vectors). Every query keeps to the organization
@@ -58,13 +58,16 @@ export class EmbeddingVectorRepository extends GenericRepository {
     /** The [limit] vectors of [model] nearest to [vector] in one source and scope. */
     async nearest(source: string, scopeKey: string, model: string, vector: number[], limit: number): Promise<NearestVector[]> {
         await this.ready();
+        // PostgreSQL keeps these vectors in a column of pgvector, that takes the text of the vector
+        const postgres = this.engine() === "postgres";
+        const distance = postgres ? vectorSql("postgres").distance("vector.embedding", ":queryVector", "cosine") : DISTANCE_SQL;
         const rows = await this.getRepository().createQueryBuilder("vector")
             .select("vector.source_id", "source_id")
-            .addSelect(DISTANCE_SQL, "distance")
+            .addSelect(distance, "distance")
             .where({ source, model, dimensions: vector.length, scope_key: scopeKey, ...this.tenantWhere() })
-            .orderBy(DISTANCE_SQL, "ASC")
+            .orderBy(distance, "ASC")
             .limit(limit)
-            .setParameter("queryVector", toVectorBuffer(vector))
+            .setParameter("queryVector", postgres ? toVectorText(vector) : toVectorBuffer(vector))
             .getRawMany();
         return rows
             .filter(row => row.distance !== null)
