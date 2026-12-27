@@ -191,7 +191,8 @@ describe('e2e: generate entity and generate endpoint edit a module that exists',
         fs.mkdirSync(path.join(EDIT, 'src'), { recursive: true });
         // The generated tests import the support folder of the project
         fs.mkdirSync(path.join(EDIT, 'test', 'support'), { recursive: true });
-        fs.copyFileSync(path.join(ROOT, 'test', 'support', 'testEnv.ts'), path.join(EDIT, 'test', 'support', 'testEnv.ts'));
+        const support = path.join(ROOT, 'test', 'support', 'testEnv').replace(/\\/g, '/');
+        fs.writeFileSync(path.join(EDIT, 'test', 'support', 'testEnv.ts'), `export * from '${support}';\n`);
         fs.writeFileSync(path.join(EDIT, 'src', 'appModules.ts'), 'import { a } from "./a";\n// tenshi:generated-imports\nexport const APP_MODULES = [\n    a,\n    // tenshi:generated-modules\n];\n');
         const spec = path.join(EDIT, 'shop.json');
         fs.writeFileSync(spec, JSON.stringify({

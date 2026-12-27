@@ -1,8 +1,9 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { execFile } from 'child_process';
 import { loadNamedEnvFile, loadEnvironment } from '../../tenshi/config/EnvFile';
+import { runProjectCommand } from '../support/projectCommand';
+import { SAMPLE_CONFIG_FILE } from '../support/testConfig';
 
 /*
     2.1m, point 5: every command reads the environment file the way the server does. TENSHI_ENV_FILE names a KEY=VALUE file whose
@@ -11,7 +12,6 @@ import { loadNamedEnvFile, loadEnvironment } from '../../tenshi/config/EnvFile';
     prints names that port, so it can only have come from the file. No database is touched.
 */
 
-const ROOT = path.resolve(__dirname, '../..');
 const PROBE_PORT = '2';
 
 function writeProbeFile(): string {
@@ -21,22 +21,8 @@ function writeProbeFile(): string {
     return file;
 }
 
-/** Runs tenshi/cli/<script> (or a file of automation) with the probe file and answers what it printed. */
-function runCommand(script: string, args: string[], file: string): Promise<{ code: number; output: string }> {
-    // The variables of the test run (TENSHI_DB_* of the unit level...) must not hide what the file says
-    const env: NodeJS.ProcessEnv = {};
-    for (const [name, value] of Object.entries(process.env)) {
-        if (!name.startsWith('TENSHI')) env[name] = value;
-    }
-    env.NODE_ENV = 'development';
-    env.TENSHI_ENV_FILE = file;
-    return new Promise(resolve => {
-        execFile(process.execPath, ['-r', 'ts-node/register/transpile-only', '-r', 'tsconfig-paths/register', script, ...args],
-            { cwd: ROOT, env, timeout: 150_000 }, (error, stdout, stderr) => {
-                resolve({ code: error ? Number((error as any).code ?? 1) : 0, output: `${stdout}\n${stderr}` });
-            });
-    });
-}
+/** Runs a command with the probe file, on the sample configuration (the one of the project may choose another database engine). */
+const runCommand = (script: string, args: string[], file: string) => runProjectCommand(script, args, { TENSHI_ENV_FILE: file, TENSHI_CONFIG: SAMPLE_CONFIG_FILE });
 
 describe('TENSHI_ENV_FILE: the loader', () => {
     const named = (content: string) => {

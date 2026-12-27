@@ -6,15 +6,15 @@ import { runConfigCommand } from '@TenshiJS/config/ConfigCommand';
 import { backupFile, configText, fileStamp } from '@TenshiJS/config/ConfigFile';
 import { ConfigWriteError, readConfigValues, setConfigValues, typedValue } from '@TenshiJS/config/ConfigWrite';
 import { isSecretPath, isSecretValue, secretKeyIn } from '@TenshiJS/config/SecretNames';
+import { SAMPLE_CONFIG_FILE } from '../support/testConfig';
 
 /*
     npm run tenshi config set and config get: the keys they take, the values the server would not read as written, the checks of the
     start before anything is written, the copy of the old file, and that a secret is never read, written or printed. Every test works
-    on a copy of tenshi-config.json in a temporary folder.
+    on a copy of the sample configuration in a temporary folder.
 */
 
-const ROOT = path.resolve(__dirname, '../..');
-const TEMPLATE = fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8');
+const TEMPLATE = fs.readFileSync(SAMPLE_CONFIG_FILE, 'utf8');
 const SECRET = 'Made-up-secret-value-for-the-tests-0123456789';
 const NOW = new Date(2026, 11, 10, 15, 30, 45);
 

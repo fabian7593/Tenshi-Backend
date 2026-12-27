@@ -4,11 +4,12 @@ import http from 'http';
 import { AddressInfo } from 'net';
 import request from 'supertest';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { readSampleConfig } from '../support/testConfig';
 
 /*
     The configuration applied while the server runs (SERVER.CONFIG_HOT_RELOAD), with a real listening
-    server (TenshiMain) on a COPY of the configuration in .tmp-test (TENSHI_CONFIG): the
-    tenshi-config.json of the repository is never edited.
+    server (TenshiMain) on a COPY of the sample configuration in .tmp-test (TENSHI_CONFIG): the
+    tenshi-config.json of the project is neither read nor edited.
 
     The modules are loaded with require() inside beforeAll: TENSHI_CONFIG must be set before the
     first module reads the configuration.
@@ -50,7 +51,7 @@ describeWithDb('e2e: tenshi-config.json applied without a restart (hot reload)',
 
     beforeAll(async () => {
         fs.mkdirSync(DIR, { recursive: true });
-        const copy = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
+        const copy = readSampleConfig();
         copy.MODULES.oauth = true;
         copy.OAUTH.FRONTEND_REDIRECT_URL = 'http://localhost:4200/oauth/callback';
         fs.writeFileSync(CONFIG_FILE, JSON.stringify(copy, null, 2));
@@ -239,7 +240,7 @@ describeWithDb('e2e: tenshi-config.json applied without a restart (hot reload)',
     });
 
     it('a key that needs a restart is applied to the object and named in the log (never its value)', async () => {
-        const copy = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
+        const copy = readSampleConfig();
         copy.MODULES.oauth = true;
         copy.DB.CONNECTION_LIMIT = 7;
         fs.writeFileSync(CONFIG_FILE, JSON.stringify(copy, null, 2));

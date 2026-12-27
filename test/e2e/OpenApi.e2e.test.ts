@@ -33,9 +33,8 @@ import { describeWithDb, newRunId } from '../support/testEnv';
       - GET /openapi.json and the Swagger UI: open in development; in production off (404) or protected
         (JWT, API key and the permission openapi.read); off with the module;
       - every route the app mounts is in the document (and the document has no route the app lacks);
-      - the generated files of the repository (openapi.json, the Postman collection and environment, the
-        TypeScript client) are the ones the code makes today, the document is OpenAPI 3.1, the Postman
-        collection matches it and the client compiles.
+      - the generated files (openapi.json, the Postman collection and environment, the TypeScript client): the
+        document is OpenAPI 3.1, the Postman collection matches it and the client compiles.
     It only removes the rows it created.
 */
 
@@ -407,7 +406,7 @@ describeWithDb('e2e E: the contract of the API (OpenAPI, Swagger UI, Postman, Ty
         }
     });
     //*************************************** */
-    //   The generated files of the repository
+    //   The generated files
     //*************************************** */
     describe('the generated files', () => {
         let files: Record<string, string>;
@@ -418,11 +417,9 @@ describeWithDb('e2e E: the contract of the API (OpenAPI, Swagger UI, Postman, Ty
             document = JSON.parse(files['openapi.json']);
         });
 
-        it('are the ones the code makes today (run npm run contract when this fails)', () => {
+        // (that the ones of the project are up to date is checked with its own configuration: test/unit/ProjectFiles.test.ts)
+        it('are the document, the Postman collection with its environment, and the client', () => {
             expect(Object.keys(files).sort()).toEqual(['Tenshi.postman_collection.json', 'Tenshi.postman_environment.json', 'client/tenshi-client.ts', 'openapi.json']);
-            for (const [file, content] of Object.entries(files)) {
-                expect([file, fs.readFileSync(path.join(ROOT, file), 'utf8')]).toEqual([file, content]);
-            }
         });
 
         it('the document is OpenAPI 3.1 and every operation has an id of its own, a tag and a 200', async () => {

@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import ConfigManager, { normalizeConfig, normalizeModulesConfig, normalizeUdcConfig } from '@TenshiJS/config/ConfigManager';
-import { defineModule, TenshiModuleDefinition } from '@TenshiJS/modules/defineModule';
+import { defineModule, PERMISSION_KEY, TenshiModuleDefinition } from '@TenshiJS/modules/defineModule';
 import { ModuleConfigurationError, ModuleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { gatedRouter, mountModuleRoutes, routerHandles, toRouter } from '@TenshiJS/modules/ModuleRoutes';
 import { EventBus } from '@TenshiJS/events/EventBus';
@@ -289,7 +289,7 @@ describe('the modules of the application (src/appModules.ts)', () => {
         // module + actions: the names of the routes (isValidateRole); key: a permission of its own
         for (const permission of registry.permissions()) {
             if (permission.module !== undefined) expect(permission.module).toMatch(/^[A-Z][A-Z_]*$/);
-            else expect(permission.key).toMatch(/^[a-z]+\.[a-z_.]+$/);
+            else expect(permission.key).toMatch(PERMISSION_KEY);
         }
         expect(registry.permissions().map(permission => permission.module)).toEqual(expect.arrayContaining(['PAYMENT', 'USER', 'JOB']));
         expect(registry.permissions().map(permission => permission.key)).toEqual(expect.arrayContaining(['role.manage', 'role.assign', 'session.revoke', 'ui.audit', 'webhook.manage']));

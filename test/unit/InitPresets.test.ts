@@ -12,15 +12,15 @@ import {
 import { loadModuleCatalog, ModuleInfo } from '../../automation/ModuleCatalog';
 import { createPrompter } from '../../automation/Prompter';
 import { COMMANDS, HELP } from '../../automation/Tenshi';
+import { readSampleConfig } from '../support/testConfig';
 
 /*
     The shortcuts of the installer (Basic, SaaS, SaaS with AI, one by one), the small configuration it writes (the core and what
     was chosen, the rest with the defaults of the framework), the OpenAPI document that is never public, and the files of the
-    environments. It runs against the real modules and the real tenshi-config.json of the repository, in a temporary folder.
+    environments. It runs against the real modules and the sample configuration Tenshi ships, in a temporary folder.
 */
 
-const ROOT = path.resolve(__dirname, '../..');
-const TEMPLATE = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
+const TEMPLATE = readSampleConfig();
 const SECTIONS_OF_OPTIONAL_MODULES = ['AI', 'EMBEDDINGS', 'MATCHER', 'VECTOR', 'OAUTH', 'WEBHOOKS', 'MCP', 'PREFERENCES', 'PLANS', 'PAYMENTS', 'CREDITS', 'UPLOADS', 'OPENAPI', 'UDC', 'QUEUE'];
 
 let catalog: ModuleInfo[];

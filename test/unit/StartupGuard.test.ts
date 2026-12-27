@@ -1,13 +1,13 @@
-import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'crypto';
 import { assertSafeProductionConfig, findProductionConfigProblems, readDevelopmentConfig } from '@TenshiJS/config/StartupGuard';
 import { normalizeConfig } from '@TenshiJS/config/ConfigManager';
 import { seedSuperAdmin, seedSuperAdminAtStart } from '@TenshiJS/persistance/Seeder';
 import { runSetup } from '@TenshiJS/persistance/Setup';
+import { SAMPLE_CONFIG_FILE, readSampleConfig } from '../support/testConfig';
 
 const ROOT = path.resolve(__dirname, '../..');
-const devConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
+const devConfig = readSampleConfig();
 
 const strong = () => randomBytes(32).toString('hex');
 
@@ -44,10 +44,10 @@ describe('StartupGuard', () => {
 
     it('refuses to start in production with the tracked development configuration', () => {
         const config = normalizeConfig(JSON.parse(JSON.stringify(devConfig)));
-        expect(() => assertSafeProductionConfig(config, path.join(ROOT, 'tenshi-config.json'), { NODE_ENV: 'production' } as any, devConfig))
+        expect(() => assertSafeProductionConfig(config, SAMPLE_CONFIG_FILE, { NODE_ENV: 'production' } as any, devConfig))
             .toThrow(/Refusing to start in production/);
 
-        const problems = findProductionConfigProblems(config, devConfig, path.join(ROOT, 'tenshi-config.json'));
+        const problems = findProductionConfigProblems(config, devConfig, SAMPLE_CONFIG_FILE);
         expect(problems).toEqual(expect.arrayContaining([
             expect.stringContaining('development one'),
             'DB.PASSWORD is empty',
@@ -160,7 +160,7 @@ describe('StartupGuard', () => {
     });
 
     it('finds the tracked development configuration in the project folder', () => {
-        expect(readDevelopmentConfig([ROOT])?.SERVER?.PORT).toBe(devConfig.SERVER.PORT);
+        expect(readDevelopmentConfig([path.dirname(SAMPLE_CONFIG_FILE)])?.SERVER?.PORT).toBe(devConfig.SERVER.PORT);
         expect(readDevelopmentConfig([path.join(ROOT, 'does-not-exist')])).toBeNull();
     });
 });

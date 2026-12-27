@@ -7,12 +7,13 @@ import { describeWithDb, newRunId } from '../support/testEnv';
 import { ENV_OVERRIDES } from '../../tenshi/config/ConfigManager';
 import { SECRET_CONFIG_PATHS, buildConfig, defaultAnswers, environmentConfig } from '../../automation/Init';
 import { loadModuleCatalog } from '../../automation/ModuleCatalog';
+import { readSampleConfig } from '../support/testConfig';
 
 /*
     The small configuration the installer writes (preset Basic: the core and four modules, nothing else) starts the
     app and serves what was chosen. Every section it does not have is filled with the defaults of the framework, and the
     modules that are off answer 404. The secrets come from the environment, as they do in a real project. The copy of
-    the file lives in .tmp-test: the tenshi-config.json of the repository is never edited.
+    the file lives in .tmp-test: the tenshi-config.json of the project is neither read nor edited.
 
     The modules are loaded with require() inside beforeAll: TENSHI_CONFIG must be set before the first module reads the
     configuration.
@@ -34,7 +35,7 @@ describeWithDb('e2e: the small configuration of the preset Basic starts the app'
 
     beforeAll(async () => {
         fs.mkdirSync(DIR, { recursive: true });
-        const template = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
+        const template = readSampleConfig();
         const catalog = await loadModuleCatalog();
         written = environmentConfig(buildConfig(template, { ...defaultAnswers(), preset: 'basic', superAdminEmail: template.SUPER_ADMIN.USER_EMAIL }, catalog), 'prod');
         fs.writeFileSync(CONFIG_FILE, JSON.stringify(written, null, 2));
@@ -53,7 +54,7 @@ describeWithDb('e2e: the small configuration of the preset Basic starts the app'
         }
         jest.spyOn(console, 'log').mockImplementation(() => undefined);
 
-        // The catalog above loaded the application with the repository configuration: start again with a clean registry of modules
+        // The catalog above loaded the application with the configuration of the tests: start again with a clean registry of modules
         jest.resetModules();
         const ConfigManager = require('@TenshiJS/config/ConfigManager').default;
         expect(ConfigManager.getInstance().getConfigPath()).toBe(CONFIG_FILE);

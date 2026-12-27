@@ -1,13 +1,14 @@
 import fs from 'fs';
 import path from 'path';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
-import { applyInPlace, changedKeys, parseCandidate, restartKeysOf, RESTART_KEYS } from '@TenshiJS/config/ConfigReload';
+import { applyInPlace, changedKeys, missingRequiredKey, parseCandidate, restartKeysOf, RESTART_KEYS } from '@TenshiJS/config/ConfigReload';
 import { eventBus } from '@TenshiJS/events/EventBus';
+import { readSampleConfig } from '../support/testConfig';
 
 const ROOT = path.resolve(__dirname, '../..');
 const DIR = path.join(ROOT, '.tmp-test', `config-reload-${process.pid}-${Date.now().toString(36)}`);
 const CONFIG_FILE = path.join(DIR, 'tenshi-config.json');
-const devConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
+const devConfig = readSampleConfig();
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 function writeConfig(change: (config: any) => void): void {
@@ -38,10 +39,15 @@ describe('ConfigReload helpers', () => {
         const withoutAI = { ...devConfig };
         delete withoutAI.AI;
         expect(parseCandidate(JSON.stringify(withoutAI), devConfig).problem).toBe('the section AI is missing');
+    });
 
-        const withoutSecret = JSON.parse(JSON.stringify(devConfig));
+    it('missingRequiredKey names what the server cannot live without', () => {
+        expect(missingRequiredKey(devConfig)).toBeNull();
+        const withoutSecret = readSampleConfig();
         withoutSecret.JWT.MAIN_TOKEN.SECRET_KEY = '';
-        expect(parseCandidate(JSON.stringify(withoutSecret), devConfig).problem).toBe('JWT.MAIN_TOKEN.SECRET_KEY is missing');
+        expect(missingRequiredKey(withoutSecret)).toBe('JWT.MAIN_TOKEN.SECRET_KEY');
+        expect(missingRequiredKey({ ...devConfig, DB: {} })).toBe('DB.HOST');
+        expect(missingRequiredKey({})).toBe('SERVER.PORT');
     });
 
     it('changedKeys lists dotted keys (added, removed, changed), never values', () => {
@@ -133,6 +139,33 @@ describe('ConfigManager.reload and watchForChanges (a copy of the configuration)
         fs.rmSync(CONFIG_FILE);
         expect((await manager.reload()).problem).toMatch(/cannot be read/);
         expect(JSON.stringify(manager.getConfig())).toBe(before);
+    });
+
+    it('a secret that is empty in the file and set in the environment is not missing; empty in both is refused', async () => {
+        const variable = 'TENSHI_JWT_MAIN_SECRET';
+        const previous = process.env[variable];
+        const write = (maxTokens: number) => {
+            const copy = readSampleConfig();
+            copy.JWT.MAIN_TOKEN.SECRET_KEY = '';
+            copy.AI.MAX_TOKENS = maxTokens;
+            fs.writeFileSync(CONFIG_FILE, JSON.stringify(copy, null, 2));
+        };
+        try {
+            process.env[variable] = 'made-up-secret-of-the-environment';
+            write(701);
+            const result = await manager.reload();
+            expect(result).toMatchObject({ applied: true, problem: null });
+            expect(result.changed).toContain('AI.MAX_TOKENS');
+            expect(manager.getConfig().AI.MAX_TOKENS).toBe(701);
+            expect(manager.getConfig().JWT.MAIN_TOKEN.SECRET_KEY).toBe('made-up-secret-of-the-environment');
+
+            delete process.env[variable];
+            write(702);
+            expect(await manager.reload()).toMatchObject({ applied: false, problem: 'JWT.MAIN_TOKEN.SECRET_KEY is missing (in the file and in the environment)' });
+            expect(manager.getConfig().AI.MAX_TOKENS).toBe(701);
+        } finally {
+            if (previous === undefined) delete process.env[variable]; else process.env[variable] = previous;
+        }
     });
 
     it('in production the new file must pass the startup guard (only key names in the reason)', async () => {

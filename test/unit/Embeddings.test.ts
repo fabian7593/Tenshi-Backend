@@ -28,6 +28,7 @@ import EmbeddingsController from '@TenshiJS/builtin/embeddings/controllers/Embed
 import { vectorPrivacyHandler } from '@TenshiJS/builtin/ai/privacy/VectorPrivacy';
 import { fakeResponse } from '../support/http';
 import { FakeSession, TINY_VOCAB, tinyTokenizerJson, writeTinyModel } from '../support/embeddingFixtures';
+import { readSampleConfig } from '../support/testConfig';
 
 /*
     The embeddings without a database: the three providers (the local one with a fake ONNX session and
@@ -71,7 +72,7 @@ describe('the configuration of the embeddings', () => {
         expect(normalizeEmbeddingsConfig({ PROVIDER: 'cloud' }).PROVIDER).toBe('cloud');
         // The development configuration: local by default, with its warning written in the file
         expect(config.EMBEDDINGS.LOCAL.MODEL).toBe(RECOMMENDED_LOCAL_MODEL.model);
-        const file = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../tenshi-config.json'), 'utf8'));
+        const file = readSampleConfig();
         expect(file.EMBEDDINGS.PROVIDER).toBe('local');
         expect(file.EMBEDDINGS['//']).toMatch(/PROVIDER ai: WARNING, every text is SENT .* SPENDS tokens/);
     });
@@ -286,8 +287,8 @@ describe('the local embeddings (fake ONNX session, real tokenizer)', () => {
             caught = error;
         }
         expect(caught).toMatchObject({ code: 'LIBRARY_MISSING', message: expect.stringContaining('@huggingface/tokenizers') });
-        // The default runtime: onnxruntime-node is an optional peer dependency that this machine does not have
-        expect(() => packageRuntime().session('model.onnx', 0)).toThrow('need the package onnxruntime-node');
+        // (an optional peer dependency: a project may have it installed, so a missing one is made up here)
+        expect(() => missing.session('model.onnx', 0)).toThrow('need the package onnxruntime-node');
     });
 });
 

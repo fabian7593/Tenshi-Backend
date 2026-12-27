@@ -231,9 +231,10 @@ un archivo de configuración (un aviso, no una falla) y te recuerda dejar ese ar
 Con `SERVER.CONFIG_HOT_RELOAD` (por defecto `true`) cada proceso vigila el archivo de configuración en uso
 (lo revisa cada 2 segundos) y aplica un cambio **sin reiniciar**:
 
-1. El texto nuevo debe ser un JSON válido, conservar todas las secciones del archivo en uso y tener `SERVER.PORT`,
-   `DB.HOST`, `DB.NAME` y `JWT.MAIN_TOKEN.SECRET_KEY`. Un archivo guardado a medias se rechaza.
-2. Las variables de entorno se aplican de nuevo sobre el archivo nuevo y se completan los valores por defecto.
+1. El texto nuevo debe ser un JSON válido y conservar todas las secciones del archivo en uso. Un archivo guardado a medias se rechaza.
+2. Las variables de entorno se aplican de nuevo sobre el archivo nuevo. Después, `SERVER.PORT`, `DB.HOST`, `DB.NAME` y
+   `JWT.MAIN_TOKEN.SECRET_KEY` deben tener un valor, en el archivo o en el entorno: un secreto que vive solo en `.env`
+   no falta. Se completan los valores por defecto.
 3. En producción, la [protección de arranque](#protección-de-arranque-en-producción) debe aceptarlo.
 4. Las [reglas de los módulos](#reglas-de-los-módulos) deben aceptarlo (por ejemplo, no puedes apagar un módulo
    que otro módulo encendido necesita).

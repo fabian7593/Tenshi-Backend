@@ -229,9 +229,10 @@ it finds in a configuration file (a warning, not a failure) and reminds you to k
 With `SERVER.CONFIG_HOT_RELOAD` (default `true`) every process watches the configuration file in use
 (it checks it every 2 seconds) and applies a change **without a restart**:
 
-1. The new text must be valid JSON, keep every section of the file in use and have `SERVER.PORT`,
-   `DB.HOST`, `DB.NAME` and `JWT.MAIN_TOKEN.SECRET_KEY`. A file saved half-way is refused.
-2. The environment variables are applied again over the new file and the defaults are filled.
+1. The new text must be valid JSON and keep every section of the file in use. A file saved half-way is refused.
+2. The environment variables are applied again over the new file. Then `SERVER.PORT`, `DB.HOST`, `DB.NAME` and
+   `JWT.MAIN_TOKEN.SECRET_KEY` must have a value, in the file or in the environment: a secret that lives only in `.env`
+   is not missing. The defaults are filled.
 3. In production the [startup guard](#production-startup-guard) must accept it.
 4. The [rules of the modules](#rules-of-the-modules) must accept it (for example, you cannot turn off a module
    that another module that is on needs).

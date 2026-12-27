@@ -9,6 +9,7 @@ import { backupFile } from '../tenshi/config/ConfigFile';
 import { SECRET_NAME, secretKeyIn } from '../tenshi/config/SecretNames';
 import { emailProblem } from '../tenshi/helpers/CredentialRules';
 import { ModuleInfo, withDependencies } from './ModuleCatalog';
+import { readSampleConfig } from './SampleConfig';
 
 /*
     npm run tenshi init: the installer. It asks, step by step, what a project needs to start, and writes
@@ -482,20 +483,25 @@ export const MODULE_SECTIONS: Readonly<Record<string, string>> = Object.freeze({
 /**
  * [base] (the config that exists, or the template) with the answers in it, without secrets and small: the core sections and the
  * ones of the modules that are on. What is left out is not lost: every missing section has its defaults (normalizeConfig).
+ *
+ * A module that is turned on when [base] no longer has its section (the project left it out before) gets the one of [sample]: the
+ * defaults alone have no profiles of the AI, no payment providers and no addresses to return to.
  */
-export function buildConfig(base: any, answers: InitAnswers, catalog: ModuleInfo[]): any {
+export function buildConfig(base: any, answers: InitAnswers, catalog: ModuleInfo[], sample: any = readSampleConfig()): any {
     const config = JSON.parse(JSON.stringify(base));
     const { modules } = finalModules(answers, catalog);
     const on = (name: string) => modules.includes(name);
     // The sections of the modules that are off are not written
     for (const [section, module] of Object.entries(MODULE_SECTIONS)) {
         if (!on(module)) delete config[section];
+        else if (config[section] === undefined && sample[section] !== undefined) config[section] = JSON.parse(JSON.stringify(sample[section]));
     }
     // The cache and the file storage belong to modules, but a project that chose redis or s3 keeps them
     const keepCache = on('cache') || answers.cache !== 'memory';
     const keepFiles = on('document') || on('uploads') || answers.files !== 'local';
     if (!keepCache) delete config.CACHE;
     if (!keepFiles) delete config.FILE_STORAGE;
+    else if (config.FILE_STORAGE === undefined && sample.FILE_STORAGE !== undefined) config.FILE_STORAGE = JSON.parse(JSON.stringify(sample.FILE_STORAGE));
 
     setPath(config, 'COMPANY.NAME', answers.name);
     // The emails of a new project never carry the logo of Tenshi: without one they show the name

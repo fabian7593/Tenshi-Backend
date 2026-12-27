@@ -6,7 +6,7 @@
 
 | Tienes | Lee |
 |---|---|
-| De la 2.1 a la 2.4.0 | [Cómo traer la versión nueva](#17-un-proyecto-hecho-con-tenshi-recibir-las-versiones-nuevas), y después qué cambia: [de 2.1 a 2.2](#18-de-21-a-22), [de 2.2 a 2.3](#19-de-22-a-23), [de 2.3 a 2.4](#20-de-23-a-24), [de 2.4.0 a 2.4.1](#21-de-240-a-241) |
+| De la 2.1 a la 2.4.1 | [Cómo traer la versión nueva](#17-un-proyecto-hecho-con-tenshi-recibir-las-versiones-nuevas), y después qué cambia: [de 2.1 a 2.2](#18-de-21-a-22), [de 2.2 a 2.3](#19-de-22-a-23), [de 2.3 a 2.4](#20-de-23-a-24), [de 2.4.0 a 2.4.1](#21-de-240-a-241), [de 2.4.1 a 2.4.2](#22-de-241-a-242) |
 | La 2.0 | [De 2.0 a 2.1](#16-de-20-a-21) primero, y después la fila de arriba |
 | La 1.x, o una versión de desarrollo temprana de la 2.0 | Desde la [sección 0](#0-orden-recomendado) hasta el final |
 
@@ -35,6 +35,7 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú. El [CHANGELOG](.
 - [19. De 2.2 a 2.3](#19-de-22-a-23)
 - [20. De 2.3 a 2.4](#20-de-23-a-24)
 - [21. De 2.4.0 a 2.4.1](#21-de-240-a-241)
+- [22. De 2.4.1 a 2.4.2](#22-de-241-a-242)
 
 ## 0. Orden recomendado
 1. Actualiza el código y ejecuta `npm install` (pm2 ya no es una dependencia: mira la sección 11).
@@ -274,8 +275,8 @@ Guarda antes tu trabajo en un commit, y hazlo en una rama:
 ```bash
 git fetch tenshi --tags
 git tag --sort=-v:refname        # la versión más nueva es la primera
-git switch -c tenshi-2.4.1
-git merge v2.4.1
+git switch -c tenshi-2.4.2
+git merge v2.4.2
 npm ci
 npm run tenshi migrate status    # lo que la versión nueva agrega a la base de datos
 npm run tenshi migrate run
@@ -365,3 +366,19 @@ Si Stripe o PayPal renuevan solos ese plan, cobran a la cuenta de quien lo pagó
 
 ---
 **Anterior:** [Ruta de aprendizaje](LEARNING-PATH.md) · **Siguiente:** [Trabajar con Claude](WORKING-WITH-CLAUDE.md) · **Índice:** [Índice de la documentación](README.md)
+
+## 22. De 2.4.1 a 2.4.2
+
+La 2.4.2 hace que las pruebas de Tenshi no dependan de tu configuración. No trae migraciones ni llaves nuevas.
+
+**¿Cambiaste una prueba de Tenshi para que pasara con tu configuración?** Quédate con la versión de Tenshi al mezclar: ya no lee tu `tenshi-config.json`. Si guardabas llaves de prueba en un archivo tuyo porque las reales están en `.env`, ya no lo necesitas.
+
+**¿Una prueba de un módulo tuyo necesita tu idioma, tus planes o tus roles?** Desde ahora las pruebas corren sobre la configuración de ejemplo, así que di que esta usa la tuya. Escribe esta línea antes de las demás ([cómo funciona](TESTING.md#la-configuración-de-las-pruebas)):
+
+```ts
+import '../support/projectConfig';
+```
+
+**¿Corres las pruebas que necesitan base de datos?** `npm run test:setup` crea y actualiza sus dos bases. Los nombres y las contraseñas siguen donde estaban (`.env.test`, o el archivo de `TENSHI_ENV_FILE`).
+
+**¿Tus secretos están en `.env`?** El servidor ya aplica un cambio de `tenshi-config.json` sin reiniciar. No tienes que hacer nada.

@@ -147,7 +147,8 @@ describeWithDb('e2e multi-tenant: the notices about the access to a company and 
 
     it('a company handed over is told to its new owner and to the one before', async () => {
         expect((await api().post(`/organization_member/${memberIds.next}/transfer_ownership`).set(as('owner'))).status).toBe(200);
-        expect((await codesOf('next', 2)).filter(code => code.startsWith('ORGANIZATION_OWNER'))).toEqual(['ORGANIZATION_OWNER_NOW']);
+        // They manage the company, so they already had three: added, and the two of the credits
+        expect((await codesOf('next', 4)).filter(code => code.startsWith('ORGANIZATION_OWNER'))).toEqual(['ORGANIZATION_OWNER_NOW']);
         expect((await codesOf('owner', 3)).filter(code => code.startsWith('ORGANIZATION_OWNER'))).toEqual(['ORGANIZATION_OWNER_BEFORE']);
         const [told] = await sql('SELECT email_message AS message FROM user_notifications WHERE user_receive = ? AND notification = ?', [ids.next, 'ORGANIZATION_OWNER_NOW']);
         expect(told.message).toContain(`Ana Ejemplo owner handed ${company} over to you.`);

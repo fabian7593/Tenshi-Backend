@@ -6,6 +6,24 @@ How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-27
+
+The tests say the same whatever your configuration is, and a change of the settings applies without a restart when the secrets are in `.env`. A 2.4.1 project keeps working without a change. What to look at: [UPGRADING, section 22](docs/en/UPGRADING.md#22-from-241-to-242).
+
+### Added
+
+- **`npm run test:setup`** prepares the two databases of the tests, with the configuration of the tests and never with your `.env`. Before, it was a list of variables to write by hand. ([Start a local MariaDB](docs/en/TESTING.md#start-a-local-mariadb-for-the-tests))
+- **The tests of your own modules can run with your configuration**: import `test/support/projectConfig.ts` first. ([The configuration of the tests](docs/en/TESTING.md#the-configuration-of-the-tests))
+- CI runs the tests with four configurations more: in Spanish and without companies, the smallest one, everything on, and every key in `.env`.
+
+### Fixed
+
+- **The tests no longer depend on your `tenshi-config.json`.** A project in another language, without companies, with fewer modules or with its secrets in `.env` saw more than a hundred fail with nothing wrong. Now they run on a sample configuration of their own (`automation/sample/tenshi-config.json`), and nothing of your terminal reaches them. A test checks that no other one reads your file.
+- **A change of the settings applies without a restart when the secrets are in `.env`.** It was refused with "JWT.MAIN_TOKEN.SECRET_KEY is missing", because the file was checked before the environment variables were applied. ([Hot reload](docs/en/CONFIGURATION.md#hot-reload))
+- **`npm run tenshi init` writes the whole section of a module that you turn on again.** If you had left it out before, the section of the AI came back without its profiles and the one of the payments without its providers.
+- The tests of the permissions accept a name with an underscore before the period (`job_offer.read`), as the framework always did.
+- The tests of the embeddings pass with the optional package `onnxruntime-node` installed.
+
 ## [2.4.1] - 2026-12-26
 
 It corrects who pays when a company changes hands. A 2.4.0 project keeps working without a change. What to look at: [UPGRADING, section 21](docs/en/UPGRADING.md#21-from-240-to-241).

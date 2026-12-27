@@ -1,13 +1,12 @@
-import fs from 'fs';
-import path from 'path';
 import { CORE_DEFAULTS } from '../../tenshi/config/ConfigManager';
+import { readSampleConfig } from '../support/testConfig';
 
 /*
     2.1m, point 7: the values of tenshi-config.json (which is committed) that point to the web match the web of development: it
     runs on port 3001 and the backend on 3000. The fake checkout (PAYMENTS.PROVIDERS.FAKE.CHECKOUT_URL) stays empty: it is the backend.
 */
 
-const file = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../tenshi-config.json'), 'utf8'));
+const file = readSampleConfig();
 
 describe('the defaults that point to the web', () => {
     it('payments return to the routes of the web (3001): billing/return and the plans page with ?canceled=1', () => {

@@ -78,31 +78,21 @@ jobs:
       - name: The contract is up to date (openapi.json, Postman, client)
         run: npm run contract -- --check
 
+      # Only here: the configuration of a project is its own
+      - name: The sample configuration is the one of the repository
+        if: github.repository == 'fabian7593/Tenshi-Backend'
+        run: node .github/scripts/ci-configs.js --check-sample
+
       - name: Build
         run: npm run build
 
       - name: Unit tests
         run: npm run test:unit
 
-      # npm run setup creates the databases when they are missing (tenshi_ci_e2e), runs the
-      # migrations and creates the super admin: the same command a new installation runs.
-      # The optional modules below are off by default; the e2e suite calls every route, so they are installed here
-      # (the embeddings use the fake provider: no model is downloaded)
-      - name: Setup of the test databases (npm run setup)
-        run: |
-          TENSHI_DB_NAME=tenshi_ci npm run setup -- --yes
-          TENSHI_DB_NAME=tenshi_ci_e2e npm run setup -- --yes
-        env:
-          TENSHI_DB_HOST: 127.0.0.1
-          TENSHI_DB_PORT: "3306"
-          TENSHI__LOG__LOG_FILE: "false"
-          TENSHI__MODULES__vector: "true"
-          TENSHI__MODULES__semantic: "true"
-          TENSHI__MODULES__oauth: "true"
-          TENSHI__MODULES__credits: "true"
-          TENSHI__MODULES__embeddings: "true"
-          TENSHI__MODULES__mcp: "true"
-          TENSHI__EMBEDDINGS__PROVIDER: "fake"
+      # npm run setup (the command a new installation runs) on the two databases of the tests: it creates the ones that are
+      # missing, runs the migrations and creates the super admin, with the modules the suites call
+      - name: Setup of the test databases (npm run test:setup)
+        run: npm run test:setup
 
       - name: Integration tests (MariaDB 11.8)
         run: npm run test:integration
@@ -110,6 +100,79 @@ jobs:
       - name: End-to-end tests and journeys (MariaDB 11.8)
         run: npm run test:e2e
         # 12 to 19 minutes on a runner of GitHub; a suite that leaves a handle open must fail, not hold the runner
+        timeout-minutes: 35
+
+  # ---------------------------------------------------------------------------------------------
+  # Another configuration: a project changes tenshi-config.json as it likes (its language, its modules, with or without
+  # companies, its keys in .env), and the tests say the same. The integration and e2e suites run with one of them.
+  # ---------------------------------------------------------------------------------------------
+  configurations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [spanish, basic, everything, secrets]
+
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      TENSHI_REQUIRE_DB_TESTS: "1"
+      TENSHI_TEST_DB_HOST: 127.0.0.1
+      TENSHI_TEST_DB_PORT: "3306"
+      TENSHI_TEST_DB_NAME: tenshi_ci
+      TENSHI_TEST_DB_NAME_E2E: tenshi_ci_e2e
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install (npm ci)
+        run: npm ci
+
+      - name: The configuration of the project (${{ matrix.configuration }})
+        run: node .github/scripts/ci-configs.js ${{ matrix.configuration }}
+
+      # As a project does after it changes its configuration
+      - name: Its contract and its map
+        run: |
+          npm run contract
+          npm run tenshi map
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Database user with a generated password
+        if: matrix.configuration == 'spanish'
+        run: node .github/scripts/ci-db-user.js
+
+      - name: Setup of the test databases (npm run test:setup)
+        if: matrix.configuration == 'spanish'
+        run: npm run test:setup
+
+      - name: Integration tests
+        if: matrix.configuration == 'spanish'
+        run: npm run test:integration
+
+      - name: End-to-end tests and journeys
+        if: matrix.configuration == 'spanish'
+        run: npm run test:e2e
         timeout-minutes: 35
 
   # ---------------------------------------------------------------------------------------------
@@ -143,19 +206,8 @@ jobs:
         run: node .github/scripts/ci-engine.js ${{ matrix.engine }}
 
       # The same command a new installation runs: the migrations and the seeds (and in SQL Server it also creates the database)
-      - name: Setup of the test databases (npm run setup)
-        run: |
-          TENSHI_DB_NAME=tenshi_ci npm run setup -- --yes
-          TENSHI_DB_NAME=tenshi_ci_e2e npm run setup -- --yes
-        env:
-          TENSHI__LOG__LOG_FILE: "false"
-          # SQL Server has no vectors
-          TENSHI__MODULES__semantic: ${{ matrix.engine == 'postgres' }}
-          TENSHI__MODULES__oauth: "true"
-          TENSHI__MODULES__credits: "true"
-          TENSHI__MODULES__embeddings: ${{ matrix.engine == 'postgres' }}
-          TENSHI__MODULES__mcp: "true"
-          TENSHI__EMBEDDINGS__PROVIDER: "fake"
+      - name: Setup of the test databases (npm run test:setup)
+        run: npm run test:setup
 
       - name: Doctor (the version and the settings of the database)
         run: TENSHI_DB_NAME=tenshi_ci npm run doctor

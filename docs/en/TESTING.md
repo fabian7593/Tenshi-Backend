@@ -6,6 +6,7 @@ Tenshi has three levels of tests, one command for each, and a few "convention te
 
 - [Run the tests now](#run-the-tests-now)
 - [The three levels](#the-three-levels)
+- [The configuration of the tests](#the-configuration-of-the-tests)
 - [Only the tests of the modules you use: `npm run test:modules`](#only-the-tests-of-the-modules-you-use-npm-run-testmodules)
 - [Where the database tests find their credentials](#where-the-database-tests-find-their-credentials)
 - [Start a local MariaDB for the tests](#start-a-local-mariadb-for-the-tests)
@@ -50,6 +51,27 @@ What each setup file does for you:
 - **unit:** the database points to an unreachable port (a test that touches it fails at once), and token revocation is `memory`.
 - **integration and e2e:** the schema is built with the **migrations**, never with `synchronize`, exactly like a deployment. The e2e level turns the global rate limit off (the limiter has its own tests).
 
+## The configuration of the tests
+
+**You may change `tenshi-config.json` as you like and the tests say the same**: another language, fewer modules, no companies, every key empty because it is in `.env`. The tests of Tenshi do not read that file. They run on the sample configuration that comes with Tenshi, `automation/sample/tenshi-config.json`, whose keys are throwaway ones. Do not edit it: it is not the one of your project.
+
+Nothing of your terminal reaches them either. The setup of the tests removes every `TENSHI_*` variable, except the ones written for the tests: `TENSHI_ENV_FILE`, `TENSHI_TEST_*`, `TENSHI_REQUIRE_DB_TESTS`, `TENSHI_SANDBOX*` and the ones of the [opt-in tests](#opt-in-tests). The `.env` of the project is not read.
+
+| You want to... | Do this |
+|---|---|
+| Try another value in one test | Set it in the test (`config.PLANS.GRACE_DAYS = 5`) and put the old one back in `afterEach`. |
+| Test a module of your own (`src/modules`) that needs your language, your plans or your roles | Import `test/support/projectConfig.ts` **first**. That file of tests runs with your `tenshi-config.json` and throwaway keys. |
+| Know that your own configuration is right | `test/unit/ProjectFiles.test.ts` does it in every run: your `tenshi-config.json` passes `npm run tenshi config check`, and your contract and your map are up to date. |
+
+```ts
+// test/e2e/Product.e2e.test.ts: a module of your project, with the configuration of your project
+import '../support/projectConfig';       // before anything else
+import request from 'supertest';
+import { createApp } from '@TenshiJS/app/App';
+```
+
+`test/unit/TestConfiguration.test.ts` keeps the rule: it fails when a test reads `tenshi-config.json` of the project. In CI, the job `configurations` replaces that file with four very different ones and runs the tests again.
+
 ## Only the tests of the modules you use: `npm run test:modules`
 
 `npm test` runs everything. A project that turned most modules off does not need the tests of the others every time, so:
@@ -61,9 +83,9 @@ npm run test:modules -- --list      # only print which tests it would run
 
 It reads the **active configuration** (`TENSHI_CONFIG`, `TENSHI_ENV` or `tenshi-config.json`) and runs the unit test and the database test of the **core** (config, health, auth, users, roles, logs, audit, privacy) and of **each module that is on**. A module that is off is skipped, and so is anything it brought. The list comes from the same table the convention test checks (`automation/ModuleTests.ts`: a module, its unit test, its integration or e2e test), so a new module is added in one place. Every option after `--` goes to Jest.
 
-One thing to know: the active configuration only decides **which** tests run. The tests themselves run against the test configuration of the repository (`tenshi-config.json` plus the overrides of the test setup), because several of them exercise more than one module (`ModulesReview`, `AuthAndCrud`...) and could not run against a configuration that turned those off. The modules of your own application (`src/`) are not in the list: they run with `npm test`.
+One thing to know: the active configuration only decides **which** tests run. The tests themselves run on [their own configuration](#the-configuration-of-the-tests), because several of them exercise more than one module (`ModulesReview`, `AuthAndCrud`...) and could not run against a configuration that turned those off. The modules of your own application (`src/`) are not in the list: they run with `npm test`.
 
-Two tests keep this honest. `test/e2e/MinimalConfig.e2e.test.ts` writes the small configuration of the preset Basic, starts the app with it and checks that the core answers, the modules that were not chosen answer 404 and the OpenAPI document is protected. `test/e2e/ProjectMap.e2e.test.ts` fails when `.tenshi/map.md` is old (run `npm run tenshi map`), as the contract test does for `openapi.json`.
+Two tests keep this honest. `test/e2e/MinimalConfig.e2e.test.ts` writes the small configuration of the preset Basic, starts the app with it and checks that the core answers, the modules that were not chosen answer 404 and the OpenAPI document is protected. `test/unit/ProjectFiles.test.ts` fails when `.tenshi/map.md` is old (run `npm run tenshi map`), as the contract test does for `openapi.json`.
 
 ## Where the database tests find their credentials
 
@@ -107,21 +129,26 @@ docker run -d --name tenshi-test-db -p 3306:3306 \
   mariadb:11.8
 ```
 
-Then let Tenshi create the databases and run the migrations once, the same way CI does. `npm run setup` creates a database when it is missing:
+Write it in a file that is not in git, for example `.env.test` in the folder of the project:
 
-```bash
-export TENSHI_DB_HOST=127.0.0.1 TENSHI_DB_PORT=3306 TENSHI_DB_USER=root
-export TENSHI_DB_PASSWORD='<choose-a-throwaway-password>'
-# these optional modules are off by default; the e2e suite calls every route, so install them too
-# (the embeddings use the fake provider: no model is downloaded)
-export TENSHI__MODULES__vector=true TENSHI__MODULES__semantic=true TENSHI__MODULES__oauth=true
-export TENSHI__MODULES__credits=true TENSHI__MODULES__embeddings=true TENSHI__MODULES__mcp=true
-export TENSHI__EMBEDDINGS__PROVIDER=fake
-TENSHI_DB_NAME=tenshi_test      npm run setup -- --yes
-TENSHI_DB_NAME=tenshi_test_e2e  npm run setup -- --yes
+```text
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=<choose-a-throwaway-password>
+DB_NAME=tenshi_test
+DB_NAME_E2E=tenshi_test_e2e
 ```
 
-Write the same values in your env file (`DB_NAME=tenshi_test`, `DB_NAME_E2E=tenshi_test_e2e`) and run `npm run test:integration` and `npm run test:e2e`. Use a throwaway password for a throwaway container. If port 3306 is taken, map another one (`-p 3310:3306`) and change `DB_PORT`.
+Then let Tenshi create the two databases, run the migrations and create the first administrator, the same way CI does:
+
+```bash
+npm run test:setup          # once, and again when there are new migrations
+npm run test:integration
+npm run test:e2e
+```
+
+`test:setup` is `npm run setup` with the configuration of the tests: it turns on the optional modules the suites call, and it uses neither your `.env` nor your `tenshi-config.json`. It never deletes anything. Use a throwaway password for a throwaway container. If port 3306 is taken, map another one (`-p 3310:3306`) and change `DB_PORT`.
 
 Vector search needs MariaDB 11.7 or newer. Older versions run most suites but not the vector ones.
 
@@ -129,9 +156,10 @@ Vector search needs MariaDB 11.7 or newer. Older versions run most suites but no
 
 The whole suite runs on MariaDB. For PostgreSQL and SQL Server there is a short set, with what an engine can answer in another way: the migrations, the transactions, the locks, the queue, the money and the walls between companies.
 
-Add `DB_TYPE=postgres` or `DB_TYPE=mssql` and its `DB_PORT` to your env file (its databases, never the ones of MariaDB), create them with `npm run setup` as above, with `TENSHI_DB_TYPE` too, and run:
+Add `DB_TYPE=postgres` or `DB_TYPE=mssql` and its `DB_PORT` to your env file (its databases, never the ones of MariaDB), and run:
 
 ```bash
+npm run test:setup                    # creates them, as above
 npm run test:engines                  # the two levels
 npm run test:engines -- integration   # only one
 npm run test:engines -- --list        # the names of the suites
@@ -184,7 +212,9 @@ Some tests do not test a feature: they test a **rule of the repository**, so a n
 | Test | File | What it guards |
 |------|------|----------------|
 | Conventions | `test/unit/Conventions.test.ts` | every folder of `tenshi/builtin` is a `defineModule` with permissions and has unit plus integration/e2e tests; module folders follow the standard (`routers`, `controllers`, `services`, ...); permissions and events are named `module.action`; every key of `messages.json` is used and every key the code names exists; every file of `tenshi/` has its header block; rule errors answer through the one helper |
-| OpenAPI contract | `test/e2e/OpenApi.e2e.test.ts` | the document lists exactly the routes the app mounts; **every route builds its `RequestHandlerBuilder` before doing any work** (or is marked `noProbe()`); and the generated files (`openapi.json`, the Postman collection, the TypeScript client) **are the ones the code makes today**. When it fails, run `npm run contract`. |
+| OpenAPI contract | `test/e2e/OpenApi.e2e.test.ts` | the document lists exactly the routes the app mounts; **every route builds its `RequestHandlerBuilder` before doing any work** (or is marked `noProbe()`); and the Postman collection and the TypeScript client match it |
+| The files of your project | `test/unit/ProjectFiles.test.ts` | your `tenshi-config.json` has no problem that stops the start; `openapi.json`, the Postman collection, the TypeScript client and `.tenshi/map.md` **are the ones the code makes today**. When it fails, run `npm run contract` or `npm run tenshi map` |
+| Configuration of the tests | `test/unit/TestConfiguration.test.ts` | no test reads the `tenshi-config.json` of the project or the variables of your terminal: [the configuration of the tests](#the-configuration-of-the-tests) |
 | Contract generators | `test/unit/ContractGenerators.test.ts` | the Postman generator (one folder per module, one request per operation, tokens, scenarios, variables) and the TypeScript client generator (types, one method per operation, the client compiles and sends what the operation asks for). `test/e2e/OpenApi.e2e.test.ts` also checks that the document is valid OpenAPI 3.1 and that every operation has its own id |
 | SQL injection guard | `test/unit/SqlInjectionGuard.test.ts` | reads the source of `src` and `tenshi`: SQL text may contain only constants, quoted identifiers or reviewed expressions. A new `${value}` or `"..." + value` inside a query fails the test: pass the value as a parameter (`?`). It also checks that the scanner itself still sees the code. |
 

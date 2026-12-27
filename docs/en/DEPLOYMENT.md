@@ -523,7 +523,8 @@ See [Cache](modules/cache.md) for Redis and [Queue and jobs](modules/queue-and-j
 | Job | What it does |
 |---|---|
 | `test` (Node 22, 24 and 26) | A MariaDB 11.8 service whose root has no password, and a database user with a **generated** password (`ci-db-user.js`); `npm ci`, `typecheck`, `lint`, `npm audit`, `npm run contract -- --check` (the OpenAPI, the Postman collection and the client are up to date), `build`, then unit, integration and e2e (the whole suite, the journeys included) against the database. |
-| `engines` (PostgreSQL and SQL Server) | A server of each engine with **generated** passwords (`ci-engine.js`); `npm run setup` on a new database, `npm run doctor`, and the short set of tests of `npm run test:engines`. |
+| `configurations` | It replaces `tenshi-config.json` with four very different ones (`ci-configs.js`: in Spanish and without companies, the smallest one, everything on, every key in `.env`) and runs the unit tests with each. With the first, also integration and e2e: [the tests do not depend on your configuration](TESTING.md#the-configuration-of-the-tests). |
+| `engines` (PostgreSQL and SQL Server) | A server of each engine with **generated** passwords (`ci-engine.js`); `npm run test:setup` on two new databases, `npm run doctor`, and the short set of tests of `npm run test:engines`. |
 | `dco` (pull requests) | Every commit has a `Signed-off-by` line (`.github/scripts/check-dco.js`, only `git`). See [CONTRIBUTING](../../CONTRIBUTING.md#sign-your-commits-dco). |
 | `docker` | `docker build`; production settings with **generated** secrets (`ci-env.js`, the startup guard still refuses development values); `config check` with the production rules inside the image; `npm run setup:prod` inside the image; the container starts; `/health` and `/ready` must answer 200; then **newman** runs the requests of the Postman collection that carry assertions (the health checks, the login of the super admin and an authenticated call). |
 

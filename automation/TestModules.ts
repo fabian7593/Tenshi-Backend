@@ -10,9 +10,9 @@ import { moduleFolders, testsOfModule } from './ModuleTests';
     TENSHI_ENV or tenshi-config.json), and nothing else. A project that turned most modules off runs a fraction of the suite.
     npm test still runs everything.
 
-    The active configuration only decides WHICH tests run. The tests themselves run as they always do, with the test
-    configuration of the repository (tenshi-config.json and the overrides of the test setup): several of them exercise more
-    than one module (ModulesReview, AuthAndCrud...), so they could not run against a configuration that turned those off.
+    The active configuration only decides WHICH tests run. The tests themselves run as they always do, on the sample
+    configuration of Tenshi (test/support/testConfig.ts): several of them exercise more than one module (ModulesReview,
+    AuthAndCrud...), so they could not run against a configuration that turned those off.
 
         npm run test:modules                 run them
         npm run test:modules -- --list       only print which tests it would run
@@ -68,11 +68,8 @@ function main(): number {
     if (args.includes('--list') || process.env.npm_config_list === 'true') return 0;
     console.log('');
     const jestArgs = [require.resolve('jest/bin/jest'), '--runInBand', '--runTestsByPath', ...plan.files, ...args.filter(arg => arg !== '--list')];
-    // The tests do not read the active configuration (see the top of this file)
-    const env = { ...process.env };
-    delete env.TENSHI_CONFIG;
-    delete env.TENSHI_ENV;
-    return spawnSync(process.execPath, jestArgs, { cwd: root, stdio: 'inherit', env }).status ?? 1;
+    // The tests do not read the active configuration (see the top of this file): their setup forgets its variables
+    return spawnSync(process.execPath, jestArgs, { cwd: root, stdio: 'inherit' }).status ?? 1;
 }
 
 if (require.main === module) {

@@ -10,6 +10,7 @@ import { runConfigCommand } from '@TenshiJS/config/ConfigCommand';
 import { findProductionConfigProblems } from '@TenshiJS/config/StartupGuard';
 import { buildConfig, defaultAnswers, environmentConfig } from '../../automation/Init';
 import { loadModuleCatalog } from '../../automation/ModuleCatalog';
+import { readSampleConfig } from '../support/testConfig';
 
 /*
     The configuration of an environment (TENSHI_ENV -> tenshi-config.<environment>.json), the defaults every core section
@@ -17,8 +18,7 @@ import { loadModuleCatalog } from '../../automation/ModuleCatalog';
     a failure, and that it never prints a value. The secrets used here are made up for the test.
 */
 
-const ROOT = path.resolve(__dirname, '../..');
-const TEMPLATE = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
+const TEMPLATE = readSampleConfig();
 const SECRET = 'Made-up-secret-value-for-the-tests-0123456789';
 
 let dir: string;

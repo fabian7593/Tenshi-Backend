@@ -3,12 +3,13 @@
     watches the file and calls these helpers; they never read files or log anything themselves.
 
      1. parseCandidate(): the new text must be a JSON object that still has every section of the
-        file in use and the keys the server cannot live without. A file half-way saved, or with a
-        typo, is refused and the configuration in use stays.
-     2. changedKeys(): which keys changed, as dotted names ("MODULES.ai"), never their values (the
+        file in use. A file half-way saved, or with a typo, is refused and the configuration in use stays.
+     2. missingRequiredKey(): the keys the server cannot live without, looked for once the environment
+        variables are applied: a project keeps its secrets there and leaves them empty in the file.
+     3. changedKeys(): which keys changed, as dotted names ("MODULES.ai"), never their values (the
         log prints them, and a value can be a secret).
-     3. restartKeysOf(): which of those keys only take effect after a restart (see RESTART_KEYS).
-     4. applyInPlace(): the new values are written INSIDE the objects already in use, so a module
+     4. restartKeysOf(): which of those keys only take effect after a restart (see RESTART_KEYS).
+     5. applyInPlace(): the new values are written INSIDE the objects already in use, so a module
         that kept `config` or `config.AI` reads the new values the next time it looks.
 */
 
@@ -51,7 +52,7 @@ export const LIVE_KEYS: ReadonlyArray<string> = Object.freeze([
     "DB.TRANSACTION_RETRY_DELAY_MS",
 ]);
 
-/** Without these the server cannot work: a file without them is never taken. */
+/** Without these the server cannot work: a configuration without them is never taken. */
 const REQUIRED_PATHS: ReadonlyArray<string> = ["SERVER.PORT", "DB.HOST", "DB.NAME", "JWT.MAIN_TOKEN.SECRET_KEY"];
 
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -96,14 +97,18 @@ export function parseCandidate(text: string, previous: Json): CandidateResult {
     if (missingSection) {
         return { config: null, problem: `the section ${missingSection} is missing` };
     }
-    const missingKey = REQUIRED_PATHS.find(path => {
-        const value = valueAt(parsed as Json, path);
-        return value === undefined || value === null || value === "";
-    });
-    if (missingKey) {
-        return { config: null, problem: `${missingKey} is missing` };
-    }
     return { config: parsed, problem: null };
+}
+
+/**
+ * The first key the server cannot live without that [config] does not have, or null. [config] is the new file WITH the
+ * environment variables applied: an empty secret in the file is fine when its variable has it. Only the name is ever returned.
+ */
+export function missingRequiredKey(config: Json): string | null {
+    return REQUIRED_PATHS.find(path => {
+        const value = valueAt(config, path);
+        return value === undefined || value === null || value === "";
+    }) ?? null;
 }
 
 /** The dotted keys that are different (added, removed or changed). Never their values. */

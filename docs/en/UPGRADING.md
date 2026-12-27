@@ -6,7 +6,7 @@
 
 | You have | Read |
 |---|---|
-| 2.1 to 2.4.0 | [How to bring the new version](#17-a-project-made-from-tenshi-get-the-next-versions), and then what changes: [from 2.1 to 2.2](#18-from-21-to-22), [from 2.2 to 2.3](#19-from-22-to-23), [from 2.3 to 2.4](#20-from-23-to-24), [from 2.4.0 to 2.4.1](#21-from-240-to-241) |
+| 2.1 to 2.4.1 | [How to bring the new version](#17-a-project-made-from-tenshi-get-the-next-versions), and then what changes: [from 2.1 to 2.2](#18-from-21-to-22), [from 2.2 to 2.3](#19-from-22-to-23), [from 2.3 to 2.4](#20-from-23-to-24), [from 2.4.0 to 2.4.1](#21-from-240-to-241), [from 2.4.1 to 2.4.2](#22-from-241-to-242) |
 | 2.0 | [From 2.0 to 2.1](#16-from-20-to-21) first, and then the row above |
 | 1.x, or an early 2.0 development build | From [section 0](#0-recommended-order) to the end |
 
@@ -35,6 +35,7 @@ Each line says: what it was, what replaces it, and what you do. The [CHANGELOG](
 - [19. From 2.2 to 2.3](#19-from-22-to-23)
 - [20. From 2.3 to 2.4](#20-from-23-to-24)
 - [21. From 2.4.0 to 2.4.1](#21-from-240-to-241)
+- [22. From 2.4.1 to 2.4.2](#22-from-241-to-242)
 
 ## 0. Recommended order
 1. Update the code and run `npm install` (pm2 is no longer a dependency: see section 11).
@@ -274,8 +275,8 @@ Commit your work first, and do it on a branch:
 ```bash
 git fetch tenshi --tags
 git tag --sort=-v:refname        # the newest version is the first one
-git switch -c tenshi-2.4.1
-git merge v2.4.1
+git switch -c tenshi-2.4.2
+git merge v2.4.2
 npm ci
 npm run tenshi migrate status    # what the new version adds to the database
 npm run tenshi migrate run
@@ -365,3 +366,19 @@ If Stripe or PayPal renews that plan by itself, it charges the account of who pa
 
 ---
 **Previous:** [Learning path](LEARNING-PATH.md) · **Next:** [Working with Claude](WORKING-WITH-CLAUDE.md) · **Index:** [Documentation index](README.md)
+
+## 22. From 2.4.1 to 2.4.2
+
+2.4.2 makes the tests of Tenshi independent of your configuration. It has no new migration and no new key.
+
+**You changed a test of Tenshi so that it passed with your configuration?** Take the version of Tenshi when you merge: it no longer reads your `tenshi-config.json`. If you kept test keys in a file of your own because yours are in `.env`, you no longer need it.
+
+**A test of a module of yours needs your language, your plans or your roles?** From now on the tests run on the sample configuration, so say that this one uses yours. Write this line before the others ([how it works](TESTING.md#the-configuration-of-the-tests)):
+
+```ts
+import '../support/projectConfig';
+```
+
+**You run the tests that need a database?** `npm run test:setup` creates and updates their two databases. The names and the passwords stay where they were (`.env.test`, or the file of `TENSHI_ENV_FILE`).
+
+**Your secrets are in `.env`?** The server now applies a change of `tenshi-config.json` without a restart. There is nothing to do.

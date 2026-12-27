@@ -6,7 +6,7 @@ import { ProjectText, readProjectText } from "tenshi/i18n/ProjectTexts";
 import { allowedIntervalMinutes } from "tenshi/jobs/JobInterval";
 import fs from 'fs';
 import path from 'path';
-import { applyInPlace, changedKeys, parseCandidate, restartKeysOf } from 'tenshi/config/ConfigReload';
+import { applyInPlace, changedKeys, missingRequiredKey, parseCandidate, restartKeysOf } from 'tenshi/config/ConfigReload';
 import { loadEnvironment } from 'tenshi/config/EnvFile';
 
 type DBType = "mysql" | "mariadb" | "postgres" | "mssql" ;
@@ -3503,6 +3503,10 @@ class ConfigManager {
         try {
             const working = jsonCopy(candidate.config);
             overrides = applyEnvOverrides(working);
+            const missing = missingRequiredKey(working);
+            if (missing !== null) {
+                return refused(`${missing} is missing (in the file and in the environment)`);
+            }
             next = normalizeConfig(working);
         } catch (error: any) {
             return refused(String(error?.message ?? error));

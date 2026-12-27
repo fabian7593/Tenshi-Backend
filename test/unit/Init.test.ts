@@ -10,6 +10,7 @@ import { ModuleInfo, loadModuleCatalog } from '../../automation/ModuleCatalog';
 import { createPrompter } from '../../automation/Prompter';
 import { parseEnvText } from '../../tenshi/config/EnvFile';
 import { checkConfig } from '../../tenshi/config/ConfigCheck';
+import { SAMPLE_CONFIG_FILE } from '../support/testConfig';
 
 /*
     The installer (automation/Init.ts): the options and the answers file, the secrets that no option takes, the files it
@@ -218,7 +219,7 @@ describe('validateAnswers and the modules', () => {
     });
 
     it.each(['personal', 'team', 'team-solo', 'agency'])('the shape "%s", written on the configuration of the repository, has nothing that stops the server', async (shape) => {
-        fs.copyFileSync(path.resolve(__dirname, '../../tenshi-config.json'), path.join(root, 'tenshi-config.json'));
+        fs.copyFileSync(SAMPLE_CONFIG_FILE, path.join(root, 'tenshi-config.json'));
         const given = { TENSHI_DB_PASSWORD: SECRET, TENSHI_SUPER_ADMIN_PASSWORD: 'Made#up#Key4812' } as any;
         expect(await runInit(['--yes', '--force', '--no-setup', `--shape=${shape}`, '--modules=billing,payments', '--payments=stripe'], io({ env: given, catalog: loadModuleCatalog }))).toBe(0);
         const written = config();
@@ -327,7 +328,8 @@ describe('the files', () => {
         expect(small).toMatchObject({ COMPANY: { NAME: 'my-project' }, DB: { NAME: 'tenshi' }, JWT: expect.any(Object), TWO_FACTOR: expect.any(Object) });
         expect(buildConfig(TEMPLATE, { ...answers, payments: ['manual', 'stripe'] }, CATALOG).PAYMENTS.DEFAULT_PROVIDER).toBe('manual');
         expect(buildConfig(TEMPLATE, { ...answers, payments: [], modules: ['payments'] }, CATALOG).PAYMENTS.DEFAULT_PROVIDER).toBe('fake');
-        expect(buildConfig(TEMPLATE, { ...answers, ai: { ...answers.ai, credits: false } }, CATALOG).AI.CREDITS).toBeUndefined();
+        // Without the credits nobody answers when to pause them: what the section says stays
+        expect(buildConfig(TEMPLATE, { ...answers, ai: { ...answers.ai, credits: false } }, CATALOG).AI.CREDITS.PAUSE_AT_PERCENT).not.toBe(75);
         expect(buildConfig({}, answers, CATALOG).DB).toMatchObject({ HOST: 'db.example.com' });
         expect(buildConfig({ DB: 'x' }, answers, CATALOG).DB).toMatchObject({ HOST: 'db.example.com' });
     });

@@ -6,10 +6,10 @@ import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import { describeWithDb } from '../support/testEnv';
 
 /*
-    The map of the project (npm run tenshi map): it is up to date with the code, it holds what an LLM needs and nothing of
-    the machine, and the command writes it, compares it and tells when it is old. If the first test fails, run
-    npm run tenshi map (as npm run contract after a route changes). It is an e2e test like the one of the contract: building
-    the document of the routes opens the application, and the database connection is part of that.
+    The map of the project (npm run tenshi map): it holds what an LLM needs and nothing of the machine, and the command
+    writes it, compares it and tells when it is old. That the one of the project is up to date is in
+    test/unit/ProjectFiles.test.ts. It is an e2e test like the one of the contract: building the document of the routes
+    opens the application, and the database connection is part of that.
 */
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -19,15 +19,6 @@ beforeAll(async () => { if (process.env.TENSHI_TEST_DB_AVAILABLE === '1') await 
 afterAll(async () => { if (process.env.TENSHI_TEST_DB_AVAILABLE === '1') await Database.closeConnection(); });
 
 describeWithDb('the map of the project', () => {
-    it('is up to date: .tenshi/map.md and .tenshi/map.json are what the code gives now (npm run tenshi map)', async () => {
-        const stale: string[] = [];
-        for (const { file, content } of await mapFiles(ROOT)) {
-            const current = fs.existsSync(path.join(ROOT, file)) ? fs.readFileSync(path.join(ROOT, file), 'utf8') : null;
-            if (current !== content) stale.push(file);
-        }
-        expect(stale).toEqual([]);
-    });
-
     it('describes every module with its files, routes and who may call them, events, tables and tests', async () => {
         const map = await buildProjectMap(ROOT);
         const byName = Object.fromEntries(map.modules.map(module => [module.name, module]));

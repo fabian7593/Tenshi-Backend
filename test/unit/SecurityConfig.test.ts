@@ -1,11 +1,9 @@
-import fs from 'fs';
-import path from 'path';
 import { randomBytes } from 'crypto';
 import { applyEnvOverrides, normalizeConfig, SECURITY_ROUTES_WITHOUT_JWT, SECURITY_ROUTES_WITHOUT_API_KEY, BILLING_ROUTES_WITHOUT_JWT, BILLING_ROUTES_WITHOUT_API_KEY, LEAD_ROUTES_WITHOUT_JWT, FILE_ROUTES_WITHOUT_JWT, FILE_ROUTES_WITHOUT_API_KEY, OPENAPI_ROUTES_WITHOUT_JWT, OPENAPI_ROUTES_WITHOUT_API_KEY, MCP_ROUTES_WITHOUT_JWT, MCP_ROUTES_WITHOUT_API_KEY, CUSTOMER_CHAT_ROUTES_WITHOUT_JWT, CUSTOMER_CHAT_ROUTES_WITHOUT_API_KEY } from '@TenshiJS/config/ConfigManager';
 import { findProductionConfigProblems } from '@TenshiJS/config/StartupGuard';
+import { readSampleConfig } from '../support/testConfig';
 
-const ROOT = path.resolve(__dirname, '../..');
-const devConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
+const devConfig = readSampleConfig();
 const strong = () => randomBytes(32).toString('hex');
 
 function productionConfig(): any {

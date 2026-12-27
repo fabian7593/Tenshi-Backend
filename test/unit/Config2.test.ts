@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'crypto';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
@@ -10,9 +9,10 @@ import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import { CORE_MIGRATIONS_DIR, APP_MIGRATIONS_DIR, VECTOR_SAMPLE_MIGRATIONS_DIR } from '@TenshiJS/persistance/MigrationRunner';
 // The modules of the application (their migration folders)
 import '@index/appModules';
+import { readSampleConfig } from '../support/testConfig';
 
 const ROOT = path.resolve(__dirname, '../..');
-const devConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
+const devConfig = readSampleConfig();
 const strong = () => randomBytes(32).toString('hex');
 
 function productionConfig(): any {

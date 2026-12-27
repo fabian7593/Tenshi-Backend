@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { useSampleConfig } from './testConfig';
 
 /**
  * Database settings for the integration and e2e tests, never written in the repository.
@@ -126,11 +127,13 @@ export function testDatabaseSettings(level: 'integration' | 'e2e'): TestDatabase
 }
 
 /**
- * Prepares the environment of a test level. For integration and e2e it returns whether a
+ * Prepares the environment of a test level, on the configuration of the tests (test/support/testConfig.ts). For integration and e2e it returns whether a
  * database is configured; the database suites are skipped when it is not (and fail when
  * TENSHI_REQUIRE_DB_TESTS=1, as in CI).
  */
-export function prepareTestEnv(level: TestLevel): boolean {
+export function prepareTestEnv(level: TestLevel, { sandbox = false } = {}): boolean {
+    // Before anything else: from here on, only the sample configuration and what the setup and the tests set
+    useSampleConfig(sandbox);
     applyCommonOverrides();
 
     if (level === 'unit') {

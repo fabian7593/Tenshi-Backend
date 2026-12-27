@@ -5,6 +5,7 @@ import { COMMANDS, CliIO, HELP, run } from '../../automation/Tenshi';
 import { ModuleInfo, dependentsOf, isEnabled, loadModuleCatalog, switchModule, turnOnNeeded, withDependencies } from '../../automation/ModuleCatalog';
 import { ENV_FILE_NAME, formatEnvLine, loadEnvFile, parseEnvText } from '../../tenshi/config/EnvFile';
 import ConfigManager, { applyEnvOverrides } from '../../tenshi/config/ConfigManager';
+import { readSampleConfig } from '../support/testConfig';
 
 /*
     The entry point of the framework (automation/Tenshi.ts): the help, what it delegates to the scripts of package.json,
@@ -251,7 +252,7 @@ describe('the .env file', () => {
     it('ConfigManager applies the .env next to the config file, but never while the tests run', () => {
         const dir = path.join(root, 'project');
         fs.mkdirSync(dir);
-        const template = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../tenshi-config.json'), 'utf8'));
+        const template = readSampleConfig();
         fs.writeFileSync(path.join(dir, 'tenshi-config.json'), JSON.stringify(template));
         fs.writeFileSync(path.join(dir, ENV_FILE_NAME), 'TENSHI_PORT=4567\n');
         const saved = { node: process.env.NODE_ENV, port: process.env.TENSHI_PORT };

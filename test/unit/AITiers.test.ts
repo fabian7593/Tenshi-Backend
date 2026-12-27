@@ -6,6 +6,7 @@ import { buildMarginReport } from '@TenshiJS/ai/margin/MarginService';
 import { DatabaseCreditMeter } from '@TenshiJS/credits/DatabaseCreditMeter';
 import { readChatInput, readPick } from '@TenshiJS/builtin/ai/dtos/AIRequestDTO';
 import { relativeCost } from '@TenshiJS/credits/CreditMath';
+import { readSampleConfig } from '../support/testConfig';
 
 /*
     3.1.4, the levels of AI without a database: AI.TIERS, the models only the advanced level reaches,
@@ -40,7 +41,7 @@ describe('AI.TIERS', () => {
         expect(normalizeAIConfig({}).TIERS).toEqual({ standard: ['default'], advanced: [] });
         expect(normalizeAIConfig({ TIERS: { standard: ['fast', ' fast ', ''], advanced: 'smart' } }).TIERS).toEqual({ standard: ['fast'], advanced: [] });
         // What the project ships: the default profile is the standard AI, "smart" the advanced one
-        expect(JSON.parse(require('fs').readFileSync('tenshi-config.json', 'utf8')).AI.TIERS).toEqual({ standard: ['default'], advanced: ['smart'] });
+        expect(readSampleConfig().AI.TIERS).toEqual({ standard: ['default'], advanced: ['smart'] });
     });
 
     it('a profile of a level must exist and answer chats', () => {

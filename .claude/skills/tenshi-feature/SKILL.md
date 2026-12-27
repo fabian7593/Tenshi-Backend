@@ -108,7 +108,8 @@ the generator and write only the business rule.
      The guide: `docs/en/modules/schedules.md`.
 6. **Write its tests.** Replace the `it.todo` of `test/unit/<Table>.test.ts` with real tests of the rule (unit, with fake
    repositories) and add integration or e2e cases where the rule touches the database or the route. Test the branches:
-   the allowed case, each refusal, and the empty case.
+   the allowed case, each refusal, and the empty case. The tests run with the sample configuration of Tenshi: a file of tests
+   whose rule needs the language, the plans or the roles of the project imports `../support/projectConfig` before anything else.
 7. **Contract:** `npm run contract` after any change of a route (it regenerates `openapi.json`, the Postman collection
    and the TypeScript client). `npm run contract -- --check` only compares.
 8. **Run the tests of the feature** (`npx jest test/unit/<Table>.test.ts test/e2e/<Table>.e2e.test.ts --runInBand`; the

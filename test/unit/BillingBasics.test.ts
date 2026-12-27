@@ -25,6 +25,7 @@ import { translationsChange } from '@TenshiJS/i18n/Translations';
 import { PLAN_TEXTS } from '@TenshiJS/builtin/billing/validations/PlanValidations';
 import { fakeRequest, fakeResponse } from '../support/http';
 import { MemoryCounters } from '../support/MemoryCounters';
+import { readSampleConfig } from '../support/testConfig';
 
 
 describe('the calendar (UTC)', () => {
@@ -318,7 +319,7 @@ describe('pending events (published after the commit)', () => {
 
 describe('production rules of payments, plans and webhooks', () => {
     const production = (): any => {
-        const value: any = normalizeConfig(JSON.parse(JSON.stringify(require('../../tenshi-config.json'))));
+        const value: any = normalizeConfig(readSampleConfig());
         value.PAYMENTS.PROVIDERS.FAKE.ENABLED = false;
         value.PAYMENTS.PROVIDERS.FAKE.WEBHOOK_SECRET = '';
         value.PAYMENTS.RETURN_URL = 'https://app.example.com/r';

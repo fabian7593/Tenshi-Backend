@@ -35,11 +35,16 @@ Run the checks in this order, stop at the first one that fails, fix its cause an
    - with the database: `npm run test:integration` and `npm run test:e2e` (one process at a time: `--runInBand`);
    - everything with coverage: `npm run test:coverage`.
    Without a test database configured the database suites are skipped (set `TENSHI_REQUIRE_DB_TESTS=1` to make that a failure).
+   `npm run test:setup` creates and updates the test databases (once, and again after an upgrade with migrations).
+   The tests use the sample configuration of Tenshi, never `tenshi-config.json`: only `test/unit/ProjectFiles.test.ts`, and the
+   tests of the modules of the project that import `test/support/projectConfig.ts`, read the project's.
 5. **If a test fails:**
    - read the first failure, not the last: later ones are often a consequence;
    - run only that file (`npx jest test/unit/<name>.test.ts --runInBand`);
+   - never change `tenshi-config.json` to make a test pass: a test of Tenshi does not depend on it. A test of `src/modules`
+     that needs the language, the plans or the roles of the project imports `test/support/projectConfig.ts` first;
    - a `401` or `403` in an e2e test is usually a permission that was not seeded: it is created the first time the module
-     starts, or with `npm run setup`;
+     starts, or with `npm run test:setup`;
    - a `Duplicate entry` or a leftover row means an earlier run did not clean up: remove only that row, never the table;
    - a timeout on the database suites: the server is down or `TENSHI_ENV_FILE` is wrong; do not loop retrying.
 6. **Report** to the user what ran, what failed and what you changed, in plain words.

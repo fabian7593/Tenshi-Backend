@@ -10,7 +10,7 @@ import { parseEnvFile, prepareTestEnv } from './testEnv';
     already set in the environment wins over the file. Nothing is ever printed.
 */
 
-prepareTestEnv('unit');
+prepareTestEnv('unit', { sandbox: true });
 
 const file = process.env.TENSHI_SANDBOX_ENV_FILE;
 if (typeof file === 'string' && file.trim() !== '' && fs.existsSync(file)) {

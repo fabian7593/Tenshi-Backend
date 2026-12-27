@@ -8,6 +8,7 @@ Tenshi tiene tres niveles de pruebas, un comando para cada uno, y unas cuantas "
 
 - [Ejecuta las pruebas ahora](#ejecuta-las-pruebas-ahora)
 - [Los tres niveles](#los-tres-niveles)
+- [La configuración de las pruebas](#la-configuración-de-las-pruebas)
 - [Solo las pruebas de los módulos que usas: `npm run test:modules`](#solo-las-pruebas-de-los-módulos-que-usas-npm-run-testmodules)
 - [Dónde encuentran sus credenciales las pruebas de base de datos](#dónde-encuentran-sus-credenciales-las-pruebas-de-base-de-datos)
 - [Inicia un MariaDB local para las pruebas](#inicia-un-mariadb-local-para-las-pruebas)
@@ -52,6 +53,27 @@ Lo que hace por ti cada archivo de preparación:
 - **unit:** la base de datos apunta a un puerto inalcanzable (una prueba que la toque falla de inmediato), y la revocación de tokens es `memory`.
 - **integration y e2e:** el esquema se construye con las **migraciones**, nunca con `synchronize`, igual que en un despliegue. El nivel e2e apaga el límite de peticiones global (el limitador tiene sus propias pruebas).
 
+## La configuración de las pruebas
+
+**Puedes cambiar `tenshi-config.json` como quieras y las pruebas dicen lo mismo**: otro idioma, menos módulos, sin empresas, todas las llaves vacías porque están en `.env`. Las pruebas de Tenshi no leen ese archivo. Corren sobre la configuración de ejemplo que viene con Tenshi, `automation/sample/tenshi-config.json`, cuyas llaves son desechables. No la edites: no es la de tu proyecto.
+
+Tampoco les llega nada de tu terminal. El arranque de las pruebas quita todas las variables `TENSHI_*`, menos las que se escriben para las pruebas: `TENSHI_ENV_FILE`, `TENSHI_TEST_*`, `TENSHI_REQUIRE_DB_TESTS`, `TENSHI_SANDBOX*` y las de las [pruebas opcionales](#pruebas-opcionales-opt-in). El `.env` del proyecto no se lee.
+
+| Quieres... | Haz esto |
+|---|---|
+| Probar otro valor en una prueba | Ponlo en la prueba (`config.PLANS.GRACE_DAYS = 5`) y devuelve el anterior en `afterEach`. |
+| Probar un módulo tuyo (`src/modules`) que necesita tu idioma, tus planes o tus roles | Importa `test/support/projectConfig.ts` **primero**. Ese archivo de pruebas corre con tu `tenshi-config.json` y llaves desechables. |
+| Saber que tu propia configuración está bien | `test/unit/ProjectFiles.test.ts` lo hace en cada corrida: tu `tenshi-config.json` pasa `npm run tenshi config check`, y tu contrato y tu mapa están al día. |
+
+```ts
+// test/e2e/Product.e2e.test.ts: un módulo de tu proyecto, con la configuración de tu proyecto
+import '../support/projectConfig';       // antes que nada
+import request from 'supertest';
+import { createApp } from '@TenshiJS/app/App';
+```
+
+`test/unit/TestConfiguration.test.ts` cuida la regla: falla cuando una prueba lee el `tenshi-config.json` del proyecto. En CI, el trabajo `configurations` reemplaza ese archivo por cuatro muy distintos y corre las pruebas otra vez.
+
 ## Solo las pruebas de los módulos que usas: `npm run test:modules`
 
 `npm test` corre todo. Un proyecto que apagó casi todos los módulos no necesita las pruebas de los demás cada vez, así que:
@@ -63,9 +85,9 @@ npm run test:modules -- --list      # solo imprime qué pruebas correría
 
 Lee la **configuración activa** (`TENSHI_CONFIG`, `TENSHI_ENV` o `tenshi-config.json`) y corre la prueba unitaria y la prueba con base de datos del **núcleo** (config, health, auth, users, roles, logs, audit, privacy) y de **cada módulo que está prendido**. Un módulo apagado se salta, y también lo que trajo consigo. La lista sale de la misma tabla que revisa la prueba de convenciones (`automation/ModuleTests.ts`: un módulo, su prueba unitaria, su prueba de integración o e2e), así que un módulo nuevo se agrega en un solo lugar. Cada opción después de `--` va a Jest.
 
-Una cosa que debes saber: la configuración activa solo decide **cuáles** pruebas corren. Las pruebas en sí corren contra la configuración de pruebas del repositorio (`tenshi-config.json` más los ajustes del arranque de las pruebas), porque varias ejercitan más de un módulo (`ModulesReview`, `AuthAndCrud`...) y no podrían correr contra una configuración que los apagó. Los módulos de tu propia aplicación (`src/`) no están en la lista: corren con `npm test`.
+Una cosa que debes saber: la configuración activa solo decide **cuáles** pruebas corren. Las pruebas en sí corren sobre [su propia configuración](#la-configuración-de-las-pruebas), porque varias ejercitan más de un módulo (`ModulesReview`, `AuthAndCrud`...) y no podrían correr contra una configuración que los apagó. Los módulos de tu propia aplicación (`src/`) no están en la lista: corren con `npm test`.
 
-Dos pruebas lo mantienen honesto. `test/e2e/MinimalConfig.e2e.test.ts` escribe la configuración pequeña del atajo Básico, arranca la aplicación con ella y comprueba que el núcleo responde, que los módulos que no se eligieron responden 404 y que el documento OpenAPI está protegido. `test/e2e/ProjectMap.e2e.test.ts` falla cuando `.tenshi/map.md` está viejo (ejecuta `npm run tenshi map`), como la prueba del contrato lo hace con `openapi.json`.
+Dos pruebas lo mantienen honesto. `test/e2e/MinimalConfig.e2e.test.ts` escribe la configuración pequeña del atajo Básico, arranca la aplicación con ella y comprueba que el núcleo responde, que los módulos que no se eligieron responden 404 y que el documento OpenAPI está protegido. `test/unit/ProjectFiles.test.ts` falla cuando `.tenshi/map.md` está viejo (ejecuta `npm run tenshi map`), como la prueba del contrato lo hace con `openapi.json`.
 
 ## Dónde encuentran sus credenciales las pruebas de base de datos
 
@@ -109,21 +131,26 @@ docker run -d --name tenshi-test-db -p 3306:3306 \
   mariadb:11.8
 ```
 
-Luego deja que Tenshi cree las bases de datos y ejecute las migraciones una vez, igual que CI. `npm run setup` crea una base de datos cuando falta:
+Escríbelo en un archivo que no esté en git, por ejemplo `.env.test` en la carpeta del proyecto:
 
-```bash
-export TENSHI_DB_HOST=127.0.0.1 TENSHI_DB_PORT=3306 TENSHI_DB_USER=root
-export TENSHI_DB_PASSWORD='<choose-a-throwaway-password>'
-# estos módulos opcionales vienen apagados; la suite e2e llama a todas las rutas, así que instálalos también
-# (los embeddings usan el proveedor fake: no se descarga ningún modelo)
-export TENSHI__MODULES__vector=true TENSHI__MODULES__semantic=true TENSHI__MODULES__oauth=true
-export TENSHI__MODULES__credits=true TENSHI__MODULES__embeddings=true TENSHI__MODULES__mcp=true
-export TENSHI__EMBEDDINGS__PROVIDER=fake
-TENSHI_DB_NAME=tenshi_test      npm run setup -- --yes
-TENSHI_DB_NAME=tenshi_test_e2e  npm run setup -- --yes
+```text
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=<choose-a-throwaway-password>
+DB_NAME=tenshi_test
+DB_NAME_E2E=tenshi_test_e2e
 ```
 
-Escribe los mismos valores en tu archivo de entorno (`DB_NAME=tenshi_test`, `DB_NAME_E2E=tenshi_test_e2e`) y ejecuta `npm run test:integration` y `npm run test:e2e`. Usa una contraseña desechable para un contenedor desechable. Si el puerto 3306 está ocupado, mapea otro (`-p 3310:3306`) y cambia `DB_PORT`.
+Luego deja que Tenshi cree las dos bases de datos, ejecute las migraciones y cree el primer administrador, igual que CI:
+
+```bash
+npm run test:setup          # una vez, y otra cuando haya migraciones nuevas
+npm run test:integration
+npm run test:e2e
+```
+
+`test:setup` es `npm run setup` con la configuración de las pruebas: prende los módulos opcionales que las suites llaman, y no usa ni tu `.env` ni tu `tenshi-config.json`. Nunca borra nada. Usa una contraseña desechable para un contenedor desechable. Si el puerto 3306 está ocupado, mapea otro (`-p 3310:3306`) y cambia `DB_PORT`.
 
 La búsqueda vectorial necesita MariaDB 11.7 o más nuevo. Las versiones anteriores ejecutan casi todas las suites, pero no las de vectores.
 
@@ -131,9 +158,10 @@ La búsqueda vectorial necesita MariaDB 11.7 o más nuevo. Las versiones anterio
 
 La suite completa corre en MariaDB. Para PostgreSQL y SQL Server hay un grupo corto, con lo que un motor puede responder distinto: las migraciones, las transacciones, los candados, la cola, el dinero y las paredes entre empresas.
 
-Agrega `DB_TYPE=postgres` o `DB_TYPE=mssql` y su `DB_PORT` a tu archivo env (con sus bases, nunca las de MariaDB), créalas con `npm run setup` como arriba, también con `TENSHI_DB_TYPE`, y ejecuta:
+Agrega `DB_TYPE=postgres` o `DB_TYPE=mssql` y su `DB_PORT` a tu archivo env (con sus bases, nunca las de MariaDB) y ejecuta:
 
 ```bash
+npm run test:setup                    # las crea, como arriba
 npm run test:engines                  # los dos niveles
 npm run test:engines -- integration   # solo uno
 npm run test:engines -- --list        # los nombres de las suites
@@ -186,7 +214,9 @@ Algunas pruebas no prueban una función: prueban una **regla del repositorio**, 
 | Prueba | Archivo | Qué protege |
 |--------|---------|-------------|
 | Conventions | `test/unit/Conventions.test.ts` | cada carpeta de `tenshi/builtin` es un `defineModule` con permisos y tiene pruebas unitarias más de integración/e2e; las carpetas de módulos siguen el estándar (`routers`, `controllers`, `services`, ...); los permisos y los eventos se llaman `module.action`; cada clave de `messages.json` se usa y cada clave que el código nombra existe; cada archivo de `tenshi/` tiene su bloque de encabezado; los errores de reglas responden por medio del único helper |
-| Contrato de OpenAPI | `test/e2e/OpenApi.e2e.test.ts` | el documento lista exactamente las rutas que monta la aplicación; **cada ruta construye su `RequestHandlerBuilder` antes de hacer cualquier trabajo** (o está marcada con `noProbe()`); y los archivos generados (`openapi.json`, la colección de Postman, el cliente de TypeScript) **son los que el código produce hoy**. Cuando falla, ejecuta `npm run contract`. |
+| Contrato de OpenAPI | `test/e2e/OpenApi.e2e.test.ts` | el documento lista exactamente las rutas que monta la aplicación; **cada ruta construye su `RequestHandlerBuilder` antes de hacer cualquier trabajo** (o está marcada con `noProbe()`); y la colección de Postman y el cliente de TypeScript coinciden con él |
+| Los archivos de tu proyecto | `test/unit/ProjectFiles.test.ts` | tu `tenshi-config.json` no tiene ningún problema que detenga el arranque; `openapi.json`, la colección de Postman, el cliente de TypeScript y `.tenshi/map.md` **son los que el código produce hoy**. Cuando falla, ejecuta `npm run contract` o `npm run tenshi map` |
+| Configuración de las pruebas | `test/unit/TestConfiguration.test.ts` | ninguna prueba lee el `tenshi-config.json` del proyecto ni las variables de tu terminal: [la configuración de las pruebas](#la-configuración-de-las-pruebas) |
 | Generadores del contrato | `test/unit/ContractGenerators.test.ts` | el generador de Postman (una carpeta por módulo, una petición por operación, tokens, escenarios, variables) y el generador del cliente de TypeScript (tipos, un método por operación, el cliente compila y envía lo que la operación pide). `test/e2e/OpenApi.e2e.test.ts` también comprueba que el documento es OpenAPI 3.1 válido y que cada operación tiene su propio id |
 | Guardia contra inyección SQL | `test/unit/SqlInjectionGuard.test.ts` | lee el código fuente de `src` y `tenshi`: el texto SQL solo puede contener constantes, identificadores entre comillas o expresiones revisadas. Un `${value}` o un `"..." + value` nuevo dentro de una consulta hace fallar la prueba: pasa el valor como parámetro (`?`). También comprueba que el propio escáner todavía ve el código. |
 

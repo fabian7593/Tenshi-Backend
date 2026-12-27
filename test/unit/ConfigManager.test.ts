@@ -4,12 +4,13 @@ import ConfigManager, {
     applyEnvOverrides, normalizeConfig, removedConfigKeysIn, resolveAppFile, resolveConfigPath,
     DEV_CONFIG_FILE, PROD_CONFIG_FILE, ENV_OVERRIDES
 } from '@TenshiJS/config/ConfigManager';
+import { readSampleConfig } from '../support/testConfig';
 
 const ROOT = path.resolve(__dirname, '../..');
 const TMP = path.join(ROOT, '.tmp-test', 'config');
 
 function readTrackedConfig(): any {
-    return JSON.parse(fs.readFileSync(path.join(ROOT, DEV_CONFIG_FILE), 'utf8'));
+    return readSampleConfig();
 }
 
 beforeAll(() => {

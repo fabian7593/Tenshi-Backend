@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { readSampleConfig } from '../support/testConfig';
 
 /*
     DocsConsistency: the documentation cannot drift from the code.
@@ -78,7 +79,7 @@ function guides(language: string): string[] {
 }
 
 describe('Documentation: configuration', () => {
-    const config = JSON.parse(read(path.join(ROOT, 'tenshi-config.json'))) as Record<string, unknown>;
+    const config = readSampleConfig() as Record<string, unknown>;
     const doc = read(path.join(DOCS, 'en', 'CONFIGURATION.md'));
 
     it('describes every section and every key of the first level of each section', () => {
