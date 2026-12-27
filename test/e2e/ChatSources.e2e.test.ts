@@ -57,6 +57,8 @@ describeWithDb('e2e: the chat with sources and attachments, and the limits of th
             handler: (req) => (req.system?.includes('comes with numbered sources') ? 'It says so in the first source [1].' : null),
         }));
         app = await createApp();
+        // The search here is the one by words: a project with a module that needs the embeddings has them on
+        config.MODULES.embeddings = false;
         const ds = await Database.getInstance();
         for (const who of ['ana', 'bob']) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {

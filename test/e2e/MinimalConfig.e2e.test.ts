@@ -7,11 +7,11 @@ import { describeWithDb, newRunId } from '../support/testEnv';
 import { ENV_OVERRIDES } from '../../tenshi/config/ConfigManager';
 import { SECRET_CONFIG_PATHS, buildConfig, defaultAnswers, environmentConfig } from '../../automation/Init';
 import { loadModuleCatalog } from '../../automation/ModuleCatalog';
-import { readSampleConfig } from '../support/testConfig';
+import { modulesTheProjectNeeds, projectModules, readSampleConfig } from '../support/testConfig';
 
 /*
     The small configuration the installer writes (preset Basic: the core and four modules, nothing else) starts the
-    app and serves what was chosen. Every section it does not have is filled with the defaults of the framework, and the
+    app and serves what was chosen. The modules of the project (src/modules) are off here, with what the tests turned on for them. Every section it does not have is filled with the defaults of the framework, and the
     modules that are off answer 404. The secrets come from the environment, as they do in a real project. The copy of
     the file lives in .tmp-test: the tenshi-config.json of the project is neither read nor edited.
 
@@ -42,6 +42,11 @@ describeWithDb('e2e: the small configuration of the preset Basic starts the app'
 
         // The secrets of the project are in the environment (the installer puts them in .env)
         const environment: Record<string, string> = { TENSHI_CONFIG: CONFIG_FILE, TENSHI_PORT: '0' };
+        for (const name of modulesTheProjectNeeds()) {
+            previous[`TENSHI__MODULES__${name}`] = process.env[`TENSHI__MODULES__${name}`];
+            delete process.env[`TENSHI__MODULES__${name}`];
+        }
+        for (const name of projectModules().keys()) environment[`TENSHI__MODULES__${name}`] = 'false';
         // (the database keeps the credentials of the test environment)
         for (const dotted of SECRET_CONFIG_PATHS.filter(dotted => !dotted.startsWith('DB.'))) {
             const variable = ENV_OVERRIDES.find(([, target]) => target === dotted)?.[0];

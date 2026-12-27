@@ -52,9 +52,12 @@ export function neededModules(ofTheProject: Map<string, string[]>, modules: Reco
     return [...needed].sort();
 }
 
+/** The modules of the project (src/modules), with what each one needs. */
+export const projectModules = (): Map<string, string[]> => dependenciesIn(path.join(ROOT, 'src/modules'));
+
 /** What the modules of the project need and the sample has off: without it the application does not start. */
 export const modulesTheProjectNeeds = (): string[] =>
-    neededModules(dependenciesIn(path.join(ROOT, 'src/modules')), readSampleConfig().MODULES, () => dependenciesIn(path.join(ROOT, 'tenshi/builtin')));
+    neededModules(projectModules(), readSampleConfig().MODULES, () => dependenciesIn(path.join(ROOT, 'tenshi/builtin')));
 
 /** Points the configuration to the sample one, and forgets the variables of the project. The keys of a payment sandbox stay when [keepPayments]. */
 export function useSampleConfig(keepPayments = false): void {

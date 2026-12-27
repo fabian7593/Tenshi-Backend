@@ -4,7 +4,7 @@ import express from 'express';
 import { DataSource, In, Like } from 'typeorm';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
-import { schemaDiff } from '@TenshiJS/persistance/Setup';
+import { frameworkDiff } from '../support/frameworkSchema';
 import { applicationEntities } from '@TenshiJS/app/Entities';
 import { CreditLedgerEntry, CreditLot, CreditReservation, CreditWallet } from '@TenshiJS/entity/CreditRecords';
 import { CreditActionPrice } from '@TenshiJS/entity/CreditActionPrice';
@@ -87,7 +87,7 @@ describeWithDb('2.1p.2 credits for any action in MariaDB (reserve, charge, give 
     });
 
     it('the table is exactly the entity, and the start adds a declared action once without overwriting its price', async () => {
-        expect((await schemaDiff(ds)).up).toEqual([]);
+        expect(await frameworkDiff(ds)).toEqual([]);
         const action = declare('seed', 5);
         expect(await seedCreditActions(ds)).toBeGreaterThanOrEqual(1);
         const row = await ds.getRepository(CreditActionPrice).findOneByOrFail({ code: action });

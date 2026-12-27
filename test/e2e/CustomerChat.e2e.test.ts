@@ -73,6 +73,8 @@ describeWithDb('e2e REQUIRED: the chat for the customers never crosses companies
             },
         }));
         app = await createApp();
+        // The search here is the one by words: a project with a module that needs the embeddings has them on
+        config.MODULES.embeddings = false;
         const ds = await Database.getInstance();
         const hash = await hashPassword(PASSWORD);
         for (const who of ['ana', 'bob', 'bea']) {

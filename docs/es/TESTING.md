@@ -65,6 +65,7 @@ Tampoco les llega nada de tu terminal. El arranque de las pruebas quita todas la
 |---|---|
 | Probar otro valor en una prueba | Ponlo en la prueba (`config.PLANS.GRACE_DAYS = 5`) y devuelve el anterior en `afterEach`. |
 | Probar un módulo tuyo (`src/modules`) que necesita tu idioma, tus planes o tus roles | Importa `test/support/projectConfig.ts` **primero**. Ese archivo de pruebas corre con tu `tenshi-config.json` y llaves desechables. |
+| Probar tus propios planes (`plans.json`) o cambiar un precio | Devuelve los planes en `afterAll`: todos los archivos de pruebas usan la misma base. Lo hacen `exportPlanFile` antes y `applyPlanFile` después. Esconde los que agregaste (`"is_public": false`) y no archives ninguno: un plan archivado no se vuelve a vender. |
 | Saber que tu propia configuración está bien | `test/unit/ProjectFiles.test.ts` lo hace en cada corrida: tu `tenshi-config.json` pasa `npm run tenshi config check`, y tu contrato y tu mapa están al día. |
 
 ```ts

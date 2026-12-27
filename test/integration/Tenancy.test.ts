@@ -5,7 +5,7 @@ import { DataSource, Like } from 'typeorm';
 import ConfigManager, { AppConfig } from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import { withTransaction } from '@TenshiJS/persistance/Transaction';
-import { schemaDiff } from '@TenshiJS/persistance/Setup';
+import { frameworkDiff } from '../support/frameworkSchema';
 import GenericRepository from '@TenshiJS/generics/Repository/GenericRepository';
 import { defineModule, tenantEntityOf } from '@TenshiJS/modules/defineModule';
 import { uploadsModule } from '@TenshiJS/builtin/uploads/UploadsModule';
@@ -114,8 +114,8 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         await Database.closeConnection();
     });
 
-    it('multi-tenant mode has the same schema: the migrations are the entities (schemaDiff empty)', async () => {
-        expect((await schemaDiff(ds)).up).toEqual([]);
+    it('multi-tenant mode has the same schema: the migrations are the entities (nothing to change)', async () => {
+        expect(await frameworkDiff(ds)).toEqual([]);
     });
 
     it('the seed of the multi-tenant mode creates the owner role with what the client can do and the organization permissions', async () => {

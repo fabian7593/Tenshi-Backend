@@ -1,7 +1,7 @@
 import { DataSource, In, Like } from 'typeorm';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
-import { schemaDiff } from '@TenshiJS/persistance/Setup';
+import { frameworkDiff } from '../support/frameworkSchema';
 import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
 import { resetAI } from '@TenshiJS/ai/AI';
 import { AiUsage } from '@TenshiJS/ai/entities';
@@ -122,7 +122,7 @@ describeWithDb('RAG and embeddings: keywords, the queue, hybrid with RRF, re-ind
         const fulltext = await dataSource.query("SELECT INDEX_NAME AS name FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() " +
             "AND TABLE_NAME = 'rag_chunks' AND INDEX_TYPE = 'FULLTEXT'");
         if (onMySql()) expect(fulltext).toEqual([{ name: 'FT_rag_chunks_content' }]);
-        expect((await schemaDiff(dataSource)).up).toEqual([]);
+        expect(await frameworkDiff(dataSource)).toEqual([]);
     });
 
     // The other engines search the words without this index: there is nothing to rebuild

@@ -59,6 +59,8 @@ describeWithDb('e2e: the RAG (documents by the queue, keyword search, answers wi
             handler: (request) => (request.system?.includes('numbered sources') ? 'You have 30 days [1].' : null),
         }));
         app = await createApp();
+        // The search here is the one by words: a project with a module that needs the embeddings has them on
+        config.MODULES.embeddings = false;
         const ds = await Database.getInstance();
         removeAnalystRole = await ensureAnalystRole();
         const roles: Record<string, string> = { ana: config.ROLES.CLIENT_ROLE, bob: config.ROLES.CLIENT_ROLE, boss: config.ROLES.ADMIN_ROLE, analyst: ANALYST_ROLE };

@@ -1,7 +1,7 @@
 import { DataSource, In, Like } from 'typeorm';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
-import { schemaDiff } from '@TenshiJS/persistance/Setup';
+import { frameworkDiff } from '../support/frameworkSchema';
 import { AIClient } from '@TenshiJS/ai/AIClient';
 import { AICreditsError, AIError } from '@TenshiJS/ai/AIErrors';
 import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
@@ -91,7 +91,7 @@ describeWithDb('AI credits in MariaDB (wallet, insert-only ledger, reservations,
     });
 
     it('the tables are exactly the entities (the migration and the entities agree)', async () => {
-        expect((await schemaDiff(ds)).up).toEqual([]);
+        expect(await frameworkDiff(ds)).toEqual([]);
         // The start seeded the default rate
         expect(Number((await ds.query("SELECT COUNT(*) AS n FROM ai_credit_rates WHERE provider = '*' AND model = '*'"))[0].n)).toBe(1);
     });

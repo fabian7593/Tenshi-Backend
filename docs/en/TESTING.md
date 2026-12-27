@@ -63,6 +63,7 @@ Nothing of your terminal reaches them either. The setup of the tests removes eve
 |---|---|
 | Try another value in one test | Set it in the test (`config.PLANS.GRACE_DAYS = 5`) and put the old one back in `afterEach`. |
 | Test a module of your own (`src/modules`) that needs your language, your plans or your roles | Import `test/support/projectConfig.ts` **first**. That file of tests runs with your `tenshi-config.json` and throwaway keys. |
+| Test your own plans (`plans.json`) or change a price | Give the plans back in `afterAll`: every file of tests uses the same database. `exportPlanFile` before and `applyPlanFile` after do it. Hide the ones you added (`"is_public": false`), and archive none: an archived plan is not sold again. |
 | Know that your own configuration is right | `test/unit/ProjectFiles.test.ts` does it in every run: your `tenshi-config.json` passes `npm run tenshi config check`, and your contract and your map are up to date. |
 
 ```ts

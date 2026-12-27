@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
-import { schemaDiff } from '@TenshiJS/persistance/Setup';
+import { frameworkDiff } from '../support/frameworkSchema';
 import { applicationEntities } from '@TenshiJS/app/Entities';
 import { checkSlug } from '@TenshiJS/tenancy/OrgSlug';
 import { fillMissingSlugs } from '@TenshiJS/tenancy/OrgSlugFill';
@@ -53,7 +53,7 @@ describeWithDb('migration OrganizationBranding: slugs of the companies that alre
         expect(Number(unique.NON_UNIQUE)).toBe(0);
         const [{ n }] = await dataSource.query("SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'organization_retired_slugs'");
         expect(Number(n)).toBe(1);
-        expect((await schemaDiff(dataSource)).up).toEqual([]);
+        expect(await frameworkDiff(dataSource)).toEqual([]);
     });
 
     it('a company that exists gets a slug made from its name; the same name twice, a reserved word and a name with no letters still get different valid ones', async () => {

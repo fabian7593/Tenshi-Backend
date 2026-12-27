@@ -44,6 +44,8 @@ describeWithDb('e2e: useful / not useful (3.1.10)', () => {
         resetAI();
         AIProviderFactory.useProvider(new FakeProvider({ handler: () => 'Wholesale orders can be returned within 7 days.' }));
         app = await createApp();
+        // The search here is the one by words: a project with a module that needs the embeddings has them on
+        config.MODULES.embeddings = false;
         const ds = await Database.getInstance();
         for (const who of ['ana', 'bob']) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {

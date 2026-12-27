@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
-import { schemaDiff } from '@TenshiJS/persistance/Setup';
+import { frameworkDiff } from '../support/frameworkSchema';
 import { applicationEntities } from '@TenshiJS/app/Entities';
 import { OrganizationAgency1795478403900 } from '@TenshiJS/migrations/organization/1795478403900-OrganizationAgency';
 import { SessionViaAgency1795478404000 } from '@TenshiJS/migrations/auth/1795478404000-SessionViaAgency';
@@ -69,7 +69,7 @@ describeWithDb('migration OrganizationAgency: parent_id, the rules and the assig
         const [sessions]: Array<{ n: number }> = await dataSource.query(
             "SELECT COUNT(*) AS n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_sessions' AND INDEX_NAME = 'IDX_user_sessions_via_agency'");
         expect(Number(sessions.n)).toBe(2);
-        expect((await schemaDiff(dataSource)).up).toEqual([]);
+        expect(await frameworkDiff(dataSource)).toEqual([]);
     });
 
     it('a company that exists keeps no parent: it is a normal company, and running the migration again changes nothing', async () => {
