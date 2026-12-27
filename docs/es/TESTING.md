@@ -57,6 +57,8 @@ Lo que hace por ti cada archivo de preparación:
 
 **Puedes cambiar `tenshi-config.json` como quieras y las pruebas dicen lo mismo**: otro idioma, menos módulos, sin empresas, todas las llaves vacías porque están en `.env`. Las pruebas de Tenshi no leen ese archivo. Corren sobre la configuración de ejemplo que viene con Tenshi, `automation/sample/tenshi-config.json`, cuyas llaves son desechables. No la edites: no es la de tu proyecto.
 
+**Tus módulos están encendidos en las pruebas, y también lo que necesitan.** El ejemplo trae algunos módulos apagados (`embeddings`, `credits`, `mcp`...). Si un módulo de `src/modules` declara uno de ellos en `dependsOn`, las pruebas lo encienden, con los que ese necesita. No tienes que escribir nada.
+
 Tampoco les llega nada de tu terminal. El arranque de las pruebas quita todas las variables `TENSHI_*`, menos las que se escriben para las pruebas: `TENSHI_ENV_FILE`, `TENSHI_TEST_*`, `TENSHI_REQUIRE_DB_TESTS`, `TENSHI_SANDBOX*` y las de las [pruebas opcionales](#pruebas-opcionales-opt-in). El `.env` del proyecto no se lee.
 
 | Quieres... | Haz esto |

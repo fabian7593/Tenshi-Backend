@@ -10,7 +10,7 @@ import { runConfigCommand } from '@TenshiJS/config/ConfigCommand';
 import { findProductionConfigProblems } from '@TenshiJS/config/StartupGuard';
 import { buildConfig, defaultAnswers, environmentConfig } from '../../automation/Init';
 import { loadModuleCatalog } from '../../automation/ModuleCatalog';
-import { readSampleConfig } from '../support/testConfig';
+import { modulesTheProjectNeeds, readSampleConfig } from '../support/testConfig';
 
 /*
     The configuration of an environment (TENSHI_ENV -> tenshi-config.<environment>.json), the defaults every core section
@@ -19,6 +19,8 @@ import { readSampleConfig } from '../support/testConfig';
 */
 
 const TEMPLATE = readSampleConfig();
+// These checks run without the variables of the tests, where the modules that the ones of a project need are on
+for (const name of modulesTheProjectNeeds()) TEMPLATE.MODULES[name] = true;
 const SECRET = 'Made-up-secret-value-for-the-tests-0123456789';
 
 let dir: string;

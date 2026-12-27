@@ -55,6 +55,8 @@ What each setup file does for you:
 
 **You may change `tenshi-config.json` as you like and the tests say the same**: another language, fewer modules, no companies, every key empty because it is in `.env`. The tests of Tenshi do not read that file. They run on the sample configuration that comes with Tenshi, `automation/sample/tenshi-config.json`, whose keys are throwaway ones. Do not edit it: it is not the one of your project.
 
+**Your own modules are on in the tests, and so is what they need.** The sample has some modules off (`embeddings`, `credits`, `mcp`...). If a module of `src/modules` declares one of them in `dependsOn`, the tests turn it on, with the ones that one needs. You have nothing to write.
+
 Nothing of your terminal reaches them either. The setup of the tests removes every `TENSHI_*` variable, except the ones written for the tests: `TENSHI_ENV_FILE`, `TENSHI_TEST_*`, `TENSHI_REQUIRE_DB_TESTS`, `TENSHI_SANDBOX*` and the ones of the [opt-in tests](#opt-in-tests). The `.env` of the project is not read.
 
 | You want to... | Do this |

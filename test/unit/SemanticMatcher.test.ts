@@ -13,6 +13,10 @@ const config = ConfigManager.getInstance().getConfig();
 const context = { purpose: 'matching:test', userId: 'u1' };
 
 describe('SemanticMatcher by keywords (no embeddings)', () => {
+    const { embeddings } = config.MODULES;
+    beforeAll(() => { config.MODULES.embeddings = false; });
+    afterAll(() => { config.MODULES.embeddings = embeddings; });
+
     it('is the default while the module embeddings is off, with the thresholds of MATCHER.PROFILES.default', async () => {
         const matcher = new SemanticMatcher();
         expect(matcher.mode).toBe('keywords');

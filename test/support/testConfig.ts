@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import { SAMPLE_CONFIG_FILE, readSampleConfig } from '../../automation/SampleConfig';
 
@@ -9,7 +10,8 @@ import { SAMPLE_CONFIG_FILE, readSampleConfig } from '../../automation/SampleCon
     The environment of whoever runs them does not reach the tests either: every TENSHI_* variable is removed, except the ones written for
     the tests (see TEST_VARIABLES).
 
-    The tests of the modules of a project (src/) may need its own configuration: they import test/support/projectConfig.ts first.
+    The modules of a project (src/modules) stay on, and so does what they need. Their tests may need the configuration of the project
+    too: they import test/support/projectConfig.ts first.
 */
 
 export { SAMPLE_CONFIG_FILE, readSampleConfig };
@@ -20,6 +22,40 @@ export const PROJECT_CONFIG_FILE = path.resolve(__dirname, '../..', 'tenshi-conf
 /** The variables a person or CI writes for the tests: where the test database is, and the tests that are off unless asked for. */
 const TEST_VARIABLES = /^TENSHI_(ENV_FILE|REQUIRE_DB_TESTS|TEST_\w+|SANDBOX|SANDBOX_\w+|AI_OLLAMA_TESTS|OLLAMA_TEST_\w+|EMBEDDINGS_(REAL_TESTS|TEST_PATH))$/;
 
+const ROOT = path.resolve(__dirname, '../..');
+
+/** The modules defined in a folder and the ones each needs. The files are read as text: nothing of the application is loaded before its configuration. */
+export function dependenciesIn(folder: string): Map<string, string[]> {
+    const found = new Map<string, string[]>();
+    if (!fs.existsSync(folder)) return found;
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true }).filter(entry => entry.isDirectory())) {
+        for (const file of fs.readdirSync(path.join(folder, entry.name)).filter(file => /Module\.ts$/.test(file))) {
+            const text = fs.readFileSync(path.join(folder, entry.name, file), 'utf8');
+            const list = /^ {4}dependsOn: \[([^\]]*)\]/m.exec(text)?.[1] ?? '';
+            found.set(/^ {4}name: ["'](\w+)["']/m.exec(text)?.[1] ?? entry.name, [...list.matchAll(/["'](\w+)["']/g)].map(match => match[1]));
+        }
+    }
+    return found;
+}
+
+/** The modules that are off in [modules] and that the ones of the project need, with the ones those need. */
+export function neededModules(ofTheProject: Map<string, string[]>, modules: Record<string, boolean>, ofTenshi: () => Map<string, string[]>): string[] {
+    const needed = new Set<string>();
+    const pending = [...ofTheProject.values()].flat();
+    let known: Map<string, string[]> | null = null;
+    for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+        if (modules[name] !== false || needed.has(name)) continue;
+        needed.add(name);
+        known ??= ofTenshi();
+        pending.push(...known.get(name) ?? []);
+    }
+    return [...needed].sort();
+}
+
+/** What the modules of the project need and the sample has off: without it the application does not start. */
+export const modulesTheProjectNeeds = (): string[] =>
+    neededModules(dependenciesIn(path.join(ROOT, 'src/modules')), readSampleConfig().MODULES, () => dependenciesIn(path.join(ROOT, 'tenshi/builtin')));
+
 /** Points the configuration to the sample one, and forgets the variables of the project. The keys of a payment sandbox stay when [keepPayments]. */
 export function useSampleConfig(keepPayments = false): void {
     for (const name of Object.keys(process.env)) {
@@ -28,6 +64,7 @@ export function useSampleConfig(keepPayments = false): void {
         delete process.env[name];
     }
     process.env.TENSHI_CONFIG = SAMPLE_CONFIG_FILE;
+    for (const name of modulesTheProjectNeeds()) process.env[`TENSHI__MODULES__${name}`] = 'true';
 }
 
 /** The variable of each key: the ones the sample configuration has a throwaway value for. */
@@ -50,6 +87,8 @@ const KEYS: Readonly<Record<string, string>> = {
 export function useProjectConfig(): void {
     const sample = readSampleConfig();
     process.env.TENSHI_CONFIG = PROJECT_CONFIG_FILE;
+    // The modules are the ones the project turned on
+    for (const name of modulesTheProjectNeeds()) delete process.env[`TENSHI__MODULES__${name}`];
     for (const [variable, dotted] of Object.entries(KEYS)) {
         const value = dotted.split('.').reduce((current: any, key) => current?.[key], sample);
         if (typeof value === 'string' && value !== '') process.env[variable] = value;

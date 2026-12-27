@@ -18,7 +18,7 @@ The tests say the same whatever your configuration is, and a change of the setti
 
 ### Fixed
 
-- **The tests no longer depend on your `tenshi-config.json`.** A project in another language, without companies, with fewer modules or with its secrets in `.env` saw more than a hundred fail with nothing wrong. Now they run on a sample configuration of their own (`automation/sample/tenshi-config.json`), and nothing of your terminal reaches them. A test checks that no other one reads your file.
+- **The tests no longer depend on your `tenshi-config.json`.** A project in another language, without companies, with fewer modules or with its secrets in `.env` saw more than a hundred fail with nothing wrong. Now they run on a sample configuration of their own (`automation/sample/tenshi-config.json`), with what your own modules need turned on, and nothing of your terminal reaches them. A test checks that no other one reads your file.
 - **A change of the settings applies without a restart when the secrets are in `.env`.** It was refused with "JWT.MAIN_TOKEN.SECRET_KEY is missing", because the file was checked before the environment variables were applied. ([Hot reload](docs/en/CONFIGURATION.md#hot-reload))
 - **`npm run tenshi init` writes the whole section of a module that you turn on again.** If you had left it out before, the section of the AI came back without its profiles and the one of the payments without its providers.
 - The tests of the permissions accept a name with an underscore before the period (`job_offer.read`), as the framework always did.

@@ -427,8 +427,13 @@ describe('the factory, the sources and the progress', () => {
         const custom = new FakeEmbedder(4);
         useEmbedder(custom);
         expect(activeEmbedder()).toBe(custom);
-        // The module is off in the unit tests
-        expect(isEmbeddingsActive()).toBe(false);
+        const { embeddings } = config.MODULES;
+        config.MODULES.embeddings = false;
+        try {
+            expect(isEmbeddingsActive()).toBe(false);
+        } finally {
+            config.MODULES.embeddings = embeddings;
+        }
     });
 
     it('registers the sources in the order of their names and refuses a bad name', () => {

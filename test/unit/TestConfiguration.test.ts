@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
+import { APP_MODULES } from '@index/appModules';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { setupEnvironment } from '../../automation/TestDatabases';
-import { PROJECT_CONFIG_FILE, SAMPLE_CONFIG_FILE, readSampleConfig, useProjectConfig, useSampleConfig } from '../support/testConfig';
+import { PROJECT_CONFIG_FILE, SAMPLE_CONFIG_FILE, dependenciesIn, modulesTheProjectNeeds, neededModules, readSampleConfig, useProjectConfig, useSampleConfig } from '../support/testConfig';
 
 /*
     The tests say the same whatever the project wrote in its tenshi-config.json: they run on the sample configuration of Tenshi, they do not
@@ -87,6 +88,19 @@ describe('the configuration of the tests', () => {
         }
     });
 
+    it('turns on what the modules of the project need, with the ones those need, and nothing else', () => {
+        const ofTenshi = dependenciesIn(path.join(ROOT, 'tenshi/builtin'));
+        // Read as text, they are the ones the modules declare
+        expect(ofTenshi.get('embeddings')).toEqual(['vector', 'queue']);
+        const declared = APP_MODULES.filter(module => ofTenshi.has(module.name));
+        expect(declared.length).toBeGreaterThan(20);
+        expect(declared.map(module => [module.name, ofTenshi.get(module.name)])).toEqual(declared.map(module => [module.name, [...module.dependsOn ?? []]]));
+        const modules = readSampleConfig().MODULES;
+        expect(neededModules(new Map([['offers', ['queue', 'embeddings']]]), modules, () => ofTenshi)).toEqual(['embeddings', 'vector']);
+        expect(neededModules(new Map([['offers', ['queue']], ['cv', ['offers']]]), modules, () => ofTenshi)).toEqual([]);
+        expect(dependenciesIn(path.join(ROOT, 'does-not-exist')).size).toBe(0);
+    });
+
     it('npm run test:setup prepares the databases of the tests with nothing of the project', () => {
         const database = { type: 'mariadb', host: 'h', port: '3313', user: 'u', password: 'p', name: 'app_test' };
         const project = { PATH: 'bin', TENSHI_DB_NAME: 'real', TENSHI_SUPER_ADMIN_PASSWORD: 'real', TENSHI_ENV: 'prod', TENSHI__TENANCY__MODE: 'multi' };
@@ -98,7 +112,7 @@ describe('the configuration of the tests', () => {
         expect(Object.values(env)).not.toContain('real');
         expect(env).not.toHaveProperty('TENSHI_ENV');
         expect(env).not.toHaveProperty('TENSHI__TENANCY__MODE');
-        // SQL Server has no vectors
-        expect(setupEnvironment({ ...database, type: 'mssql' }, project)).not.toHaveProperty('TENSHI__MODULES__vector');
+        // SQL Server has no vectors: only when a module of the project needs them
+        expect('TENSHI__MODULES__vector' in setupEnvironment({ ...database, type: 'mssql' }, project)).toBe(modulesTheProjectNeeds().includes('vector'));
     });
 });

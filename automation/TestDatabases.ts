@@ -1,6 +1,7 @@
 import path from 'path';
 import { spawnSync } from 'child_process';
 import { SAMPLE_CONFIG_FILE } from './SampleConfig';
+import { modulesTheProjectNeeds } from '../test/support/testConfig';
 import { TestDatabaseSettings, testDatabaseSettings } from '../test/support/testEnv';
 
 /*
@@ -26,7 +27,7 @@ export function setupEnvironment(settings: TestDatabaseSettings, base: NodeJS.Pr
         TENSHI_DB_TYPE: settings.type, TENSHI_DB_HOST: settings.host, TENSHI_DB_PORT: settings.port, TENSHI_DB_USER: settings.user,
         TENSHI_DB_PASSWORD: settings.password, TENSHI_DB_NAME: settings.name,
     });
-    for (const name of [...MODULES, ...(settings.type === 'mssql' ? [] : VECTOR_MODULES)]) env[`TENSHI__MODULES__${name}`] = 'true';
+    for (const name of [...MODULES, ...(settings.type === 'mssql' ? [] : VECTOR_MODULES), ...modulesTheProjectNeeds()]) env[`TENSHI__MODULES__${name}`] = 'true';
     return env;
 }
 
