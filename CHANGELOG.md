@@ -6,6 +6,10 @@ How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`GET /privacy/export` answers when a table of `personalEntities` has no column `id`.** With a table whose primary key is the `user_id` or several columns, the export of every user was a 500. The rows come in the order of the primary key of their table; with `id` nothing changes. ([Privacy](docs/en/modules/privacy.md#3-how-it-works-inside))
+
 ## [2.4.2] - 2026-12-27
 
 The tests say the same whatever your configuration is, and a change of the settings applies without a restart when the secrets are in `.env`. A 2.4.1 project keeps working without a change. What to look at: [UPGRADING, section 22](docs/en/UPGRADING.md#22-from-241-to-242).

@@ -190,7 +190,8 @@ export const logPrivacyHandler: PrivacyHandler = {
 };
 // in the module:  privacy: [logPrivacyHandler]
 
-// A table whose rows belong to a person (user_id) needs no handler: exported and deleted with the account
+// A table whose rows belong to a person (user_id) needs no handler: exported and deleted with the account.
+// Its primary key may be any: a column id, the user_id itself or several columns
 // in the module:  personalEntities: [Habit]
 ```
 

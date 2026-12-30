@@ -191,7 +191,8 @@ export const logPrivacyHandler: PrivacyHandler = {
 };
 // en el módulo:  privacy: [logPrivacyHandler]
 
-// Una tabla cuyas filas son de una persona (user_id) no necesita handler: se exporta y se borra con la cuenta
+// Una tabla cuyas filas son de una persona (user_id) no necesita handler: se exporta y se borra con la cuenta.
+// Su clave primaria puede ser cualquiera: una columna id, el mismo user_id o varias columnas
 // en el módulo:  personalEntities: [Habit]
 ```
 

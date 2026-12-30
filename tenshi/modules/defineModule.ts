@@ -333,7 +333,8 @@ export interface TenshiModuleDefinition {
      */
     tenantEntities?: TenantEntity[];
     /**
-     * Its entities whose rows belong to a person (the column user_id): a habit, a note, a deck of cards. Three things come with it:
+     * Its entities whose rows belong to a person (the column user_id): a habit, a note, a deck of cards. The primary key may be
+     * any: a column id, the person itself or several columns. Three things come with it:
      *  - a row can only point to rows of the same person (400 invalid_reference, as for an id that does not exist);
      *  - GET /privacy/export has them, and DELETE /privacy/account erases them (a handler of `privacy` with the name of the
      *    module takes the place of this one);

@@ -1,4 +1,4 @@
-import { Column, DataSource, Entity, EntityManager, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, DataSource, Entity, EntityManager, JoinColumn, ManyToOne, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 import { defineModule } from '@TenshiJS/modules/defineModule';
 import { ModuleRegistry, moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { PrivacyRegistry } from '@TenshiJS/privacy/PrivacyRegistry';
@@ -34,6 +34,32 @@ class Card {
     @ManyToOne(() => Subject) @JoinColumn({ name: 'subject_id' }) subject?: Subject;
 }
 
+/** One row per person: the key is the person, and there is no column id. */
+@Entity('unit_personal_settings')
+class Settings {
+    @PrimaryColumn({ type: 'varchar', length: 36 }) user_id: string;
+    @Column({ type: 'boolean' }) is_reader: boolean;
+}
+
+/** A mark of a person on something: the key is the two columns, and there is no column id. */
+@Entity('unit_personal_marks')
+class Mark {
+    @PrimaryColumn({ type: 'varchar', length: 36 }) user_id: string;
+    @PrimaryColumn({ type: 'varchar', length: 20 }) question: string;
+}
+
+/** A key kept in an object of its own. */
+class PlaceKey {
+    @PrimaryColumn({ type: 'varchar', length: 20 }) country: string;
+    @PrimaryColumn({ type: 'varchar', length: 20 }) city: string;
+}
+
+@Entity('unit_personal_places')
+class Place {
+    @Column(() => PlaceKey) key: PlaceKey;
+    @Column({ type: 'varchar', length: 36 }) user_id: string;
+}
+
 moduleRegistry.register(defineModule({ name: 'unit_personal', version: '1', description: 'unit', personalEntities: [Deck, Card] }));
 
 let source: DataSource;
@@ -46,7 +72,7 @@ const count = jest.fn(async (target: unknown, options: any) => {
 const manager = () => ({ connection: source, count }) as unknown as EntityManager;
 
 beforeAll(async () => {
-    source = new DataSource({ type: 'mariadb', database: 'unit', entities: [Subject, Deck, Card] });
+    source = new DataSource({ type: 'mariadb', database: 'unit', entities: [Subject, Deck, Card, Settings, Mark, Place] });
     await (source as any).buildMetadatas();
 });
 beforeEach(() => count.mockClear());
@@ -101,6 +127,27 @@ describe('the personal data of the account', () => {
         expect(calls).toEqual([
             ['find', Deck, { user_id: 'ana' }], ['find', Card, { user_id: 'ana' }], ['delete', Card, { user_id: 'ana' }], ['delete', Deck, { user_id: 'ana' }],
         ]);
+    });
+
+    it('the rows come in the order of the primary key of their table, which is not always a column id', async () => {
+        const orders: Record<string, string> = {};
+        const fake = {
+            connection: source,
+            // TypeORM writes the query of the real options: it refuses a column the entity does not have
+            find: async (entity: any, options: any) => {
+                const sql = source.createQueryBuilder(entity, 'row').setFindOptions(options).getQuery();
+                orders[source.getMetadata(entity).tableName] = sql.split(' ORDER BY ')[1].replace(/`/g, '');
+                return [];
+            },
+        } as unknown as EntityManager;
+        const sections = await personalPrivacyHandler('study', [Deck, Settings, Mark, Place]).export!({ userId: 'ana', manager: fake });
+        expect(Object.keys(sections as object)).toEqual(['unit_personal_decks', 'unit_personal_settings', 'unit_personal_marks', 'unit_personal_places']);
+        expect(orders).toEqual({
+            unit_personal_decks: 'row.id ASC',
+            unit_personal_settings: 'row.user_id ASC',
+            unit_personal_marks: 'row.user_id ASC, row.question ASC',
+            unit_personal_places: 'row.keyCountry ASC, row.keyCity ASC',
+        });
     });
 
     it('a module gets the handler without writing it; one of the module with its name takes its place', () => {
