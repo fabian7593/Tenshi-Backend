@@ -519,7 +519,7 @@ It is `null` when nothing waits, when `PLANS.DOWNGRADE_AT_PERIOD_END` is `false`
 | `POST /auth/register` with `plan_intent: { plan_code, price_id?, quantity? }` | Saves it after the registration is committed. An invalid one is ignored and logged; the registration always succeeds. |
 | `PUT /me/plan_intent` `{ plan_code, price_id?, quantity? }` | Saves or replaces it (restarts its time). `quantity` is the seats of a per-seat price. `400` with `data.errors` (`plan_code` or `price_id`: `required`, `not_found`, `invalid`; `quantity`: `invalid` when the price is not per seat, `out_of_range`) when it is not valid. |
 | `DELETE /me/plan_intent` | Removes it. Always `200` with `{ "removed": true | false }`. |
-| `GET /me/context` | `plan_intent: null | { plan_code, price_id, quantity, plan_name, created_date }`. |
+| `GET /me/context` | `plan_intent: null | { plan_code, price_id, quantity, plan_name, created_date, has_plan }`. `has_plan` is `true` when who pays in this session has a plan already (bought, on trial or given by an admin): the choice is then only an idea, and the web does not send the person to choose a plan each time they sign in. |
 
 Valid means: the plan exists, is `active` and public, and the price (if sent) is an active price of **that** plan. It lives `PLANS.INTENT_TTL_DAYS` days (default 7), then reading it answers `null` and deletes it (every write also cleans the expired rows, so no job is needed). It is removed when a subscription of the person is born (a paid one or a trial) and when the person changes plan. Remembering the plan through the sign-up is **industry standard**.
 

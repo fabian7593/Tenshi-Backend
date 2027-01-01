@@ -3,6 +3,8 @@ import { ConstTemplate } from "@TenshiJS/consts/Const";
 import { Language } from "@TenshiJS/i18n/Languages";
 import { pickLanguage } from "@TenshiJS/i18n/ActiveLanguages";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
+import { newsConsent, newsletterOn } from "@TenshiJS/privacy/NewsConsent";
+import { AnnouncementService } from "@TenshiJS/builtin/email/services/AnnouncementService";
 import { renderEmail } from "@TenshiJS/services/EmailServices/EmailCatalog";
 import EmailService from "@TenshiJS/services/EmailServices/EmailService";
 import { emailMetrics } from "@TenshiJS/services/EmailServices/EmailDelivery";
@@ -30,12 +32,14 @@ export interface EmailSettingsView {
     queue: boolean;
     /** Whether bounces and complaints come back from the provider (its webhook has a secret) */
     tracks_bounces: boolean;
-    /** EMAIL.ANNOUNCEMENT_CONSENT, or null */
+    /** The consent the news need (EMAIL.ANNOUNCEMENT_CONSENT, or "marketing" with EMAIL.NEWSLETTER on), or null */
     announcement_consent: string | null;
+    /** EMAIL.NEWSLETTER.ENABLED: people are asked, and only who said yes gets the news */
+    newsletter: boolean;
     /** What this process counted since it started */
     since_start: { sent: number; failed: number; not_sent: number };
-    /** The people by state of their address: who does not want news, whose address bounced or complained */
-    people: { unsubscribed: number; bounced: number; complained: number };
+    /** Who gets the news today, and the people by state of their address: who does not want news, whose address bounced or complained */
+    people: { subscribed: number; unsubscribed: number; bounced: number; complained: number };
 }
 
 /** The test email in each language (the module email keeps its own few texts). */
@@ -78,9 +82,10 @@ export class EmailStatusService {
             from: email.EMAIL_FROM ?? "",
             queue: email.USE_QUEUE === true,
             tracks_bounces: provider === "resend" && Boolean(email.RESEND_WEBHOOK_SECRET),
-            announcement_consent: email.ANNOUNCEMENT_CONSENT ? email.ANNOUNCEMENT_CONSENT : null,
+            announcement_consent: newsConsent()?.type ?? null,
+            newsletter: newsletterOn(),
             since_start: { sent: counts.sent, failed: counts.failed, not_sent: counts.suppressed },
-            people: { unsubscribed: people("unsubscribed"), bounced: people("bounced"), complained: people("complained") },
+            people: { subscribed: await new AnnouncementService().subscribed(), unsubscribed: people("unsubscribed"), bounced: people("bounced"), complained: people("complained") },
         };
     }
 

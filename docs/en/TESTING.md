@@ -64,6 +64,7 @@ Nothing of your terminal reaches them either. The setup of the tests removes eve
 | Try another value in one test | Set it in the test (`config.PLANS.GRACE_DAYS = 5`) and put the old one back in `afterEach`. |
 | Test a module of your own (`src/modules`) that needs your language, your plans or your roles | Import `test/support/projectConfig.ts` **first**. That file of tests runs with your `tenshi-config.json` and throwaway keys. |
 | Test your own plans (`plans.json`) or change a price | Give the plans back in `afterAll`: every file of tests uses the same database. `exportPlanFile` before and `applyPlanFile` after do it. Hide the ones you added (`"is_public": false`), and archive none: an archived plan is not sold again. |
+| Keep the plans of your project, and only those, in the database of the tests | Do not. The tests of Tenshi use the sample plans that the setup creates. Apply yours inside your own test and give the samples back, as in the row above: then an update of Tenshi never breaks on your plans. |
 | Know that your own configuration is right | `test/unit/ProjectFiles.test.ts` does it in every run: your `tenshi-config.json` passes `npm run tenshi config check`, and your contract and your map are up to date. |
 
 ```ts
@@ -231,12 +232,25 @@ Three e2e tests audit the access of the whole application . They need the test d
 
 - guarded by a permission (`x-permission`, shown in the map as `plan.create`);
 - guarded by a role module (`isValidateRole("PLAN")`, shown as `role:PLAN`; the module must have permissions in the catalog);
-- public, listed in `PUBLIC_ROUTES` **with its reason** (a health probe, a link of an email whose token is the proof, a provider webhook checked by its signature);
-- login only (any signed-in person), listed in `LOGIN_ONLY` with its reason, or under `/me/` (always the data of the person of the token).
+- public, listed in `PUBLIC_ROUTES` (or in `openRoutes.public` of its module) **with its reason** (a health probe, a link of an email whose token is the proof, a provider webhook checked by its signature);
+- login only (any signed-in person), listed in `LOGIN_ONLY` (or in `openRoutes.signedIn` of its module) with its reason, or under `/me/` (always the data of the person of the token).
 
 The same file checks the **scope** of the permissions: a platform action (plans, coupons, subscriptions, credit packs, users, payments, jobs, audit...) can never have the scope `organization`, because then the admin of one company could give itself a plan (the hole of 2.1); and every permission with the scope `organization` must be in `ORGANIZATION_KEYS` or belong to a module of `ORGANIZATION_ROLE_MODULES`, with the reason.
 
-**To add a public route:** add `'METHOD /path/{param}': 'why nobody needs to sign in'` to `PUBLIC_ROUTES`. The key is the one the test prints (the method in capitals and the path as in `openapi.json`). If you cannot write a reason of one honest sentence, the route should not be public. A signed-in route that is not under `/me/` goes to `LOGIN_ONLY` the same way. The test also fails when an entry no longer matches a route, so the lists do not rot.
+**To add a public route to a module of your project**, say it in the module, so this test stays as it came and an update never touches your list:
+
+```ts
+defineModule({
+    name: "restaurant",
+    // ...
+    openRoutes: {
+        public: { "GET /menu": "the menu of the restaurant, for who has no account" },
+        signedIn: { "GET /order/mine": "the orders of the person of the token" },
+    },
+});
+```
+
+The key is the one the test prints (the method in capitals and the path as in `openapi.json`). If you cannot write a reason of one honest sentence, the route should not be public. `openRoutes` opens nothing by itself: a path without a session still goes in `HTTP_REQUEST.REQUEST_WITHOUT_JWT`. The routes of Tenshi are in `PUBLIC_ROUTES` and `LOGIN_ONLY` of the test. It also fails when an entry no longer matches a route, so the lists do not rot.
 
 **`TenancyIsolation.e2e.test.ts` runs one table of resources** against every case of the isolation: company B against the rows of company A (read, change, delete, and the lists); an agency person **without a rule** for the workspace C; the same person **with a rule**, which reaches C with only what its role there allows; C **after the hand over** (also with a session that was open: its access token and its refresh are refused); and a workspace of **another agency**, with its agency rows (assignments, transfer, rules). Every refusal must be a 403 or a 404 (a 401 for a session that was ended on purpose), and the answer must not hold the text of the rows.
 

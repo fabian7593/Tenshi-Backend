@@ -36,6 +36,7 @@ Each line says: what it was, what replaces it, and what you do. The [CHANGELOG](
 - [20. From 2.3 to 2.4](#20-from-23-to-24)
 - [21. From 2.4.0 to 2.4.1](#21-from-240-to-241)
 - [22. From 2.4.1 to 2.4.2](#22-from-241-to-242)
+- [23. From 2.4 to 2.5](#23-from-24-to-25)
 
 ## 0. Recommended order
 1. Update the code and run `npm install` (pm2 is no longer a dependency: see section 11).
@@ -382,3 +383,21 @@ import '../support/projectConfig';
 **You run the tests that need a database?** `npm run test:setup` creates and updates their two databases. The names and the passwords stay where they were (`.env.test`, or the file of `TENSHI_ENV_FILE`).
 
 **Your secrets are in `.env`?** The server now applies a change of `tenshi-config.json` without a restart. There is nothing to do.
+
+## 23. From 2.4 to 2.5
+
+2.5 brings [the newsletter](modules/notifications-and-email.md#33-the-newsletter-news-only-for-who-says-yes) and corrects what the first project built on Tenshi found. It has no new migration, and everything new is off until you turn it on.
+
+**You want a newsletter?** `npm run tenshi config set -- EMAIL.NEWSLETTER.ENABLED=true`. Before you do it in a project with customers, know this: **nobody is subscribed on that day**. Nobody is counted as a yes for not having unsubscribed; the web asks each person once. Update the web first (2.5 too), because it has the box and the question.
+
+**You already ask for a consent with `EMAIL.ANNOUNCEMENT_CONSENT`?** It works as before. From now on the switch of the news and that consent move together: who turns the news on gives the consent, and who takes it back stops getting them.
+
+**Your front end reads `plan_intent` of `GET /me/context`?** It has one more field, `has_plan`. When it is `true`, do not send the person to choose a plan: they have one. The web of Tenshi does it already.
+
+**You wrote the routes of your modules in `PUBLIC_ROUTES` or `LOGIN_ONLY` of `test/e2e/RouteAccess.e2e.test.ts`?** Move them to `openRoutes` of your module ([how](TESTING.md#who-may-call-what-and-who-reaches-what)) and take the test of Tenshi as it comes: the next update will not touch your list.
+
+**You added the notices of your module by hand because they were missing in the Notifications screen?** Remove that code. At each start, the notices are saved once every module is loaded, whatever their order.
+
+**Your own code reads with `dataSource.query` inside a transaction?** Change it for `readerInCourse(dataSource).query` ([why](core/transactions-and-concurrency.md#5-what-it-protects)). With many requests at once, a second connection could stop the server; now the one that waits more than 50 seconds gets an error.
+
+**You use a local AI that takes more than five minutes to answer?** Raise `AI.TIMEOUT_MS` and it waits. Before, Node cut the request at five minutes.

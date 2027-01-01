@@ -4,6 +4,7 @@ import { Database } from "tenshi/persistance/TypeORMConnection";
 import { PlanIntent } from "tenshi/entity/PlanIntent";
 import { FieldError, fieldError } from "tenshi/errors/FieldErrors";
 import { getPlan } from "tenshi/billing/Plans";
+import { hasOwnPlan } from "tenshi/billing/OwnerPlan";
 import { MAX_SEATS, isSeatQuantity } from "tenshi/billing/SeatPricing";
 import { RuleError } from "tenshi/errors/RuleError";
 import type { Language } from "tenshi/i18n/Languages";
@@ -36,6 +37,12 @@ export interface PlanIntentData {
     quantity: number | null;
     plan_name: string;
     created_date: string;
+}
+
+/** The same in GET /me/context, which also says whether the payer of the session has a plan already. */
+export interface SessionPlanIntent extends PlanIntentData {
+    /** true: bought, on trial or given by an admin. The choice is then only an idea of another plan, and nobody is sent to choose again */
+    has_plan: boolean;
 }
 
 /** A valid choice. */
@@ -133,6 +140,12 @@ export class PlanIntentService {
             plan_code: plan.code, price_id: row.price_id === null ? null : Number(row.price_id), quantity: row.quantity === null ? null : Number(row.quantity),
             plan_name: textIn(plan, language).name, created_date: new Date(row.created_date).toISOString(),
         };
+    }
+
+    /** The choice of [userId] for its session, where [ownerId] pays: the person in single mode, the company in multi-tenant mode. */
+    async ofSession(userId: string, ownerId: string, language: Language): Promise<SessionPlanIntent | null> {
+        const intent = await this.get(userId, language);
+        return intent === null ? null : { ...intent, has_plan: await hasOwnPlan(ownerId) };
     }
 
     /** DELETE /me/plan_intent: removes the choice of [userId]; true when there was one. */

@@ -81,6 +81,19 @@ describe('config set', () => {
         expect(refusal(() => set(['TENANCY.SEATS=false'], { environment: '../x' }))).toContain('lower case word');
     });
 
+    it('a way to sign in, or an AI provider, that the file does not have is added with its parts, and never its secret', () => {
+        fs.writeFileSync(file('tenshi-config.staging.json'), JSON.stringify({ TENANCY: { MODE: 'multi' } }, null, 2));
+        set(['OAUTH.PROVIDERS.GOOGLE.ENABLED=true', 'OAUTH.PROVIDERS.GOOGLE.CLIENT_ID=made-up.apps.example', 'OAUTH.PROVIDERS.GOOGLE.SCOPES=["openid","email"]',
+            'OAUTH.PROVIDERS.GOOGLE.REDIRECT_URI=https://api.example.com/auth/oauth/google/callback', 'AI.PROVIDERS.my-server.BASE_URL=http://127.0.0.1:8000'], { environment: 'staging' });
+        const written = read('tenshi-config.staging.json');
+        expect(written.OAUTH.PROVIDERS).toEqual({ GOOGLE: { ENABLED: true, CLIENT_ID: 'made-up.apps.example', SCOPES: ['openid', 'email'],
+            REDIRECT_URI: 'https://api.example.com/auth/oauth/google/callback' } });
+        expect(written.AI.PROVIDERS).toEqual({ 'my-server': { BASE_URL: 'http://127.0.0.1:8000' } });
+        expect(refusal(() => set([`OAUTH.PROVIDERS.GOOGLE.CLIENT_SECRET=${SECRET}`], { environment: 'staging' }))).not.toContain(SECRET);
+        expect(refusal(() => set(['OAUTH.PROVIDERS.GOOGLE.CLIENTID=x'], { environment: 'staging' }))).toContain('is not a key');
+        expect(refusal(() => set(['OAUTH.PROVIDERS.GOOGLE.ENABLED=maybe'], { environment: 'staging' }))).toContain('OAUTH.PROVIDERS.GOOGLE.ENABLED');
+    });
+
     it('a key that looks like a secret is refused, by its name, inside a group or inside an address, and its value is never in the message', () => {
         const all = refusal(() => set([
             `DB.PASSWORD=${SECRET}`, `JWT.MAIN_TOKEN.SECRET_KEY=${SECRET}`, `PAYMENTS.PROVIDERS.STRIPE.SECRET_KEY=${SECRET}`, `TWO_FACTOR.ENCRYPTION_KEY=${SECRET}`,

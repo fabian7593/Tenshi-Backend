@@ -138,6 +138,7 @@ export interface Notification {
     is_system: boolean;
     customized: boolean | null;
     editable: boolean;
+    in_use: boolean;
     variables: Array<{ name: string; example: string }>;
     created_date: string;
 }
@@ -380,8 +381,9 @@ export interface SessionContext {
     tenancy: string;
     preferences: { locale: string; theme: string };
     sessions: { max_per_user: number; on_limit: string };
-    plan_intent: { plan_code: string; price_id: number | null; quantity: number | null; plan_name: string; created_date: string } | null;
+    plan_intent: { plan_code: string; price_id: number | null; quantity: number | null; plan_name: string; created_date: string; has_plan: boolean } | null;
     consents_missing: Array<{ type: string; version: string }>;
+    newsletter: { subscribed: boolean; answered: boolean } | null;
 }
 
 export interface MyCoupons {
@@ -615,6 +617,7 @@ export interface PlanIntent {
     quantity: number | null;
     plan_name: string;
     created_date: string;
+    has_plan: boolean;
 }
 
 export interface ReceiptsList {
@@ -1853,8 +1856,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; timezone: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { currency: string; timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; leads: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; timezone: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { currency: string; timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; leads: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; timezone: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { currency: string; timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; newsletter: boolean; leads: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; timezone: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { currency: string; timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; newsletter: boolean; leads: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** The modules of the application: which are on, and since when */
@@ -1968,7 +1971,7 @@ export class TenshiClient {
     }
 
     /** Create an account (the answer is the same whether the email already has one) */
-    postAuthRegister(options: { body: { email?: string; card_id?: number | null; first_name?: string; last_name?: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password?: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number; consents?: Array<{ type: string; version: string }>; plan_intent?: { plan_code: string; price_id: number | null; quantity: number | null } } }): Promise<ApiEnvelope<{ email: string }>> {
+    postAuthRegister(options: { body: { email?: string; card_id?: number | null; first_name?: string; last_name?: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password?: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number; consents?: Array<{ type: string; version: string }>; news_emails?: boolean; plan_intent?: { plan_code: string; price_id: number | null; quantity: number | null } } }): Promise<ApiEnvelope<{ email: string }>> {
         return this.request<ApiEnvelope<{ email: string }>>("POST", "/auth/register", options);
     }
 
@@ -2223,8 +2226,8 @@ export class TenshiClient {
     }
 
     /** Whether email works (for the Email screen of the super admin) */
-    getEmailSettings(): Promise<ApiEnvelope<{ provider: string; state: string; from: string; queue: boolean; tracks_bounces: boolean; announcement_consent: string | null; since_start: { sent: number; failed: number; not_sent: number }; people: { unsubscribed: number; bounced: number; complained: number } }>> {
-        return this.request<ApiEnvelope<{ provider: string; state: string; from: string; queue: boolean; tracks_bounces: boolean; announcement_consent: string | null; since_start: { sent: number; failed: number; not_sent: number }; people: { unsubscribed: number; bounced: number; complained: number } }>>("GET", "/email/settings");
+    getEmailSettings(): Promise<ApiEnvelope<{ provider: string; state: string; from: string; queue: boolean; tracks_bounces: boolean; announcement_consent: string | null; newsletter: boolean; since_start: { sent: number; failed: number; not_sent: number }; people: { subscribed: number; unsubscribed: number; bounced: number; complained: number } }>> {
+        return this.request<ApiEnvelope<{ provider: string; state: string; from: string; queue: boolean; tracks_bounces: boolean; announcement_consent: string | null; newsletter: boolean; since_start: { sent: number; failed: number; not_sent: number }; people: { subscribed: number; unsubscribed: number; bounced: number; complained: number } }>>("GET", "/email/settings");
     }
 
     /** Send a test email to my own address */

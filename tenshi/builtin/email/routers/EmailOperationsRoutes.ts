@@ -63,7 +63,7 @@ class EmailOperationsRoutes extends GenericRoutes {
             matching: { type: "integer", description: "The people of the audience with an active account" },
             recipients: { type: "integer", description: "The ones that get it" },
             unsubscribed: { type: "integer", description: "Left out: they unsubscribed from the news, or their address bounced or complained" },
-            without_consent: { type: "integer", description: "Left out: they did not give EMAIL.ANNOUNCEMENT_CONSENT (0 when it is not set)" },
+            without_consent: { type: "integer", description: "Left out: they did not say yes to the news (0 when the application does not ask: EMAIL.NEWSLETTER and EMAIL.ANNOUNCEMENT_CONSENT)" },
             by_language: { type: "array", items: { type: "object", properties: { language: { type: "string", enum: languages }, people: { type: "integer" } } } },
         };
         const announcement = {
@@ -85,20 +85,20 @@ class EmailOperationsRoutes extends GenericRoutes {
             summary: "Whether email works (for the Email screen of the super admin)",
             description: "Never a secret. state: connected (a provider with its settings: emails go out), not_configured (the provider lacks a host or a key: nothing " +
                 "goes out), log (EMAIL.PROVIDER \"log\": nothing goes out on purpose) or outbox (saved in a folder, development only). since_start counts what this " +
-                "process sent, failed and did not send (an address that unsubscribed or bounced). people counts the addresses that do not get news.",
+                "process sent, failed and did not send (an address that unsubscribed or bounced). people.subscribed is who gets the news today; the others count the addresses that do not. newsletter: EMAIL.NEWSLETTER.ENABLED, only who said yes gets them (announcement_consent is the consent it needs).",
             response: {
                 type: "object", properties: {
                     provider: { type: "string", enum: ["smtp", "brevo", "resend", "log", "outbox", "custom"] },
                     state: { type: "string", enum: ["connected", "not_configured", "log", "outbox"] },
                     from: { type: "string" }, queue: { type: "boolean" }, tracks_bounces: { type: "boolean" },
-                    announcement_consent: { type: ["string", "null"] },
+                    announcement_consent: { type: ["string", "null"] }, newsletter: { type: "boolean" },
                     since_start: { type: "object", properties: { sent: { type: "integer" }, failed: { type: "integer" }, not_sent: { type: "integer" } } },
-                    people: { type: "object", properties: { unsubscribed: { type: "integer" }, bounced: { type: "integer" }, complained: { type: "integer" } } },
+                    people: { type: "object", properties: { subscribed: { type: "integer" }, unsubscribed: { type: "integer" }, bounced: { type: "integer" }, complained: { type: "integer" } } },
                 },
             },
             responseExample: {
-                provider: "resend", state: "connected", from: "no-reply@example.com", queue: true, tracks_bounces: true, announcement_consent: null,
-                since_start: { sent: 120, failed: 0, not_sent: 3 }, people: { unsubscribed: 15, bounced: 2, complained: 0 },
+                provider: "resend", state: "connected", from: "no-reply@example.com", queue: true, tracks_bounces: true, announcement_consent: "marketing", newsletter: true,
+                since_start: { sent: 120, failed: 0, not_sent: 3 }, people: { subscribed: 120, unsubscribed: 15, bounced: 2, complained: 0 },
             },
         });
         this.describe("post", `${base}/test`, {
@@ -130,7 +130,7 @@ class EmailOperationsRoutes extends GenericRoutes {
         });
         this.describe("post", `${base}/announcements/preview`, {
             summary: "How many people get an announcement, and the email in each language",
-            description: "Changes nothing. The news rules apply: who unsubscribed, bounced or complained is left out, and with EMAIL.ANNOUNCEMENT_CONSENT who did not give " +
+            description: "Changes nothing. The news rules apply: who unsubscribed, bounced or complained is left out, and with EMAIL.NEWSLETTER on (or EMAIL.ANNOUNCEMENT_CONSENT) who did not give " +
                 "it. by_language: how many get each text (a person whose language has no text gets the default language, else the first one written). previews: " +
                 "the email of each language as I would get it (html and plain text). 400 data { reason: \"invalid_texts\" | \"invalid_audience\" }.",
             body: { type: "object", required: ["audience", "texts"], properties: { audience, texts } },

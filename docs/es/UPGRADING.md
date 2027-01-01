@@ -36,6 +36,7 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú. El [CHANGELOG](.
 - [20. De 2.3 a 2.4](#20-de-23-a-24)
 - [21. De 2.4.0 a 2.4.1](#21-de-240-a-241)
 - [22. De 2.4.1 a 2.4.2](#22-de-241-a-242)
+- [23. De 2.4 a 2.5](#23-de-24-a-25)
 
 ## 0. Orden recomendado
 1. Actualiza el código y ejecuta `npm install` (pm2 ya no es una dependencia: mira la sección 11).
@@ -382,3 +383,21 @@ import '../support/projectConfig';
 **¿Corres las pruebas que necesitan base de datos?** `npm run test:setup` crea y actualiza sus dos bases. Los nombres y las contraseñas siguen donde estaban (`.env.test`, o el archivo de `TENSHI_ENV_FILE`).
 
 **¿Tus secretos están en `.env`?** El servidor ya aplica un cambio de `tenshi-config.json` sin reiniciar. No tienes que hacer nada.
+
+## 23. De 2.4 a 2.5
+
+2.5 trae [el boletín](modules/notifications-and-email.md#33-el-boletín-novedades-solo-para-quien-dice-que-sí) y corrige lo que encontró el primer proyecto hecho sobre Tenshi. No tiene migraciones nuevas, y todo lo nuevo está apagado hasta que lo enciendes.
+
+**¿Quieres un boletín?** `npm run tenshi config set -- EMAIL.NEWSLETTER.ENABLED=true`. Antes de hacerlo en un proyecto con clientes, ten esto presente: **ese día no hay nadie suscrito**. No haberse dado de baja no cuenta como un sí; la web le pregunta una vez a cada persona. Actualiza primero la web (también a 2.5), porque ahí están la casilla y la pregunta.
+
+**¿Ya pides un consentimiento con `EMAIL.ANNOUNCEMENT_CONSENT`?** Funciona igual que antes. Desde ahora el interruptor de las novedades y ese consentimiento se mueven juntos: quien enciende las novedades da el consentimiento, y quien lo retira deja de recibirlas.
+
+**¿Tu front lee `plan_intent` de `GET /me/context`?** Trae un campo más, `has_plan`. Cuando es `true`, no mandes a la persona a elegir un plan: ya tiene uno. La web de Tenshi ya lo hace.
+
+**¿Escribiste las rutas de tus módulos en `PUBLIC_ROUTES` o `LOGIN_ONLY` de `test/e2e/RouteAccess.e2e.test.ts`?** Pásalas a `openRoutes` de tu módulo ([cómo](TESTING.md#quién-puede-llamar-qué-y-quién-llega-a-qué)) y toma la prueba de Tenshi tal como viene: la próxima actualización no tocará tu lista.
+
+**¿Agregaste a mano los avisos de tu módulo porque no salían en la pantalla de Notificaciones?** Quita ese código. En cada arranque, los avisos se guardan cuando ya cargaron todos los módulos, sin importar su orden.
+
+**¿Tu propio código lee con `dataSource.query` dentro de una transacción?** Cámbialo por `readerInCourse(dataSource).query` ([por qué](core/transactions-and-concurrency.md#5-qué-protege)). Con muchas peticiones a la vez, una segunda conexión podía detener el servidor; ahora quien espera más de 50 segundos recibe un error.
+
+**¿Usas una IA local que tarda más de cinco minutos en contestar?** Sube `AI.TIMEOUT_MS` y espera. Antes, Node cortaba la petición a los cinco minutos.

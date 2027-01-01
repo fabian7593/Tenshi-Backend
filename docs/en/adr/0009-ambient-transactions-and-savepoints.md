@@ -13,7 +13,7 @@ Flows that touch several tables (register a user and store consents, approve a p
 - A route marked **`.transactional()`** runs entirely in one transaction: an answer of 400 or more, or an exception, rolls back; a success commits and then sends the response. A lock conflict retries the whole route.
 - A **deadlock or lock wait timeout** retries the whole outermost transaction (`DB.TRANSACTION_RETRIES`, default 2, with `DB.TRANSACTION_RETRY_DELAY_MS`, default 50). After a conflict only `ROLLBACK`s run.
 - **Events published inside wait for the commit** and are dropped on rollback (also a savepoint rollback), so a subscriber never sees a change that did not happen.
-- **Logs are written outside the transaction on purpose**, so the log of an error survives the rollback.
+- **Logs are written outside the transaction on purpose, when it ends**, so the log of an error survives the rollback.
 - Rule: no emails, HTTP calls or uploads inside a transaction (they cannot roll back and they hold locks).
 
 ## Alternatives considered

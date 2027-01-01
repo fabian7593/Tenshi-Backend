@@ -169,6 +169,10 @@
         "USE_QUEUE": false,
         "WELCOME_EMAIL": false,
         "NEW_DEVICE_ALERT": false,
+        "NEWSLETTER": {
+            "ENABLED": false,
+            "CONSENT_VERSION": "2026-01"
+        },
         "BRAND": {
             "NAME": "",
             "LOGO_URL": "",

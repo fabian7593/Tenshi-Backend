@@ -21,6 +21,7 @@ import { seedSuperAdminAtStart } from "tenshi/persistance/Seeder";
 import { assertVectorSupport } from "tenshi/persistance/Vector/VectorSupport";
 import { adaptEntities } from "tenshi/persistance/Dialect/EntityTypes";
 import { prepareEngine, speakTenshiSql, translatedEngine } from "tenshi/persistance/Dialect/EngineConnection";
+import { POOL_WAIT_MS, limitPoolWait } from "tenshi/persistance/PoolWait";
 
 type EntityList = Array<Function | string | EntitySchema>;
 
@@ -204,7 +205,7 @@ export class Database {
             options.extra = { connectionLimit };
         } else if (config.DB.TYPE === "postgres") {
             // Dates in UTC, a COUNT(*) as a number and 50 seconds at most waiting for a lock, as with MariaDB
-            options.extra = { max: connectionLimit, options: "-c timezone=UTC -c lock_timeout=50s" };
+            options.extra = { max: connectionLimit, connectionTimeoutMillis: POOL_WAIT_MS, options: "-c timezone=UTC -c lock_timeout=50s" };
             options.parseInt8 = true;
             options.installExtensions = false;
         } else if (config.DB.TYPE === "mssql") {
@@ -250,6 +251,8 @@ export class Database {
         const dataSource = Database.newDataSource(config, entities);
         try {
             await dataSource.initialize();
+            const pool = (dataSource.driver as { pool?: any }).pool;
+            if (!translatedEngine(config.DB.TYPE) && typeof pool?.getConnection === "function") limitPoolWait(pool);
             await prepareEngine(dataSource);
         } catch (error: any) {
             // A clear next step (create the database, check the host...), never the password
@@ -320,6 +323,18 @@ export class Database {
             if (typeof module.seed === "function") {
                 await module.seed(dataSource, config);
             }
+        }
+    }
+
+    /**
+     * Runs the seedDeclared of every module of [modules] that has one: the rows for what the modules declare in their onLoad. The
+     * application calls it at each start, after the onLoad of all of them (createApp). A process that starts without seeds skips it.
+     */
+    static async seedDeclared(dataSource: DataSource, config: AppConfig = ConfigManager.getInstance().getConfig(),
+                              modules: ReadonlyArray<Readonly<TenshiModuleDefinition>> = Database.loadedModules ?? []): Promise<void> {
+        if (Database.startOptions.seed === false) return;
+        for (const module of modules) {
+            await module.seedDeclared?.(dataSource, config);
         }
     }
 

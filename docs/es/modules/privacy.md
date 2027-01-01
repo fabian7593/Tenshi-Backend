@@ -157,6 +157,8 @@ Después de esto, la fila de `users` sigue ahí (otras tablas apuntan a ella) pe
 
 Cuando un usuario se registra, los consentimientos viajan en la misma petición y se guardan en la misma transacción que la cuenta: `POST /auth/register` con `"consents": [{ "type": "terms", "version": "2026-01" }, { "type": "privacy", "version": "2026-01" }]`. Un tipo desconocido es un 400 y no se crea nada.
 
+El consentimiento de las novedades es distinto: nunca es obligatorio y su versión la pone el servidor. Con `EMAIL.NEWSLETTER.ENABLED` el registro envía `news_emails: true` o `false`, y dar o retirar `marketing` aquí también cambia el interruptor de las novedades, para que todas las pantallas digan lo mismo ([El boletín](notifications-and-email.md#33-el-boletín-novedades-solo-para-quien-dice-que-sí)).
+
 ## 3. Cómo funciona por dentro
 
 **Rutas** (`tenshi/builtin/privacy/routers/PrivacyRoutes.ts`):

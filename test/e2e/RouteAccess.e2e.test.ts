@@ -10,13 +10,13 @@ import { describeWithDb } from '../support/testEnv';
     the same source as .tenshi/map.json) and fails when:
       - a route has no way in: it is not public, it names no permission, it names no role module, and it is not in the list of login-only
         routes with its reason. A new route without a permission makes this test fail: either guard it, or add it to PUBLIC_ROUTES or
-        LOGIN_ONLY with the reason (docs/en/TESTING.md, "Who may call what").
+        LOGIN_ONLY with the reason; a module of the project says it in its own openRoutes (docs/en/TESTING.md, "Who may call what").
       - a permission of the platform (the plans, the coupons, the subscriptions of everybody...) is given the scope "organization": the
         hole of 2.1k.3, where the admin of a company could give itself a plan.
     It needs the database only because building the document opens the application, like the test of the map.
 */
 
-/** The routes that need no JWT, each with the reason. Anything else public is a hole. */
+/** The routes of Tenshi that need no JWT, each with the reason (a module of the project says its own: openRoutes of defineModule). Anything else public is a hole. */
 const PUBLIC_ROUTES: Record<string, string> = {
     'GET /health': 'liveness probe of the load balancer',
     'GET /ready': 'readiness probe of the load balancer',
@@ -157,11 +157,17 @@ const PLATFORM_ACTIONS = [
 describeWithDb('e2e: who may call what (every route has a way in, no platform action is a company action)', () => {
     const operations: Array<{ key: string; method: string; path: string; access: string }> = [];
     let catalog: CatalogEntry[] = [];
+    const publicRoutes: Record<string, string> = { ...PUBLIC_ROUTES };
+    const loginOnly: Record<string, string> = { ...LOGIN_ONLY };
 
     beforeAll(async () => {
         await Database.getInstance();
         loadAppModules();
         catalog = permissionCatalog(moduleRegistry.permissions());
+        for (const { openRoutes } of moduleRegistry.list()) {
+            Object.assign(publicRoutes, openRoutes?.public);
+            Object.assign(loginOnly, openRoutes?.signedIn);
+        }
         const document = await fullOpenApiDocument();
         for (const [route, byMethod] of Object.entries(document.paths)) {
             for (const [method, operation] of Object.entries(byMethod as Record<string, any>)) {
@@ -183,8 +189,8 @@ describeWithDb('e2e: who may call what (every route has a way in, no platform ac
 
     it('every route is public with a reason, signed-in with a reason, or guarded by a permission or a role module', () => {
         const unexplained = operations.filter(operation => {
-            if (operation.access === 'public') return PUBLIC_ROUTES[operation.key] === undefined;
-            if (operation.access === 'login') return LOGIN_ONLY[operation.key] === undefined && !operation.path.startsWith('/me/');
+            if (operation.access === 'public') return publicRoutes[operation.key] === undefined;
+            if (operation.access === 'login') return loginOnly[operation.key] === undefined && !operation.path.startsWith('/me/');
             return false;
         }).map(operation => `${operation.key} (${operation.access})`);
         expect(unexplained).toEqual([]);
@@ -192,10 +198,10 @@ describeWithDb('e2e: who may call what (every route has a way in, no platform ac
 
     it('the lists of reasons hold no stale entry: every listed route still exists with the access the list says', () => {
         const byKey = new Map(operations.map(operation => [operation.key, operation.access]));
-        const staleUnlisted = Object.keys(PUBLIC_ROUTES).filter(key => byKey.get(key) !== 'public');
-        const staleLogin = Object.keys(LOGIN_ONLY).filter(key => byKey.get(key) !== 'login');
+        const staleUnlisted = Object.keys(publicRoutes).filter(key => byKey.get(key) !== 'public');
+        const staleLogin = Object.keys(loginOnly).filter(key => byKey.get(key) !== 'login');
         expect({ publicRoutes: staleUnlisted, loginOnly: staleLogin }).toEqual({ publicRoutes: [], loginOnly: [] });
-        for (const reason of [...Object.values(PUBLIC_ROUTES), ...Object.values(LOGIN_ONLY)]) expect(reason.length).toBeGreaterThan(10);
+        for (const reason of [...Object.values(publicRoutes), ...Object.values(loginOnly)]) expect(reason.length).toBeGreaterThan(10);
     });
 
     it('a route that names a permission names one of the catalog, and a role module has permissions', () => {

@@ -79,7 +79,7 @@ export class ConfigWriteError extends Error {
     }
 }
 
-const TEXT = "", NUMBER = 0, SWITCH = true;
+const TEXT = "", NUMBER = 0, SWITCH = true, LIST: string[] = [];
 
 /**
  * The groups with open names, and the type of what goes in them (an example value): the defaults cannot say it, because a small file has
@@ -97,6 +97,10 @@ const OPEN_KEYS: ReadonlyArray<{ pattern: RegExp; example: unknown }> = [
     { pattern: /^PAYMENTS\.PROVIDERS\.TILOPAY\.(API_USER|API_URL|PLATFORM|BILL_TO_[A-Z0-9_]+)$/, example: TEXT },
     { pattern: /^PAYMENTS\.PROVIDERS\.MANUAL\.METHODS\.[A-Z0-9_]+\.ENABLED$/, example: SWITCH },
     { pattern: /^PAYMENTS\.PROVIDERS\.MANUAL\.METHODS\.[A-Z0-9_]+\.[A-Z0-9_]+$/, example: TEXT },
+    { pattern: /^OAUTH\.PROVIDERS\.[A-Z][A-Z0-9_]*\.(ENABLED|PKCE)$/, example: SWITCH },
+    { pattern: /^OAUTH\.PROVIDERS\.[A-Z][A-Z0-9_]*\.(CLIENT_ID|REDIRECT_URI|ISSUER|AUTHORIZATION_URL|TOKEN_URL|JWKS_URL|API_URL)$/, example: TEXT },
+    { pattern: /^OAUTH\.PROVIDERS\.[A-Z][A-Z0-9_]*\.SCOPES$/, example: LIST },
+    { pattern: /^AI\.PROVIDERS\.[A-Za-z][A-Za-z0-9_-]*\.BASE_URL$/, example: TEXT },
 ];
 
 /** The shape of a key: words joined by dots. */

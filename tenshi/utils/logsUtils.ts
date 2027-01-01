@@ -6,7 +6,7 @@ import ConfigManager  from "tenshi/config/ConfigManager";
 import { getStatus } from 'tenshi/utils/jsonUtils';
 import logger from 'tenshi/utils/logger';
 import { maskSecretsForLog } from 'tenshi/utils/httpUtils';
-import { outsideTransaction } from 'tenshi/persistance/TransactionScope';
+import { outsideTransaction, runAfterEnd } from 'tenshi/persistance/TransactionScope';
 
 import { ConstLogs } from "tenshi/consts/Const";
 
@@ -147,13 +147,15 @@ async function saveLog(log: Log, title: string) {
 
         // If the setting in the config file allows it, save the log to the database.
         // Always outside a transaction in course: the log of an error must stay when the
-        // transaction rolls back (see tenshi/persistance/TransactionScope.ts)
+        // transaction rolls back (see tenshi/persistance/TransactionScope.ts). It is written when
+        // the transaction ended: a second connection in the middle of it could stop the process
         if(config.LOG.LOG_DATABASE == true){
-            await outsideTransaction(async () => {
+            const write = async () => {
                 const genericRepository = new GenericRepository(Log);
                 await genericRepository.ready();
                 await genericRepository.add(fitted);
-            });
+            };
+            if(!runAfterEnd(() => write().catch(debuggingMessage))) await outsideTransaction(write);
         }
 
         // If the setting in the config file allows it, save the log to a file.

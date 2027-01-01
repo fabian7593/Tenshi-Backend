@@ -204,9 +204,10 @@ protected initializeRoutes() {
    const tokens = { type: "object", properties: { access_token: { type: "string" }, refresh_token: { type: "string" } } };
    this.describe("post", `${this.getRouterName()}/register`, {
        summary: "Create an account (the answer is the same whether the email already has one)",
-       description: "The body is the user (first_name, last_name, email, password and the optional fields of the user) plus two optional lists. " +
+       description: "The body is the user (first_name, last_name, email, password and the optional fields of the user) plus three optional parts. " +
            "consents: [{ type, version }] saved with the account in the same transaction; with PRIVACY.REQUIRED_CONSENTS set (GET /app/capabilities required_consents) the body must carry every required type at its current version, " +
            "otherwise 400 with data { reason: \"consents_required\", missing: [{ type, version }] } and nothing is created. " +
+           "news_emails: the box \"I want to get news by email\" (GET /app/capabilities newsletter says whether to show it, never ticked): true gives the consent of the news at the version of the server, false leaves the account without news; without it the account was not asked (GET /me/context newsletter). " +
            "plan_intent: { plan_code, price_id?, quantity? } is the plan (and the seats, for a price per seat) the visitor chose on the price page; it is kept for the account (GET /me/context plan_intent) when the module billing is on. " +
            "An invalid plan_intent (an unknown, archived or private plan, a price of another plan or an archived price, seats of a price that has none) never breaks the registration: it is ignored, written to the log, and the visitor is told nothing.",
        body: {
@@ -216,6 +217,7 @@ protected initializeRoutes() {
                    type: "object",
                    properties: {
                        consents: { type: "array", maxItems: 20, items: { type: "object", required: ["type", "version"], properties: { type: { type: "string" }, version: { type: "string" } } } },
+                       news_emails: { type: "boolean" },
                        plan_intent: { type: "object", required: ["plan_code"], properties: { plan_code: { type: "string" }, price_id: { type: ["integer", "null"] }, quantity: { type: ["integer", "null"], minimum: 1, maximum: 100000 } } },
                    },
                },
@@ -224,6 +226,7 @@ protected initializeRoutes() {
        example: {
            first_name: "Example", last_name: "Owner", email: "owner@example.com", password: "{{password}}",
            consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],
+           news_emails: true,
            plan_intent: { plan_code: "pro", price_id: 12 },
        },
        response: { type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } },

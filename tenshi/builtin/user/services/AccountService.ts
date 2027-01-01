@@ -16,7 +16,7 @@ import { activeLanguages, pickLanguage, syncLanguagePreference } from "@TenshiJS
 import { insertLogTracking } from "@TenshiJS/utils/logsUtils";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { sendTemplatedEmail } from "@TenshiJS/services/EmailServices/SendTemplatedEmail";
-import { setEmailStatusOf } from "@TenshiJS/services/EmailServices/EmailDelivery";
+import { NewsState, changeNews, newsStateOf } from "@TenshiJS/services/EmailServices/Newsletter";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import UserSessionRepository from "@TenshiJS/builtin/auth/repositories/UserSessionRepository";
 import { AccountLock } from "@TenshiJS/builtin/auth/services/AccountLock";
@@ -84,8 +84,8 @@ const PROFILE_FIELDS: Record<string, ProfileField> = {
 /** The fields of the profile, in the order they are answered. */
 export const PROFILE_FIELD_NAMES = Object.keys(PROFILE_FIELDS);
 
-/** The profile of [user] as the client sees it: what it can edit and what it can only read. */
-export function profileToResponse(user: User) {
+/** The profile of [user] as the client sees it: what it can edit and what it can only read. [news]: whether it gets the news (newsStateOf). */
+export function profileToResponse(user: User, news: Pick<NewsState, "subscribed">) {
     return {
         id: user.id,
         first_name: user.first_name,
@@ -100,7 +100,7 @@ export function profileToResponse(user: User) {
         account_status: user.account_status,
         email_status: user.email_status ?? "ok",
         // Whether the user receives the emails of news (the switch of the profile)
-        news_emails: (user.email_status ?? "ok") === "ok",
+        news_emails: news.subscribed,
         // The address that waits for its link (null when there is none or the link expired)
         pending_email: user.pending_email && user.pending_email_expires_at && new Date(user.pending_email_expires_at).getTime() > Date.now() ? user.pending_email : null,
     };
@@ -151,7 +151,7 @@ export class AccountService {
             // One language per account: a stored preference follows the profile
             if (changes.language !== undefined) await syncLanguagePreference(String(user.id), changes.language);
         }
-        if (news !== null && (await this.switchNews(user, news))) {
+        if (news !== null && (await this.switchNews(reqHandler, user, news))) {
             result = (await this.users.findById(user.id, true)) ?? result;
         }
         await eventBus.publish("user.profile_updated", { userId: String(user.id), fields, context: eventContextOf(reqHandler.getResponse(), user.id) });
@@ -167,17 +167,20 @@ export class AccountService {
     }
 
     /**
-     * news_emails: the user receives the emails of category "news" (users.email_status "ok"). false = "unsubscribed", true = "ok" again.
-     * An address that bounced or marked an email as spam is the provider fact: it cannot be turned on from here (email_undeliverable).
+     * news_emails: the user receives the emails of category "news". It is their yes or their no: the address and, when the application
+     * asks for one, the consent change together (Newsletter.ts). An address that bounced or marked an email as spam is the provider fact: it cannot be turned on from here (email_undeliverable).
      * Returns whether the state changed.
      */
-    private async switchNews(user: User, wanted: boolean): Promise<boolean> {
+    private async switchNews(reqHandler: RequestHandler, user: User, wanted: boolean): Promise<boolean> {
         if (wanted && (user.email_status === "bounced" || user.email_status === "complained")) {
             throw new AccountRuleError("email_undeliverable", "The address does not receive emails: news cannot be turned on");
         }
-        const target = wanted ? "ok" : "unsubscribed";
-        if (user.email_status === target || (!wanted && user.email_status !== "ok")) return false;
-        return setEmailStatusOf(String(user.id), user.email_status, target, "profile");
+        const before = await newsStateOf(user);
+        if (before.answered && before.subscribed === wanted) return false;
+        await changeNews(user, wanted, "profile", {
+            ipAddress: reqHandler.getResponse().locals.ipAddress ?? null, context: eventContextOf(reqHandler.getResponse(), user.id),
+        });
+        return true;
     }
 
     /** The values of the profile fields of [body] that are valid, trimmed; throws invalid_field for the first one that is not. */

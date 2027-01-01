@@ -106,7 +106,7 @@ npm run tenshi -- module disable credits
 
 **Where the pieces live.**
 
-- `tenshi/modules/defineModule.ts`: the type of a module and its checks. A wrong definition stops the start with a message that names the module.
+- `tenshi/modules/defineModule.ts`: the type of a module and its checks. A wrong definition stops the start with a message that names the module. `openRoutes` lists the routes of the module that anybody, or anybody with a session, may call, each with its reason: the test that checks who may call what reads it there ([Testing](../TESTING.md#who-may-call-what-and-who-reaches-what)). `seed` writes the rows of the module when the database connects; `seedDeclared`, once every module ran its `onLoad`, the rows for what the other modules declared there. Both only add what is missing.
 - `tenshi/modules/ModuleRegistry.ts`: the registry (`moduleRegistry`). It knows every module and applies the rules below.
 - `src/appModules.ts`: the **composition** of your application: the built-in modules plus yours, in the order their routes are mounted. Importing it registers them. The framework finds it by convention (`tenshi/app/Composition.ts`), never by a static import from `src/`.
 - `tenshi/modules/ModuleStateRepository.ts` and the table `tenshi_modules`: the *real* state (installed, version, has data).

@@ -9,6 +9,7 @@ import { ConstLogs } from 'tenshi/consts/Const';
 import logger from 'tenshi/utils/logger';
 import ConfigManager from 'tenshi/config/ConfigManager';
 import { emailMetrics, emailStatusOf, suppressionReason } from 'tenshi/services/EmailServices/EmailDelivery';
+import { gaveNewsConsent } from 'tenshi/services/EmailServices/Newsletter';
 
 export default class EmailService {
     private static instance: EmailService | null = null;
@@ -97,12 +98,14 @@ export default class EmailService {
     }
 
     /**
-     * Whether the delivery state of the address does not allow [options] (its category): then it counts it and logs it (the reason and
-     * the category, never the address) and the email must not be sent. A final answer: the queue does not retry it.
+     * Whether the delivery state of the address does not allow [options] (its category), or it is news and the account did not say yes
+     * to them (Newsletter.ts): then it counts it and logs it (the reason and the category, never the address) and the email must not be
+     * sent. A final answer: the queue does not retry it.
      */
     async suppress(options: IEmailOptions): Promise<boolean> {
         const category = options.category === "news" ? "news" : "transactional";
-        const reason = suppressionReason(await emailStatusOf(options.toMail), category);
+        const reason = suppressionReason(await emailStatusOf(options.toMail), category)
+            ?? (category === "news" && !(await gaveNewsConsent(options.toMail)) ? "without consent" : null);
         if (reason === null) return false;
         emailMetrics.suppressed(reason, category);
         await logger(ConstLogs.SERVER, `EmailService: an email of category ${category} was not sent (the address is ${reason})`);

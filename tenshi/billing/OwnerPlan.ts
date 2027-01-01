@@ -49,6 +49,14 @@ export async function ownerPlanOf(ownerId: string, repository: SubscriptionRepos
     return { code, quantity, perSeat, limits: limitsWithSeats((plan ?? await getPlan(code))?.limits ?? {}, quantity) };
 }
 
+/**
+ * Whether [ownerId] has a plan of its own now: bought, on trial or given by an admin. The plan everybody gets without a subscription does
+ * not count.
+ */
+export async function hasOwnPlan(ownerId: string, repository: SubscriptionRepository = new SubscriptionRepository()): Promise<boolean> {
+    return (await repository.currentOf((await coveringAgencyOf(ownerId)) ?? ownerId)) !== null;
+}
+
 /** The people [organizationId] holds seats for now: active members plus pending invitations (0 when nobody counts them). */
 export async function seatsUsedOf(organizationId: string | null): Promise<number> {
     const count = liveCounterOf(SEATS_METRIC);

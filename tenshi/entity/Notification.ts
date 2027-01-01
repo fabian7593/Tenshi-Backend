@@ -35,6 +35,7 @@ export class Notification {
     editExcludes: ["code"],
     computed: {
       editable: { type: "boolean", description: "false = a system notice of the code of the project that did not declare its variables (declareSystemNotice): its text comes from the code and an edit is refused (400 not_editable)." },
+      in_use: { type: "boolean", description: "false = a system notice this SaaS cannot send with what it has on (a module that is off, companies in a SaaS without them, domains, bank transfers): a screen leaves it out. Its text is kept for the day it is turned on." },
       variables: {
         type: "array", description: "The variables the texts of a system notice may have, written {name}; any other one is refused when it is saved. [] in a template.",
         items: {

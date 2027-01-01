@@ -1,6 +1,7 @@
 import ConfigManager, { AppConfig } from "tenshi/config/ConfigManager";
 import { isSuperAdminRole, getSuperAdminRole } from "tenshi/rbac/SuperAdmin";
 import { Database } from "tenshi/persistance/TypeORMConnection";
+import { readerInCourse } from "tenshi/persistance/TransactionScope";
 import { isolatedNamespace } from "tenshi/cache/CacheFactory";
 import { refreshStamps, stampOf, stampsAgeMs } from "tenshi/cache/VersionStamps";
 import { ICacheStore } from "tenshi/cache/ICacheStore";
@@ -115,14 +116,14 @@ export function systemKeyOfCode(code: string, config: AppConfig = ConfigManager.
 
 /** The roles of the database (three small queries; only when the stamp moved). */
 async function databaseSnapshot(): Promise<Snapshot> {
-    const dataSource = await Database.getInstance();
-    const roleRows = await dataSource.query(
+    const reader = readerInCourse(await Database.getInstance());
+    const roleRows = await reader.query(
         "SELECT id, code, name, description, texts_key, level, system_key, is_public, is_default, is_org_assignable, org_editable FROM roles WHERE is_deleted = 0 AND organization_id IS NULL");
-    const grantRows = await dataSource.query(
+    const grantRows = await reader.query(
         "SELECT rp.role_id, p.code, rp.scope FROM role_permissions rp " +
         "INNER JOIN roles r ON r.id = rp.role_id AND r.organization_id IS NULL " +
         "INNER JOIN permissions p ON p.id = rp.permission_id AND p.is_deleted = 0");
-    const permissionRows = await dataSource.query(
+    const permissionRows = await reader.query(
         "SELECT code, module, description, is_scoped, scope FROM permissions WHERE is_deleted = 0 ORDER BY code");
 
     const grantsByRole = new Map<number, Map<string, PermissionScope>>();
@@ -160,11 +161,11 @@ async function databaseSnapshot(): Promise<Snapshot> {
 
 /** The roles of one company (its copies of the templates and its own roles), by code. */
 async function organizationSnapshot(organizationId: string): Promise<Map<string, RoleInfo>> {
-    const dataSource = await Database.getInstance();
-    const roleRows = await dataSource.query(
+    const reader = readerInCourse(await Database.getInstance());
+    const roleRows = await reader.query(
         "SELECT id, code, name, description, texts_key, level, system_key, is_public, is_default, is_org_assignable, org_editable, based_on FROM roles WHERE is_deleted = 0 AND organization_id = ?",
         [organizationId]);
-    const grantRows = roleRows.length === 0 ? [] : await dataSource.query(
+    const grantRows = roleRows.length === 0 ? [] : await reader.query(
         "SELECT rp.role_id, p.code, rp.scope FROM role_permissions rp " +
         "INNER JOIN roles r ON r.id = rp.role_id AND r.organization_id = ? AND r.is_deleted = 0 " +
         "INNER JOIN permissions p ON p.id = rp.permission_id AND p.is_deleted = 0", [organizationId]);

@@ -1,5 +1,7 @@
 import { EntityManager } from "typeorm";
 import { Database } from "tenshi/persistance/TypeORMConnection";
+import { currentTransaction, outsideTransaction, runAfterEnd } from "tenshi/persistance/TransactionScope";
+import { debuggingMessage } from "tenshi/utils/logsUtils";
 
 /*
     Version stamps in the database (table tenshi_cache_versions): the simple way the processes of a
@@ -24,12 +26,23 @@ export type StampName = "permissions" | "sessions" | "plans" | `cache:${string}`
 /** The last value read of each stamp. */
 const known = new Map<string, number>();
 let readAt = 0;
+/** The read a transaction asked for, while it runs */
+let asked: Promise<void> | null = null;
 
 /**
  * Reads every stamp (one query) and remembers them. When the table cannot be read (an old database
  * without the migration), the values already known stay.
+ *
+ * Inside a transaction it asks for the read and does not wait for it: a transaction holds a connection already, and when all the ones
+ * of the pool (DB.CONNECTION_LIMIT) are in transactions that wait for one more, none of them ever ends. What moved is seen by the
+ * next check.
  */
 export async function refreshStamps(): Promise<void> {
+    if (currentTransaction() === null) return readStamps();
+    asked ??= outsideTransaction(readStamps).finally(() => { asked = null; });
+}
+
+async function readStamps(): Promise<void> {
     try {
         const dataSource = await Database.getInstance();
         const rows = await dataSource.query("SELECT `name`, `version` FROM `tenshi_cache_versions`");
@@ -55,13 +68,18 @@ export function stampsAgeMs(): number {
 /**
  * Moves [name] to a new version: every other process empties its cache on its next read. Pass the
  * [manager] of a transaction to move it with the change itself (the other processes see the new
- * version only after the commit).
+ * version only after the commit). Without it, in the middle of a transaction, it moves when the
+ * transaction ended: a process that looks before would read the old rows and keep them as the new ones.
  */
 export async function bumpStamp(name: StampName, manager: EntityManager | null = null): Promise<void> {
-    const target = manager ?? (await Database.getInstance()).manager;
-    await target.query(
-        "INSERT INTO `tenshi_cache_versions` (`name`, `version`) VALUES (?, 1) ON DUPLICATE KEY UPDATE `version` = `version` + 1",
-        [name]);
+    const move = async (target: EntityManager) => {
+        await target.query(
+            "INSERT INTO `tenshi_cache_versions` (`name`, `version`) VALUES (?, 1) ON DUPLICATE KEY UPDATE `version` = `version` + 1",
+            [name]);
+    };
+    if (manager !== null) return move(manager);
+    const alone = async () => move((await Database.getInstance()).manager);
+    if (!runAfterEnd(() => alone().catch(debuggingMessage))) await alone();
 }
 
 /** Tests only: forget the values read (as a process that just started). */

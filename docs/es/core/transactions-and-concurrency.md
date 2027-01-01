@@ -182,7 +182,7 @@ await withoutTenant("find the due subscriptions of every organization", async ()
 
 - **Decisión:** la transacción es ambiental, guardada en `AsyncLocalStorage`, en vez de pasar un `EntityManager` a cada función. Mira el [ADR 0009](../adr/0009-ambient-transactions-and-savepoints.md).
 - **Alternativa descartada:** pasar `manager` como parámetro en todas partes (el estilo de muchos tutoriales de TypeORM). Es explícito, pero un parámetro olvidado escribe fuera de la transacción sin ningún error, y cada método genérico necesitaría un argumento nuevo.
-- **Costo aceptado:** es «magia»: quien lee debe saber que `new GenericRepository(X).add(...)` puede estar dentro de una transacción. Reducimos la sorpresa con `withManager(manager)` (la forma explícita), con la documentación al inicio de los dos archivos y con la regla de que **los logs se escriben fuera a propósito**, para que el log de un error sobreviva al rollback.
+- **Costo aceptado:** es «magia»: quien lee debe saber que `new GenericRepository(X).add(...)` puede estar dentro de una transacción. Reducimos la sorpresa con `withManager(manager)` (la forma explícita), con la documentación al inicio de los dos archivos y con la regla de que **los logs se escriben fuera a propósito, cuando la transacción termina**, para que el log de un error sobreviva al rollback.
 - **¿Por qué reintentar toda la transacción?** Después de un deadlock el servidor ya la deshizo. Reintentar una sola sentencia correría fuera de la transacción. El precio: el trabajo debe ser seguro de ejecutar dos veces.
 - **¿Por qué `FOR UPDATE` y no una columna de versión?** El CRUD genérico no tiene un campo `version`, y los contadores (cupones, créditos, reembolsos) necesitan que la lectura y la escritura sean una sola decisión. Un bloqueo corto es más simple que reintentos en el cliente. Mira también el [ADR 0005](../adr/0005-mandatory-idempotency-key.md) sobre la idempotency key.
 
@@ -201,6 +201,7 @@ Errores comunes que evita, y los que quedan a tu cargo:
 |---|---|
 | Enviar un email dentro de la transacción | Hazlo después del commit (un suscriptor de eventos o la cola). Un reintento lo enviaría dos veces. |
 | Mantener una transacción mientras esperas una llamada HTTP | Llama al proveedor después del commit, como hace el flujo de reembolsos. |
+| Leer con `dataSource.query(...)` dentro de una transacción | Le pide al pool una segunda conexión. Cuando todas las conexiones están en transacciones que esperan una más, ninguna termina. Usa el `manager`, un repositorio o `readerInCourse(dataSource).query(...)`, que toma la conexión de la transacción en curso. |
 | Bloquear filas en un orden distinto en dos flujos | Bloquea en un orden fijo (las pruebas muestran un deadlock real y su reintento). |
 | Una ruta `.transactional()` que envía un archivo en streaming | No la uses: la respuesta se guarda en memoria hasta el final. |
 
@@ -214,6 +215,7 @@ Errores comunes que evita, y los que quedan a tu cargo:
 | `test/unit/TransactionsAndPayments.test.ts` | `describe('the transaction in course')` (no necesita base de datos); `knows the errors of deadlocks and lock timeouts of every engine`; `answers 400 without the key and 422 for the same key with another request`. |
 | `test/e2e/BillingPlans.e2e.test.ts` | `10 redemptions of a coupon with 3 places at the same moment: exactly 3 enter`. |
 | `test/e2e/Payments.e2e.test.ts` | `A1, no double charges: 10 identical requests at the same time give 1 payment, and 10 identical refunds give 1 refund`; `A1, no double refunds: 10 refunds of everything with different keys at the same time refund it once`. |
+| `test/integration/PoolInTransactions.test.ts` | Más transacciones que conexiones, todas leyendo los planes y los permisos: todas terminan. |
 | `test/integration/SecurityStores.test.ts` | `two requests that use the same ticket at the same time: only one wins` (el `UPDATE` condicional). |
 | `test/unit/Tenancy.test.ts` | `runWithTenant keeps it across awaits; requiredTenant fails closed; withoutTenant needs a reason and is audited`. |
 

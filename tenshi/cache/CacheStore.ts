@@ -1,5 +1,6 @@
 import { currentOrganizationId } from "tenshi/tenancy/TenantContext";
 import { bumpStamp, refreshStamps, stampOf, stampsAgeMs, StampName } from "tenshi/cache/VersionStamps";
+import { currentTransaction } from "tenshi/persistance/TransactionScope";
 import { CacheError, CacheSetOptions, CacheStats, CacheWrapOptions, ICacheBackend, ICacheStore } from "tenshi/cache/ICacheStore";
 import { debuggingMessage } from "tenshi/utils/logsUtils";
 
@@ -96,6 +97,10 @@ export class CacheStore implements ICacheStore {
     async wrap<T>(key: string, ttlSeconds: number, loader: () => Promise<T> | T, options: CacheWrapOptions = {}): Promise<T> {
         const full = this.entryKey(key);
         const waiting = this.running.get(full);
+        // A transaction never waits for the run of another caller: it holds a connection, and that run may be waiting for one
+        if (waiting !== undefined && currentTransaction() !== null) {
+            return (await this.readOrLoad(full, ttlSeconds, loader, options)).value as T;
+        }
         if (waiting !== undefined) {
             // Single-flight: the same key is being read or loaded right now, share that run
             return waiting.then((answer) => {
@@ -153,7 +158,8 @@ export class CacheStore implements ICacheStore {
         this.counters.misses++;
         this.counters.loads++;
         const value = await loader();
-        await this.write(full, value, { ttlSeconds, tags: options.tags });
+        // What a transaction reads may have its own changes, not saved yet: it is for it, not for the others
+        if (currentTransaction() === null) await this.write(full, value, { ttlSeconds, tags: options.tags });
         return { value, cached: false };
     }
 

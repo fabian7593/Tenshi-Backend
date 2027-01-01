@@ -36,7 +36,7 @@ jest.mock('@TenshiJS/modules/ModuleRegistry', () => ({
     },
 }));
 jest.mock('@TenshiJS/billing/PlanIntent', () => ({
-    PlanIntentService: class { async get(userId: string) { state.planIntentCalls.push(userId); return state.planIntent; } },
+    PlanIntentService: class { async ofSession(userId: string, ownerId: string) { state.planIntentCalls.push(userId, ownerId); return state.planIntent; } },
 }));
 jest.mock('@TenshiJS/builtin/privacy/repositories/ConsentRepository', () => ({
     __esModule: true,
@@ -83,7 +83,8 @@ describe('ContextService: the context of a session with partial data', () => {
             ];
             const context = await service.contextOf({ id: 'u-1', role: 'client' } as any);
             expect(context.plan_intent).toEqual(state.planIntent);
-            expect(state.planIntentCalls).toEqual(['u-1']);
+            // The person of the session chooses and pays: it is in no company
+            expect(state.planIntentCalls).toEqual(['u-1', 'u-1']);
             expect(context.consents_missing).toEqual([{ type: 'terms', version: '2026-02' }]);
             expect(state.consentCalls).toEqual(['u-1']);
 

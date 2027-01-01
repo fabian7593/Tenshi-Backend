@@ -1,5 +1,6 @@
 import ConfigManager from "tenshi/config/ConfigManager";
 import { Database } from "tenshi/persistance/TypeORMConnection";
+import { readerInCourse } from "tenshi/persistance/TransactionScope";
 import { isolatedNamespace } from "tenshi/cache/CacheFactory";
 import { ICacheStore } from "tenshi/cache/ICacheStore";
 import { quoteIdentifier } from "tenshi/persistance/MigrationHelpers";
@@ -140,8 +141,8 @@ export function buildSnapshot(plans: any[], prices: any[], limits: any[], featur
 
 /** The five tables, without the deleted rows (five small queries). */
 async function databaseSnapshot(): Promise<CatalogSnapshot> {
-    const dataSource = await Database.getInstance();
-    const read = (table: string) => dataSource.query(`SELECT * FROM ${quoteIdentifier(table)} WHERE is_deleted = 0 ORDER BY id`);
+    const reader = readerInCourse(await Database.getInstance());
+    const read = (table: string) => reader.query(`SELECT * FROM ${quoteIdentifier(table)} WHERE is_deleted = 0 ORDER BY id`);
     return buildSnapshot(await read("plans"), await read("plan_prices"), await read("plan_limits"), await read("plan_features"), await read("plan_credits"));
 }
 

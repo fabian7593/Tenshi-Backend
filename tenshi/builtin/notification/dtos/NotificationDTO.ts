@@ -4,6 +4,7 @@
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
 import { Notification } from '@TenshiJS/builtin/notification/index';
 import { isDeclaredNotice, variablesOfNotice } from "@TenshiJS/builtin/notification/utils/NoticeTexts";
+import { noticeInUse } from "@TenshiJS/builtin/notification/utils/NoticesInUse";
 import { defaultLanguage } from "@TenshiJS/i18n/PersonLanguage";
 
 export default  class NotificationDTO implements IAdapterFromBody{
@@ -64,7 +65,7 @@ export default  class NotificationDTO implements IAdapterFromBody{
     }
 
     entityToResponse(entity: Notification) : any{
-        // A notice of the system: which text goes out, whether it can be changed and what it may say (NoticeTexts.ts)
+        // A notice of the system: which text goes out, whether it can be changed and what it may say (NoticeTexts.ts), and whether this SaaS can send it (NoticesInUse.ts)
         const customized = entity.customized ?? null;
         return  {
             id : entity.id,
@@ -83,6 +84,7 @@ export default  class NotificationDTO implements IAdapterFromBody{
             is_system: Boolean(entity.is_system),
             customized,
             editable: customized === null || isDeclaredNotice(entity.code),
+            in_use: customized === null || noticeInUse(entity.code),
             variables: customized === null ? [] : variablesOfNotice(entity.code, entity.language),
             created_date: entity.created_date
         };

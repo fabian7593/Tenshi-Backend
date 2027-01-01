@@ -7,6 +7,7 @@ import { gatedRouter, mountModuleRoutes, routerHandles, toRouter } from '@Tenshi
 import { EventBus } from '@TenshiJS/events/EventBus';
 import { JobQueue } from '@TenshiJS/queue/JobQueue';
 import { PrivacyRegistry } from '@TenshiJS/privacy/PrivacyRegistry';
+import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import { listJobs, resetJobsForTests, runJob } from '@TenshiJS/jobs/JobScheduler';
 import { purgeConfirmationText, sqlLiteral } from '@TenshiJS/modules/ModuleData';
 import { APP_MODULES } from '@index/appModules';
@@ -46,6 +47,14 @@ describe('defineModule', () => {
         expect(() => sample('bad', { permissions: [{ module: 'X' } as any] })).toThrow(/every permission needs/);
         expect(() => sample('bad', { udcTypes: ['has space'] })).toThrow(/UDC type/);
         expect(() => sample('bad', { dependsOn: [''] })).toThrow(/list of texts/);
+    });
+
+    it('a module says which of its routes ask for no permission, each one with its reason', () => {
+        const reason = 'the menu of the restaurant, for who has no account';
+        expect(sample('menu', { openRoutes: { public: { 'GET /menu/{id}': reason } } }).openRoutes).toEqual({ public: { 'GET /menu/{id}': reason }, signedIn: {} });
+        expect(sample('orders').openRoutes).toEqual({ public: {}, signedIn: {} });
+        expect(() => sample('bad', { openRoutes: { public: { '/menu': reason } } })).toThrow(/openRoutes\.public names a route as/);
+        expect(() => sample('bad', { openRoutes: { signedIn: { 'GET /menu': 'menu' } } })).toThrow(/openRoutes\.signedIn needs the reason of "GET \/menu"/);
     });
 });
 
@@ -186,6 +195,36 @@ describe('jobs, queue handlers, subscribers and privacy handlers only work while
         registry.registerReactions(new EventBus<any>() as any, new JobQueue(() => ({}) as any), privacy);
         expect(calls).toEqual(['onLoad', 'subscribers', 'queue']);
         expect(privacy.list().map(handler => handler.name)).toEqual(['loaded-one']);
+    });
+});
+
+describe('the seeds of the modules', () => {
+    afterEach(() => Database.setStartOptions({}));
+
+    it('a module that comes later may declare what an earlier one seeds: seedDeclared runs after every onLoad', async () => {
+        const steps: string[] = [];
+        const registry = new ModuleRegistry();
+        registry.register(sample('notices', { seed: async () => steps.push('seed'), seedDeclared: async () => steps.push('seedDeclared') }));
+        registry.register(sample('shop', { onLoad: () => { steps.push('onLoad'); } }));
+        registry.markLoaded(['notices', 'shop'], []);
+        // What the start does: the database first, then the modules (createApp)
+        await Database.seedModules({} as any, config, registry.list());
+        registry.registerReactions(new EventBus<any>() as any, new JobQueue(() => ({}) as any), new PrivacyRegistry());
+        await Database.seedDeclared({} as any, config, registry.list());
+        expect(steps).toEqual(['seed', 'onLoad', 'seedDeclared']);
+    });
+
+    it('the seeds of a connection never run an onLoad: it turns on hooks that are only for the application (credits, rules of the AI)', async () => {
+        const onLoad = jest.fn();
+        await Database.seedModules({} as any, config, [sample('shop', { onLoad, seed: async () => 1 })]);
+        expect(onLoad).not.toHaveBeenCalled();
+    });
+
+    it('a process that starts without seeds writes none of them', async () => {
+        const seedDeclared = jest.fn(async () => 1);
+        Database.setStartOptions({ seed: false });
+        await Database.seedDeclared({} as any, config, [sample('notices', { seedDeclared })]);
+        expect(seedDeclared).not.toHaveBeenCalled();
     });
 });
 

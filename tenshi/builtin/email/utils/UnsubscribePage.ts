@@ -21,9 +21,9 @@ export function unsubscribePage(state: SubscriptionState | null, token: string, 
     let body: string;
     if (state === null) {
         body = `<p>${text("invalid")}</p>`;
-    } else if (state.email_status === "ok") {
+    } else if (state.subscribed) {
         body = `<p>${text("subscribed")}</p><form method="post" action="/email/unsubscribe/${encodeURIComponent(token)}"><button type="submit">${text("unsubscribeButton")}</button></form>`;
-    } else if (state.email_status === "unsubscribed") {
+    } else if (state.email_status === "ok" || state.email_status === "unsubscribed") {
         body = `<p>${text("unsubscribed")}</p><form method="post" action="/email/resubscribe/${encodeURIComponent(token)}"><button type="submit">${text("subscribeButton")}</button></form>`;
     } else {
         body = `<p>${text("blocked")}</p>`;

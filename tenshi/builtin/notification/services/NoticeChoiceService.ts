@@ -10,6 +10,7 @@ import { channelAllowed } from "@TenshiJS/preferences/PreferenceRegistry";
 import { MESSAGES_TOPIC, NoticeChannel, NoticeTopic, noticeTopics, topicKey, topicText } from "@TenshiJS/preferences/NoticeTopics";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
+import { topicInUse } from "@TenshiJS/builtin/notification/utils/NoticesInUse";
 import { platformPeopleWith, superAdminIds } from "@TenshiJS/builtin/notification/utils/PlatformPeople";
 
 /*
@@ -48,8 +49,7 @@ async function paysSomewhere(userId: string): Promise<boolean> {
 
 /** Whether the notices of [topic] may reach [userId]. */
 async function reaches(topic: NoticeTopic, userId: string): Promise<boolean> {
-    if (topic.module !== undefined && !moduleRegistry.isActive(topic.module)) return false;
-    if (topic.companies === true && !isMultiTenant()) return false;
+    if (!topicInUse(topic)) return false;
     switch (topic.audience) {
         case "payers": return paysSomewhere(userId);
         case "payment_reviewers": return (await platformPeopleWith("payment.update")).includes(userId);

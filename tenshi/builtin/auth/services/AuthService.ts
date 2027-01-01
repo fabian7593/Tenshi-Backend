@@ -35,6 +35,7 @@ import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionS
 import ConsentRepository, { ConsentInput } from "@TenshiJS/builtin/privacy/repositories/ConsentRepository";
 import { parseConsentList } from "@TenshiJS/builtin/privacy/validations/ConsentValidations";
 import { fieldError } from "@TenshiJS/errors/FieldErrors";
+import { newsConsent } from "@TenshiJS/privacy/NewsConsent";
 import { RequiredConsent, missingFromBody } from "@TenshiJS/privacy/RequiredConsents";
 import { PlanIntentService } from "@TenshiJS/billing/PlanIntent";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
@@ -64,6 +65,7 @@ export type AuthRuleCode =
     | "workspace_paused"       // 2.1p: the refresh token is of a session that ended because its client workspace was paused
     | "required_fields"        // the body misses what the route needs
     | "consent_type_unknown"   // a consent of the register body is of an unknown type
+    | "invalid_news_emails"    // news_emails of the register body is not true or false
     | "consents_required"      // the register body lacks a consent of PRIVACY.REQUIRED_CONSENTS at its current version
     | "role_not_public"        // the role of the register body is not open for registration
     | "invalid_credentials"    // unknown account or wrong password (the same answer for both)
@@ -126,8 +128,11 @@ export class AuthService {
      * (the default role when the body has none; it must be public) and whether the email has an account.
      * When it has one, its owner gets a notice and the answer is the same as for a new account.
      * [rawPlanIntent] is the optional plan the visitor chose ({ plan_code, price_id? }); it is only carried here, saveRegistration keeps it.
+     * [rawNews] is the optional answer about the news (news_emails): true gives their consent, false leaves the account unsubscribed and
+     * without it nobody is subscribed when the application asks for the consent (Newsletter.ts).
      */
-    async checkRegistration(reqHandler: RequestHandler, userBody: any, rawConsents: unknown, rawPlanIntent: unknown = undefined): Promise<CheckedRegistration> {
+    async checkRegistration(reqHandler: RequestHandler, userBody: any, rawConsents: unknown, rawPlanIntent: unknown = undefined,
+        rawNews: unknown = undefined): Promise<CheckedRegistration> {
         // Registration closed (AUTH.REGISTRATION_ENABLED = false): the first answer, before any work
         if (config.AUTH.REGISTRATION_ENABLED === false) {
             throw new AuthRuleError("registration_disabled", "Registration is closed");
@@ -137,6 +142,13 @@ export class AuthService {
         if (consents === null) {
             throw new AuthRuleError("consent_type_unknown", "A consent of the body has an unknown type");
         }
+        // The news: the yes is one more consent (the version is the one of this server), the no is the state of the address
+        if (rawNews !== undefined && typeof rawNews !== "boolean") {
+            throw new AuthRuleError("invalid_news_emails", "news_emails must be true or false").withFields(fieldError("news_emails", "invalid"));
+        }
+        const news = newsConsent();
+        if (rawNews === true && news !== null && !consents.some(item => item.type === news.type)) consents.push(news);
+        userBody.email_status = rawNews === false ? "unsubscribed" : "ok";
         // The consents the project requires (PRIVACY.REQUIRED_CONSENTS), each at the version in force
         const missing = missingFromBody(config.PRIVACY.REQUIRED_CONSENTS, consents);
         if (missing.length > 0) {

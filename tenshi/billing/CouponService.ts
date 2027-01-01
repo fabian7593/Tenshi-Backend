@@ -4,6 +4,7 @@ import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { eventBus } from "tenshi/events/EventBus";
 import { withTransaction } from "tenshi/persistance/Transaction";
+import { managerInCourse } from "tenshi/persistance/TransactionScope";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { CatalogPlan, CatalogPrice } from "tenshi/billing/PlanCatalog";
@@ -209,7 +210,7 @@ export class CouponService {
 
     /** The active redemptions of an owner, newest first (its own only). */
     async redemptionsOf(ownerId: string): Promise<Array<{ redemption: CouponRedemption; coupon: Coupon | null }>> {
-        const manager = await this.manager();
+        const manager = managerInCourse(await Database.getInstance());
         const redemptions = await manager.find(CouponRedemption, { where: { owner_id: ownerId, is_deleted: false }, order: { id: "DESC" } });
         const result = [];
         for (const redemption of redemptions) {

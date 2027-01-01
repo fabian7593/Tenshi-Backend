@@ -169,6 +169,34 @@ export type PermissionTexts = Partial<Record<Language, PermissionText>>;
 /** Where a permission reaches (see ModulePermission.scope). */
 export type PermissionArea = "platform" | "organization";
 
+/**
+ * The routes of a module without a permission and why, by "METHOD /path/{param}" as openapi.json writes it: the ones anybody may
+ * call (their path is in HTTP_REQUEST.REQUEST_WITHOUT_JWT), and the ones of any signed-in account.
+ */
+export interface OpenRoutes {
+    public?: Record<string, string>;
+    signedIn?: Record<string, string>;
+}
+
+const ROUTE_KEY = /^(GET|POST|PUT|PATCH|DELETE) \/\S*$/;
+
+/** The open routes of a module, checked: a route by its method and its path, and a reason somebody can read. */
+function checkOpenRoutes(routes: OpenRoutes | undefined, name: string): Required<OpenRoutes> {
+    const listOf = (kind: keyof OpenRoutes): Record<string, string> => {
+        const list = routes?.[kind] ?? {};
+        for (const [route, reason] of Object.entries(list)) {
+            if (!ROUTE_KEY.test(route)) {
+                throw new Error(`The module "${name}": openRoutes.${kind} names a route as "GET /orders/{id}", not "${route.slice(0, 100)}"`);
+            }
+            if (typeof reason !== "string" || reason.trim().length < 10) {
+                throw new Error(`The module "${name}": openRoutes.${kind} needs the reason of "${route}", in a sentence`);
+            }
+        }
+        return { ...list };
+    };
+    return { public: listOf("public"), signedIn: listOf("signedIn") };
+}
+
 /** A permission key: lowercase words split by dots ("payment.update", "ui.menu.reports"). */
 export const PERMISSION_KEY = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){1,4}$/;
 
@@ -304,6 +332,12 @@ export interface TenshiModuleDefinition {
      * every start, maybe in several processes at once): the billing module seeds its sample plans.
      */
     seed?: (dataSource: DataSource, config: AppConfig) => Promise<unknown>;
+    /**
+     * The rows for what the other modules declare in their onLoad, written at each start of the application once all of them
+     * ran (a seed runs before, when the database connects). It must only ADD what is missing: the notification module writes
+     * here the texts of the notices of every module, whatever their order is.
+     */
+    seedDeclared?: (dataSource: DataSource, config: AppConfig) => Promise<unknown>;
     /** What the module exports and erases for GET /privacy/export and DELETE /privacy/account */
     privacy?: PrivacyHandler[];
     /** Its permissions (seeded by the roles of the database in phase A2) */
@@ -342,6 +376,18 @@ export interface TenshiModuleDefinition {
      * List the parents first: they are erased from the last one to the first one.
      */
     personalEntities?: ModuleEntity[];
+    /**
+     * Its routes that ask for no permission, each one with the reason in a sentence. The audit of the routes
+     * (test/e2e/RouteAccess.e2e.test.ts) refuses one that nobody explains, and one that is explained here and is not so any more:
+     *
+     *   openRoutes: {
+     *       public: { "GET /menu": "the menu of the restaurant, for who has no account" },
+     *       signedIn: { "GET /order/mine": "the orders of the person of the token" },
+     *   }
+     *
+     * It opens nothing: who may call a route is said by the route itself (see OpenRoutes).
+     */
+    openRoutes?: OpenRoutes;
     /**
      * Phase 4: what the module rewrites itself when `tenancy:to-multi` or `tenancy:to-single` moves the data, after the
      * tenant columns are filled and the sources of the RAG moved, in the same transaction (a key that names the account
@@ -484,7 +530,7 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
     if (dependsOn.includes(name)) {
         throw new Error(`The module "${name}" cannot depend on itself`);
     }
-    for (const key of ["routes", "queueHandlers", "subscribers", "onLoad", "activeWhen", "seed"] as const) {
+    for (const key of ["routes", "queueHandlers", "subscribers", "onLoad", "activeWhen", "seed", "seedDeclared"] as const) {
         if (definition[key] !== undefined && typeof definition[key] !== "function") {
             throw new Error(`The module "${name}": ${key} must be a function`);
         }
@@ -568,6 +614,7 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         entities: [...(definition.entities ?? [])],
         tenantEntities,
         personalEntities: [...(definition.personalEntities ?? [])],
+        openRoutes: checkOpenRoutes(definition.openRoutes, name),
         enabledByDefault: definition.core === true ? true : definition.enabledByDefault === true,
     });
 }

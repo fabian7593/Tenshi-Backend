@@ -1,5 +1,6 @@
 import { EntityManager } from "typeorm";
 import ConfigManager from "tenshi/config/ConfigManager";
+import { managerInCourse } from "tenshi/persistance/TransactionScope";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { ActiveMembership, activeMembershipIn, activeMembershipsOf } from "tenshi/tenancy/Memberships";
@@ -106,7 +107,7 @@ export interface AgencyAccess {
 }
 
 async function managerOf(manager: EntityManager | null): Promise<EntityManager> {
-    return manager ?? (await Database.getInstance()).manager;
+    return manager ?? managerInCourse(await Database.getInstance());
 }
 
 /**

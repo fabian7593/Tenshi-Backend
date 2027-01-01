@@ -22,7 +22,7 @@ class CapabilitiesRoutes extends GenericRoutes {
             description: "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: " +
                 "registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), " +
                 "two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), timezone (the time zone of the dates people read), " +
-                "billing (null when the module billing is off, otherwise currency: the one currency of every price, pack and amount coupon, timezone: the time zone of the billing dates, trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal, cancel_reasons, proof_max_bytes and proof_types: the limit and the kinds of the receipt of a manual payment), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. " +
+                "billing (null when the module billing is off, otherwise currency: the one currency of every price, pack and amount coupon, timezone: the time zone of the billing dates, trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal, cancel_reasons, proof_max_bytes and proof_types: the limit and the kinds of the receipt of a manual payment), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on), newsletter (EMAIL.NEWSLETTER.ENABLED: the sign-up shows the box of the news, and who never answered is asked once) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. " +
                 "It is kept for 5 seconds (Cache-Control: public, max-age=5).",
             response: {
                 type: "object",
@@ -75,7 +75,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                         items: { type: "object", required: ["type", "version"], properties: { type: { type: "string" }, version: { type: "string" } } },
                     },
                     sessions: { type: "object", properties: { max_per_user: { type: "integer", description: "0 = no limit" }, on_limit: { type: "string", enum: ["close_oldest", "refuse_new"] } } },
-                    news_emails: { type: "boolean" }, leads: { type: "boolean" }, languages: { type: "array", items: { type: "string" } },
+                    news_emails: { type: "boolean" }, newsletter: { type: "boolean" }, leads: { type: "boolean" }, languages: { type: "array", items: { type: "string" } },
                     notifications: {
                         type: "object",
                         description: "What a front end needs for the screens of the notifications",
@@ -94,7 +94,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                 billing: { currency: "USD", timezone: "America/Costa_Rica", trial_payment_method: "end", renewal_notice_days: 7, paypal_renewal: "manual", cancel_reasons: ["too_expensive", "missing_features", "not_using", "switching", "other"], proof_max_bytes: 5242880, proof_types: ["image/png", "image/jpeg", "image/webp", "application/pdf"], payment_methods: true, wallets: ["apple_pay", "google_pay"] },
                 required_consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],
                 sessions: { max_per_user: 0, on_limit: "close_oldest" },
-                news_emails: true, leads: false, languages: ["en", "es", "pt-BR", "zh-CN", "ja"],
+                news_emails: true, newsletter: true, leads: false, languages: ["en", "es", "pt-BR", "zh-CN", "ja"],
                 notifications: { types: ["GENERAL", "SYSTEM", "SECURITY", "BILLING"], email_templates: ["activeAccountPage", "confirmAccount"], languages: ["en", "es", "pt-BR", "zh-CN", "ja"] },
             },
         });

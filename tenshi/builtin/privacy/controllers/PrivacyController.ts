@@ -11,6 +11,7 @@ import HttpAction from "@TenshiJS/helpers/HttpAction";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
+import { followNewsConsent } from "@TenshiJS/services/EmailServices/Newsletter";
 import { blockToken, normalizeToken } from "@TenshiJS/utils/nodeCacheUtils";
 import ConsentRepository from "@TenshiJS/builtin/privacy/repositories/ConsentRepository";
 import { isKnownConsentType, parseConsent, parseConsentList } from "@TenshiJS/builtin/privacy/validations/ConsentValidations";
@@ -86,8 +87,13 @@ export default class PrivacyController extends GenericController {
                 return httpExec.validationError(ConstMessagesJson.CONSENT_TYPE_UNKNOWN);
             }
             const userId = this.userId(reqHandler);
-            const saved = await this.consents.grant(userId, consent, reqHandler.getResponse().locals.ipAddress ?? null);
-            await eventBus.publish("consent.granted", { userId, type: consent.type, version: consent.version, context: eventContextOf(reqHandler.getResponse()) });
+            const context = eventContextOf(reqHandler.getResponse());
+            const saved = await withTransaction(async (manager) => {
+                const row = await this.consents.withManager(manager).grant(userId, consent, reqHandler.getResponse().locals.ipAddress ?? null);
+                await followNewsConsent(userId, [consent.type], true, context, manager);
+                return row;
+            });
+            await eventBus.publish("consent.granted", { userId, type: consent.type, version: consent.version, context });
             return httpExec.successAction(consentToResponse(saved), ConstMessagesJson.CONSENT_GRANTED);
         } catch (error) {
             return httpExec.generalError(error, reqHandler.getMethod(), this.getControllerName());
@@ -109,13 +115,14 @@ export default class PrivacyController extends GenericController {
             }
             const userId = this.userId(reqHandler);
             const ipAddress = reqHandler.getResponse().locals.ipAddress ?? null;
+            const context = eventContextOf(reqHandler.getResponse());
             const saved = await withTransaction(async (manager) => {
                 const repository = this.consents.withManager(manager);
                 const rows: Consent[] = [];
                 for (const consent of list) rows.push(await repository.grant(userId, consent, ipAddress));
+                await followNewsConsent(userId, list.map(consent => consent.type), true, context, manager);
                 return rows;
             });
-            const context = eventContextOf(reqHandler.getResponse());
             for (const consent of list) {
                 await eventBus.publish("consent.granted", { userId, type: consent.type, version: consent.version, context });
             }
@@ -134,9 +141,14 @@ export default class PrivacyController extends GenericController {
                 return httpExec.validationError(ConstMessagesJson.CONSENT_TYPE_UNKNOWN);
             }
             const userId = this.userId(reqHandler);
-            const revoked = await this.consents.revoke(userId, type);
+            const context = eventContextOf(reqHandler.getResponse());
+            const revoked = await withTransaction(async (manager) => {
+                const rows = await this.consents.withManager(manager).revoke(userId, type);
+                await followNewsConsent(userId, [type], false, context, manager);
+                return rows;
+            });
             if (revoked > 0) {
-                await eventBus.publish("consent.revoked", { userId, type, context: eventContextOf(reqHandler.getResponse()) });
+                await eventBus.publish("consent.revoked", { userId, type, context });
             }
             return httpExec.successAction({ type, revoked }, ConstMessagesJson.CONSENT_REVOKED);
         } catch (error) {

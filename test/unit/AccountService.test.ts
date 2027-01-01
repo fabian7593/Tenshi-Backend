@@ -91,15 +91,16 @@ describe('AccountService', () => {
         });
 
         it('the profile has what is edited and what is read only, never the password or the tokens', () => {
-            const profile = profileToResponse(user);
+            const NEWS = { subscribed: true };
+            const profile = profileToResponse(user, NEWS);
             expect(Object.keys(profile).sort()).toEqual(['account_status', 'email', 'email_status', 'first_name', 'full_name', 'id', 'language', 'last_name', 'news_emails',
                 'pending_email', 'phone_number', 'profile_picture_url', 'role', 'user_name']);
             expect(profile.full_name).toBe('Ana Ejemplo');
             // The address that waits for its link is shown only while the link is valid
             expect(profile.pending_email).toBeNull();
-            expect(profileToResponse({ ...user, pending_email: 'new@example.com', pending_email_expires_at: new Date(Date.now() + 60_000) } as any).pending_email).toBe('new@example.com');
-            expect(profileToResponse({ ...user, pending_email: 'new@example.com', pending_email_expires_at: new Date(Date.now() - 60_000) } as any).pending_email).toBeNull();
-            expect(profileToResponse({ ...user, pending_email: 'new@example.com', pending_email_expires_at: null } as any).pending_email).toBeNull();
+            expect(profileToResponse({ ...user, pending_email: 'new@example.com', pending_email_expires_at: new Date(Date.now() + 60_000) } as any, NEWS).pending_email).toBe('new@example.com');
+            expect(profileToResponse({ ...user, pending_email: 'new@example.com', pending_email_expires_at: new Date(Date.now() - 60_000) } as any, NEWS).pending_email).toBeNull();
+            expect(profileToResponse({ ...user, pending_email: 'new@example.com', pending_email_expires_at: null } as any, NEWS).pending_email).toBeNull();
             expect(JSON.stringify(profile)).not.toContain(user.password);
             expect(PROFILE_FIELD_NAMES).toEqual(['first_name', 'last_name', 'phone_number', 'language', 'profile_picture_url']);
         });

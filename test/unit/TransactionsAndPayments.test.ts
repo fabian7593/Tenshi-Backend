@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from 'async_hooks';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { EventBus } from '@TenshiJS/events/EventBus';
-import { currentTransaction, outsideTransaction, runAfterCommit, runInTransactionScope, TransactionScope } from '@TenshiJS/persistance/TransactionScope';
+import { currentTransaction, outsideTransaction, runAfterCommit, runAfterEnd, runInTransactionScope, TransactionScope } from '@TenshiJS/persistance/TransactionScope';
 import { isInTransaction, isLockConflict, TransactionConflictError } from '@TenshiJS/persistance/Transaction';
 import { IDEMPOTENCY_KEY_MAX_LENGTH, requestHash, requireIdempotencyKey } from '@TenshiJS/payments/PaymentService';
 import { PaymentError } from '@TenshiJS/payments/PaymentErrors';
@@ -42,6 +43,21 @@ describe('the transaction in course', () => {
         const scope = fakeScope();
         runInTransactionScope(scope, () => { expect(runAfterCommit(() => 'later')).toBe(true); });
         expect(scope.afterCommit).toHaveLength(1);
+    });
+
+    it('runAfterEnd keeps the work only when somebody will run it, and runs it outside with the context of who asked', async () => {
+        expect(runAfterEnd(() => undefined)).toBe(false);
+        // A transaction that is not one of withTransaction, and one that ended already: the caller does it now
+        runInTransactionScope(fakeScope(), () => { expect(runAfterEnd(() => undefined)).toBe(false); });
+        const ended = { ...fakeScope(), manager: { queryRunner: { isTransactionActive: false } } as any, afterEnd: [] };
+        runInTransactionScope(ended, () => { expect(runAfterEnd(() => undefined)).toBe(false); });
+        const scope: TransactionScope = { ...fakeScope(), afterEnd: [] };
+        const who = new AsyncLocalStorage<string>();
+        const ran: unknown[] = [];
+        runInTransactionScope(scope, () => who.run('ana', () => { expect(runAfterEnd(() => ran.push(who.getStore(), currentTransaction()))).toBe(true); }));
+        expect(ran).toEqual([]);
+        for (const task of scope.afterEnd!) await task();
+        expect(ran).toEqual(['ana', null]);
     });
 
     it('an event published inside a transaction waits for the commit', async () => {

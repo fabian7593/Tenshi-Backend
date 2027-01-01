@@ -445,7 +445,7 @@ Lists a project may choose (check the licence and the terms of each before you u
 
 An account of a social login that never had a password cannot prove a current one: it sets its first password with the forgot password flow.
 
-`PUT /me/profile` also takes `news_emails` (`true` or `false`): whether the user receives the emails of news (see [Notifications and email](notifications-and-email.md#delivery-state-news-and-unsubscribe)). `false` makes `email_status` `unsubscribed`, `true` makes it `ok`; on an address that bounced or marked an email as spam `true` answers 409 `data: { "reason": "email_undeliverable" }`.
+`PUT /me/profile` also takes `news_emails` (`true` or `false`): whether the user receives the emails of news (see [Notifications and email](notifications-and-email.md#delivery-state-news-and-unsubscribe)). `false` makes `email_status` `unsubscribed`, `true` makes it `ok`; with `EMAIL.NEWSLETTER` on, the consent of the news goes with it. On an address that bounced or marked an email as spam `true` answers 409 `data: { "reason": "email_undeliverable" }`.
 
 **Every refusal that a screen must tell apart carries `data.reason`**, a stable code (the text can change or be translated, the code does not). `POST /me/password` answers `current_password_wrong` and `same_as_current` (400) and `account_locked` (429). A new rule error of your own should do the same: `{ status, key, reason }` in its `RuleTable` (see `answerRuleError`).
 
@@ -484,24 +484,25 @@ Public (the API key, no JWT) and kept for 5 seconds, so a front end can show bef
 ```json
 { "registration": true, "require_email_confirmation": true, "password_recovery": true, "two_factor": true,
   "oauth_providers": ["github", "google"], "tenancy": "single", "timezone": "America/Costa_Rica",
-  "sessions": { "max_per_user": 0, "on_limit": "close_oldest" }, "news_emails": true, "languages": ["en", "es", "pt-BR", "zh-CN", "ja"] }
+  "sessions": { "max_per_user": 0, "on_limit": "close_oldest" }, "news_emails": true, "newsletter": false, "languages": ["en", "es", "pt-BR", "zh-CN", "ja"] }
 ```
 
-`password_recovery` is `true` when the email provider sends (or saves, `outbox`) emails; `two_factor` when `TWO_FACTOR.ENCRYPTION_KEY` is set; `oauth_providers` lists only the providers that are on and configured; `timezone` is the clock of the dates people read (`PLANS.TIMEZONE`), also without billing; `news_emails` when the module `email` is on; `languages` are the languages of the emails. It never has a secret, an address of the server or data of a user.
+`password_recovery` is `true` when the email provider sends (or saves, `outbox`) emails; `two_factor` when `TWO_FACTOR.ENCRYPTION_KEY` is set; `oauth_providers` lists only the providers that are on and configured; `timezone` is the clock of the dates people read (`PLANS.TIMEZONE`), also without billing; `news_emails` when the module `email` is on; `newsletter` when the sign-up has to show the box of the news (`EMAIL.NEWSLETTER.ENABLED`); `languages` are the languages of the emails. It never has a secret, an address of the server or data of a user.
 ### Register with a plan and with the terms
 
-`POST /auth/register` accepts two more optional fields:
+`POST /auth/register` accepts three more optional fields:
 
 ```json
 { "first_name": "Example", "last_name": "Owner", "email": "owner@example.com", "password": "Valid#Pass1",
   "consents": [{ "type": "terms", "version": "2026-01" }, { "type": "privacy", "version": "2026-01" }],
-  "plan_intent": { "plan_code": "pro", "price_id": 12 } }
+  "plan_intent": { "plan_code": "pro", "price_id": 12 }, "news_emails": true }
 ```
 
 - **`consents`**: when `PRIVACY.REQUIRED_CONSENTS` is not empty, every required `type` must come with exactly the current `version`. If not: `400` with `data: { "reason": "consents_required", "missing": [{ "type": "terms", "version": "2026-01" }] }` and **nothing is created**. `GET /app/capabilities` has `required_consents` so the form knows what to ask before the first try.
 - **`plan_intent`**: the plan the visitor picked on the pricing page (and, on a per-seat price, how many seats: `quantity`, optional). It is saved for the account **after** the registration is committed and it never fails it: an unknown, archived or private plan, a price that is not of that plan or is archived, or seats on a price that is not per seat, is ignored (and logged). The front end reads it back from `GET /me/context` after the login and sends the person to pay. See [Billing](billing.md).
+- **`news_emails`**: the answer of the box "I want to get news and offers by email", only with `EMAIL.NEWSLETTER.ENABLED` (`newsletter` of `GET /app/capabilities` says whether to show it). `true` saves the yes with its version and date, `false` leaves the account without news, and without the field the web asks once later. Another value is a `400` with `data: { "field": "news_emails" }`. See [The newsletter](notifications-and-email.md#33-the-newsletter-news-only-for-who-says-yes).
 
-Both are the usual practice of SaaS products: recording which version of the terms a person accepted, at the moment they accepted it, and remembering the plan across the sign-up are **industry standard**. See [Privacy](privacy.md) for the consents and what to do when a text changes.
+This is the usual practice of SaaS products: recording which version of the terms a person accepted, at the moment they accepted it, and remembering the plan across the sign-up are **industry standard**. See [Privacy](privacy.md) for the consents and what to do when a text changes.
 
 ## 3. How it works inside
 

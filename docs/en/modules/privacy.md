@@ -156,6 +156,8 @@ After it, the `users` row is still there (other tables point to it) but anonymiz
 
 When a user registers, the consents travel in the same request and are saved in the same transaction as the account: `POST /auth/register` with `"consents": [{ "type": "terms", "version": "2026-01" }, { "type": "privacy", "version": "2026-01" }]`. An unknown type is a 400 and nothing is created.
 
+The consent of the news is different: it is never obligatory and the server puts its version. With `EMAIL.NEWSLETTER.ENABLED` the sign-up sends `news_emails: true` or `false`, and giving or taking back `marketing` here also changes the switch of the news, so every screen says the same ([The newsletter](notifications-and-email.md#33-the-newsletter-news-only-for-who-says-yes)).
+
 ## 3. How it works inside
 
 **Routes** (`tenshi/builtin/privacy/routers/PrivacyRoutes.ts`):

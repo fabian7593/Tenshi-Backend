@@ -60,6 +60,9 @@ function finishReason(doneReason: unknown): AIFinishReason {
     return "other";
 }
 
+/** Node gives up on a request whose answer has not begun after five minutes, whatever AI.TIMEOUT_MS says. */
+const NODE_WAITS_MS = 300_000;
+
 export class OllamaProvider implements IAIProvider {
     readonly name: string;
     readonly capabilities: AICapabilities = { chat: true, tools: true, jsonOutput: true, embeddings: true, streaming: true };
@@ -109,6 +112,8 @@ export class OllamaProvider implements IAIProvider {
     }
 
     async chat(request: AIChatRequest): Promise<AIChatResult> {
+        // A model that runs on the processor may take longer than that to write a whole answer: read as it is written, it begins in time
+        if (this.options.timeoutMs > NODE_WAITS_MS) return this.chatStream(request, () => undefined);
         const started = Date.now();
         const body = this.buildChatBody(request);
         const data = await this.http.postJson<any>("api/chat", body, this.headers());

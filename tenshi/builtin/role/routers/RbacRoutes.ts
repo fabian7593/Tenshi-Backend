@@ -55,7 +55,7 @@ const maybeText = () => ({ type: ["string", "null"] });
 /** The "data" of GET /me/context. */
 const CONTEXT_SCHEMA = namedSchema("SessionContext", {
     type: "object",
-    required: ["user", "role", "organization", "agency_access", "branding", "support", "can_create_organization", "create_organization_denied", "pending_invitations", "permissions", "ui", "modules", "tenancy", "preferences", "sessions", "plan_intent", "consents_missing"],
+    required: ["user", "role", "organization", "agency_access", "branding", "support", "can_create_organization", "create_organization_denied", "pending_invitations", "permissions", "ui", "modules", "tenancy", "preferences", "sessions", "plan_intent", "consents_missing", "newsletter"],
     properties: {
         can_create_organization: {
             type: "boolean",
@@ -129,14 +129,20 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
             properties: { max_per_user: { type: "integer", description: "0 = no limit" }, on_limit: { type: "string", enum: ["close_oldest", "refuse_new"] } },
         },
         plan_intent: {
-            type: ["object", "null"], required: ["plan_code", "price_id", "quantity", "plan_name", "created_date"],
+            type: ["object", "null"], required: ["plan_code", "price_id", "quantity", "plan_name", "created_date", "has_plan"],
             description: "The plan this PERSON chose before paying (PUT /me/plan_intent, or plan_intent of POST /auth/register): after the company exists the web sends the person to pay it. It is the same in every company. null when there is none, it expired (PLANS.INTENT_TTL_DAYS days), or the module billing is off. It goes away by itself when a subscription is born or the person picks another plan.",
-            properties: { plan_code: text(), price_id: { type: ["integer", "null"] }, quantity: { type: ["integer", "null"], description: "The seats chosen, for a price per seat (2.1r); the checkout sends it as quantity" }, plan_name: text(IN_LANGUAGE), created_date: { type: "string", format: "date-time" } },
+            properties: { plan_code: text(), price_id: { type: ["integer", "null"] }, quantity: { type: ["integer", "null"], description: "The seats chosen, for a price per seat (2.1r); the checkout sends it as quantity" }, plan_name: text(IN_LANGUAGE), created_date: { type: "string", format: "date-time" },
+                has_plan: { type: "boolean", description: "Who pays in this session has a plan already (bought, on trial or given by an admin): the choice is only an idea of another plan, and the web does not send the person to choose again. Added in 2.5" } },
         },
         consents_missing: {
             type: "array",
             description: "The consents of PRIVACY.REQUIRED_CONSENTS (the same list as required_consents of GET /app/capabilities) that this account has not accepted at their current version: a social login brings none, and a project that publishes a new version of a text asks again. [] when it has them all. The backend only informs; the front end shows the screen and sends POST /privacy/consents (or /privacy/consents/batch).",
             items: { type: "object", required: ["type", "version"], properties: { type: text(), version: text() } },
+        },
+        newsletter: {
+            type: ["object", "null"], required: ["subscribed", "answered"],
+            description: "The news by email of this person, while the application asks for them (EMAIL.NEWSLETTER.ENABLED, the same as newsletter of GET /app/capabilities); null when it does not, and for the super admin. answered false: nobody asked them yet (a social login, or an account from before), so the front end asks once and sends the yes or the no in PUT /me/profile news_emails.",
+            properties: { subscribed: { type: "boolean" }, answered: { type: "boolean" } },
         },
     },
 });
@@ -157,8 +163,9 @@ const CONTEXT_EXAMPLE = {
     tenancy: "multi",
     preferences: { locale: "en", theme: "system" },
     sessions: { max_per_user: 0, on_limit: "close_oldest" },
-    plan_intent: { plan_code: "pro", price_id: 12, quantity: null, plan_name: "Pro", created_date: "2026-12-01T09:00:00.000Z" },
+    plan_intent: { plan_code: "pro", price_id: 12, quantity: null, plan_name: "Pro", created_date: "2026-12-01T09:00:00.000Z", has_plan: false },
     consents_missing: [{ type: "terms", version: "2026-01" }],
+    newsletter: { subscribed: false, answered: false },
 };
 
 /**

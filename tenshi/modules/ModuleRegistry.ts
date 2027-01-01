@@ -13,6 +13,7 @@ import { uploadsProblems } from "tenshi/uploads/UploadSettings";
 import { embeddingsProblems } from "tenshi/embeddings/EmbeddingsSettings";
 import { aiConfigProblems, paidModelProblems } from "tenshi/ai/AIConfig";
 import { requiredConsentProblems } from "tenshi/privacy/RequiredConsents";
+import { newsletterProblems } from "tenshi/privacy/NewsConsent";
 import { personalPrivacyHandler } from "tenshi/privacy/PersonalRows";
 import { languageProblems } from "tenshi/i18n/Languages";
 import { receiptFontProblems } from "tenshi/payments/ReceiptFonts";
@@ -213,6 +214,10 @@ export class ModuleRegistry {
         }
         // The consents every account must accept (the core module privacy is always on)
         problems.push(...requiredConsentProblems(config));
+        // The news only for who says yes: their consent must exist and can never be one of those
+        if (this.modules.has("email") && this.enabledIn(config, "email")) {
+            problems.push(...newsletterProblems(config));
+        }
         // The parts of a resumable upload with S3 are 5 MB at least
         if (this.modules.has("uploads") && this.enabledIn(config, "uploads")) {
             problems.push(...uploadsProblems(config));

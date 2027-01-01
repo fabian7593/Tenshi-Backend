@@ -4,6 +4,7 @@ import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { CANCEL_REASONS } from "@TenshiJS/events/TenshiEvents";
 import EmailService from "@TenshiJS/services/EmailServices/EmailService";
+import { newsletterOn } from "@TenshiJS/privacy/NewsConsent";
 import { availableHtmlTemplates } from "@TenshiJS/utils/htmlTemplateUtils";
 import { activeLanguages } from "@TenshiJS/i18n/PersonLanguage";
 import { allEmailDefinitions } from "@TenshiJS/services/EmailServices/EmailCatalog";
@@ -93,6 +94,8 @@ export interface Capabilities {
     sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
     /** The module email is on: the emails of news, with their one-click unsubscribe and the switch of the profile */
     news_emails: boolean;
+    /** EMAIL.NEWSLETTER.ENABLED (and the module email on): the sign-up shows the box of the news, and who never answered is asked once */
+    newsletter: boolean;
     /** 2.2: the landing page may ask for an email (a demo, a waiting list): the module leads is on */
     leads: boolean;
     /** The active languages (PREFERENCES.LANGUAGES), the default first: the emails, notices and receipts, and what the language picker of the web offers */
@@ -166,6 +169,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
         required_consents: config.PRIVACY.REQUIRED_CONSENTS.map(item => ({ type: item.type, version: item.version })),
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
         news_emails: isModuleActive("email"),
+        newsletter: isModuleActive("email") && newsletterOn(config),
         leads: isModuleActive("leads"),
         languages: activeLanguages(),
         notifications: {

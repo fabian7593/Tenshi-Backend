@@ -55,6 +55,8 @@ export const notificationModule = defineModule({
     },
     // 2.1r.2: the text of each notice in each active language, for the owner of the SaaS to read and change (see NoticeTexts.ts)
     seed: (dataSource) => seedSystemNotices(dataSource),
+    // Again once every module declared its own ones: a module that loads after this one has its texts from the first start
+    seedDeclared: (dataSource) => seedSystemNotices(dataSource),
     // 3.1.12: "Complete with AI" in the screen of a new notification (offered while the module ai is on)
     onLoad: () => registerNotificationForms(),
     privacy: [notificationPrivacyHandler],

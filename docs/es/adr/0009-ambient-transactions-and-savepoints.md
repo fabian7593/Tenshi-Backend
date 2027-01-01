@@ -15,7 +15,7 @@ Los flujos que tocan varias tablas (registrar un usuario y guardar sus consentim
 - Una ruta marcada con **`.transactional()`** corre completa en una sola transacción: una respuesta de 400 o más, o una excepción, revierte (rollback); un éxito confirma (commit) y después envía la respuesta. Un conflicto de bloqueo reintenta toda la ruta.
 - Un **deadlock (bloqueo mutuo) o un timeout de espera de bloqueo** reintenta toda la transacción más externa (`DB.TRANSACTION_RETRIES`, por defecto 2, con `DB.TRANSACTION_RETRY_DELAY_MS`, por defecto 50). Tras un conflicto solo se ejecutan `ROLLBACK`.
 - Los **eventos publicados dentro esperan al commit** y se descartan si hay rollback (también si es el rollback de un savepoint), así que un suscriptor nunca ve un cambio que no ocurrió.
-- Los **logs se escriben fuera de la transacción a propósito**, para que el log de un error sobreviva al rollback.
+- Los **logs se escriben fuera de la transacción a propósito, cuando termina**, para que el log de un error sobreviva al rollback.
 - Regla: nada de correos, llamadas HTTP ni subidas de archivos dentro de una transacción (no se pueden revertir y mantienen bloqueos).
 
 ## Alternativas consideradas

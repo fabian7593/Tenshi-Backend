@@ -196,7 +196,7 @@ await EmailService.getInstance().sendEmail({
 | `POST /email/unsubscribe/:token` | El un clic de RFC 8058 (`List-Unsubscribe=One-Click`): `ok` pasa a `unsubscribed`. 200 `data: { email_status, subscribed, language }` (una página para un navegador) |
 | `POST /email/resubscribe/:token` | `unsubscribed` pasa a `ok` |
 
-Un enlace que no es nuestro responde 401 `data: { "reason": "link_invalid" }`. `bounced` y `complained` son hechos del proveedor: ningún enlace ni interruptor los deshace. El usuario también puede encender y apagar las novedades en `PUT /me/profile` (`news_emails`, ver [auth](auth.md)). Todo cambio de estado queda auditado (`user.email_status_changed`).
+En el correo es un botón aparte, debajo del mensaje («Darme de baja»), y lo lleva todo correo `news`. Un enlace que no es nuestro responde 401 `data: { "reason": "link_invalid" }`. `bounced` y `complained` son hechos del proveedor: ningún enlace ni interruptor los deshace. El usuario también puede encender y apagar las novedades en `PUT /me/profile` (`news_emails`, ver [auth](auth.md)). Todo cambio de estado queda auditado (`user.email_status_changed`).
 
 **Webhooks del proveedor (rebotes y quejas).** `POST /email/webhooks/:provider` es público: la firma del proveedor es la prueba, revisada sobre los bytes exactos recibidos (la ruta conserva el cuerpo crudo). Tenshi trae `resend`, que firma con **Svix**: revisa `svix-id`, `svix-timestamp` (de no más de 5 minutos) y `svix-signature` (HMAC-SHA256 con el secreto `EMAIL.RESEND_WEBHOOK_SECRET`, `TENSHI_EMAIL_RESEND_WEBHOOK_SECRET`, comparado en tiempo constante). En el panel de Resend apunta el webhook a `<backend>/email/webhooks/resend` con los eventos `email.bounced` y `email.complained`. Un rebote **permanente** deja la cuenta en `bounced`, una queja en `complained` (una queja nunca baja a rebote); un rebote temporal, una entrega o una apertura no cambian nada. Respuestas: 200 `data: { events, updated }`, 401 `data: { "reason": "invalid_signature" }`, 400 `invalid_body`, 404 proveedor desconocido, 503 sin el secreto.
 
@@ -291,6 +291,7 @@ El código ya existía en inglés, así que esto agrega su versión en japonés.
 - **Tipos:** `type` debe ser uno de `NOTIFICATIONS.TYPES` (por defecto `GENERAL`, `SYSTEM`, `SECURITY`, `BILLING`); si no, `400` con `data: { reason: "invalid_type", field: "type" }`.
 - **Código fijo:** una edición con otro `code` responde `400` `code_immutable`; el cuerpo de editar del contrato no trae `code`.
 - **Notificaciones del sistema:** `is_system = 1` es solo lectura. `WELCOME` conserva al menos una versión: borrar la última responde `400` `system_notification`. Un aviso que Tenshi manda solo nunca se borra ni se agrega: su texto se edita y se restaura ([tu propio texto](#los-avisos-del-sistema-con-tu-propio-texto)).
+- **Solo lo que puede salir:** cada versión trae `in_use`. `false`: el aviso es de un módulo o de una opción que está apagada (créditos, empresas, el dominio de un cliente), así que no le puede llegar a nadie, y la web no lo lista. Enciende el módulo y vuelve, con tu texto si lo escribiste. Una plantilla tuya siempre es `true`.
 - **Lo que una pantalla mira de cada versión:** `customized` (`null`: una plantilla; `false`: el texto de Tenshi; `true`: el tuyo), `editable` y `variables`.
 - **La campana:** `GET /usernotification/mine` (solo las de quien llama, las más nuevas primero, paginada, con `notification_message`, `action_url`, `action_text`, `type` e `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` y `PUT /usernotification/read_all`. Solo piden una sesión, sin permiso: todos tienen campana, con cualquier rol. El id de otro usuario da `404`.
 - **Enviarme una de prueba:** `POST /notification/send_test { code, language? }` (permiso `NOTIFICATION` editar, límite `NOTIFICATIONS.TEST_RATE_LIMIT`) la envía a quien llama y responde `{ code, language, channels }`.
@@ -513,7 +514,7 @@ El super admin tiene una pantalla de **Email** en la web. Todo lo que usa necesi
 
 | Ruta | Qué hace |
 |---|---|
-| `GET /email/settings` | Si el email funciona, en palabras: `state` es `connected` (un proveedor con sus ajustes), `not_configured` (al proveedor le falta un host o una clave: no sale nada), `log` (no sale nada a propósito) u `outbox` (se guarda en una carpeta, solo en desarrollo). También dice el remitente, si los emails van por la cola, si se siguen los rebotes, lo que este proceso envió y falló desde que arrancó, y cuántas direcciones no reciben novedades (dadas de baja, rebotadas, que se quejaron). Nunca un secreto. |
+| `GET /email/settings` | Si el email funciona, en palabras: `state` es `connected` (un proveedor con sus ajustes), `not_configured` (al proveedor le falta un host o una clave: no sale nada), `log` (no sale nada a propósito) u `outbox` (se guarda en una carpeta, solo en desarrollo). También dice el remitente, si los emails van por la cola, si se siguen los rebotes, lo que este proceso envió y falló desde que arrancó, cuántas personas reciben hoy las novedades (`people.subscribed`) y cuántas direcciones no (dadas de baja, rebotadas, que se quejaron). `newsletter` y `announcement_consent` dicen si solo le llegan a quien dijo que sí. Nunca un secreto. |
 | `POST /email/test` | Envía un email de prueba **ya** (no por la cola) a la dirección de quien lo pide, en su idioma. `sent: false` significa que el proveedor lo rechazó; el log del servidor dice por qué. |
 | `GET /email/announcements` | Los anuncios enviados, lo más nuevo primero: asunto, idiomas, a quién, estado (`queued`, `sending`, `sent`, `failed`), cuántas personas y a cuántas les llegó. |
 | `GET /email/announcements/audiences` | A quién puede ir un anuncio: `everyone`, `plans` (con el módulo billing) y `companies` (con empresas). Lista los planes con sus nombres y busca empresas por nombre (`?company=`). |
@@ -526,13 +527,50 @@ El super admin tiene una pantalla de **Email** en la web. Todo lo que usa necesi
 
 - solo cuentas activas con el email confirmado;
 - nunca a quien se dio de baja de las novedades, ni a una dirección que rebotó o se quejó (`users.email_status` debe ser `ok`);
-- con `EMAIL.ANNOUNCEMENT_CONSENT` puesto (por ejemplo `"marketing"`), solo a quien dio ese consentimiento y no lo retiró (tabla `consents`). Vacío (lo normal): a todos los que no se dieron de baja. Úsalo donde la ley pide un sí explícito antes de los emails de marketing;
+- con [el boletín](#33-el-boletín-novedades-solo-para-quien-dice-que-sí) encendido, solo a quien dijo que sí y no lo retiró (tabla `consents`). Apagado (lo normal): a todos los que no se dieron de baja. `EMAIL.ANNOUNCEMENT_CONSENT` nombra otro consentimiento tuyo; puesto solo, no le pregunta a nadie;
 - cada persona lo lee en su idioma; si ese idioma no tiene texto, en el idioma por defecto; si no, en el primero escrito;
 - cada email lleva el enlace para darse de baja con un clic.
 
 La audiencia se vuelve a leer cuando corre el trabajo: quien se dio de baja después de la vista previa queda fuera. El trabajo envía en tandas de 200 personas ordenadas por id y guarda hasta dónde llegó después de cada tanda, así un reintento de la cola sigue desde ahí y nadie lo recibe dos veces. El trabajo lleva solo el id del anuncio; los textos quedan en la tabla `email_announcements`.
 
 **¿Así lo hacen los SaaS reales?** Sí, en pequeño: Intercom, Mailchimp y Customer.io separan las «novedades del producto» de los emails transaccionales, muestran el tamaño de la audiencia antes de enviar y respetan la baja. Tenshi no intenta ser una herramienta de marketing: sin campañas, sin pruebas A/B, sin aperturas. Para eso, conecta una de esas herramientas.
+
+### 3.3 El boletín: novedades solo para quien dice que sí
+
+Una sola opción lo enciende todo:
+
+```bash
+npm run tenshi config set -- EMAIL.NEWSLETTER.ENABLED=true
+```
+
+| | Apagado (lo normal) | Encendido |
+|---|---|---|
+| El registro | No pregunta nada | La casilla «Quiero recibir novedades y ofertas por correo», aparte de los términos, nunca marcada y nunca obligatoria |
+| Quien entró con Google o ya tenía cuenta | Recibe las novedades hasta que se da de baja | La web le pregunta **una sola vez**, y no recibe nada hasta que dice que sí |
+| A quién le llega un anuncio | A todos los que no se dieron de baja | Solo a quien dijo que sí |
+| La prueba del sí | Ninguna | Una fila de `consents` (`marketing`) con la versión de la frase, la fecha y la IP |
+
+**¿Cuál elijo?** Encendido, si tienes clientes en la Unión Europea, el Reino Unido, Brasil o Canadá, o no sabes de dónde van a llegar: ahí la ley pide un sí explícito antes de un correo comercial, y una casilla ya marcada no cuenta. Apagado, para una herramienta interna, o si solo escribes sobre el propio servicio. El sí explícito con su prueba es **estándar de la industria**: Stripe, Shopify y Mailchimp guardan esas mismas tres cosas. Esto no es asesoría legal.
+
+**Un ejemplo.** Un SaaS de cursos de panadería lo enciende con 400 cuentas. Ese día no hay nadie suscrito. Una persona nueva marca la casilla; alguien que ya enseñaba ahí ve una línea, «¿Quieres recibir nuestras novedades y ofertas por correo?», y dice que sí; otra persona dice que no y nadie le vuelve a preguntar. Antes de escribir, el super admin lee en la pantalla de Email «Hoy 152 personas reciben tus anuncios», y el anuncio sale para esas 152.
+
+**Un solo estado, cuatro lugares.** La casilla del registro, el interruptor «Novedades» de Preferencias, el consentimiento en Privacidad y el botón de cada correo cambian lo mismo, en una sola transacción (`changeNews` de `tenshi/services/EmailServices/Newsletter.ts`): el consentimiento y `users.email_status`. Así ninguna pantalla dice que sí mientras otra dice que no. Una persona recibe las novedades cuando **las dos cosas** dicen que sí: un consentimiento que no se retiró y una dirección en `ok`.
+
+| Lo que pregunta un front | Dónde |
+|---|---|
+| ¿Muestro la casilla? | `newsletter` de `GET /app/capabilities` |
+| La respuesta de la casilla | `news_emails: true` o `false` en `POST /auth/register`. Sin el campo, la cuenta queda como no preguntada. Otro valor: `400` con `data: { "field": "news_emails" }`, y no se crea nada |
+| ¿Le pregunto a esta persona? | `newsletter` de `GET /me/context`: `{ subscribed, answered }`. Pregunta cuando `answered` es `false`. `null` con el boletín apagado, y para el super admin |
+| La respuesta, ahora o después | `PUT /me/profile { "news_emails": true }` |
+| Cuántas personas hay suscritas | `people.subscribed` de `GET /email/settings` |
+
+**Cosas que conviene saber:**
+
+- **La versión la pone el servidor**, nunca el navegador: la de `EMAIL.NEWSLETTER.CONSENT_VERSION`. Cámbiala cuando cambies la frase. Quien dijo que sí a la frase anterior sigue suscrito, con la versión que aceptó.
+- **Marcar un correo como spam retira el sí**, y esa dirección no se puede volver a suscribir.
+- Un correo `news` que envía tu código pasa por la misma revisión: `EmailService` lo detiene si la cuenta no dijo que sí, y el log dice `without consent`.
+- **Apagarlo después** no borra nada: quien se dio de baja sigue fuera y todos los demás vuelven a recibir las novedades, también quien nunca contestó. Piénsalo dos veces.
+- Los correos transaccionales (una contraseña, un recibo, un aviso) nunca dependen de esto.
 
 ## 4. Por qué se hizo así
 
@@ -568,6 +606,9 @@ La audiencia se vuelve a leer cuando corre el trabajo: quien se dio de baja desp
 | `test/e2e/EmailOperations.e2e.test.ts` | `a client reads none of the screens of the platform`; `the super admin sees whether email works, in words and numbers, never a secret`; `the test email goes to the address of who asks, now`; `the preview counts who gets an announcement, leaves out who unsubscribed and shows each language`; `with EMAIL.ANNOUNCEMENT_CONSENT only who gave that consent counts`. |
 | `test/e2e/EmailOperationsMulti.e2e.test.ts` | `REQUIRED: the owner of a company reads nothing of the platform, nor of another company`; `an announcement to company A reaches its people in their language through the queue, never company B`. |
 | `test/unit/EmailOperations.test.ts` | `announcements: what a body may say` (los textos, la audiencia, el idioma de cada persona). |
+| `test/e2e/Newsletter.e2e.test.ts` | `the box left alone subscribes nobody, and nobody asks again`; `the switch, the page of privacy and the link of an email leave the same state`; `an announcement goes only to who said yes, and the Email screen says how many they are`; `with the setting off everything is as before: no question, and the news go to who did not unsubscribe`. |
+| `test/unit/NewsConsent.test.ts` | `says what makes it impossible: a consent that does not exist, one that is obligatory, no version`. |
+| `test/unit/NoticesInUse.test.ts` | `without companies, credits nor domains, their notices are out; the ones of the plan and of the project stay`. |
 
 ## 7. Para entrevistas
 

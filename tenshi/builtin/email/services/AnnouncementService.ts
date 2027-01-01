@@ -1,4 +1,3 @@
-import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { ConstTemplate } from "@TenshiJS/consts/Const";
 import { EmailAnnouncement } from "@TenshiJS/entity/EmailAnnouncement";
 import { RuleError } from "@TenshiJS/errors/RuleError";
@@ -6,6 +5,7 @@ import { Language, isSupportedLanguage } from "@TenshiJS/i18n/Languages";
 import { activeLanguages, defaultLanguage, pickLanguage } from "@TenshiJS/i18n/ActiveLanguages";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
+import { newsConsent } from "@TenshiJS/privacy/NewsConsent";
 import { renderEmail } from "@TenshiJS/services/EmailServices/EmailCatalog";
 import EmailService from "@TenshiJS/services/EmailServices/EmailService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
@@ -21,7 +21,7 @@ import { textIn } from "@TenshiJS/i18n/Translations";
     (the default language, else the first one written, when there is no text in theirs).
 
     It is news (the template "newsEmail", category "news"): who unsubscribed, bounced or marked an email as spam never gets it,
-    and with EMAIL.ANNOUNCEMENT_CONSENT set only who gave that consent (and did not take it back). Every email carries the
+    and with EMAIL.NEWSLETTER on (or EMAIL.ANNOUNCEMENT_CONSENT set) only who said yes (and did not take it back). Every email carries the
     one-click unsubscribe.
 
     The audience is read with plain SQL on purpose: an announcement belongs to the platform, it is never inside one company.
@@ -149,12 +149,6 @@ export function textFor(texts: AnnouncementTexts, language: Language): { languag
     return { language: chosen, text: texts[chosen] as AnnouncementText };
 }
 
-/** The consent an announcement needs (EMAIL.ANNOUNCEMENT_CONSENT), or null. */
-function consentType(): string | null {
-    const type = ConfigManager.getInstance().getConfig().EMAIL.ANNOUNCEMENT_CONSENT;
-    return typeof type === "string" && type.trim() !== "" ? type.trim() : null;
-}
-
 /** The WHERE of the people of [audience] with an active account (users as "u"), and its values. */
 function audienceWhere(audience: Audience): { sql: string; values: unknown[] } {
     const base = "u.is_deleted = 0 AND u.account_status = ? AND u.is_active_from_email = 1";
@@ -176,7 +170,7 @@ function audienceWhere(audience: Audience): { sql: string; values: unknown[] } {
 
 /** The part of the WHERE that leaves out who does not want news (and who lacks the consent). */
 function deliveryWhere(): { sql: string; values: unknown[] } {
-    const consent = consentType();
+    const consent = newsConsent()?.type ?? null;
     const subscribed = "(u.email_status IS NULL OR u.email_status = 'ok')";
     return consent === null
         ? { sql: subscribed, values: [] }
@@ -237,10 +231,18 @@ function emailFor(person: Person, texts: AnnouncementTexts) {
 
 export class AnnouncementService {
 
+    /** How many people get the news today: what the screen says before anybody writes. */
+    async subscribed(): Promise<number> {
+        const where = audienceWhere({ kind: "everyone", ids: [] });
+        const delivery = deliveryWhere();
+        const [row] = await query(`SELECT COUNT(*) AS people FROM users u WHERE ${where.sql} AND ${delivery.sql}`, [...where.values, ...delivery.values]);
+        return Number(row?.people ?? 0);
+    }
+
     /** How many people [audience] reaches now, and why the others are left out. */
     async count(audience: Audience, texts: AnnouncementTexts | null = null): Promise<AudienceCount> {
         const where = audienceWhere(audience);
-        const consent = consentType();
+        const consent = newsConsent()?.type ?? null;
         const [totals] = await query(
             "SELECT COUNT(*) AS matching, " +
             "SUM(CASE WHEN u.email_status IS NULL OR u.email_status = 'ok' THEN 0 ELSE 1 END) AS unsubscribed" +

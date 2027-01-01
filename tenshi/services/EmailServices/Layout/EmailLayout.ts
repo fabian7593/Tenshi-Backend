@@ -60,7 +60,8 @@ function darkCss(): string {
         .em-text { color: ${DARK.text} !important; }
         .em-muted { color: ${DARK.muted} !important; }
         .em-box { background-color: ${DARK.box} !important; border-color: ${DARK.border} !important; }
-        .em-rule { border-color: ${DARK.border} !important; }`;
+        .em-rule { border-color: ${DARK.border} !important; }
+        .em-out { border-color: ${DARK.muted} !important; }`;
 }
 
 /** The whole email as HTML. */
@@ -109,8 +110,12 @@ export function renderEmailLayout(input: EmailLayoutInput): string {
               <p class="em-muted" style="margin:0;font-family:${FONT};font-size:14px;line-height:21px;color:${c.muted};">${input.securityNote}</p>
             </td></tr></table>` : "";
 
+    // The way out of the news is a button of its own under the card, never a word lost in the small print
     const unsubscribe = input.unsubscribe
-        ? `<br /><a href="${escapeHtml(input.unsubscribe.url)}" target="_blank" style="color:${accent};">${input.unsubscribe.label}</a>` : "";
+        ? `<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto 14px auto;border-collapse:separate;"><tr>
+            <td class="em-out" align="center" style="border:1px solid ${c.muted};border-radius:8px;">
+              <a class="em-muted" href="${escapeHtml(input.unsubscribe.url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 20px;font-family:${FONT};font-size:14px;font-weight:600;line-height:20px;color:${c.muted};text-decoration:none;">${input.unsubscribe.label}</a>
+            </td></tr></table>` : "";
     const footerText = brand.footerText ? `<br />${escapeHtml(brand.footerText)}` : "";
 
     const forcedDark = scheme === "dark" ? `<style type="text/css">${darkCss()}</style>` : "";
@@ -150,7 +155,7 @@ ${autoDark}${forcedDark}
         ${security}
       </td></tr>
       <tr><td align="center" style="padding:20px 16px 0 16px;">
-        <p class="em-muted" style="margin:0;font-family:${FONT};font-size:12px;line-height:18px;color:${c.muted};">${input.reason}${footerText}${unsubscribe}<br />&copy; ${new Date().getFullYear()} ${name}</p>
+        ${unsubscribe}<p class="em-muted" style="margin:0;font-family:${FONT};font-size:12px;line-height:18px;color:${c.muted};">${input.reason}${footerText}<br />&copy; ${new Date().getFullYear()} ${name}</p>
       </td></tr>
     </table>
   </td></tr>

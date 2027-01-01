@@ -54,7 +54,7 @@ export interface TenshiEventMap {
     "user.email_change_requested": { userId: string; context: EventContext };
     "user.email_changed": { userId: string; context: EventContext };
     // The delivery state of the emails of the account changed (unsubscribe, a bounce or a complaint of the provider, the switch of the profile)
-    "user.email_status_changed": { userId: string; from: string; to: string; via: "webhook" | "unsubscribe" | "profile" | "resubscribe"; context: EventContext };
+    "user.email_status_changed": { userId: string; from: string; to: string; via: "webhook" | "unsubscribe" | "profile" | "resubscribe" | "consent"; context: EventContext };
     "user.two_factor_enabled": { userId: string; context: EventContext };
     "user.two_factor_disabled": { userId: string; context: EventContext };
     "user.role_changed": { userId: string; from: string | null; to: string; context: EventContext };

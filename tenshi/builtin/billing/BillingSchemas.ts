@@ -643,6 +643,7 @@ export const PLAN_INTENT = namedSchema("PlanIntent", {
     properties: {
         plan_code: text(), price_id: { type: ["integer", "null"] }, quantity: maybeSeats("The seats the person chose (null: none, or the price is not per seat). Added in 2.1r"), plan_name: text(`The name of the plan. ${IN_LANGUAGE}`),
         created_date: { type: "string", format: "date-time", description: "When it was chosen; it expires PLANS.INTENT_TTL_DAYS days later" },
+        has_plan: { type: "boolean", description: "Only in GET /me/context: who pays in this session has a plan already (bought, on trial or given by an admin), so the choice is only an idea of another plan and nobody is sent to choose again. Added in 2.5" },
     },
 });
 

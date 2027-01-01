@@ -181,7 +181,7 @@ await withoutTenant("find the due subscriptions of every organization", async ()
 
 - **Decision:** the transaction is ambient, kept in `AsyncLocalStorage`, instead of passing an `EntityManager` into every function. See [ADR 0009](../adr/0009-ambient-transactions-and-savepoints.md).
 - **Discarded alternative:** passing `manager` as a parameter everywhere (the style of many TypeORM tutorials). It is explicit, but one forgotten parameter writes outside the transaction without any error, and every generic method would need a new argument.
-- **Accepted cost:** it is "magic": a reader must know that `new GenericRepository(X).add(...)` may be inside a transaction. We reduce the surprise with `withManager(manager)` (the explicit form), with the documentation at the top of both files, and with the rule that **logs are written outside on purpose**, so the log of an error survives the rollback.
+- **Accepted cost:** it is "magic": a reader must know that `new GenericRepository(X).add(...)` may be inside a transaction. We reduce the surprise with `withManager(manager)` (the explicit form), with the documentation at the top of both files, and with the rule that **logs are written outside on purpose, when the transaction ends**, so the log of an error survives the rollback.
 - **Why retry the whole transaction?** After a deadlock the server has already undone it. Retrying a single statement would run outside the transaction. The price: the work must be safe to run twice.
 - **Why `FOR UPDATE` and not a version column?** The generic CRUD has no `version` field, and counters (coupons, credits, refunds) need the read and the write to be one decision. A short lock is simpler than retries in the client. See also [ADR 0005](../adr/0005-mandatory-idempotency-key.md) for the idempotency key.
 
@@ -200,6 +200,7 @@ Common mistakes it avoids, and the ones left to you:
 |---|---|
 | Sending an email inside the transaction | Do it after the commit (an event subscriber, or the queue). A retry would send it twice. |
 | Holding a transaction while waiting for an HTTP call | Call the provider after the commit, as the refund flow does. |
+| Reading with `dataSource.query(...)` inside a transaction | It asks the pool for a second connection. When every connection is in a transaction that waits for one more, none of them ends. Use the `manager`, a repository, or `readerInCourse(dataSource).query(...)`, which takes the connection of the transaction in course. |
 | Locking rows in a different order in two flows | Lock in a fixed order (the tests show a real deadlock and its retry). |
 | A `.transactional()` route that streams a file | Do not use it: the answer is kept in memory until the end. |
 
@@ -213,6 +214,7 @@ Common mistakes it avoids, and the ones left to you:
 | `test/unit/TransactionsAndPayments.test.ts` | `describe('the transaction in course')` (no database needed); `knows the errors of deadlocks and lock timeouts of every engine`; `answers 400 without the key and 422 for the same key with another request`. |
 | `test/e2e/BillingPlans.e2e.test.ts` | `10 redemptions of a coupon with 3 places at the same moment: exactly 3 enter`. |
 | `test/e2e/Payments.e2e.test.ts` | `A1, no double charges: 10 identical requests at the same time give 1 payment, and 10 identical refunds give 1 refund`; `A1, no double refunds: 10 refunds of everything with different keys at the same time refund it once`. |
+| `test/integration/PoolInTransactions.test.ts` | More transactions than connections, all of them reading the plans and the permissions: every one ends. |
 | `test/integration/SecurityStores.test.ts` | `two requests that use the same ticket at the same time: only one wins` (the conditional `UPDATE`). |
 | `test/unit/Tenancy.test.ts` | `runWithTenant keeps it across awaits; requiredTenant fails closed; withoutTenant needs a reason and is audited`. |
 

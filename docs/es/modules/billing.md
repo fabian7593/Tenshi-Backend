@@ -520,7 +520,7 @@ Es `null` cuando nada espera, cuando `PLANS.DOWNGRADE_AT_PERIOD_END` es `false` 
 | `POST /auth/register` con `plan_intent: { plan_code, price_id?, quantity? }` | La guarda después de confirmar el registro. Una inválida se ignora y se registra en el log; el registro siempre sale bien. |
 | `PUT /me/plan_intent` `{ plan_code, price_id?, quantity? }` | La guarda o la reemplaza (reinicia su tiempo). `quantity` son los asientos de un precio por asiento. `400` con `data.errors` (`plan_code` o `price_id`: `required`, `not_found`, `invalid`; `quantity`: `invalid` si el precio no es por asiento, `out_of_range`) cuando no es válida. |
 | `DELETE /me/plan_intent` | La quita. Siempre `200` con `{ "removed": true | false }`. |
-| `GET /me/context` | `plan_intent: null | { plan_code, price_id, quantity, plan_name, created_date }`. |
+| `GET /me/context` | `plan_intent: null | { plan_code, price_id, quantity, plan_name, created_date, has_plan }`. `has_plan` es `true` cuando quien paga en esta sesión ya tiene un plan (comprado, en prueba o dado por un admin): la elección es entonces solo una idea, y la web no manda a la persona a elegir un plan cada vez que entra. |
 
 Válida significa: el plan existe, está `active` y es público, y el precio (si se envía) es un precio activo de **ese** plan. Vive `PLANS.INTENT_TTL_DAYS` días (por defecto 7); luego al leerla responde `null` y la borra (cada escritura también limpia las filas vencidas, así que no hace falta un job). Se quita cuando nace una suscripción de la persona (de pago o de prueba) y cuando la persona cambia de plan. Recordar el plan a lo largo del registro es **estándar de la industria**.
 

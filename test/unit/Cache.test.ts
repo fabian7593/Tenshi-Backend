@@ -25,6 +25,7 @@ jest.mock('tenshi/cache/VersionStamps', () => ({
     bumpStamp: jest.fn(async (name: string) => { mockStamps.set(name, (mockStamps.get(name) ?? 0) + 1); }),
 }));
 import { bumpStamp, refreshStamps } from 'tenshi/cache/VersionStamps';
+import { runInTransactionScope } from 'tenshi/persistance/TransactionScope';
 
 function storeOf(backend: ICacheBackend = new MemoryCacheBackend(), extra: Partial<ConstructorParameters<typeof CacheStore>[0]> = {}): CacheStore {
     return new CacheStore({ backend, prefix: 'app', namespace: 'test', defaultTtlSeconds: () => 300, ...extra });
@@ -249,6 +250,20 @@ describe('CacheStore', () => {
         expect(stats.loads).toBe(1);
         expect(stats.coalesced).toBe(9);
         expect(stats.misses).toBe(1);
+    });
+
+    it('a transaction never waits for the load of another caller, and what it reads is only for it', async () => {
+        const store = storeOf();
+        const gate = deferred<string>();
+        const outside = store.wrap('same', 60, () => gate.promise);
+        await new Promise(resolve => setImmediate(resolve));
+        const inside = <T>(work: () => Promise<T>) => runInTransactionScope({ manager: {} as any, afterCommit: [], lockConflict: false }, work);
+        // The load of the other one is still running (it may be waiting for the connection this transaction holds)
+        expect(await inside(() => store.wrap('same', 60, async () => 'not saved yet'))).toBe('not saved yet');
+        gate.resolve('value');
+        expect(await outside).toBe('value');
+        expect(await inside(() => store.wrap('other', 60, async () => 'not saved yet'))).toBe('not saved yet');
+        expect(await store.get('other')).toBeUndefined();
     });
 
     it('single-flight on a key that is already cached counts the callers as hits', async () => {

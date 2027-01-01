@@ -1,4 +1,5 @@
 import { EntityManager } from "typeorm";
+import { managerInCourse } from "tenshi/persistance/TransactionScope";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import type { OrganizationClaim } from "tenshi/tenancy/TenantClaims";
 
@@ -39,7 +40,7 @@ function toMembership(row: any): ActiveMembership {
 }
 
 async function managerOf(manager: EntityManager | null): Promise<EntityManager> {
-    return manager ?? (await Database.getInstance()).manager;
+    return manager ?? managerInCourse(await Database.getInstance());
 }
 
 /**

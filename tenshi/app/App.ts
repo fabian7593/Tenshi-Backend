@@ -137,7 +137,7 @@ export async function createApp(options: TenshiAppOptions = {}): Promise<Express
     // The cache driver (memory, or Redis when CACHE.DRIVER says so: without its package or its server the start stops here)
     await startCache();
 
-    await Database.getInstance([...applicationEntities(config), ...(options.entities ?? [])]);
+    const dataSource = await Database.getInstance([...applicationEntities(config), ...(options.entities ?? [])]);
 
     // Optional integrations without settings never stop the start: they say what is missing
     warnAboutOptionalIntegrations();
@@ -145,6 +145,8 @@ export async function createApp(options: TenshiAppOptions = {}): Promise<Express
     // What the modules do when something happens elsewhere: subscribers of the events, handlers of
     // the queue, privacy handlers (safe to call more than once: they all have fixed names)
     moduleRegistry.registerReactions();
+    // Every module said what it has: the rows of what they declared (the texts of their notices), only the missing ones
+    await Database.seedDeclared(dataSource, config);
 
     const app = express();
     app.disable('x-powered-by');

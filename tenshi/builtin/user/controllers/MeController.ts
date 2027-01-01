@@ -2,6 +2,7 @@ import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { User } from "@TenshiJS/entity/User";
+import { newsStateOf } from "@TenshiJS/services/EmailServices/Newsletter";
 import { AccountRuleError, AccountService, profileToResponse } from "@TenshiJS/builtin/user/services/AccountService";
 import { EmailChangeService } from "@TenshiJS/builtin/user/services/EmailChangeService";
 import { ACCOUNT_RULES } from "@TenshiJS/builtin/user/utils/AccountErrorRules";
@@ -18,16 +19,21 @@ export default class MeController extends ActionController {
         super(User);
     }
 
+    /** The profile as the client sees it, with whether the user gets the news. */
+    private async profile(user: User) {
+        return profileToResponse(user, await newsStateOf(user));
+    }
+
     /** GET /me/profile */
     async getProfile(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) =>
-            httpExec.successAction(profileToResponse(await this.accounts.profileOf(jwt)), ConstHTTPRequest.GET_BY_ID_SUCCESS));
+            httpExec.successAction(await this.profile(await this.accounts.profileOf(jwt)), ConstHTTPRequest.GET_BY_ID_SUCCESS));
     }
 
     /** PUT /me/profile { first_name?, last_name?, phone_number?, language?, profile_picture_url? } */
     async updateProfile(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) =>
-            httpExec.successAction(profileToResponse(await this.accounts.updateProfile(reqHandler, jwt, reqHandler.getRequest().body)), ConstHTTPRequest.UPDATE_SUCCESS));
+            httpExec.successAction(await this.profile(await this.accounts.updateProfile(reqHandler, jwt, reqHandler.getRequest().body)), ConstHTTPRequest.UPDATE_SUCCESS));
     }
 
     /** POST /me/password { current_password, new_password } */

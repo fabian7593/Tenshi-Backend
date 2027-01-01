@@ -53,6 +53,9 @@ questions, write an answers file, run the commands and keep the secrets out of e
      model of about 240 MB) or `ai` (**warn: it sends every text to the provider and spends tokens**).
    - **Cache** `memory` (recommended for one process) or `redis`; **files** `local` or `s3`; **email** `log` (writes the
      emails to the log, good to start), `smtp` or `resend`.
+   - **News by email** (not for an internal tool): will they write news or offers to their customers? Then the newsletter, which you
+     recommend: a box in the sign-up, never ticked, and the news only for who says yes, with the proof the law asks for in many
+     countries. Without it nobody is asked and everybody gets them until they unsubscribe. It is written in step 8.
    - **Environments:** which files to write, `local` (your machine, not committed), `dev`, `staging` and `prod` (committed,
      no secrets). Recommend `local` and `prod`. `TENSHI_ENV=<name>` picks one at run time.
    - **First administrator:** the email only.
@@ -80,6 +83,8 @@ questions, write an answers file, run the commands and keep the secrets out of e
    3. `tenshi-payments-setup`, if the module `payments` is on: the providers with their test keys and webhooks.
    4. `tenshi-ai-setup`, if the module `ai` is on: the pieces, the models of each level, who pays the AI and what a free plan may use.
    5. `tenshi-languages`: which languages are active and which one is the default.
+   6. The newsletter, if they said yes: `npm run tenshi config set -- EMAIL.NEWSLETTER.ENABLED=true`. In a project that has accounts
+      already, say first that nobody is subscribed until they say yes.
    Each environment has its file: what they write goes to every one the user chose (`--env=<name>`).
 9. **Check:** `npm run module:status` (the modules are on or off as agreed), `npm run tenshi config check -- --env=<environment>`
    for each environment written (it prints names, never values), then follow the skill `tenshi-verify`.

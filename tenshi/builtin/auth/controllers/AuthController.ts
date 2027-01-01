@@ -60,7 +60,7 @@ export default class AuthController extends GenericController{
 
     /**
      * POST /auth/register. The answer is the same whether the email already has an account or not
-     * ({ email } and "check your email"); optional consents in the body are saved with the account.
+     * ({ email } and "check your email"); optional consents in the body, and the answer about the news, are saved with the account.
      */
     async register(reqHandler: RequestHandler) : Promise<any>{
         return this.getService().insertService(reqHandler, async (_jwtData, httpExec) => {
@@ -69,7 +69,7 @@ export default class AuthController extends GenericController{
             let checked: CheckedRegistration;
             try {
                 const body = reqHandler.getRequest().body;
-                checked = await this.auth.checkRegistration(reqHandler, userBody, body?.consents, body?.plan_intent);
+                checked = await this.auth.checkRegistration(reqHandler, userBody, body?.consents, body?.plan_intent, body?.news_emails);
             } catch (error) {
                 return this.answerError(reqHandler, error);
             }

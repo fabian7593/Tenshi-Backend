@@ -20,7 +20,7 @@ import {
       one database transaction: when the function ends it is committed; when it throws, every write
       is rolled back and the same error is thrown again to the caller.
     - Raw SQL through another connection (the stored procedures of the adapters) and the logs
-      (insertLog writes them outside on purpose) are not part of it.
+      (insertLog writes them outside on purpose, when the transaction ended) are not part of it.
     - Nested calls (a withTransaction inside another one) open a SAVEPOINT: when the inner work
       throws, only its writes are undone and the error goes up; the outer work may catch it and go on.
     - A deadlock or a lock wait timeout tries the WHOLE transaction again (DB.TRANSACTION_RETRIES
@@ -117,8 +117,8 @@ function watchLockConflicts(manager: EntityManager, scope: TransactionScope): vo
     runner.__tenshiWatched = true;
 }
 
-/** Runs the tasks kept for after the commit (outside any transaction). Their errors never stop the others. */
-async function runAfterCommitTasks(tasks: Array<() => unknown>): Promise<void> {
+/** Runs the tasks kept for after the commit or the end (outside any transaction). Their errors never stop the others. */
+async function runKeptTasks(tasks: Array<() => unknown>): Promise<void> {
     for (const task of tasks) {
         try {
             await outsideTransaction(() => task());
@@ -176,7 +176,7 @@ export async function withTransaction<T>(work: (manager: EntityManager) => Promi
     const dataSource = await Database.getInstance();
     const { retries, delayMs } = retrySettings(options);
     for (let attempt = 0; ; attempt++) {
-        const scope: TransactionScope = { manager: dataSource.manager, afterCommit: [], lockConflict: false };
+        const scope: TransactionScope = { manager: dataSource.manager, afterCommit: [], afterEnd: [], lockConflict: false };
         try {
             const run = async (manager: EntityManager) => {
                 scope.manager = manager;
@@ -189,10 +189,10 @@ export async function withTransaction<T>(work: (manager: EntityManager) => Promi
                 }
                 return result;
             };
-            const result = options.isolation
-                ? await dataSource.transaction(options.isolation, run)
-                : await dataSource.transaction(run);
-            await runAfterCommitTasks(scope.afterCommit);
+            const result = await (options.isolation
+                ? dataSource.transaction(options.isolation, run)
+                : dataSource.transaction(run)).finally(() => runKeptTasks(scope.afterEnd ?? []));
+            await runKeptTasks(scope.afterCommit);
             return result;
         } catch (error) {
             const conflict = isLockConflict(error) || scope.lockConflict;

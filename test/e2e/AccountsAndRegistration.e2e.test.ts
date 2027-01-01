@@ -249,6 +249,7 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
         expect(res.body.data).toEqual({ email: emailOf('intent') });
         expect((await contextOf('intent')).plan_intent).toEqual({
             plan_code: plans.plain.code, price_id: prices.plainYearly, quantity: null, plan_name: 'Plan plain', created_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+            has_plan: false,
         });
         // Only the plan, no price
         await register('intentPlan', { plan_intent: { plan_code: plans.trial.code } });
@@ -361,7 +362,8 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
         expect(bought.status).toBe(200);
         expect((await contextOf('payer')).plan_intent).toBeNull();
         await api().put('/me/plan_intent').set(as('payer')).send({ plan_code: plans.trial.code });
-        expect((await contextOf('payer')).plan_intent).not.toBeNull();
+        // This person pays a plan already: the web does not send them to choose again
+        expect((await contextOf('payer')).plan_intent).toEqual(expect.objectContaining({ plan_code: plans.trial.code, has_plan: true }));
         const changed = await api().post('/me/subscription/change').set(as('payer')).set('Idempotency-Key', newKey())
             .send({ price_id: prices.plainYearly, provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
         expect(changed.status).toBe(200);

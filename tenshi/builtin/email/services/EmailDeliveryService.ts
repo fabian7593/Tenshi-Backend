@@ -1,6 +1,7 @@
 import { User } from "@TenshiJS/entity/User";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
-import { EmailStatus, setEmailStatus, setEmailStatusOf } from "@TenshiJS/services/EmailServices/EmailDelivery";
+import { EmailStatus, setEmailStatus } from "@TenshiJS/services/EmailServices/EmailDelivery";
+import { changeNews, newsStateOf } from "@TenshiJS/services/EmailServices/Newsletter";
 import { userOfUnsubscribeToken } from "@TenshiJS/services/EmailServices/Unsubscribe";
 import { emailWebhookProvider } from "@TenshiJS/services/EmailServices/Webhooks/EmailWebhookRegistry";
 import { EmailWebhookRequest } from "@TenshiJS/services/EmailServices/Webhooks/IEmailWebhookProvider";
@@ -13,6 +14,8 @@ import { EmailRuleError } from "@TenshiJS/builtin/email/services/UserEmailServic
       - the webhooks of the email provider: a hard bounce makes the address "bounced", a complaint "complained".
 
     "bounced" and "complained" are facts of the provider: the user cannot undo them with a link (nor the switch of the profile).
+    When the application asks for the consent of the news (Newsletter.ts), the link and a complaint take it back and "subscribe again"
+    gives it: the switch of the profile and the page of privacy say the same as the link.
 */
 
 /** What the links answer: the state and whether the user receives news. */
@@ -34,28 +37,30 @@ export class EmailDeliveryService {
         return user;
     }
 
-    private stateOf(user: User, status: EmailStatus): SubscriptionState {
-        return { email_status: status, subscribed: status === "ok", language: user.language ?? null };
+    /** The state the database has now for the user of the link. */
+    private async stateOf(userId: string): Promise<SubscriptionState> {
+        const user = await this.users.findById(userId, true);
+        if (!user) throw new EmailRuleError("invalid_link", "The link is not valid");
+        return { email_status: user.email_status, subscribed: (await newsStateOf(user)).subscribed, language: user.language ?? null };
     }
 
     /** GET of the link: the state, changing nothing (a mail scanner that opens the link must not unsubscribe anyone). */
     async stateOfLink(token: unknown): Promise<SubscriptionState> {
-        const user = await this.userOfToken(token);
-        return this.stateOf(user, user.email_status);
+        return this.stateOf(String((await this.userOfToken(token)).id));
     }
 
     /** POST /email/unsubscribe/:token (RFC 8058): "ok" becomes "unsubscribed"; the other states stay. */
     async unsubscribe(token: unknown): Promise<SubscriptionState> {
         const user = await this.userOfToken(token);
-        const changed = user.email_status === "ok" && await setEmailStatusOf(String(user.id), "ok", "unsubscribed", "unsubscribe");
-        return this.stateOf(user, changed ? "unsubscribed" : user.email_status);
+        await changeNews(user, false, "unsubscribe");
+        return this.stateOf(String(user.id));
     }
 
     /** POST /email/resubscribe/:token: "unsubscribed" becomes "ok"; "bounced" and "complained" stay (they are the provider's facts). */
     async resubscribe(token: unknown): Promise<SubscriptionState> {
         const user = await this.userOfToken(token);
-        const changed = user.email_status === "unsubscribed" && await setEmailStatusOf(String(user.id), "unsubscribed", "ok", "resubscribe");
-        return this.stateOf(user, changed ? "ok" : user.email_status);
+        await changeNews(user, true, "resubscribe");
+        return this.stateOf(String(user.id));
     }
 
     /**
@@ -68,8 +73,16 @@ export class EmailDeliveryService {
         const events = provider.parse(request);
         let updated = 0;
         for (const event of events) {
-            if (await setEmailStatus(event.email, event.status, "webhook")) updated++;
+            if (!(await setEmailStatus(event.email, event.status, "webhook"))) continue;
+            updated++;
+            // Marking an email as spam is a no: the consent of the news is taken back with it
+            if (event.status === "complained") await this.withdrawNews(event.email);
         }
         return { events: events.length, updated };
+    }
+
+    private async withdrawNews(email: string): Promise<void> {
+        const user = await this.users.getUserByEmailParam(email);
+        if (user) await changeNews(user, false, "webhook");
     }
 }

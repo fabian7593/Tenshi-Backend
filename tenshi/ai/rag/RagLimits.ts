@@ -1,5 +1,6 @@
 import { EntityManager } from "typeorm";
 import ConfigManager from "tenshi/config/ConfigManager";
+import { managerInCourse } from "tenshi/persistance/TransactionScope";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isModuleActive } from "tenshi/modules/ModuleRegistry";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
@@ -54,7 +55,7 @@ export interface SourceChange {
 
 /** The sources [space] keeps now and their characters (the deleted ones do not count). */
 export async function sourcesOf(space: string, manager: EntityManager | null = null): Promise<{ documents: number; chars: number }> {
-    const run = manager ?? (await Database.getInstance()).manager;
+    const run = manager ?? managerInCourse(await Database.getInstance());
     const [row] = await run.query("SELECT COUNT(*) AS documents, COALESCE(SUM(char_count), 0) AS chars FROM rag_documents WHERE space = ? AND is_deleted = 0", [space]);
     return { documents: Number(row?.documents ?? 0), chars: Number(row?.chars ?? 0) };
 }

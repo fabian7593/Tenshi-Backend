@@ -371,9 +371,22 @@ interface EmailConfig {
     NEW_DEVICE_ALERT: boolean;
     /**
      * Phase 4: the consent (one of PRIVACY.CONSENT_TYPES, e.g. "marketing") a person must have given, and not taken back, to get the
-     * announcements of the super admin. "" (default): everybody who did not unsubscribe from the news gets them.
+     * announcements of the super admin. "" (default): everybody who did not unsubscribe from the news gets them, unless NEWSLETTER is
+     * on (then it is "marketing").
      */
     ANNOUNCEMENT_CONSENT: string;
+    /** The news by email only for who says yes (tenshi/services/EmailServices/Newsletter.ts) */
+    NEWSLETTER: EmailNewsletterConfig;
+}
+
+export interface EmailNewsletterConfig {
+    /**
+     * true = the sign-up has the box "I want to get news by email", not ticked; who comes in with Google or had an account from before
+     * is asked once; and only who said yes gets the news. false (default) = nobody is asked and everybody gets them until they unsubscribe
+     */
+    ENABLED: boolean;
+    /** The version of the sentence people say yes to: it is saved with each yes, as its proof. Change it when the sentence changes */
+    CONSENT_VERSION: string;
 }
 
 export interface EmailBrandConfig {
@@ -2030,6 +2043,12 @@ export function normalizeConfig(config: any): AppConfig {
     config.EMAIL.WELCOME_EMAIL = flag(config.EMAIL.WELCOME_EMAIL, false);
     config.EMAIL.NEW_DEVICE_ALERT = flag(config.EMAIL.NEW_DEVICE_ALERT, false);
     config.EMAIL.ANNOUNCEMENT_CONSENT = typeof config.EMAIL.ANNOUNCEMENT_CONSENT === "string" ? config.EMAIL.ANNOUNCEMENT_CONSENT.trim() : "";
+    const newsletter = config.EMAIL.NEWSLETTER ?? {};
+    config.EMAIL.NEWSLETTER = {
+        ENABLED: flag(newsletter.ENABLED, false),
+        CONSENT_VERSION: ["string", "number"].includes(typeof newsletter.CONSENT_VERSION) && String(newsletter.CONSENT_VERSION).trim() !== ""
+            ? String(newsletter.CONSENT_VERSION).trim() : "2026-01",
+    };
     const text = (value: unknown, fallback: string): string => typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
     const brand = config.EMAIL.BRAND ?? {};
     config.EMAIL.BRAND = {

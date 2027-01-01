@@ -17,9 +17,11 @@ import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/Organ
 import { pendingInvitationCount } from "@TenshiJS/builtin/organization/services/PendingInvitations";
 import { AppliedBranding, OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { supportAccessService } from "@TenshiJS/builtin/organization/services/SupportAccessService";
-import { PlanIntentData, PlanIntentService } from "@TenshiJS/billing/PlanIntent";
+import { PlanIntentService, SessionPlanIntent } from "@TenshiJS/billing/PlanIntent";
 import ConsentRepository from "@TenshiJS/builtin/privacy/repositories/ConsentRepository";
+import { newsletterOn } from "@TenshiJS/privacy/NewsConsent";
 import { RequiredConsent, missingForAccount } from "@TenshiJS/privacy/RequiredConsents";
+import { NewsState, newsStateOf } from "@TenshiJS/services/EmailServices/Newsletter";
 
 /*
     The context of a session (GET /me/context): everything a web needs on every request in one answer, so it
@@ -70,14 +72,20 @@ export interface SessionContext {
     sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
     /**
      * The plan the person chose before paying (PUT /me/plan_intent, or plan_intent of the registration): null when there is none, it
-     * expired (PLANS.INTENT_TTL_DAYS), or the module billing is off. It belongs to the person: it is the same in every company
+     * expired (PLANS.INTENT_TTL_DAYS), or the module billing is off. It belongs to the person: it is the same in every company. has_plan
+     * says whether who pays in this session (the person, or the company) has a plan already
      */
-    plan_intent: PlanIntentData | null;
+    plan_intent: SessionPlanIntent | null;
     /**
      * The consents of PRIVACY.REQUIRED_CONSENTS the account has not accepted at their current version (a social login, which brings no
      * consents, or a new version of a text); [] when it has them all. The backend only informs: the front end asks and sends POST /privacy/consents
      */
     consents_missing: RequiredConsent[];
+    /**
+     * The news by email of the person, while the application asks for them (EMAIL.NEWSLETTER.ENABLED); null when it does not. answered
+     * false = nobody asked them yet (a social login, or an account from before): the front end asks once and sends PUT /me/profile news_emails
+     */
+    newsletter: NewsState | null;
 }
 
 export class ContextService {
@@ -139,9 +147,11 @@ export class ContextService {
             tenancy: isMultiTenant() ? "multi" : "single",
             preferences: await this.preferencesOf(userId, pickLanguage(account?.language)),
             sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
-            plan_intent: moduleRegistry.isActive("billing") ? await new PlanIntentService().get(userId, language) : null,
+            plan_intent: moduleRegistry.isActive("billing") ? await new PlanIntentService().ofSession(userId, organizationId ?? userId, language) : null,
             // The super admin runs the platform and writes those texts: they are not asked to accept their own terms
             consents_missing: role?.systemKey === "super_admin" ? [] : await this.consentsMissingOf(userId, config.PRIVACY.REQUIRED_CONSENTS),
+            newsletter: role?.systemKey === "super_admin" || !newsletterOn(config) || !moduleRegistry.isActive("email") ? null
+                : await newsStateOf({ id: userId, email_status: account?.email_status }),
         };
     }
 

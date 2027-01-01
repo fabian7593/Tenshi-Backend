@@ -446,7 +446,7 @@ Listas que un proyecto puede elegir (revisa la licencia y los términos de cada 
 
 Una cuenta de inicio de sesión social que nunca tuvo contraseña no puede probar una actual: pone su primera contraseña con el flujo de olvidé mi contraseña.
 
-`PUT /me/profile` también recibe `news_emails` (`true` o `false`): si el usuario recibe los correos de novedades (ver [Notificaciones y correo](notifications-and-email.md#estado-de-entrega-novedades-y-baja)). `false` deja `email_status` en `unsubscribed`, `true` en `ok`; en una dirección que rebotó o marcó un correo como spam, `true` responde 409 `data: { "reason": "email_undeliverable" }`.
+`PUT /me/profile` también recibe `news_emails` (`true` o `false`): si el usuario recibe los correos de novedades (ver [Notificaciones y correo](notifications-and-email.md#estado-de-entrega-novedades-y-baja)). `false` deja `email_status` en `unsubscribed`, `true` en `ok`; con `EMAIL.NEWSLETTER` encendido, el consentimiento de las novedades va con él. En una dirección que rebotó o marcó un correo como spam, `true` responde 409 `data: { "reason": "email_undeliverable" }`.
 
 **Todo rechazo que una pantalla deba distinguir lleva `data.reason`**, un código estable (el texto puede cambiar o traducirse, el código no). `POST /me/password` responde `current_password_wrong` y `same_as_current` (400) y `account_locked` (429). Un error de regla nuevo de tu proyecto debe hacer lo mismo: `{ status, key, reason }` en su `RuleTable` (ver `answerRuleError`).
 
@@ -485,24 +485,25 @@ Público (la API key, sin JWT) y guardado 5 segundos, para que un front end mues
 ```json
 { "registration": true, "require_email_confirmation": true, "password_recovery": true, "two_factor": true,
   "oauth_providers": ["github", "google"], "tenancy": "single", "timezone": "America/Costa_Rica",
-  "sessions": { "max_per_user": 0, "on_limit": "close_oldest" }, "news_emails": true, "languages": ["en", "es", "pt-BR", "zh-CN", "ja"] }
+  "sessions": { "max_per_user": 0, "on_limit": "close_oldest" }, "news_emails": true, "newsletter": false, "languages": ["en", "es", "pt-BR", "zh-CN", "ja"] }
 ```
 
-`password_recovery` es `true` cuando el proveedor de correo envía (o guarda, `outbox`) correos; `two_factor` cuando `TWO_FACTOR.ENCRYPTION_KEY` tiene valor; `oauth_providers` lista solo los proveedores activos y configurados; `timezone` es el reloj de las fechas que leen las personas (`PLANS.TIMEZONE`), también sin billing; `news_emails` cuando el módulo `email` está activo; `languages` son los idiomas de los correos. Nunca trae un secreto, una dirección del servidor ni datos de un usuario.
+`password_recovery` es `true` cuando el proveedor de correo envía (o guarda, `outbox`) correos; `two_factor` cuando `TWO_FACTOR.ENCRYPTION_KEY` tiene valor; `oauth_providers` lista solo los proveedores activos y configurados; `timezone` es el reloj de las fechas que leen las personas (`PLANS.TIMEZONE`), también sin billing; `news_emails` cuando el módulo `email` está activo; `newsletter` cuando el registro tiene que mostrar la casilla de las novedades (`EMAIL.NEWSLETTER.ENABLED`); `languages` son los idiomas de los correos. Nunca trae un secreto, una dirección del servidor ni datos de un usuario.
 ### Registro con un plan y con los términos
 
-`POST /auth/register` acepta dos campos opcionales más:
+`POST /auth/register` acepta tres campos opcionales más:
 
 ```json
 { "first_name": "Example", "last_name": "Owner", "email": "owner@example.com", "password": "Valid#Pass1",
   "consents": [{ "type": "terms", "version": "2026-01" }, { "type": "privacy", "version": "2026-01" }],
-  "plan_intent": { "plan_code": "pro", "price_id": 12 } }
+  "plan_intent": { "plan_code": "pro", "price_id": 12 }, "news_emails": true }
 ```
 
 - **`consents`**: cuando `PRIVACY.REQUIRED_CONSENTS` no está vacío, cada `type` requerido debe venir con exactamente la `version` actual. Si no: `400` con `data: { "reason": "consents_required", "missing": [{ "type": "terms", "version": "2026-01" }] }` y **no se crea nada**. `GET /app/capabilities` trae `required_consents` para que el formulario sepa qué pedir antes del primer intento.
 - **`plan_intent`**: el plan que el visitante eligió en la página de precios (y, en un precio por asiento, cuántos asientos: `quantity`, opcional). Se guarda para la cuenta **después** de confirmar el registro y nunca lo hace fallar: un plan desconocido, archivado o privado, un precio que no es de ese plan o está archivado, o asientos en un precio que no es por asiento, se ignora (y se registra en el log). El front lo lee de `GET /me/context` después del login y manda a la persona a pagar. Ver [Facturación](billing.md).
+- **`news_emails`**: la respuesta de la casilla «Quiero recibir novedades y ofertas por correo», solo con `EMAIL.NEWSLETTER.ENABLED` (`newsletter` de `GET /app/capabilities` dice si hay que mostrarla). `true` guarda el sí con su versión y su fecha, `false` deja la cuenta sin novedades, y sin el campo la web pregunta una vez más adelante. Otro valor es un `400` con `data: { "field": "news_emails" }`. Ver [El boletín](notifications-and-email.md#33-el-boletín-novedades-solo-para-quien-dice-que-sí).
 
-Las dos cosas son práctica habitual de los SaaS: guardar qué versión de los términos aceptó la persona, en el momento en que la aceptó, y recordar el plan a lo largo del registro son **estándar de la industria**. Ver [Privacidad](privacy.md) para los consentimientos y qué hacer cuando un texto cambia.
+Todo esto es práctica habitual de los SaaS: guardar qué versión de los términos aceptó la persona, en el momento en que la aceptó, y recordar el plan a lo largo del registro son **estándar de la industria**. Ver [Privacidad](privacy.md) para los consentimientos y qué hacer cuando un texto cambia.
 
 ## 3. Cómo funciona por dentro
 

@@ -191,6 +191,13 @@ describe('Ollama adapter (native API)', () => {
         expect(failure.message).toContain('ollama serve');
     });
 
+    it('reads a long answer as it is written, because Node drops a request that has not begun after five minutes', async () => {
+        const slow = recorder({ stream: ['{"model":"m","message":{"content":"{}"},"done":false}\n', '{"message":{"content":""},"done":true,"done_reason":"stop"}\n'] });
+        const result = await ollama(slow.fetchImpl, { timeoutMs: 900_000 }).chat({ messages: [{ role: 'user', content: 'x' }], responseFormat: { type: 'json' } });
+        expect(result).toEqual(expect.objectContaining({ text: '{}', finishReason: 'stop' }));
+        expect(slow.calls[0].body).toEqual(expect.objectContaining({ stream: true, format: 'json' }));
+    });
+
     it('lists the installed models with their capabilities', async () => {
         const { fetchImpl } = recorder({ body: { models: [{ name: 'qwen2.5:7b-instruct', capabilities: ['completion', 'tools'] }, { model: 'old' }] } });
         expect(await ollama(fetchImpl).listModels()).toEqual([

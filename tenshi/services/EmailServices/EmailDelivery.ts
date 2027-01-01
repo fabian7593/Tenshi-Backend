@@ -1,8 +1,11 @@
+import { EntityManager } from "typeorm";
 import { ConstLogs } from "tenshi/consts/Const";
 import logger from "tenshi/utils/logger";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { eventBus } from "tenshi/events/EventBus";
 import { systemContext } from "tenshi/events/EventContext";
+import { EventContext } from "tenshi/events/TenshiEvents";
+import { User } from "tenshi/entity/User";
 
 /*
     The delivery state of the emails of an account (users.email_status) and what it allows.
@@ -22,6 +25,9 @@ import { systemContext } from "tenshi/events/EventContext";
 
 export type EmailStatus = "ok" | "unsubscribed" | "bounced" | "complained";
 export type EmailCategory = "transactional" | "news";
+
+/** Who changed the state: the provider, the link of an email, the switch of the profile, a consent of the page of privacy or the sign-up. */
+export type NewsVia = "webhook" | "unsubscribe" | "resubscribe" | "profile" | "consent";
 
 export const EMAIL_STATUSES: ReadonlyArray<EmailStatus> = Object.freeze(["ok", "unsubscribed", "bounced", "complained"]);
 
@@ -83,7 +89,7 @@ export async function emailStatusOf(email: string): Promise<EmailStatus | null> 
  * Sets the status of the account with [email] (the event user.email_status_changed goes to the audit when it changed).
  * "complained" is never lowered to "bounced" by a webhook: a complaint is the stronger fact. Returns whether it changed.
  */
-export async function setEmailStatus(email: string, status: EmailStatus, via: "webhook" | "unsubscribe" | "profile" | "resubscribe"): Promise<boolean> {
+export async function setEmailStatus(email: string, status: EmailStatus, via: NewsVia): Promise<boolean> {
     const dataSource = Database.current();
     if (dataSource === null) return false;
     const rows = await dataSource.query("SELECT id, email_status FROM users WHERE email = ? AND is_deleted = 0 LIMIT 1", [email]);
@@ -91,12 +97,13 @@ export async function setEmailStatus(email: string, status: EmailStatus, via: "w
     return setEmailStatusOf(String(rows[0].id), rows[0].email_status as EmailStatus, status, via);
 }
 
-/** Sets the status of the user [userId], that has [from] now. Returns whether it changed. */
-export async function setEmailStatusOf(userId: string, from: EmailStatus, status: EmailStatus, via: "webhook" | "unsubscribe" | "profile" | "resubscribe"): Promise<boolean> {
+/** Sets the status of the user [userId], that has [from] now (inside the transaction of [manager] when there is one). Returns whether it changed. */
+export async function setEmailStatusOf(userId: string, from: EmailStatus, status: EmailStatus, via: NewsVia,
+    options: { manager?: EntityManager | null; context?: EventContext } = {}): Promise<boolean> {
     if (from === status || (from === "complained" && status === "bounced")) return false;
     const dataSource = Database.current();
     if (dataSource === null) return false;
-    await dataSource.query("UPDATE users SET email_status = ?, email_status_updated_at = ? WHERE id = ?", [status, new Date(), userId]);
-    await eventBus.publish("user.email_status_changed", { userId, from, to: status, via, context: systemContext() });
+    await (options.manager ?? dataSource.manager).getRepository(User).update({ id: userId }, { email_status: status, email_status_updated_at: new Date() });
+    await eventBus.publish("user.email_status_changed", { userId, from, to: status, via, context: options.context ?? systemContext() });
     return true;
 }

@@ -1,5 +1,5 @@
-import { AsyncLocalStorage } from "async_hooks";
-import type { EntityManager } from "typeorm";
+import { AsyncLocalStorage, AsyncResource } from "async_hooks";
+import type { DataSource, EntityManager } from "typeorm";
 
 /*
     The transaction "in course" of the code that is running now (an ambient transaction).
@@ -23,6 +23,8 @@ export interface TransactionScope {
     manager: EntityManager;
     /** Work to run after the outermost commit (the events published inside); dropped on rollback */
     afterCommit: Array<() => unknown>;
+    /** Work to run when the outermost transaction ended, saved or undone, with its connection back in the pool (the logs) */
+    afterEnd?: Array<() => unknown>;
     /** true once a query failed by a deadlock or a lock wait timeout: the transaction must be tried again */
     lockConflict: boolean;
 }
@@ -32,6 +34,25 @@ const storage = new AsyncLocalStorage<TransactionScope | null>();
 /** The transaction the running code is inside of, or null. */
 export function currentTransaction(): TransactionScope | null {
     return storage.getStore() ?? null;
+}
+
+/**
+ * Where the SQL of code that may run inside a transaction goes: the connection of the transaction in course, else [dataSource]. A
+ * transaction that asks the pool for a second connection may stop the process: when every connection (DB.CONNECTION_LIMIT) is in a
+ * transaction that waits for one more, none of them ends.
+ */
+export function readerInCourse(dataSource: DataSource): Pick<DataSource, "query"> {
+    return openManager(dataSource) ?? dataSource;
+}
+
+/** The same for the code that needs an EntityManager (find, save...). */
+export function managerInCourse(dataSource: DataSource): EntityManager {
+    return openManager(dataSource) ?? dataSource.manager;
+}
+
+function openManager(dataSource: DataSource): EntityManager | null {
+    const manager = currentTransaction()?.manager;
+    return manager?.connection === dataSource && manager.queryRunner?.isTransactionActive === true ? manager : null;
 }
 
 /** Runs [work] with [scope] as the transaction in course (Transaction.ts calls it). */
@@ -57,5 +78,18 @@ export function runAfterCommit(task: () => unknown): boolean {
         return false;
     }
     scope.afterCommit.push(task);
+    return true;
+}
+
+/**
+ * Inside a transaction: keeps [task] to run outside of it when it ended, also when it was undone, and returns true. For what must
+ * stay and needs a connection of its own (the logs): waiting for a second connection inside is what stops a process, see
+ * readerInCourse(). false: nobody would run it (no transaction, or not one of withTransaction), the caller runs it now.
+ */
+export function runAfterEnd(task: () => unknown): boolean {
+    const scope = currentTransaction();
+    if (!scope?.afterEnd || scope.manager.queryRunner?.isTransactionActive !== true) return false;
+    // With the organization and the request of the code that asked for it
+    scope.afterEnd.push(AsyncResource.bind(() => outsideTransaction(task)));
     return true;
 }

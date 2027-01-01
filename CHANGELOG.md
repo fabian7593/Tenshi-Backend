@@ -6,8 +6,29 @@ How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.
 
 ## [Unreleased]
 
+## [2.5.0] - 2027-01-01
+
+The newsletter: the news by email only for who says yes. And the corrections that the first project built on Tenshi asked for. A 2.4 project keeps working without a change; everything new is off. What to look at: [UPGRADING, section 23](docs/en/UPGRADING.md#23-from-24-to-25).
+
+### Added
+
+- **The newsletter, with one setting: `EMAIL.NEWSLETTER.ENABLED`.** The sign-up has the box "I want to get news and offers by email", never ticked; who came in with Google or had an account from before is asked once; and the news go only to who said yes, with the version of the sentence and the date as the proof. `POST /auth/register` takes `news_emails`, `GET /app/capabilities` and `GET /me/context` have `newsletter`, and `GET /email/settings` says how many people are subscribed. ([The newsletter](docs/en/modules/notifications-and-email.md#33-the-newsletter-news-only-for-who-says-yes))
+- **A module of your project declares its open routes** with `openRoutes` in `defineModule`, each with its reason, and the test that checks who may call what reads them there. You no longer edit a test of Tenshi. ([Testing](docs/en/TESTING.md#who-may-call-what-and-who-reaches-what))
+- `in_use` in each version of `GET /notification/versions`: whether the notice can go out with the modules that are on.
+- `has_plan` in `plan_intent` of `GET /me/context`: who pays has a plan already.
+- `npm run tenshi config set` also writes the sign-in providers (`OAUTH.PROVIDERS.<NAME>`) and the address of an AI provider. A secret is still refused.
+
+### Changed
+
+- **The unsubscribe of the news is a button of its own** under the message, in every email of news. It was a word in the small print.
+- The switch of the news and the consent that the news need (`EMAIL.ANNOUNCEMENT_CONSENT`) move together. Before, a person could turn the news on and still get nothing. Marking an email as spam takes the consent back.
+
 ### Fixed
 
+- **A server with many payments or sign-ups at the same moment no longer stops for good.** With every connection of the pool in a transaction, the check of the plans or of the permissions, or a line of the log, asked for one more, and all of them waited without an end until a restart. Now a transaction uses the connection it has, and its logs are written when it ends. And nobody waits for a connection more than 50 seconds.
+- With several processes, a session closed or a cache emptied in the middle of a transaction is told to the others when it was saved. Before, another process could look too early and keep the old data.
+- **The notices of every module are in the Notifications screen from the first start.** A module that was loaded after the one of the notifications had its notices missing until it sent one.
+- **A local AI can take more than five minutes.** Node cut the answer of Ollama at 300 seconds, whatever `AI.TIMEOUT_MS` said.
 - **`GET /privacy/export` answers when a table of `personalEntities` has no column `id`.** With a table whose primary key is the `user_id` or several columns, the export of every user was a 500. The rows come in the order of the primary key of their table; with `id` nothing changes. ([Privacy](docs/en/modules/privacy.md#3-how-it-works-inside))
 
 ## [2.4.2] - 2026-12-27

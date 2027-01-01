@@ -66,6 +66,7 @@ Tampoco les llega nada de tu terminal. El arranque de las pruebas quita todas la
 | Probar otro valor en una prueba | Ponlo en la prueba (`config.PLANS.GRACE_DAYS = 5`) y devuelve el anterior en `afterEach`. |
 | Probar un módulo tuyo (`src/modules`) que necesita tu idioma, tus planes o tus roles | Importa `test/support/projectConfig.ts` **primero**. Ese archivo de pruebas corre con tu `tenshi-config.json` y llaves desechables. |
 | Probar tus propios planes (`plans.json`) o cambiar un precio | Devuelve los planes en `afterAll`: todos los archivos de pruebas usan la misma base. Lo hacen `exportPlanFile` antes y `applyPlanFile` después. Esconde los que agregaste (`"is_public": false`) y no archives ninguno: un plan archivado no se vuelve a vender. |
+| Dejar en la base de las pruebas los planes de tu proyecto, y solo esos | No lo hagas. Las pruebas de Tenshi usan los planes de ejemplo que crea la preparación. Aplica los tuyos dentro de tu propia prueba y devuelve los de ejemplo, como en la fila de arriba: así una versión nueva de Tenshi nunca falla por tus planes. |
 | Saber que tu propia configuración está bien | `test/unit/ProjectFiles.test.ts` lo hace en cada corrida: tu `tenshi-config.json` pasa `npm run tenshi config check`, y tu contrato y tu mapa están al día. |
 
 ```ts
@@ -233,12 +234,25 @@ Tres pruebas e2e auditan el acceso de toda la aplicación. Necesitan la base de 
 
 - protegida por un permiso (`x-permission`, en el mapa aparece como `plan.create`);
 - protegida por un módulo de rol (`isValidateRole("PLAN")`, aparece como `role:PLAN`; el módulo debe tener permisos en el catálogo);
-- pública, listada en `PUBLIC_ROUTES` **con su motivo** (una sonda de salud, el enlace de un correo cuyo token es la prueba, un webhook de un proveedor que se comprueba por su firma);
-- solo con sesión (cualquier persona que entró), listada en `LOGIN_ONLY` con su motivo, o bajo `/me/` (siempre los datos de la persona del token).
+- pública, listada en `PUBLIC_ROUTES` (o en `openRoutes.public` de su módulo) **con su motivo** (una sonda de salud, el enlace de un correo cuyo token es la prueba, un webhook de un proveedor que se comprueba por su firma);
+- solo con sesión (cualquier persona que entró), listada en `LOGIN_ONLY` (o en `openRoutes.signedIn` de su módulo) con su motivo, o bajo `/me/` (siempre los datos de la persona del token).
 
 El mismo archivo comprueba el **alcance** de los permisos: una acción de plataforma (planes, cupones, suscripciones, paquetes de créditos, usuarios, pagos, trabajos, auditoría...) nunca puede tener el alcance `organization`, porque entonces el administrador de una empresa podría darse un plan a sí mismo (el hueco de la 2.1); y cada permiso con alcance `organization` debe estar en `ORGANIZATION_KEYS` o pertenecer a un módulo de `ORGANIZATION_ROLE_MODULES`, con su motivo.
 
-**Para sumar una ruta pública:** agrega `'METHOD /ruta/{param}': 'por qué nadie necesita entrar'` a `PUBLIC_ROUTES`. La clave es la que imprime la prueba (el método en mayúsculas y la ruta como en `openapi.json`). Si no puedes escribir un motivo de una frase honesta, la ruta no debería ser pública. Una ruta con sesión que no está bajo `/me/` va a `LOGIN_ONLY` de la misma forma. La prueba también falla cuando una entrada ya no corresponde a una ruta, así las listas no se pudren.
+**Para sumar una ruta pública a un módulo de tu proyecto**, dilo en el módulo: así esta prueba se queda como vino y una actualización nunca toca tu lista:
+
+```ts
+defineModule({
+    name: "restaurant",
+    // ...
+    openRoutes: {
+        public: { "GET /menu": "the menu of the restaurant, for who has no account" },
+        signedIn: { "GET /order/mine": "the orders of the person of the token" },
+    },
+});
+```
+
+La clave es la que imprime la prueba (el método en mayúsculas y la ruta como en `openapi.json`). Si no puedes escribir un motivo de una frase honesta, la ruta no debería ser pública. `openRoutes` no abre nada por sí solo: una ruta sin sesión sigue yendo en `HTTP_REQUEST.REQUEST_WITHOUT_JWT`. Las rutas de Tenshi están en `PUBLIC_ROUTES` y `LOGIN_ONLY` de la prueba. También falla cuando una entrada ya no corresponde a una ruta, así las listas no se pudren.
 
 **`TenancyIsolation.e2e.test.ts` corre una tabla de recursos** contra cada caso del aislamiento: la empresa B contra las filas de la empresa A (leer, cambiar, borrar y las listas); una persona de la agencia **sin regla** para el espacio C; la misma persona **con regla**, que llega a C solo con lo que su rol allí permite; C **después del traspaso** (también con una sesión que ya estaba abierta: su token de acceso y su refresh se rechazan); y un espacio de **otra agencia**, con sus filas de agencia (asignaciones, traspaso, reglas). Cada rechazo debe ser 403 o 404 (un 401 para una sesión que se cerró a propósito), y la respuesta no debe contener el texto de las filas.
 
