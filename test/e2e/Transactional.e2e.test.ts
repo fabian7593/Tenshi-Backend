@@ -35,6 +35,8 @@ const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
 const apiKey = config.SERVER.SECRET_API_KEY;
 let lockedAttempts = 0;
+/** The other connection lets the row of the locked route go */
+let letTheRowGo: () => Promise<void> = async () => undefined;
 
 class ItemDTO implements IAdapterFromBody {
     constructor(private readonly req: Request) {}
@@ -64,6 +66,8 @@ class TxController extends ActionController {
         return this.run(reqHandler, null, async ({ httpExec }) => {
             const body = reqHandler.getRequest().body;
             lockedAttempts++;
+            // Only after the first try failed, whatever the speed of the machine
+            if (lockedAttempts === 2) await letTheRowGo();
             const items = new GenericRepository(TestItem);
             await items.add({ code: `${body.code}-try${lockedAttempts}`, name: 'try' });
             // The row is held by another connection: the first try waits 1 s and fails
@@ -170,17 +174,15 @@ describeWithDb('e2e: routes built with .transactional() are one database transac
         await holder.connect();
         await holder.startTransaction();
         await holder.query('SELECT id FROM tenshi_test_items WHERE id = ? FOR UPDATE', [row.id]);
-        // The other connection lets the row go while the first try waits
-        const release = setTimeout(() => { void holder.rollbackTransaction(); }, 1300);
+        letTheRowGo = () => holder.rollbackTransaction();
         try {
             lockedAttempts = 0;
             const answer = await api().post('/tx-test/locked').set(as()).send({ code: `${run}-lock`, row_id: row.id });
             expect(answer.status).toBe(200);
-            expect(answer.body.data.attempt).toBeGreaterThanOrEqual(2);
+            expect(answer.body.data.attempt).toBe(2);
             const tries = (await codes()).filter(code => code.includes('-lock-try'));
             expect(tries).toEqual([`${run}-lock-try${answer.body.data.attempt}`]);
         } finally {
-            clearTimeout(release);
             if (holder.isTransactionActive) await holder.rollbackTransaction();
             await holder.release();
         }
