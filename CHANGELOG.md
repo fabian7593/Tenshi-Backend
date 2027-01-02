@@ -6,7 +6,7 @@ How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.
 
 ## [Unreleased]
 
-## [2.5.1] - 2027-01-01
+## [2.5.1] - 2027-01-02
 
 The tests of Tenshi pass in a project that opens its own routes, and what 2.5 brought is now where a person, or the assistant that helps them, looks for it. The server is the one of 2.5.0: no migration, no new key.
 
