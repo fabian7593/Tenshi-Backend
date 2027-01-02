@@ -276,8 +276,8 @@ Guarda antes tu trabajo en un commit, y hazlo en una rama:
 ```bash
 git fetch tenshi --tags
 git tag --sort=-v:refname        # la versión más nueva es la primera
-git switch -c tenshi-2.4.2
-git merge v2.4.2
+git switch -c tenshi-2.5.1
+git merge v2.5.1
 npm ci
 npm run tenshi migrate status    # lo que la versión nueva agrega a la base de datos
 npm run tenshi migrate run
@@ -287,6 +287,8 @@ npm run test:modules
 ```
 
 - **Casi no hay conflictos si nunca editas `tenshi/`:** tu código está en `src/`. En `tenshi-config.json` y `package.json` conserva tus valores y agrega las claves nuevas. `openapi.json`, la colección de Postman, el cliente y `.tenshi/map.md` se generan: toma cualquiera de los dos lados y ejecuta `npm run contract` y `npm run tenshi map`.
+- **¿Un conflicto en un archivo de Tenshi que no quisiste cambiar** (un comentario, el orden de las líneas, una corrección que enviaste y que volvió con la versión nueva)? Toma el de Tenshi: `git checkout --theirs <archivo>` y `git add <archivo>`.
+- **¿En Windows git dice "Your local changes would be overwritten by merge" y no cambiaste nada?** Son los finales de línea (`core.autocrlf`): git no ha vuelto a mirar esos archivos. Corre `git status` una vez; cuando no liste nada, repite la fusión.
 - **Lee el CHANGELOG** de las versiones que te saltas, y haz una copia de la base de datos antes de `migrate run`.
 - **La web pasa a la misma versión**, en su carpeta y de la misma manera (`https://github.com/fabian7593/Tenshi-Frontend.git`). Después trae el contrato de tu backend con `npx tsx scripts/tf.ts contract sync --from=../backend`.
 - ¿Algo falla? `git merge --abort` antes del commit, o vuelve a tu rama: ahí no cambió nada.
@@ -394,7 +396,7 @@ import '../support/projectConfig';
 
 **¿Tu front lee `plan_intent` de `GET /me/context`?** Trae un campo más, `has_plan`. Cuando es `true`, no mandes a la persona a elegir un plan: ya tiene uno. La web de Tenshi ya lo hace.
 
-**¿Escribiste las rutas de tus módulos en `PUBLIC_ROUTES` o `LOGIN_ONLY` de `test/e2e/RouteAccess.e2e.test.ts`?** Pásalas a `openRoutes` de tu módulo ([cómo](TESTING.md#quién-puede-llamar-qué-y-quién-llega-a-qué)) y toma la prueba de Tenshi tal como viene: la próxima actualización no tocará tu lista.
+**¿Escribiste las rutas de tus módulos en `PUBLIC_ROUTES` o `LOGIN_ONLY` de `test/e2e/RouteAccess.e2e.test.ts`?** Pásalas a `openRoutes` de tu módulo ([cómo](TESTING.md#quién-puede-llamar-qué-y-quién-llega-a-qué)) y toma la prueba de Tenshi tal como viene: la próxima actualización no tocará tu lista. Para esto une la 2.5.1 o una más nueva: la prueba de la 2.5.0 no leía las rutas que abre tu proyecto, así que una ruta pública tuya no podía pasar.
 
 **¿Agregaste a mano los avisos de tu módulo porque no salían en la pantalla de Notificaciones?** Quita ese código. En cada arranque, los avisos se guardan cuando ya cargaron todos los módulos, sin importar su orden.
 

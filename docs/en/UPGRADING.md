@@ -276,8 +276,8 @@ Commit your work first, and do it on a branch:
 ```bash
 git fetch tenshi --tags
 git tag --sort=-v:refname        # the newest version is the first one
-git switch -c tenshi-2.4.2
-git merge v2.4.2
+git switch -c tenshi-2.5.1
+git merge v2.5.1
 npm ci
 npm run tenshi migrate status    # what the new version adds to the database
 npm run tenshi migrate run
@@ -287,6 +287,8 @@ npm run test:modules
 ```
 
 - **Conflicts are rare if you never edit `tenshi/`:** your code is in `src/`. In `tenshi-config.json` and `package.json` keep your values and add the new keys. `openapi.json`, the Postman collection, the client and `.tenshi/map.md` are generated: take either side and run `npm run contract` and `npm run tenshi map`.
+- **A conflict in a file of Tenshi that you did not mean to change** (a comment, the order of the lines, a correction you sent and that came back with the new version)? Take the one of Tenshi: `git checkout --theirs <file>` and `git add <file>`.
+- **On Windows git says "Your local changes would be overwritten by merge" and you changed nothing?** They are the line endings (`core.autocrlf`): git has not looked at those files again. Run `git status` once; when it lists nothing, repeat the merge.
 - **Read the CHANGELOG** of the versions you skip, and make a backup of the database before `migrate run`.
 - **The web goes to the same version**, in its own folder and in the same way (`https://github.com/fabian7593/Tenshi-Frontend.git`). Then bring the contract of your backend with `npx tsx scripts/tf.ts contract sync --from=../backend`.
 - Something fails? `git merge --abort` before the commit, or go back to your branch: nothing changed there.
@@ -394,7 +396,7 @@ import '../support/projectConfig';
 
 **Your front end reads `plan_intent` of `GET /me/context`?** It has one more field, `has_plan`. When it is `true`, do not send the person to choose a plan: they have one. The web of Tenshi does it already.
 
-**You wrote the routes of your modules in `PUBLIC_ROUTES` or `LOGIN_ONLY` of `test/e2e/RouteAccess.e2e.test.ts`?** Move them to `openRoutes` of your module ([how](TESTING.md#who-may-call-what-and-who-reaches-what)) and take the test of Tenshi as it comes: the next update will not touch your list.
+**You wrote the routes of your modules in `PUBLIC_ROUTES` or `LOGIN_ONLY` of `test/e2e/RouteAccess.e2e.test.ts`?** Move them to `openRoutes` of your module ([how](TESTING.md#who-may-call-what-and-who-reaches-what)) and take the test of Tenshi as it comes: the next update will not touch your list. Merge 2.5.1 or newer for this: the test of 2.5.0 did not read the paths that your project opens, so a public route of yours could not pass.
 
 **You added the notices of your module by hand because they were missing in the Notifications screen?** Remove that code. At each start, the notices are saved once every module is loaded, whatever their order.
 

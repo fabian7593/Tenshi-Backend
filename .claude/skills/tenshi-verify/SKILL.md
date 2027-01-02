@@ -36,8 +36,10 @@ Run the checks in this order, stop at the first one that fails, fix its cause an
    - everything with coverage: `npm run test:coverage`.
    Without a test database configured the database suites are skipped (set `TENSHI_REQUIRE_DB_TESTS=1` to make that a failure).
    `npm run test:setup` creates and updates the test databases (once, and again after an upgrade with migrations).
-   The tests use the sample configuration of Tenshi, never `tenshi-config.json`: only `test/unit/ProjectFiles.test.ts`, and the
-   tests of the modules of the project that import `test/support/projectConfig.ts`, read the project's.
+   When an empty one was forgotten, the first run prepares it, which takes some minutes: wait for it.
+   The tests use the sample configuration of Tenshi, never `tenshi-config.json`. Three read the project's:
+   `test/unit/ProjectFiles.test.ts`; `RouteAccess`, only the paths opened in `HTTP_REQUEST.REQUEST_WITHOUT_JWT`; and the tests
+   of the modules of the project that import `test/support/projectConfig.ts`.
 5. **If a test fails:**
    - read the first failure, not the last: later ones are often a consequence;
    - run only that file (`npx jest test/unit/<name>.test.ts --runInBand`);
@@ -46,7 +48,10 @@ Run the checks in this order, stop at the first one that fails, fix its cause an
    - a `401` or `403` in an e2e test is usually a permission that was not seeded: it is created the first time the module
      starts, or with `npm run test:setup`;
    - `RouteAccess` fails for a route of the project: give it its permission or, when it is open on purpose, its reason in
-     `openRoutes` of its module. Never add it to the lists of that test;
+     `openRoutes` of its module. "It asks for a session" means the opposite: the reason is there and its path is missing in
+     `HTTP_REQUEST.REQUEST_WITHOUT_JWT`. Never add the route to the lists of that test;
+   - "the administrator role of the test database does not have the level 80": that database was made by a suite of several
+     companies. Ask for a new name in the test settings and run `npm run test:setup`;
    - a `Duplicate entry` or a leftover row means an earlier run did not clean up: remove only that row, never the table;
    - a timeout on the database suites: the server is down or `TENSHI_ENV_FILE` is wrong; do not loop retrying.
 6. **Report** to the user what ran, what failed and what you changed, in plain words.

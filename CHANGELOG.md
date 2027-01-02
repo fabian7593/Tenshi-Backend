@@ -8,12 +8,18 @@ How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.
 
 ## [2.5.1] - 2027-01-01
 
-Only the guides and the skills: what 2.5 brought is now where a person, or the assistant that helps them, looks for it. The code is the one of 2.5.0.
+The tests of Tenshi pass in a project that opens its own routes, and what 2.5 brought is now where a person, or the assistant that helps them, looks for it. The server is the one of 2.5.0: no migration, no new key.
 
 ### Changed
 
 - **The skills know 2.5.** `tenshi-upgrade` has the steps from 2.4 to 2.5. `tenshi-module` turns on the newsletter and the sign-in with Google. `tenshi-advisor` and `tenshi-init` ask for both. `tenshi-feature` says where an open route gives its reason (`openRoutes`), how to read the database inside a transaction (`readerInCourse`), and that the news go out only through the announcements. `tenshi-verify` says what to do when `RouteAccess` fails. `tenshi-languages` says when to raise `EMAIL.NEWSLETTER.CONSENT_VERSION`, and `tenshi-ai-setup`, where the address and the wait of a local AI are set. `AGENTS.md`, `CLAUDE.md` and `llms.txt` say the same.
 - **The newsletter is in the guides where you look for it:** the README, the checklist before going live ([Build and sell](docs/en/BUILD-AND-SELL.md#10-going-live-the-checklist)), [What you can build](docs/en/WHAT-YOU-CAN-BUILD.md) and [The skills](docs/en/SKILLS.md), in English and Spanish.
+- **How to bring a new version** says what to do with a conflict that is only a comment, and with the message of git about the line endings on Windows. ([UPGRADING, section 17](docs/en/UPGRADING.md#17-a-project-made-from-tenshi-get-the-next-versions))
+
+### Fixed
+
+- **The test that checks who may call what reads the paths your project opened** (`HTTP_REQUEST.REQUEST_WITHOUT_JWT` of your `tenshi-config.json`). A public route of a module of yours could not pass, even with its reason in `openRoutes`; and a path opened without a reason was not noticed. ([Testing](docs/en/TESTING.md#who-may-call-what-and-who-reaches-what))
+- **An empty test database is prepared before the first suite.** Without `npm run test:setup`, the first suite made the tables and the roles. When it was one of several companies, the administrator got the level of a company, and other suites failed.
 
 ## [2.5.0] - 2027-01-01
 

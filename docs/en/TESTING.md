@@ -53,7 +53,7 @@ What each setup file does for you:
 
 ## The configuration of the tests
 
-**You may change `tenshi-config.json` as you like and the tests say the same**: another language, fewer modules, no companies, every key empty because it is in `.env`. The tests of Tenshi do not read that file. They run on the sample configuration that comes with Tenshi, `automation/sample/tenshi-config.json`, whose keys are throwaway ones. Do not edit it: it is not the one of your project.
+**You may change `tenshi-config.json` as you like and the tests say the same**: another language, fewer modules, no companies, every key empty because it is in `.env`. The tests of Tenshi do not read that file, except one that looks at [the paths you opened](#who-may-call-what-and-who-reaches-what). They run on the sample configuration that comes with Tenshi, `automation/sample/tenshi-config.json`, whose keys are throwaway ones. Do not edit it: it is not the one of your project.
 
 **Your own modules are on in the tests, and so is what they need.** The sample has some modules off (`embeddings`, `credits`, `mcp`...). If a module of `src/modules` declares one of them in `dependsOn`, the tests turn it on, with the ones that one needs. You have nothing to write.
 
@@ -154,6 +154,8 @@ npm run test:e2e
 
 `test:setup` is `npm run setup` with the configuration of the tests: it turns on the optional modules the suites call, and it uses neither your `.env` nor your `tenshi-config.json`. It never deletes anything. Use a throwaway password for a throwaway container. If port 3306 is taken, map another one (`-p 3310:3306`) and change `DB_PORT`.
 
+**You forgot `test:setup`?** When the database exists and is empty, the first run of `test:integration` or `test:e2e` prepares it before its first suite. It takes some minutes, only that time, and only on MariaDB and MySQL. Before 2.5.1 the first suite did it, with the roles of its own kind of companies, and others failed later for a reason nobody saw. A database that was left that way says so when the tests start: write a new name in your env file and run `npm run test:setup`.
+
 Vector search needs MariaDB 11.7 or newer. Older versions run most suites but not the vector ones.
 
 ## The tests on another engine
@@ -251,6 +253,8 @@ defineModule({
 ```
 
 The key is the one the test prints (the method in capitals and the path as in `openapi.json`). If you cannot write a reason of one honest sentence, the route should not be public. `openRoutes` opens nothing by itself: a path without a session still goes in `HTTP_REQUEST.REQUEST_WITHOUT_JWT`. The routes of Tenshi are in `PUBLIC_ROUTES` and `LOGIN_ONLY` of the test. It also fails when an entry no longer matches a route, so the lists do not rot.
+
+**The test reads what you opened**, and it is the only thing a test of Tenshi takes from your configuration: the paths of `HTTP_REQUEST.REQUEST_WITHOUT_JWT` of your `tenshi-config.json` and of the ones of your environments (`tenshi-config.prod.json`...). So it fails in the two cases that matter: a path you opened without writing its reason, and a reason whose path still asks for a session.
 
 **`TenancyIsolation.e2e.test.ts` runs one table of resources** against every case of the isolation: company B against the rows of company A (read, change, delete, and the lists); an agency person **without a rule** for the workspace C; the same person **with a rule**, which reaches C with only what its role there allows; C **after the hand over** (also with a session that was open: its access token and its refresh are refused); and a workspace of **another agency**, with its agency rows (assignments, transfer, rules). Every refusal must be a 403 or a 404 (a 401 for a session that was ended on purpose), and the answer must not hold the text of the rows.
 

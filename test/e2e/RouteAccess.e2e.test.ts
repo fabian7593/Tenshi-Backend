@@ -1,8 +1,10 @@
+import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { loadAppModules } from '@TenshiJS/app/Composition';
 import { permissionCatalog, CatalogEntry } from '@TenshiJS/rbac/PermissionCatalog';
 import { fullOpenApiDocument } from '../../automation/Contract';
+import { pathsTheProjectOpens } from '../support/testConfig';
 import { describeWithDb } from '../support/testEnv';
 
 /*
@@ -13,6 +15,7 @@ import { describeWithDb } from '../support/testEnv';
         LOGIN_ONLY with the reason; a module of the project says it in its own openRoutes (docs/en/TESTING.md, "Who may call what").
       - a permission of the platform (the plans, the coupons, the subscriptions of everybody...) is given the scope "organization": the
         hole of 2.1k.3, where the admin of a company could give itself a plan.
+    The paths a project opened in its own configuration (REQUEST_WITHOUT_JWT) count too: what is open there needs its reason here.
     It needs the database only because building the document opens the application, like the test of the map.
 */
 
@@ -168,6 +171,8 @@ describeWithDb('e2e: who may call what (every route has a way in, no platform ac
             Object.assign(publicRoutes, openRoutes?.public);
             Object.assign(loginOnly, openRoutes?.signedIn);
         }
+        const open = ConfigManager.getInstance().getConfig().HTTP_REQUEST.REQUEST_WITHOUT_JWT;
+        open.push(...pathsTheProjectOpens().filter(path => !open.includes(path)));
         const document = await fullOpenApiDocument();
         for (const [route, byMethod] of Object.entries(document.paths)) {
             for (const [method, operation] of Object.entries(byMethod as Record<string, any>)) {
@@ -198,7 +203,9 @@ describeWithDb('e2e: who may call what (every route has a way in, no platform ac
 
     it('the lists of reasons hold no stale entry: every listed route still exists with the access the list says', () => {
         const byKey = new Map(operations.map(operation => [operation.key, operation.access]));
-        const staleUnlisted = Object.keys(publicRoutes).filter(key => byKey.get(key) !== 'public');
+        // A route of a module that says it is public and still asks for a session: its path is missing in HTTP_REQUEST.REQUEST_WITHOUT_JWT
+        const staleUnlisted = Object.keys(publicRoutes).filter(key => byKey.get(key) !== 'public')
+            .map(key => byKey.has(key) ? `${key} (it asks for a session: add its path to HTTP_REQUEST.REQUEST_WITHOUT_JWT)` : `${key} (no such route)`);
         const staleLogin = Object.keys(loginOnly).filter(key => byKey.get(key) !== 'login');
         expect({ publicRoutes: staleUnlisted, loginOnly: staleLogin }).toEqual({ publicRoutes: [], loginOnly: [] });
         for (const reason of [...Object.values(publicRoutes), ...Object.values(loginOnly)]) expect(reason.length).toBeGreaterThan(10);

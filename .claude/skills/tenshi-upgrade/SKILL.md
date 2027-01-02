@@ -29,7 +29,9 @@ An upgrade is a sequence of small, reversible steps. Read what changed before to
    release notes and do not guess.
 2. **Branch and clean state.** The working tree should be committed or stashed by the user first, so the upgrade is one
    reviewable change.
-3. **Update the framework files** the way the user got Tenshi (merge the new release into the project). Keep the
+3. **Update the framework files** the way the user got Tenshi (merge the new release into the project). A conflict in a file of
+   Tenshi that the user did not change on purpose takes the side of Tenshi (`git checkout --theirs <file>`). On Windows, "Your
+   local changes would be overwritten" in a clean tree goes away with `git status` and the same merge again. Keep the
    application code in `src/` and the user's configuration; the framework is `tenshi/`. A 1.x project that edited a module of
    `src/modules` that now comes with the framework (it lives in `tenshi/builtin`) moves that change to a module of its own
    in `src/modules`, or extends it from there.
@@ -55,7 +57,7 @@ An upgrade is a sequence of small, reversible steps. Read what changed before to
     - `dataSource.query` or `.manager` inside `withTransaction` or a `.transactional()` route: change it for `readerInCourse` or
       `managerInCourse`. With many requests at once the old one could stop the server;
     - routes of the project in `PUBLIC_ROUTES` or `LOGIN_ONLY` of `test/e2e/RouteAccess.e2e.test.ts`: move them to `openRoutes` of
-      their module, and take the test as it comes;
+      their module, and take the test as it comes (the one of 2.5.1 or newer: it reads the paths that the project opens);
     - code that adds the notices of a module to the Notifications screen by hand: it is not needed any more.
     Then ask if they want the newsletter. Say first that nobody is subscribed on that day, and that the web is updated before:
     `npm run tenshi config set -- EMAIL.NEWSLETTER.ENABLED=true`.

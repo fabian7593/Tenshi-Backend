@@ -24,6 +24,17 @@ const TEST_VARIABLES = /^TENSHI_(ENV_FILE|REQUIRE_DB_TESTS|TEST_\w+|SANDBOX|SAND
 
 const ROOT = path.resolve(__dirname, '../..');
 
+/**
+ * The paths that the project opened to everybody (HTTP_REQUEST.REQUEST_WITHOUT_JWT), in any of its environments: tenshi-config.json,
+ * tenshi-config.prod.json... Only the test that audits who may call what uses them: with the sample configuration alone it would take a
+ * route the project opened for one that asks for a session.
+ */
+export function pathsTheProjectOpens(folder: string = ROOT): string[] {
+    const files = fs.readdirSync(folder).filter(file => /^tenshi-config(\.[\w-]+)?\.json$/.test(file));
+    return [...new Set(files.flatMap((file): string[] =>
+        JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8').replace(/^\uFEFF/, '')).HTTP_REQUEST?.REQUEST_WITHOUT_JWT ?? []))].sort();
+}
+
 /** The modules defined in a folder and the ones each needs. The files are read as text: nothing of the application is loaded before its configuration. */
 export function dependenciesIn(folder: string): Map<string, string[]> {
     const found = new Map<string, string[]>();

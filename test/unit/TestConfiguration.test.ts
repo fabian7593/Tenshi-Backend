@@ -1,9 +1,12 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { APP_MODULES } from '@index/appModules';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
+import { ROLE_LEVELS } from '@TenshiJS/rbac/PermissionCatalog';
 import { setupEnvironment } from '../../automation/TestDatabases';
-import { PROJECT_CONFIG_FILE, SAMPLE_CONFIG_FILE, dependenciesIn, modulesTheProjectNeeds, neededModules, readSampleConfig, useProjectConfig, useSampleConfig } from '../support/testConfig';
+import { testDatabaseState } from '../support/globalSetupDb';
+import { PROJECT_CONFIG_FILE, SAMPLE_CONFIG_FILE, dependenciesIn, modulesTheProjectNeeds, neededModules, pathsTheProjectOpens, readSampleConfig, useProjectConfig, useSampleConfig } from '../support/testConfig';
 
 /*
     The tests say the same whatever the project wrote in its tenshi-config.json: they run on the sample configuration of Tenshi, they do not
@@ -55,6 +58,35 @@ describe('the configuration of the tests', () => {
             expect([text, readsTheProject(text)]).toEqual([text, true]);
         }
         expect(readsTheProject("path.join(dir, 'tenshi-config.json')")).toBe(false);
+    });
+
+    it('only the audit of the routes reads what the project opened to everybody, in any of its environments', () => {
+        const using = FOLDERS.filter(folder => fs.existsSync(path.join(ROOT, folder))).flatMap(sources)
+            .filter(file => /\bpathsTheProjectOpens\b/.test(fs.readFileSync(path.join(ROOT, file), 'utf8')));
+        expect(using.sort()).toEqual(['test/e2e/RouteAccess.e2e.test.ts', 'test/support/testConfig.ts', 'test/unit/TestConfiguration.test.ts']);
+
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tenshi-paths-'));
+        const write = (file: string, paths?: string[]) =>
+            fs.writeFileSync(path.join(folder, file), JSON.stringify(paths ? { HTTP_REQUEST: { REQUEST_WITHOUT_JWT: paths } } : {}));
+        try {
+            expect(pathsTheProjectOpens(folder)).toEqual([]);
+            write('tenshi-config.json', ['/menu', '/auth/login']);
+            write('tenshi-config.prod.json', ['/menu', '/menu/*']);
+            write('tenshi-config.staging.json');
+            write('tenshi-frontend-config.json', ['/other']);
+            write('tenshi-config.schema.json.bak', ['/other']);
+            expect(pathsTheProjectOpens(folder)).toEqual(['/auth/login', '/menu', '/menu/*']);
+        } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+    });
+
+    it('a test database is prepared before its first suite, and its roles are the ones of the sample configuration', async () => {
+        const database = (tables: number, levels: number[]) => async (sql: string) =>
+            sql.includes('information_schema') ? [{ n: tables }] : levels.map(level => ({ level }));
+        expect(await testDatabaseState(database(0, []))).toBe('empty');
+        expect(await testDatabaseState(database(1, []))).toBe('empty');
+        expect(await testDatabaseState(database(1, [ROLE_LEVELS.ADMIN]))).toBe('ready');
+        // A multi-tenant suite was the first one
+        expect(await testDatabaseState(database(1, [ROLE_LEVELS.ORGANIZATION_ADMIN]))).toBe('multi');
     });
 
     it('forgets the variables of the project, and keeps the ones written for the tests', () => {

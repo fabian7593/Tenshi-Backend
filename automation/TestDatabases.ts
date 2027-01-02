@@ -31,8 +31,13 @@ export function setupEnvironment(settings: TestDatabaseSettings, base: NodeJS.Pr
     return env;
 }
 
+/** npm run setup on one database of the tests. Gives its exit code. */
+export function prepareTestDatabase(settings: TestDatabaseSettings): number {
+    return spawnSync(process.execPath, ['-r', 'ts-node/register/transpile-only', '-r', 'tsconfig-paths/register', 'tenshi/cli/setup.ts', '--yes'],
+        { cwd: path.resolve(__dirname, '..'), stdio: 'inherit', env: setupEnvironment(settings) }).status ?? 1;
+}
+
 function main(): number {
-    const root = path.resolve(__dirname, '..');
     for (const level of ['integration', 'e2e'] as const) {
         const settings = testDatabaseSettings(level);
         if (settings === null) {
@@ -40,8 +45,7 @@ function main(): number {
             return 1;
         }
         console.log(`\nThe database of the ${level} tests: ${settings.name}`);
-        const status = spawnSync(process.execPath, ['-r', 'ts-node/register/transpile-only', '-r', 'tsconfig-paths/register', 'tenshi/cli/setup.ts', '--yes'],
-            { cwd: root, stdio: 'inherit', env: setupEnvironment(settings) }).status ?? 1;
+        const status = prepareTestDatabase(settings);
         if (status !== 0) return status;
     }
     return 0;
