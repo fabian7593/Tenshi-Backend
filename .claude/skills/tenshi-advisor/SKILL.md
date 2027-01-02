@@ -46,6 +46,7 @@ other skills ask the detail and write.
    - **AI:** a local model for the free plan, a paid one for who pays. A free plan gives no credits of a paid model.
    - **Credits:** at most 35 % of the price of the **cheapest month** (a yearly price divided by 12) divided by what one credit
      costs: `AI.MARGIN.PLAN_MAX_PERCENT`, guide 8.2. Show the arithmetic with their numbers. The server refuses a plan over it.
+   - **News by email:** the newsletter (`EMAIL.NEWSLETTER.ENABLED`) unless it is internal.
    - Say that the prices are an example, what Tenshi does not do for this case (`docs/en/SAAS-MODELS.md`, section 5), and what is
      left to build: the thing that makes the product different.
 

@@ -56,6 +56,8 @@ questions, write an answers file, run the commands and keep the secrets out of e
    - **News by email** (not for an internal tool): will they write news or offers to their customers? Then the newsletter, which you
      recommend: a box in the sign-up, never ticked, and the news only for who says yes, with the proof the law asks for in many
      countries. Without it nobody is asked and everybody gets them until they unsubscribe. It is written in step 8.
+   - **Sign in with Google, GitHub or LinkedIn?** (module `oauth`). Recommend Google when people buy alone. In step 8 you turn it on with
+     `npm run tenshi config set -- OAUTH.PROVIDERS.GOOGLE.ENABLED=true`, and the **user** writes the three `TENSHI_OAUTH_GOOGLE_...` of `.env`.
    - **Environments:** which files to write, `local` (your machine, not committed), `dev`, `staging` and `prod` (committed,
      no secrets). Recommend `local` and `prod`. `TENSHI_ENV=<name>` picks one at run time.
    - **First administrator:** the email only.

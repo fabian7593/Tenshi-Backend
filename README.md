@@ -25,6 +25,8 @@ Tenshi is an open-source backend framework for **TypeScript, Express and TypeORM
 - **Easy to learn:** every guide explains what, why, and how, with real responses and interview questions.
 - **Made to grow:** your code lives in `src/`, the framework in `tenshi/`; upgrade without merge pain.
 
+**New in 2.5:** [the newsletter](docs/en/modules/notifications-and-email.md#33-the-newsletter-news-only-for-who-says-yes), with news only for who says yes, and a server that keeps answering with many payments or sign-ups at the same moment. Every version is in the [changelog](CHANGELOG.md).
+
 ## Quick start with Claude Code
 In an empty folder:
 ```text
@@ -53,7 +55,7 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 ## The modules
 | Module | What it does | Guide |
 |---|---|---|
-| `auth`, `oauth`, `users` | Register, login, JWT sessions, OAuth | [Authentication](docs/en/modules/auth.md) |
+| `auth`, `oauth`, `users` | Register (with the box of the news, if you want it), login, JWT sessions, OAuth | [Authentication](docs/en/modules/auth.md) |
 | `auth` (2FA) | TOTP codes and recovery codes | [2FA](docs/en/modules/two-factor.md) |
 | `roles` | Roles, permissions, levels | [Roles and permissions](docs/en/modules/roles-and-permissions.md) |
 | `organizations` | Multi-tenant organizations | [Multi-tenant](docs/en/modules/multi-tenant.md) |
@@ -76,7 +78,7 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 | `openapi` | OpenAPI, Swagger, Postman, TypeScript client | [OpenAPI](docs/en/modules/openapi-and-generator.md) |
 | `audit`, `logs` | Audit trail and logs | [Audit and logs](docs/en/modules/audit-and-logs.md) |
 | `privacy` | Data export and account deletion | [Privacy](docs/en/modules/privacy.md) |
-| `notification`, `email` | Notices and email providers | [Notifications and email](docs/en/modules/notifications-and-email.md) |
+| `notification`, `email` | Notices, email providers, announcements and the newsletter | [Notifications and email](docs/en/modules/notifications-and-email.md) |
 | `config`, `health`, `preferences`, `udc` | Settings, flags, health checks, dynamic lists | [Platform](docs/en/modules/platform.md) |
 | Languages | Emails, receipts, notices and permissions in `en`, `es`, `pt-BR`, `zh-CN` and `ja` | [Languages (i18n)](docs/en/modules/i18n.md) |
 

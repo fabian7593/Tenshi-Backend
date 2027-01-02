@@ -231,6 +231,7 @@ This helps you comply with the laws of data protection, but it does not replace 
 - **The companies**: all of them, with their owner, their plan and their people. You can suspend one: meanwhile it is not charged, and the days it had paid are given back when it returns.
 - **The plans, the coupons, the credits and the payments**: they are created and changed from screens.
 - **The people**: all the accounts, and what each role can do.
+- **The news by email**: you write to everybody, or to some. With the newsletter on, they arrive only to who said yes, and each email has a button to stop them.
 
 ## 8. What it does not include, and why
 

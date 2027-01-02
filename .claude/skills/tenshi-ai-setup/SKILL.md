@@ -1,6 +1,6 @@
 ---
 name: tenshi-ai-setup
-description: Set the AI of a Tenshi project, whether it has AI at all, its pieces, what it may use (files, model, web), its rules (topic, competitors, forbidden topics), which models for each level, who pays the AI and what happens when the credits run out, what a free plan or a trial may use, the margins, the caps and the privacy. Use when the user wants to add, change or turn off the AI, choose models or providers, or does not know how to charge the AI. Interviews one question at a time and writes the configuration with `npm run tenshi config set` (no secrets, no SQL).
+description: Set the AI of a Tenshi project, whether it has AI at all, its pieces, what it may use (files, model, web), its rules (topic, competitors, forbidden topics), which models for each level, who pays the AI and what happens when the credits run out, what a free plan or a trial may use, the margins, the caps and the privacy. Use when the user wants to add, change or turn off the AI, choose models or providers, or does not know how to charge the AI. Interviews one question at a time and writes it with `npm run tenshi config set`.
 ---
 
 # Set the AI of a project
@@ -10,7 +10,7 @@ to charge it, `docs/en/SAAS-MODELS.md` (4.8). Plans and packs are the skill `ten
 
 ## Rules (always)
 
-1. **Script first.** `npm run tenshi config set` writes the configuration (values are JSON); never edit `tenshi-config*.json` by hand.
+1. **Script first.** `npm run tenshi config set` writes the configuration (values are JSON); never edit it by hand.
 2. **Never a secret.** The keys of the paid providers go in `.env` (`TENSHI_AI_<PROVIDER>_API_KEY`), written by the user.
 3. **Never delete data.** A piece turned off is hidden; its tables stay.
 4. **One question at a time**, in the user's language, with your recommendation, why, and a «Which one do I choose?» example.
@@ -34,7 +34,8 @@ to charge it, `docs/en/SAAS-MODELS.md` (4.8). Plans and packs are the skill `ten
    5. **The rules of the AI?** `AI.RULES.DEFAULTS` (recommended), for a company without its own; its `FORBIDDEN_TOPICS` and
       `BLOCKED_WORDS` apply in every company. `AI.RULES.CHECK.PROFILE` picks the model that checks.
    6. **Which models?** A list per level (`AI.TIERS`): local (Ollama), OpenAI, Anthropic or Gemini, in order. Recommend local in
-      standard, a paid one in advanced (with its price). `AI.CONTEXT_TOKENS` sets when a long conversation is summarized.
+      standard, a paid one in advanced (with its price). `AI.CONTEXT_TOKENS`: when a long conversation is
+      summarized. Another server: `AI.PROVIDERS.OLLAMA.BASE_URL`; a slow one: raise `AI.TIMEOUT_MS`.
    7. **What does a person pick in the chat?** `AI.CHAT.PICKER`: `tiers` (recommended: standard or advanced) or `models` (with
       their cost: ×1, ×4); a `LABEL` per profile. Advanced = the plan feature `ai_advanced`.
    8. **Pieces only in some plans?** `AI.PLAN_FEATURES` (plan features `ai_<piece>`): with paid plans
@@ -47,7 +48,7 @@ to charge it, `docs/en/SAAS-MODELS.md` (4.8). Plans and packs are the skill `ten
    13. **AI in the trial?** Only the free models (`CREDITS.TRIAL_AI_BUDGET_USD=0`, recommended) or a budget in dollars.
    14. **Never at a loss:** `AI.MARGIN.MIN_PERCENT`, `AI.MARGIN.PLAN_MAX_PERCENT` (defaults).
    15. **Caps:** `CREDITS.CAPS.ENABLED=true`: each owner caps the company, a role or a person.
-   16. **Sources by plan:** the limits `rag.documents` and `rag.storage_mb` (skill `tenshi-billing-setup`).
+   16. **Sources by plan:** the limits `rag.documents` and `rag.storage_mb`.
    17. **Privacy:** all in the server (local model, embeddings) or texts may go to providers.
    18. **Memory between conversations?** `AI.MEMORY.MODE`: `off` (health, legal), `explicit` (recommended: only what the
       person asks) or `automatic` (a small call per answer, in credits).

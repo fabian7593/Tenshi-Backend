@@ -97,6 +97,15 @@ the generator and write only the business rule.
    endpoint when the rule changes something. Keep the types the generator wrote (`...Input`, `...Result`).
    - **The table is of a person:** when `viewer.scope` is `"own"`, the rule reads and changes only the rows whose `user_id` is
      `viewer.userId`. Test it with two people: the second one gets nothing of the first.
+   - **It reads with SQL of its own inside a transaction** (`.transactional()` or `withTransaction`): `readerInCourse(dataSource).query(...)`, or
+     `managerInCourse(dataSource)` for a repository (`@TenshiJS/persistance/TransactionScope`). Never `dataSource.query` there: it asks for
+     a second connection, and with many requests at once the server waits for it. The guide: `docs/en/core/transactions-and-concurrency.md`.
+   - **Who may call the route without a permission?** Anybody (a menu, a public page), or any signed-in person (their own orders): say it
+     in `openRoutes` of `defineModule`, `public` or `signedIn`, each route with its honest reason. A public one also goes in
+     `HTTP_REQUEST.REQUEST_WITHOUT_JWT`. Never edit `RouteAccess.e2e.test.ts`: an update would undo it.
+   - **It sends a notice:** `declareSystemNotice` in the `onLoad` of the module, and it is in the Notifications screen from the next
+     start, with a text per language. **News or offers are not a notice:** the announcements of the platform send them and, with
+     the newsletter on, only to who said yes. Never write a loop that emails every user.
    - **It charges credits:** declare the action at the top of the routes file, `declareCreditAction({ code: "product_description", credits: 5,
      name: "Write a product description", translations: { es: { name: "Escribir la descripción de un producto" } } })`, and put
      `.spendCredits(PRODUCT_DESCRIPTION.code)` in the `RequestHandlerBuilder` of the route. It answers 402 without credits, and a run that fails costs nothing. The start writes the price

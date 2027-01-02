@@ -48,7 +48,7 @@ Every guide has the same shape: what it is, a small real example, how it works, 
 | [OpenAPI and the generator](modules/openapi-and-generator.md) | The API contract and client |
 | [Audit and logs](modules/audit-and-logs.md) | Who did what |
 | [Privacy](modules/privacy.md) | Export and delete data |
-| [Notifications and email](modules/notifications-and-email.md) | Providers and templates |
+| [Notifications and email](modules/notifications-and-email.md) | Providers, templates, announcements and the newsletter |
 | [Languages (i18n)](modules/i18n.md) | The five languages, how each person gets theirs, fonts, adding one |
 | [Platform](modules/platform.md) | Settings, flags, UDC, health |
 

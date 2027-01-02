@@ -41,5 +41,7 @@ Tenshi ships English (`en`), Spanish (`es`), Portuguese (`pt-BR`), Chinese (`zh-
    - a new language needs the names of the plans, packs and actions in it: skill `tenshi-billing-setup`;
    - have a native speaker read the emails before launching: `npm run tenshi email preview` writes them all in one folder;
    - the web has its own texts and its own list of languages: the skills of the web project.
+   - with the newsletter on, the sentence of its box is a text of the web: who changes it also changes `EMAIL.NEWSLETTER.CONSENT_VERSION`
+     with `npm run tenshi config set`, because the proof of each yes keeps the version of the sentence;
    - To change a word ("Clients" to "Brands"): the emails and notices from the platform screen of notifications; the buttons and menus
      are texts of the web.

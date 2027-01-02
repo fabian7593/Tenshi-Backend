@@ -684,6 +684,7 @@ Do it in this order. The technical detail of each line is in [Deployment](DEPLOY
 
 - [ ] `EMAIL.PROVIDER` is `resend`, `brevo` or `smtp` (not `log`), and your domain is verified there: without that, the emails end up in spam.
 - [ ] You received the sign-up email, the password email and a receipt in a real mailbox.
+- [ ] Will you write news or offers to your customers? Turn [the newsletter](modules/notifications-and-email.md#33-the-newsletter-news-only-for-who-says-yes) on **before the first sign-up**: `npm run tenshi config set -- EMAIL.NEWSLETTER.ENABLED=true`. From then on each person is asked, and you keep the proof of their yes. Later, you start from zero.
 
 > **Example, like GitLab in 2017.** Somebody deleted the main database by mistake. The daily copies were failing, and the emails that said so were rejected, so nobody knew. It came back from a copy made six hours before, and what was written in between was lost ([its own report](https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/)). That is why this list asks you to **restore** a copy and to **receive** an email, not only to set them up.
 

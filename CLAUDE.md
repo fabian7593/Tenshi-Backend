@@ -23,6 +23,8 @@ The rules and the commands are in **`AGENTS.md`**: read it first, do not copy it
 
 - **A new module, table or endpoint: run the generator** (`npm run tenshi generate ...`, preview with `--dry-run`). Do not write entities, migrations, DTOs, repositories, controllers, routes or generated tests by hand.
 - **After changing a route run `npm run contract`.** `openapi.json`, the Postman collection and `client/tenshi-client.ts` are generated: never edit them by hand.
+- **Inside a transaction, read with its connection:** `readerInCourse(dataSource)` or `managerInCourse(dataSource)`, never `dataSource.query` (docs/en/core/transactions-and-concurrency.md).
+- **An open route says why** in `openRoutes` of its module; do not edit `RouteAccess.e2e.test.ts`. **News by email** go only through the announcements, never with a loop of yours.
 - **Never put a secret in a command or in a committed file.** The user writes secrets in `.env` (never committed); do not ask for them in chat.
 - **Never delete databases or data** (`DROP`, `TRUNCATE`, emptying or recreating). A change of a table is a new migration; never edit an old one. Tests delete only the rows they created.
 

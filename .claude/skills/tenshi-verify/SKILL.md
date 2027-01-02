@@ -45,6 +45,8 @@ Run the checks in this order, stop at the first one that fails, fix its cause an
      that needs the language, the plans or the roles of the project imports `test/support/projectConfig.ts` first;
    - a `401` or `403` in an e2e test is usually a permission that was not seeded: it is created the first time the module
      starts, or with `npm run test:setup`;
+   - `RouteAccess` fails for a route of the project: give it its permission or, when it is open on purpose, its reason in
+     `openRoutes` of its module. Never add it to the lists of that test;
    - a `Duplicate entry` or a leftover row means an earlier run did not clean up: remove only that row, never the table;
    - a timeout on the database suites: the server is down or `TENSHI_ENV_FILE` is wrong; do not loop retrying.
 6. **Report** to the user what ran, what failed and what you changed, in plain words.

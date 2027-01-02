@@ -231,6 +231,7 @@ Esto te ayuda a cumplir las leyes de protección de datos, pero no reemplaza a t
 - **Las empresas**: todas, con su dueño, su plan y su gente. Puedes suspender una: mientras tanto no se le cobra, y los días que tenía pagados se le devuelven cuando regresa.
 - **Los planes, los cupones, los créditos y los pagos**: se crean y se cambian desde pantallas.
 - **Las personas**: todas las cuentas, y qué puede hacer cada rol.
+- **Las novedades por correo**: les escribes a todos, o a algunos. Con el boletín encendido, le llegan solo a quien dijo que sí, y cada correo trae un botón para dejar de recibirlas.
 
 ## 8. Lo que no trae, y por qué
 

@@ -684,6 +684,7 @@ Hazla en este orden. El detalle técnico de cada línea está en [Despliegue](DE
 
 - [ ] `EMAIL.PROVIDER` es `resend`, `brevo` o `smtp` (no `log`), y tu dominio está verificado ahí: sin eso, los correos terminan en spam.
 - [ ] Recibiste el correo del registro, el de la contraseña y un recibo en un buzón de verdad.
+- [ ] ¿Les vas a escribir novedades u ofertas a tus clientes? Enciende [el boletín](modules/notifications-and-email.md#33-el-boletín-novedades-solo-para-quien-dice-que-sí) **antes del primer registro**: `npm run tenshi config set -- EMAIL.NEWSLETTER.ENABLED=true`. Desde ese momento se le pregunta a cada persona, y guardas la prueba de su sí. Más tarde, empiezas de cero.
 
 > **Ejemplo, como GitLab en 2017.** Alguien borró por error la base de datos principal. Las copias diarias estaban fallando, y los correos que lo avisaban eran rechazados, así que nadie lo sabía. Volvió gracias a una copia hecha seis horas antes, y lo que se escribió en medio se perdió ([su propio informe](https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/)). Por eso esta lista te pide **restaurar** una copia y **recibir** un correo, no solo configurarlos.
 

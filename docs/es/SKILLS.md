@@ -60,6 +60,7 @@ Un proyecto descargado con Git ya trae su propia copia de las skills en `.claude
 | Elegir los idiomas | `tenshi-languages` | `npm run tenshi config set` |
 | Una función nueva: tablas, endpoints, permisos | `tenshi-feature` | `npm run tenshi generate` |
 | Prender o apagar un módulo | `tenshi-module` | `npm run tenshi module` |
+| Un boletín de novedades, o entrar con Google | `tenshi-module` | `npm run tenshi config set` |
 | Comprobar que todo está bien | `tenshi-verify` | nada: corre las revisiones |
 | Pasar tu proyecto a una versión nueva | `tenshi-upgrade` | las migraciones |
 

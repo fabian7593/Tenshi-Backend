@@ -51,5 +51,13 @@ An upgrade is a sequence of small, reversible steps. Read what changed before to
     `tenant_id`. Its value is unique in the whole application, so one company blocks the others: tell the user which tables they
     are, and write the migration with `uniquePerOwner` and the change of the entity for the ones they confirm (a public address
     stays as it is).
-12. **Report** the list of the steps done, the ones left for the user (keys in `.env`, restarting the processes) and
+12. **From 2.4 to 2.5** (`UPGRADING.md`, section 23). No migration, and everything new is off. Look in `src/` for:
+    - `dataSource.query` or `.manager` inside `withTransaction` or a `.transactional()` route: change it for `readerInCourse` or
+      `managerInCourse`. With many requests at once the old one could stop the server;
+    - routes of the project in `PUBLIC_ROUTES` or `LOGIN_ONLY` of `test/e2e/RouteAccess.e2e.test.ts`: move them to `openRoutes` of
+      their module, and take the test as it comes;
+    - code that adds the notices of a module to the Notifications screen by hand: it is not needed any more.
+    Then ask if they want the newsletter. Say first that nobody is subscribed on that day, and that the web is updated before:
+    `npm run tenshi config set -- EMAIL.NEWSLETTER.ENABLED=true`.
+13. **Report** the list of the steps done, the ones left for the user (keys in `.env`, restarting the processes) and
     anything in `UPGRADING.md` that needs a decision.

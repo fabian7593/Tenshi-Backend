@@ -6,6 +6,15 @@ How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.
 
 ## [Unreleased]
 
+## [2.5.1] - 2027-01-01
+
+Only the guides and the skills: what 2.5 brought is now where a person, or the assistant that helps them, looks for it. The code is the one of 2.5.0.
+
+### Changed
+
+- **The skills know 2.5.** `tenshi-upgrade` has the steps from 2.4 to 2.5. `tenshi-module` turns on the newsletter and the sign-in with Google. `tenshi-advisor` and `tenshi-init` ask for both. `tenshi-feature` says where an open route gives its reason (`openRoutes`), how to read the database inside a transaction (`readerInCourse`), and that the news go out only through the announcements. `tenshi-verify` says what to do when `RouteAccess` fails. `tenshi-languages` says when to raise `EMAIL.NEWSLETTER.CONSENT_VERSION`, and `tenshi-ai-setup`, where the address and the wait of a local AI are set. `AGENTS.md`, `CLAUDE.md` and `llms.txt` say the same.
+- **The newsletter is in the guides where you look for it:** the README, the checklist before going live ([Build and sell](docs/en/BUILD-AND-SELL.md#10-going-live-the-checklist)), [What you can build](docs/en/WHAT-YOU-CAN-BUILD.md) and [The skills](docs/en/SKILLS.md), in English and Spanish.
+
 ## [2.5.0] - 2027-01-01
 
 The newsletter: the news by email only for who says yes. And the corrections that the first project built on Tenshi asked for. A 2.4 project keeps working without a change; everything new is off. What to look at: [UPGRADING, section 23](docs/en/UPGRADING.md#23-from-24-to-25).

@@ -48,7 +48,7 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 | [OpenAPI y el generador](modules/openapi-and-generator.md) | El contrato de la API y el cliente |
 | [Auditoría y logs](modules/audit-and-logs.md) | Quién hizo qué |
 | [Privacidad](modules/privacy.md) | Exportar y borrar datos |
-| [Notificaciones y correo](modules/notifications-and-email.md) | Proveedores y plantillas |
+| [Notificaciones y correo](modules/notifications-and-email.md) | Proveedores, plantillas, anuncios y el boletín |
 | [Idiomas (i18n)](modules/i18n.md) | Los cinco idiomas, cómo recibe cada persona el suyo, fuentes, agregar uno |
 | [Plataforma](modules/platform.md) | Ajustes, «feature flags», UDC, health |
 

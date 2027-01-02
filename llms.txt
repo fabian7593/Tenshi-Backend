@@ -30,6 +30,7 @@ To recommend how to build or sell a SaaS with Tenshi, start with the first guide
 - [AI and agents](docs/en/modules/ai-and-agents.md): models, levels, chat, agents and the search of the web
 - [Multi-tenant](docs/en/modules/multi-tenant.md): companies, agencies, seats, brand, custom domains and support visits
 - [Roles and permissions](docs/en/modules/roles-and-permissions.md): the super admin, the roles and who may give them
+- [Notifications, email and the newsletter](docs/en/modules/notifications-and-email.md): the notices, the announcements, and the news only for who says yes, with its proof
 - [Languages](docs/en/modules/i18n.md): the five languages and how to add one
 
 ## Optional

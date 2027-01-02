@@ -25,6 +25,8 @@ Tenshi es un framework de backend de código abierto para **TypeScript, Express 
 - **Fácil de aprender:** cada guía explica qué es, por qué y cómo, con respuestas reales y preguntas de entrevista.
 - **Hecho para crecer:** tu código vive en `src/` y el framework en `tenshi/`; actualizas sin dolor de cabeza con los merges.
 
+**Nuevo en la 2.5:** [el boletín](docs/es/modules/notifications-and-email.md#33-el-boletín-novedades-solo-para-quien-dice-que-sí), con novedades solo para quien dice que sí, y un servidor que sigue respondiendo con muchos pagos o registros en el mismo momento. Cada versión está en el [changelog](CHANGELOG.md).
+
 ## Inicio rápido con Claude Code
 En una carpeta vacía:
 ```text
@@ -53,7 +55,7 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 ## Los módulos
 | Módulo | Qué hace | Guía |
 |---|---|---|
-| `auth`, `oauth`, `users` | Registro, inicio de sesión, sesiones JWT, OAuth | [Autenticación](docs/es/modules/auth.md) |
+| `auth`, `oauth`, `users` | Registro (con la casilla de las novedades, si la quieres), inicio de sesión, sesiones JWT, OAuth | [Autenticación](docs/es/modules/auth.md) |
 | `auth` (2FA) | Códigos TOTP y códigos de recuperación | [2FA](docs/es/modules/two-factor.md) |
 | `roles` | Roles, permisos, niveles | [Roles y permisos](docs/es/modules/roles-and-permissions.md) |
 | `organizations` | Organizaciones multi-tenant | [Multi-tenant](docs/es/modules/multi-tenant.md) |
@@ -76,7 +78,7 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 | `openapi` | OpenAPI, Swagger, Postman, cliente TypeScript | [OpenAPI](docs/es/modules/openapi-and-generator.md) |
 | `audit`, `logs` | Registro de auditoría y logs | [Auditoría y logs](docs/es/modules/audit-and-logs.md) |
 | `privacy` | Exportación de datos y borrado de cuenta | [Privacidad](docs/es/modules/privacy.md) |
-| `notification`, `email` | Avisos y proveedores de correo | [Notificaciones y correo](docs/es/modules/notifications-and-email.md) |
+| `notification`, `email` | Avisos, proveedores de correo, anuncios y el boletín | [Notificaciones y correo](docs/es/modules/notifications-and-email.md) |
 | `config`, `health`, `preferences`, `udc` | Ajustes, flags, chequeos de salud, listas dinámicas | [Plataforma](docs/es/modules/platform.md) |
 | Idiomas | Correos, recibos, avisos y permisos en `en`, `es`, `pt-BR`, `zh-CN` y `ja` | [Idiomas (i18n)](docs/es/modules/i18n.md) |
 
